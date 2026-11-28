@@ -39,6 +39,12 @@ the ``NonbondedForce`` 4 (Coulomb, 1-4 pairs, and LB or LJ-PME Lennard-Jones), t
 {4, 5}. Pressure and stress are never taken from a single-precision GPU here (``md.openmm_run`` and
 ``md.openmm_sigma`` say how σ is computed).
 
+FP64 (GPU-SCREEN-2): ``describe_platforms`` marks a GPU platform ``fp64`` only when a double-precision context both
+opens and computes an energy that single or mixed precision cannot get right (``fp64_check``); ``has_fp64`` reads
+it, and ``sigma_precision`` decides from it where a run's σ samples are evaluated: in a second double-precision
+context where the GPU has FP64 (mixed precision reads LJ-PME's σ ~0.3 mN/m high: GPU-SCREEN-1), else at the run's
+own precision (Apple GPUs).
+
 The readers are numpy only; ``build_system`` and the platform helpers import ``openmm`` when called, so the rest
 of QuantaBench imports this module without OpenMM installed. ``python -m quantabench.md.openmm_engine energies
 DATA PARAMS --setup liquid_setup.json --stage bulk|slab`` prints the energy terms as JSON (the parity tests use it
@@ -579,10 +585,88 @@ def energies(model: LammpsModel, phys: Physics, platform: str = "CPU", *, precis
 
 
 # ------------------------------------------------------------------------------------------- the platforms here
+#: ``fp64_check``: two particles 10 nm from the origin, a harmonic bond (r0 0.1 nm, k in kJ/mol/nm²) stretched by
+#: ``FP64_STRETCH`` nm. Single precision rounds the positions to ~1e-6 nm there (and mixed precision computes the bond
+#: from those rounded positions), so only true double-precision arithmetic gets E = ½ k δ² to 1e-4
+FP64_STRETCH = 1.0e-6
+FP64_K = 1.0e6
+FP64_TOLERANCE = 1.0e-4
+
+
+def fp64_check(platform: str, device: str | None = None) -> tuple[bool, str]:
+    """(True, detail) when ``platform`` (CUDA, HIP, OpenCL) opens a double-precision context here *and* its arithmetic
+    is double: the energy of a bond stretched by 1e-6 nm at 10 nm from the origin, which single and mixed precision
+    cannot resolve. A device without FP64 (Apple GPUs) refuses the context; one that emulates it badly fails the
+    number. (False, why) otherwise."""
+    import openmm as mm
+
+    s = mm.System()
+    s.addParticle(12.0)
+    s.addParticle(12.0)
+    f = mm.HarmonicBondForce()
+    f.addBond(0, 1, 0.1, FP64_K)
+    s.addForce(f)
+    try:
+        ctx = mm.Context(s, mm.VerletIntegrator(0.001), mm.Platform.getPlatformByName(platform),
+                         platform_properties(platform, "double", device=device))
+        ctx.setPositions([mm.Vec3(10.0, 0.0, 0.0), mm.Vec3(10.1 + FP64_STRETCH, 0.0, 0.0)])
+        e = ctx.getState(getEnergy=True).getPotentialEnergy()._value
+        del ctx
+    except Exception as exc:  # noqa: BLE001 - no double precision on this device
+        return False, f"no double-precision context: {str(exc).splitlines()[0][:160] if str(exc) else type(exc).__name__}"
+    want = 0.5 * FP64_K * FP64_STRETCH ** 2
+    err = abs(e / want - 1.0) if math.isfinite(e) else math.inf
+    if err <= FP64_TOLERANCE:
+        return True, f"double precision verified (test energy within {err:.1e})"
+    return False, f"the double-precision context does not compute in double (test energy off by {err:.1e})"
+
+
+def has_fp64(desc: Mapping, platform: str | None = None) -> bool:
+    """Does ``platform`` (default: the first GPU platform that works) have verified double precision in
+    ``describe_platforms``' record? A record from before GPU-SCREEN-2 (no "fp64" key) counts "double" among the
+    precisions."""
+    for p in desc.get("platforms", []) or []:
+        if p.get("name") not in ("CUDA", "HIP", "OpenCL") or not p.get("precisions"):
+            continue
+        if platform is not None and str(p.get("name")).lower() != str(platform).lower():
+            continue
+        return bool(p.get("fp64")) if "fp64" in p else "double" in (p.get("precisions") or [])
+    return False
+
+
+SIGMA_PRECISIONS = ("auto", "double", "run")
+
+
+def sigma_precision(requested: str | None, platform: str, precision: str, fp64: bool) -> str:
+    """Where a run's on-the-fly σ samples are evaluated (GPU-SCREEN-2): "double" (a second context in double
+    precision: on the same GPU, or OpenMM's Reference platform for a CPU run) or "run" (the run's own context and
+    precision). ``requested``: "auto" (double where the GPU platform has FP64 and the run is not already double, else
+    run), "double" (refused on a GPU without FP64; on the CPU platform it means the slow Reference platform) or
+    "run"."""
+    req = str(requested or "auto").strip().lower()
+    if req not in SIGMA_PRECISIONS:
+        raise ValueError(f"sigma_precision {requested!r}: {', '.join(SIGMA_PRECISIONS)}")
+    gpu = platform in ("CUDA", "HIP", "OpenCL")
+    if req == "run" or (str(precision).lower() == "double" and gpu) or platform == "Reference":
+        return "run"
+    if req == "double":
+        if gpu and not fp64:
+            raise ValueError(f"sigma_precision double: {platform} has no verified double precision here (Apple "
+                             "GPUs have no FP64): sigma_precision run takes the samples at the run's precision")
+        return "double"
+    return "double" if gpu and fp64 else "run"
+
+
+def sigma_platform(platform: str) -> str:
+    """The platform of a run's double-precision σ context: the run's own GPU platform, else Reference (double)."""
+    return platform if platform in ("CUDA", "HIP", "OpenCL") else "Reference"
+
+
 def describe_platforms(timeout_note: bool = False) -> dict:
     """What this OpenMM sees (run in the OpenMM environment): {"version", "platforms": [{"name", "speed",
-    "precisions": [...], "devices": [...], "error"}]}. A GPU platform's precisions are tried by creating a tiny
-    context with each ("mixed" and "double" fail on Apple GPUs, which have no FP64)."""
+    "precisions": [...], "devices": [...], "fp64", "fp64_note", "error"}]}. A GPU platform's precisions are tried
+    by creating a tiny context with each ("mixed" and "double" fail on Apple GPUs, which have no FP64); "fp64" is
+    ``fp64_check``'s verdict (a double context that really computes in double)."""
     import openmm as mm
 
     out: dict = {"version": mm.__version__, "platforms": []}
@@ -618,6 +702,11 @@ def describe_platforms(timeout_note: bool = False) -> dict:
             except Exception as exc:  # noqa: BLE001 - a platform or precision this machine lacks
                 if prec in (None, "single"):
                     rec["error"] = str(exc).splitlines()[0][:200]
+        if p.getName() in ("CUDA", "OpenCL", "HIP") and rec["precisions"]:
+            if "double" in rec["precisions"]:
+                rec["fp64"], rec["fp64_note"] = fp64_check(p.getName())
+            else:
+                rec["fp64"], rec["fp64_note"] = False, "no double-precision context (no FP64 on this device)"
         out["platforms"].append(rec)
     return out
 
@@ -743,7 +832,10 @@ def platform_lines(desc: Mapping) -> list[str]:
         dev = f" on {', '.join(p['devices'])}" if p.get("devices") else ""
         note = ""
         if p["name"] in ("OpenCL", "CUDA", "HIP") and "mixed" not in p["precisions"]:
-            note = " (no mixed or double: this GPU has no FP64, as Apple GPUs)"
+            note = " (no mixed or double: this GPU has no FP64, as Apple GPUs; σ samples at the run's precision)"
+        elif p["name"] in ("OpenCL", "CUDA", "HIP") and "fp64" in p:
+            note = ("; FP64 verified: σ samples in double precision" if p["fp64"] else
+                    f"; no usable FP64 ({p.get('fp64_note', '')}): σ samples at the run's precision")
         L.append(f"  {p['name']}{dev}: precision {', '.join(p['precisions'])}{note}")
     name, prec = best_platform(desc)
     L.append(f"  MD runs use {name} ({prec}) unless told otherwise"

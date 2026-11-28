@@ -489,6 +489,19 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
     if kb is not None and (kb[:, 0] >= skip_steps).sum() >= 8:
         kb_stats = _sigma_stats(kb[:, 0], kb[:, 1], dt, skip_steps, block_ns, min_blocks, [])
         kb_stats["source"] = "on the fly, the run's own engine (sigma_kb.txt)"
+        from . import openmm_sigma as OS
+
+        prec = OS.read_kb_precision(folder)          # GPU-SCREEN-2: where the samples were evaluated
+        if prec:
+            kb_stats["sigma_precision"] = prec["precision"]
+            kb_stats["sigma_precision_segments"] = prec["segments"]
+            if prec["precision"] == "double":
+                kb_stats["source"] = "on the fly in double precision (sigma_kb.txt)"
+            elif not prec["precision"].startswith("mixed segments"):
+                kb_stats["source"] = f"on the fly at the run's {prec['precision']} precision (sigma_kb.txt)"
+            else:
+                notes.append(f"the on-the-fly σ samples were evaluated at different precisions in different segments "
+                             f"({prec['precision'][len('mixed segments: '):]}): a run resumed on another machine")
         if rerun_stats is not None:
             from . import openmm_sigma as OS
 

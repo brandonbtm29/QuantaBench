@@ -336,15 +336,39 @@ def choose_openmm_platform(folder: Path, info: OpenMMInfo, requested: str | None
     return f"{plat}:{prec}", why
 
 
-def openmm_build_record(info: OpenMMInfo, accel: str) -> dict:
+def choose_sigma_precision(folder: Path, info: OpenMMInfo, accel: str) -> str:
+    """Where the slab's σ samples are evaluated (GPU-SCREEN-2; ``md.openmm_engine.sigma_precision``): "double" (a
+    second double-precision context, where this GPU platform has verified FP64) or "run" (the run's own context and
+    precision), from the folder's ``sigma_precision`` (default auto)."""
+    from . import openmm_engine as OE
+
+    cfg = (sim.read_json(Path(folder) / "liquid_setup.json") or {}).get("config") or {}
+    plat, _, prec = accel.partition(":")
+    try:
+        return OE.sigma_precision(cfg.get("sigma_precision") or "auto", plat, prec, OE.has_fp64(info.desc, plat))
+    except ValueError as exc:
+        raise sim.RunError(str(exc)) from None
+
+
+def openmm_build_record(info: OpenMMInfo, accel: str, sigma: str | None = None, folder: Path | None = None) -> dict:
+    """The segment's ``build``: OpenMM's version, platform, precision and device, and (``sigma``) where its σ samples
+    are evaluated and how often: {"sigma_precision": "double" or the run's precision, "sigma_every": steps}."""
     plat, _, prec = accel.partition(":")
     devices = next((p.get("devices") for p in info.desc.get("platforms", []) if p["name"] == plat), []) or []
-    return {"engine": "openmm", "version": info.version, "path": info.path, "source": info.source,
-            "platform": plat, "precision": prec, "device": ", ".join(devices)}
+    rec = {"engine": "openmm", "version": info.version, "path": info.path, "source": info.source,
+           "platform": plat, "precision": prec, "device": ", ".join(devices)}
+    if sigma:
+        cfg = ((sim.read_json(Path(folder) / "liquid_setup.json") or {}).get("config") or {}) if folder else {}
+        ke = int(cfg.get("kb_every") or 0)
+        rec["sigma_precision"] = "double" if sigma == "double" else (prec or "run")
+        rec["sigma_context"] = "separate (double)" if sigma == "double" else "the run's"
+        if ke:
+            rec["sigma_every"] = int(cfg.get("kb_every_double") or ke) if sigma == "double" else ke
+    return rec
 
 
-def openmm_command(info: OpenMMInfo, part: str, log_name: str, accel: str, threads: int, checkpoint: str | None
-                   ) -> tuple[list[str], int, dict]:
+def openmm_command(info: OpenMMInfo, part: str, log_name: str, accel: str, threads: int, checkpoint: str | None,
+                   sigma: str | None = None) -> tuple[list[str], int, dict]:
     """(command, CPU threads, environment) of an OpenMM segment (``md.openmm_run``). On macOS it runs under
     ``caffeinate -i -s``, so the Mac does not sleep while it runs (on battery the lid still sends it to sleep)."""
     from ..chem import external
@@ -356,6 +380,8 @@ def openmm_command(info: OpenMMInfo, part: str, log_name: str, accel: str, threa
            "--platform", plat, "--precision", prec or "auto", "--threads", str(n)]
     if checkpoint:
         cmd += ["--checkpoint", checkpoint]
+    if sigma:
+        cmd += ["--sigma-precision", sigma]
     if sys.platform == "darwin" and Path("/usr/bin/caffeinate").is_file():
         cmd = ["/usr/bin/caffeinate", "-i", "-s", *cmd]
     extra = {k: v for k, v in OE.openmm_env(info.path, n).items() if k in ("PYTHONPATH", "OPENMM_CPU_THREADS",
@@ -514,6 +540,7 @@ class Supervisor:
         self.force = force
         self.machine = machine_name()
         self.run_record: sim.Run | None = None
+        self.sigma: str | None = None           # OpenMM: where σ samples are evaluated ("double" | "run"; GPU-SCREEN-2)
 
     def log(self, text: str) -> None:
         _log_line(self.folder, text, self.echo)
@@ -539,9 +566,14 @@ class Supervisor:
                 if info is None:
                     raise sim.RunError(f"OpenMM: {why}")
                 accel, why_accel = choose_openmm_platform(folder, info, self.variant)
-                build = openmm_build_record(info, accel)
+                self.sigma = choose_sigma_precision(folder, info, accel)
+                build = openmm_build_record(info, accel, self.sigma, folder)
                 threads = int(self.threads or (self._default_threads() if accel.startswith("CPU") else 1))
-                what = f"OpenMM {info.version} ({info.path}), {accel} ({why_accel})"
+                where = ("on the GPU, which has FP64" if accel.split(":")[0] in ("CUDA", "HIP", "OpenCL") else
+                         "on OpenMM's Reference platform")
+                what = (f"OpenMM {info.version} ({info.path}), {accel} ({why_accel}); σ samples "
+                        + (f"in double precision (a second context {where})" if self.sigma == "double" else
+                           "at the run's precision"))
             else:
                 info, why = find_engine(self.lammps_path)
                 if info is None:
@@ -623,7 +655,8 @@ class Supervisor:
         disp = run.protocol.dispersion
         if openmm:
             cmd, used_threads, env = openmm_command(info, part.name, log_name, accel, threads,
-                                                    ckpt.file if ckpt.kind != "start" else None)
+                                                    ckpt.file if ckpt.kind != "start" else None,
+                                                    self.sigma)
             variant = f"openmm-{accel.lower().replace(':', '-')}"
         else:
             has_log = _input_has_log(folder / input_name)

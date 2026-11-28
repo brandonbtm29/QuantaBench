@@ -2,6 +2,7 @@
 
     <OpenMM env python> -m quantabench.md.openmm_run FOLDER --part bulk|slab --log log.bulk [--checkpoint FILE]
         [--platform auto|OpenCL|CUDA|HIP|CPU] [--precision auto|single|mixed|double] [--device N] [--threads N]
+        [--sigma-precision auto|double|run]
 
 It runs the part's stages from ``run.json`` (``md.sim``) the way ``in.bulk`` and ``in.slab`` run them in LAMMPS, on
 the model ``md.openmm_engine`` builds from the folder's own LAMMPS files, and writes the same files, so ``md status``,
@@ -33,10 +34,20 @@ supervisor cut at its step first.
 σ on the fly (``kb_every`` > 0): every ``kb_every`` steps the slab's potential energy is evaluated at two strained
 boxes, the area A = Lx·Ly scaled by (1 ± ε) at constant volume (x and y by √(1 ± ε), z by 1/(1 ± ε)) with every atom
 moved with the box, and σ_inst = [U(+ε) − U(−ε)] / (2ε · 2A): the Kirkwood-Buff virial σ = (Lz/2)·(Pzz − (Pxx+Pyy)/2)
-of that configuration (the kinetic part averages to zero and is left out), by a central difference. It runs on the
-run's own platform (single precision on an Apple GPU); ``md.openmm_sigma`` checks it against the double-precision
-rerun of the saved frames at the steps both have. With ``ta_every`` > 0 the test-area method (Gloor et al. 2005)
-samples U(±ε) − U(0) of the nonbonded groups with each molecule moved as a whole (``test_area.txt``).
+of that configuration (the kinetic part averages to zero and is left out), by a central difference;
+``md.openmm_sigma`` checks it against the double-precision rerun of the saved frames at the steps both have. With
+``ta_every`` > 0 the test-area method (Gloor et al. 2005) samples U(±ε) − U(0) of the nonbonded groups with each
+molecule moved as a whole (``test_area.txt``).
+
+Where the samples are evaluated (``sigma_precision``, GPU-SCREEN-2): on a GPU with FP64 (``openmm_engine.fp64_check``)
+the dynamics stay in mixed precision and every sample is evaluated in a second context of the full System in double
+precision on the same device (``SigmaContext``), every ``kb_every_double`` steps (40 by default): mixed precision
+reads LJ-PME's σ ~0.3 mN/m high (its NonbondedForce: the dispersion and Coulomb meshes +0.12, the direct space
++0.09; GPU-SCREEN-1/2), a whole double-precision run is ~14 times slower per step on a consumer GPU, and samples
+every 40 fs are as precise per ns as every 20 fs (the σ noise is the bonds' vibrations: ``thinning_table``) for
+half the double-precision evaluations. Elsewhere (Apple GPUs have no FP64; the CPU platform) the samples are taken in
+the run's own context every ``kb_every`` steps, as before. ``sigma_kb.txt`` says which at the top and at every
+segment's start (``# sigma_precision ...``), and the log says it too.
 
 Only ``numpy``, ``openmm`` and QuantaBench's pure-Python ``md.sim`` / ``md.openmm_engine`` / ``md.dcd`` are imported:
 it runs in the OpenMM environment (``envs/openmm.yml``) with QuantaBench's source on PYTHONPATH.
@@ -143,6 +154,7 @@ class Engine:
                                        device=device)
         self.platform = platform
         self.precision = precision
+        self.device = device
 
     def set_box(self, box_A: Sequence[float]) -> None:
         b = [float(x) / 10.0 for x in box_A]
@@ -205,6 +217,13 @@ class Engine:
         self.context.setPeriodicBoxVectors(*state.getPeriodicBoxVectors())
         self.context.setPositions(state.getPositions(asNumpy=True))
 
+    #: σ samples taken in the run's own context change its positions: ``restore`` them afterwards
+    separate = False
+
+    @property
+    def sigma_label(self) -> str:
+        return f"{self.precision} precision, the run's own {self.platform} context"
+
     @staticmethod
     def raw(state) -> tuple[np.ndarray, np.ndarray]:
         """(positions, box lengths) in nm as the platform has them."""
@@ -228,6 +247,48 @@ class Engine:
         step = int(st.getStepCount())
         self.context.setStepCount(step)
         return step
+
+
+class SigmaContext:
+    """A second context of the run's System in double precision on the same platform and device, where σ samples
+    are evaluated (GPU-SCREEN-2): ``energy_at`` like ``Engine.energy_at``, without touching the run's context (no
+    ``restore``). The System is built again from the same model and physics (with the cutoff shift group when the run
+    has one), so its energy is the run's energy in double precision."""
+
+    separate = True
+
+    def __init__(self, eng: Engine, model: OE.LammpsModel, phys: OE.Physics, box_A: Sequence[float]):
+        import openmm as mm
+
+        self.mm = mm
+        self.platform = OE.sigma_platform(eng.platform)
+        self.precision = "double"
+        self.device = eng.device if self.platform == eng.platform else None
+        ok, why = OE.fp64_check(self.platform, self.device)
+        if not ok:
+            raise RunFailed(f"σ samples in double precision: {self.platform} {why} (sigma_precision run takes them "
+                            "at the run's precision)")
+        self.check = why
+        system = OE.build_system(model, phys, box_A=box_A)
+        if eng.shift_group is not None:
+            OE.add_cutoff_shift(system, model, phys)
+        self.groups = {system.getForce(i).getForceGroup() for i in range(system.getNumForces())}
+        self.context = OE.make_context(system, mm.VerletIntegrator(0.001), self.platform, precision="double",
+                                       device=self.device)
+        self.same_device = self.platform == eng.platform
+
+    @property
+    def sigma_label(self) -> str:
+        return (f"double precision, a second {self.platform} context on the run's device" if self.same_device else
+                f"double precision, a second context on OpenMM's {self.platform} platform")
+
+    def energy_at(self, x_nm: np.ndarray, box_nm: Sequence[float], groups=None) -> float:
+        mm = self.mm
+        self.context.setPeriodicBoxVectors(mm.Vec3(float(box_nm[0]), 0, 0), mm.Vec3(0, float(box_nm[1]), 0),
+                                           mm.Vec3(0, 0, float(box_nm[2])))
+        self.context.setPositions(x_nm)
+        g = set(groups) if groups is not None else set(self.groups)
+        return self.context.getState(getEnergy=True, groups=g).getPotentialEnergy()._value
 
 
 # ------------------------------------------------------------------------------------------- strain samples
@@ -319,7 +380,7 @@ def write_data_like(template: Path, out: Path, x_A: np.ndarray, v_A_fs: np.ndarr
 # ------------------------------------------------------------------------------------------- the runner
 class Runner:
     def __init__(self, folder: Path, part: str, log_name: str, *, checkpoint: str | None, platform: str,
-                 precision: str, device: str | None, threads: int | None):
+                 precision: str, device: str | None, threads: int | None, sigma_precision: str | None = None):
         self.folder = folder
         self.run = sim.Run.load(folder)
         self.part = self.run.protocol.part(part)
@@ -329,6 +390,7 @@ class Runner:
         self.log = Log(folder / log_name)
         self.platform, self.precision = platform, precision
         self.device, self.threads = device, threads
+        self.sigma_request = sigma_precision or str(self.cfg.get("sigma_precision") or "auto")
         self.pause_every = int(self.run.protocol.pause_every or 10_000)
         self.restart_every = int(self.run.protocol.restart_every or 100_000)
         self.restart_toggle = 0
@@ -355,6 +417,26 @@ class Runner:
         phys = OE.physics_from_setup(self.meta, stage)
         return Engine(model, phys, self.cfg, platform=self.platform, precision=self.precision, device=self.device,
                       threads=self.threads, box_A=box, barostat=barostat, shift=shift)
+
+    def sigma_evaluator(self, eng: Engine, model: OE.LammpsModel, box: Sequence[float]) -> Engine | SigmaContext:
+        """Where the slab's σ samples are evaluated (``sigma_precision``; the module docstring)."""
+        fp64 = False
+        if self.sigma_request.strip().lower() != "run" and eng.platform in ("CUDA", "HIP", "OpenCL"):
+            fp64 = OE.fp64_check(eng.platform, eng.device)[0]
+        mode = OE.sigma_precision(self.sigma_request, eng.platform, eng.precision, fp64)
+        if mode == "double":
+            return SigmaContext(eng, model, OE.physics_from_setup(self.meta, "slab"), box)
+        return eng
+
+    def kb_interval(self, ev) -> int:
+        """Steps between σ samples: ``kb_every_double`` for samples in a separate double-precision context, else
+        ``kb_every`` (0 = no samples)."""
+        ke = int(self.cfg.get("kb_every") or 0)
+        if not ke:
+            return 0
+        if getattr(ev, "separate", False):
+            return int(self.cfg.get("kb_every_double") or ke)
+        return ke
 
     def header(self, eng: Engine, what: str) -> None:
         self.log.line(f"OpenMM {eng.mm.__version__} on {eng.platform} ({eng.precision} precision)"
@@ -542,14 +624,19 @@ class Runner:
         fe = int(cfg.get("frame_every") or 0)
         if fe:
             outputs.append(Frames(folder / "slab.dcd", model, mols, fe, float(cfg.get("timestep", 1.0))))
-        ke = int(cfg.get("kb_every") or 0)
+        ev = eng
+        if int(cfg.get("kb_every") or 0) or int(cfg.get("ta_every") or 0):
+            ev = self.sigma_evaluator(eng, model, box)
+            self.log.line(f"QB_SIGMA samples: {ev.sigma_label}"
+                          + (f" ({ev.check})" if getattr(ev, "check", "") else ""))
+        ke = self.kb_interval(ev)
         if ke:
             outputs.append(KBSampler(folder / "sigma_kb.txt", eng, ke, float(cfg.get("kb_strain") or 1e-4),
-                                     fresh=fresh))
+                                     fresh=fresh, evaluator=ev, step=step))
         te = int(cfg.get("ta_every") or 0)
         if te:
             outputs.append(TestArea(folder / "test_area.txt", eng, model, mols, te,
-                                    float(cfg.get("ta_strain") or 5e-4), fresh=fresh))
+                                    float(cfg.get("ta_strain") or 5e-4), fresh=fresh, evaluator=ev))
         for stage in self.part.stages:
             if not stage.steps or step >= stage.end:
                 continue
@@ -722,25 +809,40 @@ class Frames(Output):
             self._write(eng, step)
 
 
-class KBSampler(Output):
-    """σ_inst = [U(+ε) − U(−ε)] / (2ε · 2A) every ``every`` steps (atoms moved with the box; the module docstring)."""
+def sigma_tag(ev, every: int) -> str:
+    """The ``# sigma_precision ...`` line of ``sigma_kb.txt`` / ``test_area.txt`` (``md.openmm_sigma.read_kb_precision``
+    reads it): "double" or the run's precision, then where and how often."""
+    return f"# sigma_precision {ev.precision} ({ev.sigma_label}); every {int(every)} steps\n"
 
-    def __init__(self, path: Path, eng: Engine, every: int, strain: float, fresh: bool):
+
+class KBSampler(Output):
+    """σ_inst = [U(+ε) − U(−ε)] / (2ε · 2A) every ``every`` steps (atoms moved with the box; the module docstring),
+    evaluated by ``evaluator``: the run's ``Engine`` or a double-precision ``SigmaContext``."""
+
+    def __init__(self, path: Path, eng: Engine, every: int, strain: float, fresh: bool, evaluator=None,
+                 step: int | None = None):
         self.path, self.every, self.eps = path, int(every), float(strain)
+        self.ev = evaluator if evaluator is not None else eng
         if fresh or not path.is_file():
             path.write_text(f"# Kirkwood-Buff sigma on the fly (QuantaBench OpenMM engine, {eng.platform} "
                             f"{eng.precision}): central difference of U over the area at constant volume, "
                             f"strain {self.eps:g}, atoms moved with the box\n"
-                            "# TimeStep sigma_mN_m dU_kcal (U(+eps) - U(-eps))\n", encoding="utf-8")
+                            + sigma_tag(self.ev, self.every)
+                            + "# TimeStep sigma_mN_m dU_kcal (U(+eps) - U(-eps))\n", encoding="utf-8")
+        elif step is not None:
+            with open(path, "a", encoding="utf-8") as fh:        # a resumed segment says how it samples
+                fh.write(f"# segment from step {int(step)}\n" + sigma_tag(self.ev, self.every))
         self.fh = open(path, "a", encoding="utf-8")  # noqa: SIM115
 
     def sample(self, eng: Engine, step: int) -> None:
         st = eng.state(positions=True)
         x, box = eng.raw(st)
+        ev = self.ev
         g = eng.strain_groups()
-        up = eng.energy_at(*strained(x, box, self.eps, None), groups=g)
-        um = eng.energy_at(*strained(x, box, -self.eps, None), groups=g)
-        eng.restore(st)
+        up = ev.energy_at(*strained(x, box, self.eps, None), groups=g)
+        um = ev.energy_at(*strained(x, box, -self.eps, None), groups=g)
+        if not ev.separate:
+            eng.restore(st)
         area2 = 2.0 * box[0] * box[1] * 100.0                          # nm² -> Å², both interfaces
         du = (up - um) / OE.KCAL
         sig = du / (2.0 * self.eps * area2) * KCAL_MOL_A2_TO_MN_M
@@ -762,27 +864,38 @@ class KBSampler(Output):
 
 
 class TestArea(Output):
-    """Test-area samples (Gloor et al. 2005): ΔU(±ε) of the nonbonded groups with molecules moved as wholes."""
+    """Test-area samples (Gloor et al. 2005): ΔU(±ε) of the nonbonded groups with molecules moved as wholes, evaluated
+    where the KB samples are (``evaluator``)."""
 
-    def __init__(self, path: Path, eng: Engine, model: OE.LammpsModel, mols, every: int, strain: float, fresh: bool):
+    def __init__(self, path: Path, eng: Engine, model: OE.LammpsModel, mols, every: int, strain: float, fresh: bool,
+                 evaluator=None):
         self.path, self.every, self.eps = path, int(every), float(strain)
         self.mols, self.masses = mols, model.masses
+        self.ev = evaluator if evaluator is not None else eng
         self.groups = eng.strain_groups(OE.NONBONDED & set(eng.dyn_groups))
         if fresh or not path.is_file():
             path.write_text(f"# Test-area samples (QuantaBench OpenMM engine, {eng.platform} {eng.precision}): "
                             f"nonbonded energy change when the area grows by a factor (1 + eps) at constant volume, "
                             f"molecules moved as wholes, eps = +-{self.eps:g}; area A = Lx*Ly of one interface\n"
-                            "# TimeStep dU_plus_kcal dU_minus_kcal area_A2\n", encoding="utf-8")
+                            + sigma_tag(self.ev, self.every)
+                            + "# TimeStep dU_plus_kcal dU_minus_kcal area_A2\n", encoding="utf-8")
         self.fh = open(path, "a", encoding="utf-8")  # noqa: SIM115
 
     def sample(self, eng: Engine, step: int) -> None:
-        st = eng.state(positions=True, energy=True, groups=self.groups)
-        x, box = eng.raw(st)
-        u0 = st.getPotentialEnergy()._value
+        ev = self.ev
+        if ev.separate:
+            st = eng.state(positions=True)
+            x, box = eng.raw(st)
+            u0 = ev.energy_at(x, box, groups=self.groups)
+        else:
+            st = eng.state(positions=True, energy=True, groups=self.groups)
+            x, box = eng.raw(st)
+            u0 = st.getPotentialEnergy()._value
         com = molecule_com(x, self.masses, self.mols)
-        up = eng.energy_at(*strained(x, box, self.eps, com), groups=self.groups)
-        um = eng.energy_at(*strained(x, box, -self.eps, com), groups=self.groups)
-        eng.restore(st)
+        up = ev.energy_at(*strained(x, box, self.eps, com), groups=self.groups)
+        um = ev.energy_at(*strained(x, box, -self.eps, com), groups=self.groups)
+        if not ev.separate:
+            eng.restore(st)
         self.fh.write(f"{step} {(up - u0) / OE.KCAL:.8g} {(um - u0) / OE.KCAL:.8g} {box[0] * box[1] * 100:.6f}\n")
 
     def start(self, eng: Engine, step: int) -> None:
@@ -809,11 +922,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--precision", default="auto")
     ap.add_argument("--device")
     ap.add_argument("--threads", type=int)
+    ap.add_argument("--sigma-precision", choices=list(OE.SIGMA_PRECISIONS),
+                    help="where σ samples are evaluated (default: the folder's sigma_precision, else auto)")
     args = ap.parse_args(argv)
     if args.threads:
         os.environ["OPENMM_CPU_THREADS"] = str(args.threads)
     r = Runner(Path(args.folder).resolve(), args.part, args.log, checkpoint=args.checkpoint, platform=args.platform,
-               precision=args.precision, device=args.device, threads=args.threads)
+               precision=args.precision, device=args.device, threads=args.threads,
+               sigma_precision=args.sigma_precision)
     return r.go()
 
 
