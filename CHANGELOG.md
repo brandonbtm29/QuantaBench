@@ -14,6 +14,26 @@
   1-fluoroheptane come within 2.5 % of their measured densities. Why and what is left: docs/FORCEFIELDS.md;
   parameter check: `scripts/check_oplsaa_pf_params.py`.
 
+### The device planner: CPU, GPU or both for a job, and which jobs to run side by side (SCHED-3 PR 1, 2026-11-28)
+- **`quantabench-cli jobs plan JOB ...`** compares, for each job on a machine of the registry, its time on the CPU
+  only, the GPU only and the GPU + threads, from the machine's benchmarks (MD scaled to the job's atoms and box), the
+  run's own MD segments, earlier runs' timings (`--timings`) and the fitted CREST cost model; it marks the fastest, gives
+  the lean assignment (GPU MD with LAMMPS: the GPU and a few threads, since PPPM runs on the CPU; OpenMM: the GPU and one
+  thread) and says why. For two or more jobs it says whether each pair finishes sooner side by side than one after the
+  other, with the times of each (threads that share physical cores slow each other; a running job goes first). A JOB is
+  an MD run folder or a spec (`md:atoms=9780,ns=13,dispersion=cutoff16`, `build:method=aimnet2,molecules=5000`,
+  `crest:molecules=1318,atoms=40,threads=10,running=yes`). The job dialog's Resources page shows the same comparison
+  for a build on this computer (Devices). It plans only; starting jobs side by side is SCHED-3 PR 2.
+
+### Clean up for a molecule's 2D layout and 3D structure (BUILD-CLEAN, 2026-11-28)
+- **Clean up** in the Molecules dock's right-click menu, the Model Kit (next to Minimize), the Sketch dock and the Build
+  menu. *2D layout* lays the drawing out again with RDKit's CoordGen (long chains as a zig-zag, as the 2D view draws
+  them) and undoes rotations and flips; *3D structure* minimizes in the Model Kit until it converges (MMFF94, or UFF
+  where MMFF94 has no parameters) as one step that Undo takes back, with the selected atoms held fixed when asked.
+  Bonds and stereo are checked first: a clean-up that would change them is refused with the atoms named, and nothing
+  changes. The 2D view now draws a molecule with CoordGen when the zig-zag rule would squash bonds (GenX's C=O was
+  drawn at half length).
+
 ### OpenMM LJ-PME against A-fine (GPU-SCREEN-1, 2026-11-25)
 - A-fine's C6F14 slab on the workstation's GPU with OpenMM's LJ-PME (mixed precision, one CPU thread, 74 ns/day):
   the model equals A-fine's frame by frame in double precision, and its σ, 13.02 ± 0.63 mN/m once corrected, matches
@@ -33,6 +53,12 @@
   11.71 as run) and, like LAMMPS' reason, that 16 Å + tail reads 9.6 % below A-fine as a screen. The OpenMM
   validation's comparison with pilot B (docs/ENGINES.md, docs/PLATFORMS.md) gives B's corrected value beside the
   value as run: −0.35 ± 0.61 mN/m.
+
+### A live priority change on Linux lowers every thread of a lane (PRIO-2, 2026-11-24)
+- Linux keeps a nice value and an I/O priority per thread. A run priority changed while a batch ran (the Machines
+  dock, `machines set`) lowered only each lane's main thread, so the threads it already ran (PyTorch's and OpenMP's
+  pools, a dxtb or AIMNet2 refine) kept the old priority. `priority.apply_to_pids` now lowers every thread under
+  `/proc/<pid>/task`, never raising one. macOS and Windows are unchanged.
 
 ### OpenMM as a second MD engine, with the Apple GPU (OPENMM-1, 2026-11-23)
 - **The MD engine is a choice:** LAMMPS (the reference) or OpenMM, which runs much faster on GPUs at reduced
