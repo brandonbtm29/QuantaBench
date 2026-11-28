@@ -8,6 +8,7 @@ LAMMPS and their surface tension.
         [--disp-spacing H] [--disp-accuracy REAL KSPACE] [--dispersion ewald|cutoff12|cutoff16|...]
         [--size pilot|full] [--molecules N] [--sigma-ref 12.33 --density-ref 1.67] [--run]
         [--engine lammps|openmm] [--frame-every N] [--kb-every N] [--ta-every N] (OPENMM-1)
+        [--sigma-precision auto|double|run] [--kb-every-double N] (GPU-SCREEN-2)
         (the long-range options and their recommendation: md.long_range, MD-LR)
     quantabench-cli md liquid-slab --list-ff
     quantabench-cli md surface-tension DIR [--skip-ns 2] [--block-ns 1] [--json]
@@ -79,8 +80,9 @@ def register(msub) -> None:
     en = ls.add_argument_group("MD engine (OPENMM-1)")
     en.add_argument("--engine", choices=["lammps", "openmm"], default=None,
                     help="lammps (the reference engine) or openmm (the same model and files on OpenMM: much faster on "
-                         "GPUs at reduced arithmetic precision, single on Apple GPUs and mixed on most others; σ is "
-                         "computed afterwards in double precision). Default: Settings > Engines > MD engine (lammps)")
+                         "GPUs at reduced arithmetic precision, single on Apple GPUs and mixed on most others; its σ "
+                         "samples are evaluated in double precision where the GPU has FP64, and checked afterwards "
+                         "against a double-precision rerun). Default: Settings > Engines > MD engine (lammps)")
     en.add_argument("--frame-every", type=int, metavar="STEPS",
                     help="openmm: steps between saved slab frames (slab.dcd) for the double-precision σ rerun "
                          "(default 1000; 0 = none)")
@@ -88,7 +90,14 @@ def register(msub) -> None:
                     help="openmm: once md surface-tension's σ check has passed, keep every Nth saved frame and delete "
                          "the rest (default 10; 0 = keep all)")
     en.add_argument("--kb-every", type=int, metavar="STEPS",
-                    help="openmm: steps between on-the-fly Kirkwood-Buff σ samples (default 20; 0 = off)")
+                    help="openmm: steps between on-the-fly Kirkwood-Buff σ samples at the run's precision (default "
+                         "20; 0 = off)")
+    en.add_argument("--kb-every-double", type=int, metavar="STEPS",
+                    help="openmm: steps between σ samples evaluated in double precision (default 40: as precise per "
+                         "ns as every 20 for C6F14, at half the double-precision evaluations)")
+    en.add_argument("--sigma-precision", default=None, choices=["auto", "double", "run"],
+                    help="openmm: where σ samples are evaluated: auto (default: a second double-precision context "
+                         "where the GPU has FP64, else the run's precision), double (refused without FP64) or run")
     en.add_argument("--ta-every", type=int, metavar="STEPS",
                     help="openmm: steps between test-area samples, a second σ estimate (default 0 = off)")
     en.add_argument("--openmm-platform", default=None, metavar="P",
@@ -364,13 +373,13 @@ def default_engine(with_reason: bool = False):
 
 def _engine_kwargs(args) -> dict:
     out: dict = {"engine": getattr(args, "engine", None) or default_engine()}
-    for key in ("frame_every", "frame_keep_every", "kb_every", "ta_every"):
+    for key in ("frame_every", "frame_keep_every", "kb_every", "kb_every_double", "ta_every"):
         v = getattr(args, key, None)
         if v is not None:
             if v < 0:
                 raise SystemExit(f"--{key.replace('_', '-')} must be 0 or more")
             out[key] = v
-    for key in ("openmm_platform", "openmm_precision"):
+    for key in ("openmm_platform", "openmm_precision", "sigma_precision"):
         v = getattr(args, key, None)
         if v:
             out[key] = v

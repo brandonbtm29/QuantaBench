@@ -1468,3 +1468,21 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   copies under one Nosé-Hoover thermostat (not ergodic) both gave wrong energies; Langevin on 64 non-interacting
   copies matches the harmonic estimate for the rigid molecules.
   Container restarts cut two runs short (marked in the table); two others were resumed from their restart files.
+
+## 2026-11-28: GPU-SCREEN-2, double-precision σ samples on FP64 GPUs (branch `feat/gpu-screen-2-fp64-sigma-samples`)
+- **Why:** GPU-SCREEN-1 found OpenMM's LJ-PME σ samples in mixed precision 0.30 mN/m high; Brandon chose option 2
+  (2026-11-27): σ samples in double precision on GPUs with FP64, and OpenMM LJ-PME the GPU σ screen there.
+- **Design, measured on the RX 9060 XT** (`scratch\gpu-screen-2\bench_fp64.*`): a double MD step costs 14 times a mixed one
+  (11.1 vs 0.80 ms), so the dynamics stay mixed and each σ sample goes to a second double-precision context of the full
+  System (37.8 ms a sample); the `NonbondedForce` alone in double saves almost nothing, and both its halves carry the bias.
+  Every 40 fs is as precise per ns as every 20 fs within 2-5 % for C6F14 (50 and 80 fs alias with the bond vibrations).
+- **Validation run** (2 + 10 ns, NOVA's GPU through the supervisor, WMI below normal, one CPU thread, beside CREST):
+  σ 12.52 ± 0.39 mN/m (halves 12.51 / 12.53) against A-fine's 12.62 ± 0.40 and 12.46 ± 0.23 pooled; on the fly −
+  double-precision LAMMPS rerun of 10,001 frames +0.006 ± 0.001 (rms 0.08); plateau −0.41 %; 57 ns/day.
+- The worker stopped at a server restart on 2026-11-28 after its run had finished; the QuantaBench chat ran the analysis
+  (`md surface-tension --rerun lammps --keep-frames` from this branch), filled the pilot-table row and the docs' placeholders,
+  merged main and opened the PR. Report: `Runs\md-pilot-2026-11-20\pilot_openmm_ljpme_fp64_report.md`.
+- Tests: `tests/test_md_openmm.py` (the FP64 check, the double context, the recommendation with and without FP64, a
+  resumed segment's interval). The workstation's full suite on the branch before main moved: 22 failed, all failing on
+  main too (TEST-WIN-1's lane tests, now fixed by #64, MOPAC, GUI); 5 left when re-run, the same 5 as on main.
+

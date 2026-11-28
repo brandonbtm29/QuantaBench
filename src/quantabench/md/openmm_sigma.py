@@ -405,6 +405,36 @@ def read_kb(folder: str | Path) -> np.ndarray | None:
     return merge_steps(a[:, :2])
 
 
+def read_kb_precision(folder: str | Path, name: str = "sigma_kb.txt") -> dict | None:
+    """Where the on-the-fly σ samples were evaluated (GPU-SCREEN-2): the ``# sigma_precision ...`` lines that
+    ``md.openmm_run`` writes at the top of ``sigma_kb.txt`` and at each segment's start: {"precision": "double" (all
+    segments), a run precision, or "mixed segments: ..."; "segments": [{"from_step", "precision", "where",
+    "every"}]}. None for a file from before GPU-SCREEN-2 (its samples are at the run's precision: the header's)."""
+    import re
+
+    p = Path(folder) / name
+    if not p.is_file():
+        return None
+    segs: list[dict] = []
+    start = 0
+    with open(p, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            if not line.startswith("#"):
+                continue
+            m = re.match(r"# segment from step (\d+)", line)
+            if m:
+                start = int(m.group(1))
+                continue
+            m = re.match(r"# sigma_precision (\w+) \((.*)\); every (\d+) steps", line)
+            if m:
+                segs.append({"from_step": start, "precision": m.group(1), "where": m.group(2),
+                             "every": int(m.group(3))})
+    if not segs:
+        return None
+    kinds = sorted({x["precision"] for x in segs})
+    return {"precision": kinds[0] if len(kinds) == 1 else "mixed segments: " + ", ".join(kinds), "segments": segs}
+
+
 def compare_series(kb: np.ndarray, rerun_sigma: dict[int, float], skip_steps: int) -> dict | None:
     """The on-the-fly samples against the double-precision rerun at the steps both have (production only):
     {"n", "mean_diff_mN_m" (on-the-fly − rerun), "sem_diff_mN_m", "rms_diff_mN_m", "max_abs_diff_mN_m", "ok"}.

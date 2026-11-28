@@ -533,7 +533,7 @@ def local_profile(bench: bool = False, methods=None, *, devices: Sequence[str] |
         desc = OE.probe_platforms()
         p.openmm = ({"error": desc["error"]} if desc.get("error") else
                     {"version": desc.get("version", ""), "source": desc.get("source", ""),
-                     "platforms": [{k: q.get(k) for k in ("name", "precisions", "devices")}
+                     "platforms": [{k: q.get(k) for k in ("name", "precisions", "devices", "fp64") if k in q}
                                    for q in desc.get("platforms", []) if q.get("name") != "Reference"]})
     except Exception as exc:  # noqa: BLE001 - a profile never fails on it
         p.openmm = {"error": f"{type(exc).__name__}: {exc}"}
@@ -1019,7 +1019,8 @@ def register_cli(subparsers) -> None:
     m.add_argument("--md-variants", metavar="LIST",
                    help="with --bench md: <cpu|gpu|kokkos|openmm-gpu|openmm-cpu>-<ewald|cutoff12|cutoff16|cutoff18>, "
                         "comma list (default: cpu-ewald, cpu-cutoff12, cpu-cutoff16 and, with the GPU package, "
-                        "gpu-cutoff12, gpu-cutoff16); 'openmm' adds openmm-gpu-cutoff16, e.g. default,openmm")
+                        "gpu-cutoff12, gpu-cutoff16); 'openmm' adds openmm-gpu-ewald and openmm-gpu-cutoff16, e.g. "
+                        "default,openmm")
     m.add_argument("--md-lammps", metavar="PATH",
                    help="with --bench md: time this LAMMPS executable (default: the one QuantaBench finds: this "
                         "computer's path in the settings, QUANTABENCH_LAMMPS, PATH, this environment, conda)")

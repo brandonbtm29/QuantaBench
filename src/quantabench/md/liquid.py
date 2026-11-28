@@ -77,8 +77,9 @@ SIZES: dict[str, tuple[float, float]] = {
 }
 ENGINES = ("lammps", "openmm")
 ENGINE_NOTE = ("OpenMM runs much faster on GPUs, at reduced arithmetic precision: single precision on Apple GPUs "
-               "(no FP64), mixed on most others. σ itself is computed afterwards in double precision (a rerun of "
-               "the saved frames), and checked there. LAMMPS stays the reference engine.")
+               "(no FP64), mixed on most others. On a GPU with FP64 its σ samples are evaluated in double precision "
+               "(a second context; GPU-SCREEN-2); elsewhere at the run's precision. A double-precision rerun of the "
+               "saved frames checks them afterwards. LAMMPS stays the reference engine.")
 DISPERSION_HELP = ("ewald (lj/long/coul/long + pppm/disp), cutoff12 / cutoff16 / cutoff18 (lj/cut/coul/long + "
                    "pppm, plain LJ truncation at 12/16/18 Å, any cutoffN for 8-30 Å)")
 
@@ -155,6 +156,12 @@ class LiquidSlabConfig:
     kb_every: int = 20                       # OpenMM: steps between on-the-fly Kirkwood-Buff σ samples; 0 = off
     kb_strain: float = 1.0e-4                # ... the area strain of their central difference (bias ∝ strain: 0.16
                                              # mN/m at 1e-3 for hexane at 8 Å, from the LJ force jump at rc)
+    # where the σ samples are evaluated (GPU-SCREEN-2, Brandon 2026-11-27): auto = in a second double-precision
+    # context where the GPU has FP64 (mixed precision reads LJ-PME's σ ~0.3 mN/m high), else at the run's precision
+    # (Apple GPUs); double (refused without FP64); run (the run's own context, as before)
+    sigma_precision: str = "auto"
+    kb_every_double: int = 40                # steps between σ samples evaluated in double precision (~38 ms each on
+                                             # the RX 9060 XT): as precise per ns as every 20 for C6F14 (GPU-SCREEN-2)
     ta_every: int = 0                        # OpenMM: steps between test-area samples (a second σ estimate); 0 = off
     ta_strain: float = 5.0e-4
     # what the analysis compares against (optional, any source)
@@ -170,6 +177,10 @@ class LiquidSlabConfig:
             raise ValueError(f"size {self.size!r}: choose {', '.join(SIZES)}")
         if int(self.frame_keep_every) < 0:
             raise ValueError(f"frame_keep_every {self.frame_keep_every}: 0 (keep all frames) or more")
+        if str(self.sigma_precision).strip().lower() not in ("auto", "double", "run"):
+            raise ValueError(f"sigma_precision {self.sigma_precision!r}: auto, double or run")
+        if int(self.kb_every_double) < 0:
+            raise ValueError(f"kb_every_double {self.kb_every_double}: 0 (as kb_every) or more")
         if kind == "cutoff" and self.cutoff is not None and abs(float(self.cutoff) - rc) > 1e-9:
             raise ValueError(f"dispersion {self.dispersion!r} and cutoff {self.cutoff:g} Å disagree: give "
                              f"dispersion='cutoff{self.cutoff:g}'")
@@ -192,6 +203,8 @@ class LiquidSlabConfig:
             raise ValueError("pressure_every, profile_freq and restart_every must be positive")
         if self.engine == "openmm":          # the OpenMM run's own outputs: frames and on-the-fly σ samples
             periods += [int(p) for p in (self.frame_every, self.kb_every, self.ta_every) if p and int(p) > 0]
+            if self.kb_every and self.kb_every_double:
+                periods.append(int(self.kb_every_double))
         base = 1
         for p in periods:
             base = base * p // math.gcd(base, p)
@@ -884,9 +897,11 @@ def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legac
                              "thermostat": f"Langevin, friction {cfg.friction:g}/ps",
                              "barostat": f"Monte Carlo, isotropic, every {cfg.barostat_every} steps",
                              "vdw": ("LJ-PME" if LR.method_of(cfg.dispersion) == "ewald" else "LJ cutoff"),
-                             "sigma": "rerun of the frames in double precision (md surface-tension); on-the-fly "
-                                      f"Kirkwood-Buff every {cfg.kb_every} steps" if cfg.kb_every else
-                                      "rerun of the frames in double precision (md surface-tension)",
+                             "sigma": (f"on-the-fly Kirkwood-Buff samples ({sigma_samples_text(cfg)}), checked "
+                                       "against a rerun of the frames in double precision (md surface-tension)"
+                                       if cfg.kb_every else
+                                       "rerun of the frames in double precision (md surface-tension)"),
+                             "sigma_precision": cfg.sigma_precision,
                              "note": ENGINE_NOTE}
         notes.append("OpenMM engine: " + ENGINE_NOTE)
     return sim.Run("liquid-slab", name=tm.name, system=system, parameterization=par, protocol=proto,
@@ -1064,6 +1079,18 @@ def _job_section(cfg: LiquidSlabConfig) -> list[str]:
             "  Without QuantaBench: create a file named STOP to pause; in.bulk and in.slab run as before."]
 
 
+def sigma_samples_text(cfg: LiquidSlabConfig) -> str:
+    """Where and how often an OpenMM run's σ samples are taken (GPU-SCREEN-2), for README and run.json."""
+    ke, kd = int(cfg.kb_every or 0), int(cfg.kb_every_double or cfg.kb_every or 0)
+    mode = str(cfg.sigma_precision).strip().lower()
+    if mode == "run":
+        return f"every {ke} steps, at the run's precision"
+    if mode == "double":
+        return f"every {kd} steps in double precision (a second context; needs a GPU with FP64)"
+    return (f"every {kd} steps in double precision where the GPU has FP64 (a second context), else every {ke} "
+            "steps at the run's precision")
+
+
 def openmm_section(cfg: LiquidSlabConfig) -> list[str]:
     """README lines of a folder written for the OpenMM engine (OPENMM-1)."""
     fe, ke, te = int(cfg.frame_every or 0), int(cfg.kb_every or 0), int(cfg.ta_every or 0)
@@ -1080,8 +1107,9 @@ def openmm_section(cfg: LiquidSlabConfig) -> list[str]:
             f"  slab.dcd: frames every {fe} steps ({fe * cfg.timestep / 1000:g} ps)" if fe else "  No frames are saved.",
             (f"  Once md surface-tension's sigma check has passed, every {keep}th frame is kept and the rest deleted "
              "(--keep-frames keeps them all; frame_keep_every in liquid_setup.json)" if fe and keep > 1 else ""),
-            f"  sigma_kb.txt: Kirkwood-Buff sigma on the fly every {ke} steps (finite difference of the energy over the "
-            "area)" if ke else "  No on-the-fly sigma samples.",
+            f"  sigma_kb.txt: Kirkwood-Buff sigma on the fly (finite difference of the energy over the area), "
+            f"{sigma_samples_text(cfg)} (sigma_precision {cfg.sigma_precision})" if ke else
+            "  No on-the-fly sigma samples.",
             f"  test_area.txt: test-area samples every {te} steps (a second sigma estimate)" if te else "",
             "  quantabench-cli md surface-tension <this folder> first evaluates the frames in double precision (LAMMPS",
             "  rerun, else OpenMM's CPU platform) into pressure_tensor.txt, checks the on-the-fly samples against them,",

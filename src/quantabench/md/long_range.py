@@ -6,8 +6,9 @@ light module (no numpy, no LAMMPS) that the CLI, ``md.liquid`` and the Simulate 
 ``method``
     ``ewald``: full long-range dispersion. ``lj/long/coul/long long long rc`` + ``kspace_style pppm/disp``: r⁻⁶ is
     Ewald-summed like the charges (in 't Veld, Ismail & Grest 2007; Isele-Holder et al. 2012), so nothing is cut
-    off and no tail correction is needed. CPU only: LAMMPS' GPU package has no ``lj/long/coul/long`` or
-    ``pppm/disp`` (their accelerated versions are OPENMP, INTEL and OPT).
+    off and no tail correction is needed. CPU only in LAMMPS: its GPU package has no ``lj/long/coul/long`` or
+    ``pppm/disp`` (their accelerated versions are OPENMP, INTEL and OPT). OpenMM runs the same model as LJ-PME on a
+    GPU (``md.openmm_engine``): the GPU σ screen where that GPU has FP64 (GPU-SCREEN-2, below).
     ``cutoff``: the LJ truncated at rc + the analytic tail. ``lj/cut/coul/long rc`` + ``kspace_style pppm``; the bulk
     NPT has LAMMPS' homogeneous tail (``pair_modify tail yes``), the slab none (it assumes a uniform density), and
     ``md surface-tension`` adds the planar-interface tail to σ afterwards (Blokhuis et al. 1995, PR #37). The GPU
@@ -70,6 +71,13 @@ wins; ``differences(...)`` says where it departs from the recommendation, and ``
 choice the pilots showed to be biased. The table was provisional until A-fine had run; since 2026-11-24 it holds
 A-fine's measured σ (12.62 ± 0.40 mN/m for C6F14, on Freire 2006's 12.33) and B's and C's Coulomb-corrected values,
 and ``PROVISIONAL`` is False.
+
+The GPU σ screen (GPU-SCREEN-2, Brandon 2026-11-27): on the OpenMM engine with a GPU that has FP64 (``MachineInfo.fp64``,
+``md.openmm_engine.fp64_check``), a slab gets full long-range dispersion as LJ-PME on the GPU, its σ samples
+evaluated in double precision (row ``openmm-ljpme-fp64``: A-fine's model and slab on the workstation's GPU; mixed
+precision read LJ-PME's σ 0.3 mN/m high, GPU-SCREEN-1). Without FP64 (Apple GPUs) the OpenMM screen stays 16 Å + tail
+(−9.6 % for C6F14), with LJ-PME available and its warning; LAMMPS' 16 Å cutoff + tail on its GPU package stays the
+quick option where LAMMPS is the engine, and A-fine's converged ``pppm/disp`` on the CPU the reference protocol.
 """
 
 from __future__ import annotations
@@ -137,6 +145,7 @@ class PilotRow:
     plateau_vs_bulk: float | None = None   # slab plateau density relative to the bulk NPT density
     bulk_density: float | None = None
     source: str = ""
+    engine: str = "lammps"              # "lammps" | "openmm" (GPU-SCREEN-2): a row's speed is quoted for its engine only
 
 
 #: The pilots of 2026-11-20/24 (C6F14, OPLS-AA with the Watkins-Jorgensen types, 489 molecules = 9,780 atoms, 40 x 40 Å
@@ -170,6 +179,16 @@ PILOT_TABLE: dict[str, PilotRow] = {
                          "high from its Coulomb PPPM mesh (followup_checks_2026-11-23)"),
     "C-bulk": PilotRow("pilot C's bulk NPT: 12 Å cutoff + homogeneous tail, GPU + CPU", "cutoff", 12.0, "gpu", 4,
                        13.4, stage="bulk", bulk_density=1.6714, source="pilot_C_report.md"),
+    "openmm-ljpme-fp64": PilotRow(
+        "OpenMM LJ-PME on the GPU, σ samples in double precision: full long-range dispersion with the spacing rule (G "
+        "2.77 / rc; A-fine's 18 x 18 x 90 mesh), PME Coulomb 1e-5, rc 12 Å, OpenCL mixed-precision dynamics, σ every "
+        "40 fs in a second double-precision context, one CPU thread; the slab from A-fine's bulk end state", "ewald",
+        12.0, "gpu", 1, 57.0, sigma_raw=12.52, sigma_err=0.39, plateau_vs_bulk=-0.0041, bulk_density=1.6716,
+        engine="openmm",
+        source="pilot_openmm_ljpme_fp64_report.md (GPU-SCREEN-2, 2026-11-27/28): σ from the on-the-fly Kirkwood-Buff "
+               "samples in double precision (10 blocks of 1 ns), against a double-precision LAMMPS rerun of the run's "
+               "frames with A-fine's settings (on the fly - rerun +0.006 ± 0.001 mN/m over 10,001 frames, rms 0.08); speed on the workstation's RX 9060 XT beside CREST, with frames "
+               "every 1 ps; the bulk density is A-fine's (its bulk end state was the start)"),
     "A-fine-bulk": PilotRow("A-fine's bulk NPT: ewald, converged", "ewald", 12.0, "cpu", 8, 5.58, stage="bulk",
                             bulk_density=1.6716,
                             source="A-fine's log.bulk: 1 ns NPT, density over its last 0.5 ns ± 0.0022 (as the "
@@ -385,6 +404,8 @@ class MachineInfo:
     note: str = ""                      # how that was decided
     threads: int | None = None
     engine: str = "lammps"              # OPENMM-1: "openmm": ``gpu`` means an OpenMM GPU platform (OpenCL, CUDA, HIP)
+    fp64: bool | None = None            # GPU-SCREEN-2, OpenMM: that GPU platform has verified double precision (σ
+                                        # samples in double); False on Apple GPUs; None: not known (counted as no)
     benchmark: dict = field(default_factory=dict, repr=False, compare=False)
 
     def to_dict(self) -> dict:
@@ -455,8 +476,10 @@ def detect_openmm_machine() -> MachineInfo:
                            engine="openmm")
     g = gpus[0]
     dev = f" on {', '.join(g['devices'])}" if g.get("devices") else ""
+    fp64 = OE.has_fp64(desc, g["name"])
     return MachineInfo(True, f"OpenMM {desc.get('version')} runs {g['name']}{dev} ({'/'.join(g['precisions'])} "
-                             "precision)", benchmark=md, engine="openmm")
+                             f"precision; {'FP64 verified' if fp64 else 'no FP64'})", benchmark=md, engine="openmm",
+                       fp64=fp64)
 
 
 def machine_for(answer: str | bool | None, engine: str = "lammps") -> MachineInfo:
@@ -527,6 +550,8 @@ def _speed(row_id: str, n_atoms: int | None, n_molecules: int | None) -> tuple[f
     if not row.ns_per_day:
         return None, ""
     where = f"GPU + {row.threads} CPU threads" if row.accelerator == "gpu" else f"{row.threads} CPU threads"
+    if row.engine == "openmm":
+        where = f"OpenMM on the GPU, {row.threads} CPU thread{'s' * (row.threads != 1)}"
     basis = f"pilot table: pilot {row_id}, {where}"
     scale = 1.0
     if n_atoms:
@@ -586,7 +611,7 @@ def _setup_speed(row_id: str | None, machine: MachineInfo, method: str, cutoff: 
     v, basis = _benchmark_speed(machine.benchmark, method, cutoff, key, geometry, n_atoms, n_molecules, box)
     if v:
         return v, basis, "benchmark"
-    if row_id is None or machine.engine == "openmm":   # the pilot table is LAMMPS'
+    if row_id is None or PILOT_TABLE[row_id].engine != machine.engine:   # a pilot row's speed is its engine's
         return None, "", ""
     v, basis = _speed(row_id, n_atoms, n_molecules)
     return v, basis, ("pilot table" if v else "")
@@ -609,6 +634,11 @@ def recommend_long_range(geometry: str = "slab", box: Sequence[float] | None = N
 
     Rules (``PILOT_TABLE``):
 
+    * slab on OpenMM with a GPU that has FP64 (``machine.fp64``) → full long-range dispersion as LJ-PME on the GPU,
+      its σ samples in double precision: the GPU σ screen (GPU-SCREEN-2: it reproduced A-fine's converged σ for C6F14
+      with no tail), for a reference value too (the reference protocol stays A-fine's LAMMPS settings on the CPU);
+    * slab on OpenMM with a GPU without FP64 (Apple) → as on LAMMPS below: 16 Å + tail on the GPU when the box allows
+      it (LJ-PME's mixed or single precision samples read high: GPU-SCREEN-1), else LJ-PME;
     * reference → full long-range dispersion, converged settings, on the CPU (no tail approximation, the slab at the
       bulk density);
     * slab, GPU usable, lateral box > 33 Å → 16 Å cutoff + tail on the GPU (pilot B reproduced Tsige & Grest; for C6F14
@@ -643,6 +673,30 @@ def recommend_long_range(geometry: str = "slab", box: Sequence[float] | None = N
         return LongRangeRecommendation("ewald", rc, "cpu", s, reason, v, basis, warnings, notes, inputs,
                                        speed_source=src)
 
+    if machine.engine == "openmm" and gpu and machine.fp64 and geo == "slab":
+        row, a_fine = PILOT_TABLE["openmm-ljpme-fp64"], PILOT_TABLE["A-fine"]
+        rec = ewald(("a reference value needs full long-range dispersion, and " if purpose == "reference" else
+                     "OpenMM can use a GPU with FP64 here, and ")
+                    + "OpenMM's LJ-PME (full long-range dispersion) on the GPU, with its σ samples in double "
+                    f"precision, reproduced A-fine's converged σ for C6F14 ({row.sigma_raw:.2f} ± {row.sigma_err:.2f} "
+                    f"against {a_fine.sigma_raw:.2f} ± {a_fine.sigma_err:.2f} mN/m) at about "
+                    f"{row.ns_per_day / a_fine.ns_per_day:.0f} times the speed of LAMMPS' pppm/disp on the CPU, with "
+                    f"no tail correction and the slab at the bulk density (16 Å + tail reads "
+                    f"{-100 * pilot_gap('B'):.1f} % low)", "openmm-ljpme-fp64")
+        rec.accelerator = "gpu"
+        rec.ns_per_day, rec.speed_basis, rec.speed_source = _setup_speed("openmm-ljpme-fp64", machine, "ewald",
+                                                                         rec.cutoff, "gpu", geo, n_atoms,
+                                                                         n_molecules, box)
+        rec.notes.append("σ samples in double precision: a second context on the GPU every 40 fs (sigma_precision "
+                         "auto); the dynamics stay in mixed precision")
+        if purpose == "reference":
+            rec.notes.append("the reference protocol stays LAMMPS' pppm/disp on the CPU with A-fine's settings "
+                             "(--engine lammps); OpenMM's LJ-PME is the same model: on A-fine's own frames it gave the "
+                             "same σ within 0.01 mN/m")
+        elif max_rc >= 16.0:
+            rec.notes.append("the quick option, a 16 Å cutoff + tail (--long-range cutoff), runs faster but reads "
+                             f"{-100 * pilot_gap('B'):.1f} % low for C6F14 (pilot B)")
+        return rec
     if machine.engine == "openmm" and (purpose == "reference" or not (gpu and max_rc >= 16.0)) and geo == "slab":
         rec = ewald(("a reference value needs full long-range dispersion: " if purpose == "reference" else
                      "the lateral box is too narrow for a 16 Å cutoff, so full long-range dispersion: " if gpu else
@@ -654,9 +708,11 @@ def recommend_long_range(geometry: str = "slab", box: Sequence[float] | None = N
         rec.ns_per_day, rec.speed_basis, rec.speed_source = _setup_speed(None, machine, "ewald", rec.cutoff,
                                                                          rec.accelerator, geo, n_atoms, n_molecules,
                                                                          box)
-        rec.notes.append("OpenMM's LJ-PME model equals A-fine's frame by frame, and its slab reproduced A-fine's σ, but "
-                         "its on-the-fly σ samples read ~0.3 mN/m high in mixed precision (GPU-SCREEN-1), so `md "
-                         "surface-tension` falls back to the frames' double-precision rerun and its wider error bar")
+        if gpu:
+            rec.notes.append("OpenMM's LJ-PME model equals A-fine's frame by frame, but this GPU has no FP64, and its "
+                             "σ samples at the run's precision read ~0.3 mN/m high with LJ-PME (GPU-SCREEN-1), so `md "
+                             "surface-tension` falls back to the frames' double-precision rerun and its wider error "
+                             "bar; on a GPU with FP64 the samples are evaluated in double precision (GPU-SCREEN-2)")
         return rec
     if purpose == "reference":
         rec = ewald("a reference value needs converged full long-range dispersion: no tail approximation, the slab "
@@ -690,6 +746,8 @@ def recommend_long_range(geometry: str = "slab", box: Sequence[float] | None = N
                              f"dispersion on the CPU ({v / ew:.1f} x)")
         a_fine = PILOT_TABLE["A-fine"]
         if machine.engine == "openmm":
+            notes.append("full long-range dispersion (--long-range ewald, LJ-PME) is OpenMM's σ screen on a GPU with "
+                         "FP64; this GPU has none, so its σ samples would read ~0.3 mN/m high (GPU-SCREEN-1)")
             return LongRangeRecommendation(
                 "cutoff", 16.0, "gpu", s,
                 "OpenMM can use a GPU here, and 16 Å + tail is pilot B's setup, which reproduced Tsige & Grest's C6F14 "
@@ -697,6 +755,9 @@ def recommend_long_range(geometry: str = "slab", box: Sequence[float] | None = N
                 "runs it several times faster than LAMMPS' GPU package, whose PPPM and bonded terms stay on the CPU; "
                 f"as a screen it reads {-100 * pilot_gap('B'):.1f} % below converged full long-range dispersion "
                 f"(A-fine {a_fine.sigma_raw:.2f} mN/m)", v, basis, warnings, notes, inputs, speed_source=src)
+        notes.append("OpenMM's LJ-PME on a GPU with FP64 is the GPU σ screen (--engine openmm where OpenMM sees "
+                     "such a GPU): full long-range dispersion, no tail, and it reproduced A-fine's converged σ for "
+                     "C6F14 (GPU-SCREEN-2)")
         return LongRangeRecommendation(
             "cutoff", 16.0, "gpu", s,
             "LAMMPS can use a GPU here, and 16 Å + tail reproduced Tsige & Grest's C6F14 value (pilot B: "
@@ -814,6 +875,10 @@ def notes_for(s: Mapping, geometry: str = "slab", machine: MachineInfo | bool | 
     if s["method"] == "cutoff" and str(geometry).lower() != "bulk":
         out.append("the tail correction is added to σ by `md surface-tension`; it does not restore the slab's density "
                    "(pilot B: plateau 2.0 % below the bulk, σ + tail 9.6 % below converged full long-range dispersion)")
+        if openmm and gpu and machine.fp64:
+            out.append("on OpenMM with a GPU that has FP64 the σ screen is full long-range dispersion (LJ-PME, "
+                       "--long-range ewald, σ samples in double precision): it reproduced A-fine's converged σ for "
+                       "C6F14 (GPU-SCREEN-2)")
     return out
 
 
