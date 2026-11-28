@@ -220,6 +220,17 @@ def test_sigma_context_samples_in_double_without_touching_the_run(molecules, tmp
     OR.KBSampler(tmp_path / "kb_double.txt", eng, 40, 1e-4, fresh=False, evaluator=eng, step=400).close()
     assert OS.read_kb_precision(tmp_path, "kb_double.txt")["segments"][1] == {
         "from_step": 400, "precision": "mixed", "where": eng.sigma_label, "every": 40}
+    # ... and keeps the run's interval when it moves to a machine without FP64 (or with it)
+    r = OR.Runner.__new__(OR.Runner)
+    r.folder, r.cfg = tmp_path, {"kb_every": 20, "kb_every_double": 40}
+    assert r.kb_interval(ev, fresh=True) == 40 and r.kb_interval(eng, fresh=True) == 20
+    assert r.kb_interval(eng, fresh=False) == 20                          # no sigma_kb.txt yet: as a new run
+    (tmp_path / "sigma_kb.txt").write_bytes((tmp_path / "kb_double.txt").read_bytes())
+    assert r.kb_interval(eng, fresh=False) == 40
+    (tmp_path / "sigma_kb.txt").write_text("# TimeStep sigma_mN_m dU_kcal\n0 1.0 0.0\n", encoding="utf-8")
+    assert r.kb_interval(ev, fresh=False) == 20                           # a run from before GPU-SCREEN-2
+    r.cfg = {"kb_every": 0, "kb_every_double": 40}
+    assert r.kb_interval(ev) == 0
 
 
 # --------------------------------------------------------------------------------------- the run's pieces (no OpenMM)

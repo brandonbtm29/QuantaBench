@@ -47,7 +47,9 @@ reads LJ-PME's σ ~0.3 mN/m high (its NonbondedForce: the dispersion and Coulomb
 every 40 fs are as precise per ns as every 20 fs (the σ noise is the bonds' vibrations: ``thinning_table``) for
 half the double-precision evaluations. Elsewhere (Apple GPUs have no FP64; the CPU platform) the samples are taken in
 the run's own context every ``kb_every`` steps, as before. ``sigma_kb.txt`` says which at the top and at every
-segment's start (``# sigma_precision ...``), and the log says it too.
+segment's start (``# sigma_precision ...``), and the log says it too. A resumed segment keeps the run's sample
+interval (``Runner.kb_interval``), so a run that moves between a GPU with FP64 and one without stays one evenly spaced
+series (its precision changes there, which ``md surface-tension`` notes).
 
 Only ``numpy``, ``openmm`` and QuantaBench's pure-Python ``md.sim`` / ``md.openmm_engine`` / ``md.dcd`` are imported:
 it runs in the OpenMM environment (``envs/openmm.yml``) with QuantaBench's source on PYTHONPATH.
@@ -428,12 +430,19 @@ class Runner:
             return SigmaContext(eng, model, OE.physics_from_setup(self.meta, "slab"), box)
         return eng
 
-    def kb_interval(self, ev) -> int:
+    def kb_interval(self, ev, fresh: bool = True) -> int:
         """Steps between σ samples: ``kb_every_double`` for samples in a separate double-precision context, else
-        ``kb_every`` (0 = no samples)."""
+        ``kb_every`` (0 = no samples). A resumed segment keeps the interval the run's ``sigma_kb.txt`` has so far (its
+        last ``# sigma_precision`` line; ``kb_every`` for a file from before GPU-SCREEN-2), so the series keeps one
+        spacing when a run moves between a GPU with FP64 and one without."""
         ke = int(self.cfg.get("kb_every") or 0)
         if not ke:
             return 0
+        if not fresh and (self.folder / "sigma_kb.txt").is_file():
+            from . import openmm_sigma as OS
+
+            prev = OS.read_kb_precision(self.folder)
+            return int(prev["segments"][-1]["every"]) if prev else ke
         if getattr(ev, "separate", False):
             return int(self.cfg.get("kb_every_double") or ke)
         return ke
@@ -625,11 +634,13 @@ class Runner:
         if fe:
             outputs.append(Frames(folder / "slab.dcd", model, mols, fe, float(cfg.get("timestep", 1.0))))
         ev = eng
+        ke = 0
         if int(cfg.get("kb_every") or 0) or int(cfg.get("ta_every") or 0):
             ev = self.sigma_evaluator(eng, model, box)
+            ke = self.kb_interval(ev, fresh)
             self.log.line(f"QB_SIGMA samples: {ev.sigma_label}"
-                          + (f" ({ev.check})" if getattr(ev, "check", "") else ""))
-        ke = self.kb_interval(ev)
+                          + (f" ({ev.check})" if getattr(ev, "check", "") else "")
+                          + (f", every {ke} steps" if ke else ""))
         if ke:
             outputs.append(KBSampler(folder / "sigma_kb.txt", eng, ke, float(cfg.get("kb_strain") or 1e-4),
                                      fresh=fresh, evaluator=ev, step=step))
