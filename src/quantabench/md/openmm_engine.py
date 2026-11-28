@@ -585,40 +585,47 @@ def energies(model: LammpsModel, phys: Physics, platform: str = "CPU", *, precis
 
 
 # ------------------------------------------------------------------------------------------- the platforms here
-#: ``fp64_check``: two particles 10 nm from the origin, a harmonic bond (r0 0.1 nm, k in kJ/mol/nm²) stretched by
-#: ``FP64_STRETCH`` nm. Single precision rounds the positions to ~1e-6 nm there (and mixed precision computes the bond
-#: from those rounded positions), so only true double-precision arithmetic gets E = ½ k δ² to 1e-4
-FP64_STRETCH = 1.0e-6
+#: ``fp64_check``: two harmonic bonds (r0 0.1 nm, k in kJ/mol/nm²) far from the origin, stretched by a few 1e-6 nm.
+#: Single precision rounds the positions to ~1e-6 nm there (mixed precision computes bonds from those rounded
+#: positions too): 49-78 % off in E = ½ k δ². Double precision gets it to 0.3 % on the RX 9060 XT's OpenCL (its square
+#: root is not a full double one; σ is unaffected: OpenCL double equals the Reference platform on a C6F14 frame to
+#: 0.001 mN/m, GPU-SCREEN-1), so the tolerance is 2 %.
+FP64_BONDS = ((10.0, 1.0e-6), (100.0, 5.0e-6))      # (x of the first atom in nm, stretch in nm)
 FP64_K = 1.0e6
-FP64_TOLERANCE = 1.0e-4
+FP64_TOLERANCE = 2.0e-2
 
 
 def fp64_check(platform: str, device: str | None = None) -> tuple[bool, str]:
-    """(True, detail) when ``platform`` (CUDA, HIP, OpenCL) opens a double-precision context here *and* its arithmetic
-    is double: the energy of a bond stretched by 1e-6 nm at 10 nm from the origin, which single and mixed precision
-    cannot resolve. A device without FP64 (Apple GPUs) refuses the context; one that emulates it badly fails the
-    number. (False, why) otherwise."""
+    """(True, detail) when ``platform`` opens a double-precision context here *and* computes in double: the energies
+    of two bonds stretched by 1e-6 and 5e-6 nm at 10 and 100 nm from the origin, which single and mixed precision
+    cannot resolve (``FP64_BONDS``). A device without FP64 (Apple GPUs) refuses the context; one that emulates it
+    badly fails the numbers. (False, why) otherwise."""
     import openmm as mm
 
     s = mm.System()
-    s.addParticle(12.0)
-    s.addParticle(12.0)
-    f = mm.HarmonicBondForce()
-    f.addBond(0, 1, 0.1, FP64_K)
-    s.addForce(f)
+    pos = []
+    for g, (x0, d) in enumerate(FP64_BONDS):
+        s.addParticle(12.0)
+        s.addParticle(12.0)
+        f = mm.HarmonicBondForce()
+        f.addBond(2 * g, 2 * g + 1, 0.1, FP64_K)
+        f.setForceGroup(g)
+        s.addForce(f)
+        pos += [mm.Vec3(x0, 0.0, 0.0), mm.Vec3(x0 + 0.1 + d, 0.0, 0.0)]
     try:
         ctx = mm.Context(s, mm.VerletIntegrator(0.001), mm.Platform.getPlatformByName(platform),
                          platform_properties(platform, "double", device=device))
-        ctx.setPositions([mm.Vec3(10.0, 0.0, 0.0), mm.Vec3(10.1 + FP64_STRETCH, 0.0, 0.0)])
-        e = ctx.getState(getEnergy=True).getPotentialEnergy()._value
+        ctx.setPositions(pos)
+        es = [ctx.getState(getEnergy=True, groups={g}).getPotentialEnergy()._value for g in range(len(FP64_BONDS))]
         del ctx
     except Exception as exc:  # noqa: BLE001 - no double precision on this device
         return False, f"no double-precision context: {str(exc).splitlines()[0][:160] if str(exc) else type(exc).__name__}"
-    want = 0.5 * FP64_K * FP64_STRETCH ** 2
-    err = abs(e / want - 1.0) if math.isfinite(e) else math.inf
+    errs = [abs(e / (0.5 * FP64_K * d * d) - 1.0) if math.isfinite(e) else math.inf
+            for e, (_x, d) in zip(es, FP64_BONDS)]
+    err = max(errs)
     if err <= FP64_TOLERANCE:
-        return True, f"double precision verified (test energy within {err:.1e})"
-    return False, f"the double-precision context does not compute in double (test energy off by {err:.1e})"
+        return True, f"double precision verified (test energies within {err:.1e})"
+    return False, f"the double-precision context does not compute in double (test energies off by up to {err:.1e})"
 
 
 def has_fp64(desc: Mapping, platform: str | None = None) -> bool:
