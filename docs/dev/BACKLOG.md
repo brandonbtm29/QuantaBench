@@ -2688,7 +2688,12 @@ the run: `c6f14_oplsaa_openmm_ljpme_fp64\`.
   FP64 (Apple) 16 Å + tail stays the OpenMM screen; LAMMPS' GPU package keeps 16 Å + tail. Pilot-table row
   `openmm-ljpme-fp64` (engine "openmm"); `--md-variants openmm` times `openmm-gpu-ewald` too, and OpenMM's slab
   benchmark includes its σ samples' cost.
-- **Validation** (2 + 10 ns, NOVA's GPU, the supervisor, WMI below normal, one CPU thread): __VALIDATION__
+- **Validation** (2 + 10 ns, NOVA's GPU, the supervisor, WMI below normal, one CPU thread; 2026-11-27 20:12 to 2026-11-28 01:16; analysed 2026-11-28 by the QuantaBench chat after the worker stopped at a
+  server restart): **σ 12.52 ± 0.39 mN/m** (10 x 1 ns blocks; halves 12.51 / 12.53) against A-fine's 12.62 ± 0.40 (−0.8 %) and the four
+  LAMMPS runs pooled 12.46 ± 0.23 (+0.5 %); Freire's fit +1.6 %. **The frame-rerun check passes:** on the fly − a double-precision LAMMPS
+  rerun with A-fine's settings = +0.006 ± 0.001 mN/m over 10,001 frames (rms 0.08; GPU-SCREEN-1's mixed samples: +0.30 ± 0.08; the
+  criterion 0.26), the same +0.006 OpenMM-vs-LAMMPS model offset GPU-SCREEN-1 measured. Plateau −0.41 % against the bulk, drift +0.3 Å,
+  57 ns/day beside CREST (A-fine: 5.9 on 8 CPU threads). Pilot-table row filled; report `pilot_openmm_ljpme_fp64_report.md`.
 - Follow-ups: the sample interval for other molecules (40 fs was checked for C6F14 only: `thinning_table` on a 10-fs
   series of the new molecule); the `--rerun openmm-gpu` idea from GPU-SCREEN-1 (the double context could rerun the
   frames on the GPU); with double samples the frame rerun is a confirmation only (per frame within 0.07 mN/m of LAMMPS

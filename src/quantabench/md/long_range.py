@@ -183,11 +183,11 @@ PILOT_TABLE: dict[str, PilotRow] = {
         "OpenMM LJ-PME on the GPU, σ samples in double precision: full long-range dispersion with the spacing rule (G "
         "2.77 / rc; A-fine's 18 x 18 x 90 mesh), PME Coulomb 1e-5, rc 12 Å, OpenCL mixed-precision dynamics, σ every "
         "40 fs in a second double-precision context, one CPU thread; the slab from A-fine's bulk end state", "ewald",
-        12.0, "gpu", 1, 55.0, sigma_raw=13.0, sigma_err=0.6, plateau_vs_bulk=-0.003, bulk_density=1.6716,  # INTERIM
+        12.0, "gpu", 1, 57.0, sigma_raw=12.52, sigma_err=0.39, plateau_vs_bulk=-0.0041, bulk_density=1.6716,
         engine="openmm",
         source="pilot_openmm_ljpme_fp64_report.md (GPU-SCREEN-2, 2026-11-27/28): σ from the on-the-fly Kirkwood-Buff "
                "samples in double precision (10 blocks of 1 ns), against a double-precision LAMMPS rerun of the run's "
-               "frames with A-fine's settings __CHK__; speed on the workstation's RX 9060 XT beside CREST, with frames "
+               "frames with A-fine's settings (on the fly - rerun +0.006 ± 0.001 mN/m over 10,001 frames, rms 0.08); speed on the workstation's RX 9060 XT beside CREST, with frames "
                "every 1 ps; the bulk density is A-fine's (its bulk end state was the start)"),
     "A-fine-bulk": PilotRow("A-fine's bulk NPT: ewald, converged", "ewald", 12.0, "cpu", 8, 5.58, stage="bulk",
                             bulk_density=1.6716,

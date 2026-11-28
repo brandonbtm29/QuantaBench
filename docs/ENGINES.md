@@ -1420,7 +1420,7 @@ record never is:
 
 | setup | recommended | because | pilot speed |
 |---|---|---|---|
-| slab, OpenMM engine with a GPU that has FP64 (screen or reference) | `ewald` as LJ-PME on the GPU, σ samples in double precision every 40 fs | **the GPU σ screen** (GPU-SCREEN-2): it reproduced A-fine's converged σ (__SIG__ against 12.62 ± 0.40, 12.51 ± 0.28 pooled) with no tail and the slab at the bulk density | __NSD__ (GPU + 1 thread) |
+| slab, OpenMM engine with a GPU that has FP64 (screen or reference) | `ewald` as LJ-PME on the GPU, σ samples in double precision every 40 fs | **the GPU σ screen** (GPU-SCREEN-2): it reproduced A-fine's converged σ (12.52 ± 0.39 mN/m against 12.62 ± 0.40, and 12.46 ± 0.23 pooled over four LAMMPS runs; on the fly − a double-precision rerun of its frames +0.006 ± 0.001) with no tail and the slab at the bulk density | 57 ns/day (GPU + 1 thread) |
 | slab, GPU usable (LAMMPS' GPU package, or OpenMM on a GPU without FP64), lateral box > 33 Å, screen | 16 Å cutoff + tail, on the GPU | pilot B reproduced Tsige & Grest: 11.41 ± 0.30 (Coulomb-corrected) against 11.25 mN/m; as a screen it reads 9.6 % below A-fine's 12.62 | 21.0 ns/day (GPU + 6 threads) |
 | slab, CPU only | `ewald`, the defaults above | a cutoff's speed comes from the GPU (16 Å: 3.9 ns/day on 4 threads); no tail, and the slab stays within 0.5 % of the bulk density (A-fine: −0.44 %) | 5.85 (8 threads) |
 | slab, GPU, lateral box ≤ 33 Å | `ewald` | 16 Å does not fit (`plan_box` needs > 2 rc + 1), and shorter cutoffs bias a slab | 5.85 (8 threads) |
