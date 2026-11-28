@@ -2,6 +2,18 @@
 
 ## Unreleased (after 0.3.0)
 
+### Double-precision σ samples on GPUs with FP64; OpenMM LJ-PME the GPU σ screen there (GPU-SCREEN-2, 2026-11-28)
+- **OpenMM σ samples in double precision.** The dynamics stay in mixed precision; every 40 fs (`--kb-every-double`) the
+  Kirkwood-Buff σ sample is evaluated in a second, double-precision context of the full System on the same GPU
+  (`--sigma-precision auto|double|run`; auto = double where the GPU has FP64). `openmm_engine.fp64_check` verifies FP64
+  (`doctor`, the machine profile, `run.json`, `sigma_kb.txt`'s header and `surface_tension.json` record it).
+- **The GPU σ screen on FP64 GPUs is OpenMM's LJ-PME** (Brandon's option 2 of GPU-SCREEN-1): on A-fine's C6F14 slab it gave
+  12.52 ± 0.39 mN/m against A-fine's 12.62 ± 0.40, with the frame-rerun check at +0.006 ± 0.001 mN/m (GPU-SCREEN-1's mixed
+  samples: +0.30), at 57 ns/day on one CPU thread. Pilot-table row `openmm-ljpme-fp64`; without FP64 (Apple GPUs) the
+  OpenMM screen stays 16 Å + tail, and LAMMPS' GPU package keeps it too. `--md-variants openmm` also times
+  `openmm-gpu-ewald`, and OpenMM's slab benchmark includes its σ samples' cost.
+- A resumed segment keeps the run's σ sample interval.
+
 ### OPLS-AA/PF, a force field for fluorinated liquids and PFAS (FF-1, 2026-11-28)
 - **`md liquid-slab --ff oplsaa-pf`:** OPLS-AA with Watkins & Jorgensen's perfluoroalkyl types, extended only with
   published OPLS-AA-compatible groups (GROMACS' other fluorine types, Pádua's fluorocarbon/hydrocarbon junction
