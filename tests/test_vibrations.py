@@ -355,3 +355,45 @@ def test_single_atom_includes_electronic_energy():
     assert t.potential_energy_ev == 3.0
     assert t.enthalpy_ev == pytest.approx(3.0 + 2.5 * ase_units.kB * 298.15, rel=1e-6)   # E + 5/2 kT
     assert not any("taken as 0" in w for w in r.warnings)
+
+
+# --------------------------------------------------------------------------- from_hessian
+def test_from_hessian_reproduces_analyze():
+    """A Hessian from elsewhere (Psi4's, through qm.vibrations_from_hessian) goes through analyze's second half:
+    given analyze's own Hessian, from_hessian recomputes the same modes and thermochemistry."""
+    mol = _mmff_mol("CC")
+    a = _atoms(mol)
+    r = vib.analyze(a, "mmff", mol=mol, preoptimize_fmax=1e-4)
+    logs: list[str] = []
+    f = vib.from_hessian(r.hessian_ev_A2, a.numbers, r.positions, r.thermo.potential_energy_ev, method="mmff",
+                         hessian_method="finite", fd_step_A=r.fd_step_A, max_force_ev_A=r.max_force_ev_A,
+                         log=logs.append)
+    close = dict(rel=1e-9, abs=1e-9)
+    assert f.frequencies_cm1 == pytest.approx(r.frequencies_cm1, **close)
+    assert f.reduced_masses_amu == pytest.approx(r.reduced_masses_amu, **close)
+    assert f.force_constants_mdyn_A == pytest.approx(r.force_constants_mdyn_A, **close)
+    assert np.allclose(np.abs((f.displacements * r.displacements).sum((1, 2))), 1.0)     # same modes (up to sign)
+    assert (f.geometry, f.n_imaginary, f.hessian_method, f.fd_step_A, f.ir_intensities_km_mol) == \
+        (r.geometry, 0, "finite", r.fd_step_A, None)
+    for key in ("zpe_ev", "enthalpy_ev", "entropy_ev_k", "gibbs_ev", "entropy_harmonic_ev_k"):
+        assert getattr(f.thermo, key) == pytest.approx(getattr(r.thermo, key), **close), key
+    assert f.thermo.symmetry_number == r.thermo.symmetry_number == 6          # staggered ethane, detected
+    assert any("σ = 6 (detected)" in m for m in logs) and list(f.timings) == ["thermo"]
+
+
+def test_from_hessian_imaginary_modes_ir_and_the_lists_it_keeps():
+    mol = _mmff_mol("CC")
+    a = _atoms(mol)
+    r = vib.analyze(a, "mmff", mol=mol, symmetry_number=6, preoptimize_fmax=1e-4)
+    dmu = np.random.default_rng(3).normal(0.0, 0.3, (3, 3 * len(a)))
+    warnings, timings = ["from the caller"], {"hessian": 1.0}
+    f = vib.from_hessian(-r.hessian_ev_A2, a.numbers, r.positions, 0.0, method="custom", dipole_derivative=dmu,
+                         ir_source="test dipoles", symmetry_number=6, warnings=warnings, timings=timings)
+    assert f.n_imaginary == 18 and max(f.frequencies_cm1) < -100              # -H: every mode imaginary
+    assert f.thermo.n_modes_used == 0 and f.thermo.symmetry_number == 6
+    assert f.warnings is warnings and warnings[0] == "from the caller"
+    assert warnings[1].startswith("18 imaginary frequencies") and len(warnings) == 2
+    assert f.timings is timings and list(timings) == ["hessian", "thermo"]
+    assert len(f.ir_intensities_km_mol) == 18 and min(f.ir_intensities_km_mol) >= 0
+    assert (f.ir_source, f.hessian_method, f.device, f.imag_found, f.scale_factor) == \
+        ("test dipoles", "analytic", "cpu", 0, 1.0)

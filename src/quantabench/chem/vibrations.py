@@ -892,7 +892,6 @@ def analyze(atoms: Atoms, method: str = "gfn1-xtb", charge: int = 0, multiplicit
     work = Atoms(atoms.numbers, positions=atoms.get_positions())
     n = len(work)
     masses = isotope_masses(work.numbers)
-    sf = SCALE_FACTORS.get(method.lower())
 
     if hessian not in ("auto", "analytic", "finite"):
         raise ValueError(f"hessian must be 'auto', 'analytic' or 'finite', not {hessian!r}")
@@ -1034,13 +1033,61 @@ def analyze(atoms: Atoms, method: str = "gfn1-xtb", charge: int = 0, multiplicit
             warnings.append(f"IR intensities unavailable ({type(exc).__name__}: {exc})")
         timings["dipole_derivatives"] = time.perf_counter() - t
 
+    vr = from_hessian(h, work.numbers, work.get_positions(), e_pot, method=method, charge=charge,
+                      multiplicity=multiplicity, device=device, dipole_derivative=dmu, ir_source=ir_source,
+                      hessian_method=hessian_method, fd_step_A=step, max_force_ev_A=fmax, temperature=temperature,
+                      pressure=pressure, symmetry_number=symmetry_number, qrrho=qrrho,
+                      qrrho_cutoff_cm1=qrrho_cutoff_cm1, qrrho_alpha=qrrho_alpha, imag_tol_cm1=imag_tol_cm1,
+                      imag_info=imag_info, warnings=warnings, timings=timings, modes=nm, geometry=geometry, log=say)
+    if dmu is None and ir and not ir_source:
+        say("IR intensities: not available for this engine")
+    timings["total"] = time.perf_counter() - t_start
+    for w in warnings:
+        say(f"  {w}")
+    return vr
+
+
+def from_hessian(hessian_ev_A2, numbers, positions, energy_ev: float, *, method: str, charge: int = 0,
+                 multiplicity: int = 1, device: str = "cpu", dipole_derivative=None, ir_source: str = "",
+                 hessian_method: str = "analytic", fd_step_A: float | None = None, max_force_ev_A: float = 0.0,
+                 temperature: float = 298.15, pressure: float = 101325.0, symmetry_number: int | None = 0,
+                 qrrho: bool = True, qrrho_cutoff_cm1: float = 100.0, qrrho_alpha: float = 4.0,
+                 imag_tol_cm1: float = 20.0, imag_info: dict | None = None, warnings: list[str] | None = None,
+                 timings: dict[str, float] | None = None, modes: NormalModes | None = None,
+                 geometry: str | None = None, log: Callable[[str], None] | None = None) -> VibrationalResult:
+    """Frequencies, IR intensities and thermochemistry from a Cartesian Hessian, wherever it was computed.
+
+    The second half of ``analyze``, public so that a Hessian from another program (Psi4:
+    ``qm.vibrations_from_hessian``) gets the same normal modes, IR intensities, imaginary-mode warnings and
+    (q)RRHO thermochemistry.
+
+    hessian_ev_A2: Cartesian Hessian (3N x 3N, or 9N² numbers) in eV/Å² at ``positions`` (Å); symmetrized here.
+    energy_ev:  potential energy at ``positions`` (eV); absolute H and G include it.
+    dipole_derivative: dμ/dR (3, 3N) in e for IR intensities (None = none); ``ir_source`` says where it came from.
+    symmetry_number: rotational symmetry number σ; 0 or None detects it from ``positions``.
+    imag_tol_cm1: modes below -tol are imaginary and left out of the thermochemistry; smaller imaginary values
+                count as noise and enter it as |ν̃| (see ``analyze``).
+    hessian_method, fd_step_A, max_force_ev_A, imag_info (the ``imag_*`` fields): recorded in the result as given.
+    warnings, timings: the result keeps these objects and appends to them (imaginary-mode notes; ``"thermo"``).
+    modes, geometry: the normal modes and geometry already computed from this Hessian, to skip doing it again.
+    """
+    say = log or (lambda _msg: None)
+    numbers = np.asarray(numbers, dtype=int)
+    pos = np.asarray(positions, dtype=float)
+    n = len(numbers)
+    masses = isotope_masses(numbers)
+    h = symmetrize(np.asarray(hessian_ev_A2, dtype=float).reshape(3 * n, 3 * n))
+    geometry = geometry or detect_geometry(pos, masses)
+    nm = modes if modes is not None else normal_modes(h, masses, pos, geometry)
+    warnings = [] if warnings is None else warnings
+    timings = {} if timings is None else timings
+    sf = SCALE_FACTORS.get(method.lower())
+
     if not symmetry_number:              # 0 / None: detect σ from this (optimized) geometry
-        symmetry_number = rotational_symmetry_number(work.numbers, work.positions, masses)
+        symmetry_number = rotational_symmetry_number(numbers, pos, masses)
         say(f"rotational symmetry number σ = {symmetry_number} (detected)")
     freqs = nm.frequencies_cm1
-    ints = ir_intensities(dmu, nm, masses) if dmu is not None else None
-    if ints is None and ir and not ir_source:
-        say("IR intensities: not available for this engine")
+    ints = ir_intensities(dipole_derivative, nm, masses) if dipole_derivative is not None else None
 
     n_imag = int((freqs < -imag_tol_cm1).sum())
     small = freqs[(freqs < 0) & (freqs >= -imag_tol_cm1)]
@@ -1055,12 +1102,9 @@ def analyze(atoms: Atoms, method: str = "gfn1-xtb", charge: int = 0, multiplicit
     thermo_freqs = thermo_freqs[thermo_freqs > 1e-3]
 
     t = time.perf_counter()
-    thermo = thermochemistry(work, thermo_freqs, e_pot, temperature, pressure, symmetry_number, multiplicity,
-                             geometry, masses, qrrho, qrrho_cutoff_cm1, qrrho_alpha)
+    thermo = thermochemistry(Atoms(numbers, positions=pos), thermo_freqs, energy_ev, temperature, pressure,
+                             symmetry_number, multiplicity, geometry, masses, qrrho, qrrho_cutoff_cm1, qrrho_alpha)
     timings["thermo"] = time.perf_counter() - t
-    timings["total"] = time.perf_counter() - t_start
-    for w in warnings:
-        say(f"  {w}")
 
     return VibrationalResult(
         method=method, hessian_method=hessian_method, charge=charge, multiplicity=multiplicity, device=device,
@@ -1068,10 +1112,10 @@ def analyze(atoms: Atoms, method: str = "gfn1-xtb", charge: int = 0, multiplicit
         reduced_masses_amu=[float(x) for x in nm.reduced_masses_amu],
         force_constants_mdyn_A=[float(x) for x in nm.force_constants_mdyn_A],
         ir_intensities_km_mol=None if ints is None else [float(x) for x in ints], ir_source=ir_source,
-        n_imaginary=n_imag, thermo=thermo, fd_step_A=step, max_force_ev_A=fmax,
+        n_imaginary=n_imag, thermo=thermo, fd_step_A=fd_step_A, max_force_ev_A=max_force_ev_A,
         scale_factor=sf.value if sf else 1.0, scale_factor_source=sf.source if sf else "",
-        imag_tol_cm1=imag_tol_cm1, **imag_info, warnings=warnings, timings=timings, displacements=nm.displacements,
-        hessian_ev_A2=h, positions=work.get_positions())
+        imag_tol_cm1=imag_tol_cm1, **(imag_info or {}), warnings=warnings, timings=timings,
+        displacements=nm.displacements, hessian_ev_A2=h, positions=pos)
 
 
 def analyze_many(items: Sequence[Atoms], **kwargs) -> list[VibrationalResult]:

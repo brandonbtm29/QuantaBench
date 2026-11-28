@@ -296,19 +296,13 @@ def _write_xyz(path: Path, symbols, frames: list[tuple[str, list]]) -> Path:
 
 # ----------------------------------------------------------------------------------- frequencies
 def vibrations_from_hessian(freq: dict, numbers, cfg, charge: int, multiplicity: int, level: str):
-    """``VibrationalResult`` from the driver's Hessian (Eh/bohr²) and dipole derivatives, with the same normal
-    modes, IR intensities, imaginary-mode handling and (q)RRHO thermochemistry as ``vibrations.analyze``."""
-    from ase import Atoms
-
+    """``VibrationalResult`` from the driver's Hessian (Eh/bohr²) and dipole derivatives, through
+    ``vibrations.from_hessian``: the same normal modes, IR intensities, imaginary-mode handling and (q)RRHO
+    thermochemistry as ``vibrations.analyze``."""
     from . import vibrations as vib
 
     numbers = np.asarray(numbers, int)
-    pos = np.asarray(freq["positions_A"], float)
     n = len(numbers)
-    masses = vib.isotope_masses(numbers)
-    e_pot = float(freq["energy_hartree"]) * HARTREE_EV
-    sf = vib.SCALE_FACTORS.get(level.lower())
-    imag_tol = 20.0
     warnings: list[str] = []
     grad = freq.get("gradient_au")
     fmax = 0.0
@@ -316,47 +310,29 @@ def vibrations_from_hessian(freq: dict, numbers, cfg, charge: int, multiplicity:
         fmax = float(np.sqrt((np.asarray(grad, float).reshape(-1, 3) ** 2).sum(1)).max()) * HARTREE_EV / BOHR_ANG
         if fmax > 0.05:
             warnings.append(f"max force {fmax:.3f} eV/Å: not a stationary point, frequencies are approximate")
-    h = vib.symmetrize(np.asarray(freq["hessian_au"], float).reshape(3 * n, 3 * n) * HARTREE_EV / BOHR_ANG**2)
-    geometry = vib.detect_geometry(pos, masses)
-    sigma = int(cfg.symmetry_number or 0) or vib.rotational_symmetry_number(numbers, pos, masses)
-    nm = vib.normal_modes(h, masses, pos, geometry)
-    freqs = nm.frequencies_cm1
     dd = freq.get("dipole_derivatives_au")
-    ints, ir_source = None, ""
+    ir_source = ""
     if dd is not None:
-        ints = vib.ir_intensities(np.asarray(dd, float).reshape(3 * n, 3).T, nm, masses)
+        dd = np.asarray(dd, float).reshape(3 * n, 3).T
         kind = freq.get("hessian_kind", "")
         ir_source = ("analytic dipole derivatives (Psi4)" if kind == "analytic"
                      else "dipole derivatives by finite differences (Psi4)")
     else:
         warnings.append("IR intensities: Psi4 gave no dipole derivatives for this method")
-    n_imag = int((freqs < -imag_tol).sum())
-    small = freqs[(freqs < 0) & (freqs >= -imag_tol)]
-    if n_imag:
-        warnings.append(f"{n_imag} imaginary frequenc{'y' if n_imag == 1 else 'ies'} (lowest {freqs[0]:.1f} cm-1): "
-                        "not a minimum; imaginary modes are excluded from the thermochemistry")
-    if len(small):
-        warnings.append(f"{len(small)} small imaginary mode(s) above -{imag_tol:g} cm-1 treated as numerical noise "
-                        "(used as real frequencies in the thermochemistry)")
+    vr = vib.from_hessian(
+        np.asarray(freq["hessian_au"], float).reshape(3 * n, 3 * n) * HARTREE_EV / BOHR_ANG**2, numbers,
+        freq["positions_A"], float(freq["energy_hartree"]) * HARTREE_EV, method=level, charge=charge,
+        multiplicity=multiplicity, device="cpu", dipole_derivative=dd, ir_source=ir_source,
+        hessian_method="analytic" if freq.get("hessian_kind") == "analytic" else "finite", max_force_ev_A=fmax,
+        temperature=cfg.temperature_k, symmetry_number=int(cfg.symmetry_number or 0), qrrho=cfg.freq_qrrho,
+        warnings=warnings)
     psi4_nu = freq.get("psi4_frequencies_cm1")
+    freqs = np.asarray(vr.frequencies_cm1, float)
     if psi4_nu is not None and len(psi4_nu) == len(freqs):
         dev = float(np.abs(np.sort(freqs) - np.sort(np.asarray(psi4_nu, float))).max()) if len(freqs) else 0.0
         if dev > 2.0:
-            warnings.append(f"frequencies differ from Psi4's own analysis by up to {dev:.1f} cm-1")
-    thermo_freqs = np.abs(freqs[freqs >= -imag_tol])
-    thermo_freqs = thermo_freqs[thermo_freqs > 1e-3]
-    thermo = vib.thermochemistry(Atoms(numbers, positions=pos), thermo_freqs, e_pot, cfg.temperature_k, 101325.0,
-                                 sigma, multiplicity, geometry, masses, cfg.freq_qrrho)
-    hess_method = "analytic" if freq.get("hessian_kind") == "analytic" else "finite"
-    return vib.VibrationalResult(
-        method=level, hessian_method=hess_method, charge=charge, multiplicity=multiplicity, device="cpu", n_atoms=n,
-        geometry=geometry, frequencies_cm1=[float(f) for f in freqs],
-        reduced_masses_amu=[float(x) for x in nm.reduced_masses_amu],
-        force_constants_mdyn_A=[float(x) for x in nm.force_constants_mdyn_A],
-        ir_intensities_km_mol=None if ints is None else [float(x) for x in ints], ir_source=ir_source,
-        n_imaginary=n_imag, thermo=thermo, fd_step_A=None, max_force_ev_A=fmax,
-        scale_factor=sf.value if sf else 1.0, scale_factor_source=sf.source if sf else "", imag_tol_cm1=imag_tol,
-        warnings=warnings, timings={}, displacements=nm.displacements, hessian_ev_A2=h, positions=pos)
+            vr.warnings.append(f"frequencies differ from Psi4's own analysis by up to {dev:.1f} cm-1")
+    return vr
 
 
 def _monatomic_vibrations(numbers, positions, e_hartree: float, cfg, charge: int, multiplicity: int, level: str):
