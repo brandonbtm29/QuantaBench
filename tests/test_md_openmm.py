@@ -179,6 +179,49 @@ def test_refuses_what_it_cannot_translate(molecules, tmp_path):
         OE.build_system(m, replace(phys, cutoff_A=float(m.box_len.min()) / 2 + 0.5))
 
 
+def test_sigma_context_samples_in_double_without_touching_the_run(molecules, tmp_path):
+    """GPU-SCREEN-2: σ samples in a second double-precision context (here OpenMM's Reference platform beside a CPU
+    run; on a GPU with FP64 the same GPU) leave the run's own context exactly as it was, agree with the run's own
+    single-precision samples within their noise, and say where they were evaluated in the file's header."""
+    pytest.importorskip("openmm")
+    from quantabench.md import openmm_run as OR
+    from quantabench.md import openmm_sigma as OS
+
+    tm = molecules["c6f14"]
+    cfg = L.LiquidSlabConfig(lateral=25.5, slab_thickness=25.5, packing="lattice", dispersion="cutoff12",
+                             dump_every=0, engine="openmm")
+    L.write_liquid_slab(tm, tmp_path, cfg, density_estimate=1.6)
+    model = OE.load_model(tmp_path / "system.data", tmp_path / "ff.params")
+    meta = OE.read_setup(tmp_path)
+    phys = OE.physics_from_setup(meta, "slab")
+    eng = OR.Engine(model, phys, meta["config"], platform="CPU", precision="mixed", device=None, threads=1,
+                    box_A=model.box_len, barostat=False, shift=True)
+    OE.set_state(eng.context, model, velocities=False)
+    ev = OR.SigmaContext(eng, model, phys, model.box_len)
+    assert ev.platform == "Reference" and ev.separate and not eng.separate and "double precision" in ev.sigma_label
+    assert ev.groups == set(eng.dyn_groups) | {OE.SHIFT_GROUP}           # the same System, with the cutoff shift
+    before = eng.state(positions=True).getPositions(asNumpy=True)._value.copy()
+    kb_d = OR.KBSampler(tmp_path / "kb_double.txt", eng, 40, 1e-4, fresh=True, evaluator=ev)
+    kb_r = OR.KBSampler(tmp_path / "kb_run.txt", eng, 20, 1e-4, fresh=True)
+    ta = OR.TestArea(tmp_path / "ta.txt", eng, model, model.molecules(), 50, 5e-4, fresh=True, evaluator=ev)
+    for out in (kb_d, ta):
+        out.sample(eng, 0)
+        out.close()
+        assert np.array_equal(eng.state(positions=True).getPositions(asNumpy=True)._value, before)
+    kb_r.sample(eng, 0)
+    kb_r.close()
+    d, r = (np.loadtxt(tmp_path / f, comments="#", ndmin=2)[0] for f in ("kb_double.txt", "kb_run.txt"))
+    assert np.isfinite(d[1]) and abs(d[1] - r[1]) < 0.05 * max(50.0, abs(d[1]))
+    assert OS.read_kb_precision(tmp_path, "kb_double.txt")["segments"][0]["every"] == 40
+    assert OS.read_kb_precision(tmp_path, "kb_double.txt")["precision"] == "double"
+    assert OS.read_kb_precision(tmp_path, "kb_run.txt")["precision"] == "mixed"
+    assert "# sigma_precision double" in (tmp_path / "ta.txt").read_text(encoding="utf-8")
+    # a resumed segment says how it samples
+    OR.KBSampler(tmp_path / "kb_double.txt", eng, 40, 1e-4, fresh=False, evaluator=eng, step=400).close()
+    assert OS.read_kb_precision(tmp_path, "kb_double.txt")["segments"][1] == {
+        "from_step": 400, "precision": "mixed", "where": eng.sigma_label, "every": 40}
+
+
 # --------------------------------------------------------------------------------------- the run's pieces (no OpenMM)
 def test_dcd_append_read_truncate(tmp_path):
     from quantabench.md import dcd, sim
@@ -239,7 +282,7 @@ def test_benchmark_variants_and_recommendation_know_openmm():
     from quantabench.md import long_range as LR
 
     assert bench.parse_variant("openmm-gpu").name == "openmm-gpu-cutoff16"
-    assert bench.parse_variants("default,openmm")[-1] == "openmm-gpu-cutoff16"
+    assert bench.parse_variants("default,openmm")[-2:] == ["openmm-gpu-ewald", "openmm-gpu-cutoff16"]
     assert bench.parse_variant("OpenMM-CPU-ewald").name == "openmm-cpu-ewald"
     with pytest.raises(ValueError):
         bench.parse_variant("openmm-tpu-cutoff16")
@@ -261,10 +304,110 @@ def test_benchmark_variants_and_recommendation_know_openmm():
     assert rec.ns_per_day == pytest.approx(90.0) and rec.speed_source == "benchmark"
     ref = LR.recommend_long_range("slab", (40.3, 40.3, 200.9), n_atoms=9780, machine=m, purpose="reference")
     assert (ref.method, ref.accelerator) == ("ewald", "gpu") and "LJ-PME" in ref.reason
-    # GPU-SCREEN-1: the model is checked against A-fine; the mixed-precision on-the-fly samples are not usable as they are
-    assert any("0.3 mN/m high in mixed precision" in n for n in ref.notes)
+    # GPU-SCREEN-1: the model is checked against A-fine; on a GPU without FP64 the samples at the run's precision
+    # are not usable as they are with LJ-PME
+    assert any("0.3 mN/m high with LJ-PME" in n and "no FP64" in n for n in ref.notes)
     assert not any("has not yet been checked" in n for n in ref.notes)
     assert not any("GPU stays idle" in n for n in ref.notes)
+    assert any("σ screen on a GPU with FP64" in n for n in rec.notes)
+
+
+def test_a_gpu_with_fp64_makes_ljpme_the_sigma_screen():
+    """GPU-SCREEN-2 (Brandon, 2026-11-27): on OpenMM with a GPU that has FP64 a slab's recommendation is LJ-PME on the
+    GPU with double-precision σ samples, its speed this machine's benchmark of that (never a LAMMPS row's), else the
+    pilot table's OpenMM row; without FP64 (Apple) the OpenMM screen stays 16 Å + tail; LAMMPS with its GPU package
+    keeps 16 Å + tail and points at OpenMM's LJ-PME."""
+    from quantabench.md import long_range as LR
+
+    row = LR.PILOT_TABLE["openmm-ljpme-fp64"]
+    assert row.engine == "openmm" and row.method == "ewald" and row.accelerator == "gpu" and row.threads == 1
+    box = (40.3, 40.3, 200.9)
+    fp64 = LR.MachineInfo(True, "test", engine="openmm", fp64=True)
+    rec = LR.recommend_long_range("slab", box, n_atoms=9780, machine=fp64)
+    assert (rec.method, rec.cutoff, rec.accelerator, rec.dispersion) == ("ewald", 12.0, "gpu", "ewald")
+    assert "LJ-PME" in rec.reason and "double precision" in rec.reason and "A-fine" in rec.reason
+    assert "9.6 % low" in rec.reason and f"{row.sigma_raw:.2f} ± {row.sigma_err:.2f}" in rec.reason
+    assert rec.speed_source == "pilot table" and rec.ns_per_day == pytest.approx(row.ns_per_day)
+    assert "OpenMM on the GPU, 1 CPU thread" in rec.speed_basis
+    assert any("double precision" in n and "40 fs" in n for n in rec.notes)
+    assert any("quick option" in n and "16 Å" in n for n in rec.notes) and not rec.warnings
+    assert not any("GPU stays idle" in n or "0.3 mN/m high" in n for n in rec.notes)
+    recs = {"variants": {"openmm-gpu-ewald@slab": {"ns_per_day": 50.0, "atoms": 9780, "accelerator": "openmm",
+                                                   "platform": "OpenCL", "precision": "mixed", "check": "ok",
+                                                   "long_range": LR.describe(LR.settings("ewald")),
+                                                   "sigma_samples": {"precision": "double", "every": 40}}}}
+    bm = LR.MachineInfo(True, "test", engine="openmm", fp64=True, benchmark=recs)
+    b = LR.recommend_long_range("slab", box, n_atoms=9780, machine=bm)
+    assert b.ns_per_day == pytest.approx(50.0) and b.speed_source == "benchmark"
+    ref = LR.recommend_long_range("slab", box, n_atoms=9780, machine=fp64, purpose="reference")
+    assert (ref.method, ref.accelerator) == ("ewald", "gpu") and any("reference protocol stays" in n for n in ref.notes)
+    narrow = LR.recommend_long_range("slab", (30.0, 30.0, 180.0), machine=fp64)            # 16 Å would not fit
+    assert (narrow.method, narrow.cutoff, narrow.accelerator) == ("ewald", 12.0, "gpu")
+    assert not any("quick option" in n for n in narrow.notes)
+    apple = LR.recommend_long_range("slab", box, n_atoms=9780, machine=LR.MachineInfo(True, "test", engine="openmm",
+                                                                                         fp64=False))
+    assert (apple.method, apple.cutoff) == ("cutoff", 16.0) and apple.ns_per_day is None   # no LAMMPS speed quoted
+    cpu = LR.recommend_long_range("slab", box, n_atoms=9780, machine=LR.MachineInfo(False, "test", engine="openmm"))
+    assert (cpu.method, cpu.accelerator) == ("ewald", "cpu") and cpu.ns_per_day is None
+    assert any("σ screen is full long-range dispersion" in n
+               for n in LR.notes_for(LR.settings("cutoff", 16), "slab", fp64))
+    assert not any("σ screen is full long-range dispersion" in n
+                   for n in LR.notes_for(LR.settings("cutoff", 16), "slab",
+                                         LR.MachineInfo(True, "t", engine="openmm", fp64=False)))
+    lmp_gpu = LR.recommend_long_range("slab", box, n_atoms=9780, machine=True)
+    assert (lmp_gpu.method, lmp_gpu.cutoff) == ("cutoff", 16.0) and "9.6 % below" in lmp_gpu.reason
+    assert any("GPU σ screen (--engine openmm" in n for n in lmp_gpu.notes)
+    assert LR.MachineInfo(True, "t", engine="openmm", fp64=True).to_dict()["fp64"] is True
+
+
+def test_fp64_is_verified_and_decides_where_sigma_samples_go(monkeypatch):
+    """GPU-SCREEN-2: a GPU platform has FP64 only when describe_platforms' double-precision context really computes in
+    double (``fp64_check``); ``sigma_precision`` then puts the σ samples in a second double-precision context (auto),
+    refuses "double" on a GPU without it (Apple), and leaves a run that is already double, or the CPU, to its own
+    context."""
+    nova = {"platforms": [{"name": "CPU", "precisions": ["mixed"]},
+                          {"name": "OpenCL", "precisions": ["single", "mixed", "double"], "devices": ["gfx1200"],
+                           "fp64": True, "fp64_note": "double precision verified (test energies within 3.0e-03)"}]}
+    mac = {"platforms": [{"name": "OpenCL", "precisions": ["single"], "devices": ["Apple M3 Max"], "fp64": False,
+                          "fp64_note": "no double-precision context (no FP64 on this device)"}]}
+    emulated = {"platforms": [{"name": "OpenCL", "precisions": ["single", "mixed", "double"], "fp64": False,
+                               "fp64_note": "the double-precision context does not compute in double"}]}
+    old = {"platforms": [{"name": "CUDA", "precisions": ["single", "mixed", "double"]}]}      # before GPU-SCREEN-2
+    assert OE.has_fp64(nova) and OE.has_fp64(nova, "OpenCL") and not OE.has_fp64(nova, "CUDA")
+    assert not OE.has_fp64(mac) and not OE.has_fp64(emulated) and OE.has_fp64(old) and not OE.has_fp64({})
+    assert any("FP64 verified: σ samples in double precision" in x for x in OE.platform_lines(nova))
+    assert any("no mixed or double" in x and "the run's precision" in x for x in OE.platform_lines(mac))
+    assert any("no usable FP64" in x for x in OE.platform_lines(emulated))
+    sp = OE.sigma_precision
+    assert sp("auto", "OpenCL", "mixed", True) == "double" and sp("auto", "CUDA", "single", True) == "double"
+    assert sp("auto", "OpenCL", "single", False) == "run" and sp("run", "OpenCL", "mixed", True) == "run"
+    assert sp("auto", "OpenCL", "double", True) == "run" and sp("double", "HIP", "double", True) == "run"
+    assert sp("auto", "CPU", "mixed", False) == "run" and sp("double", "CPU", "mixed", False) == "double"
+    assert sp("auto", "Reference", "double", False) == "run" and OE.sigma_platform("CPU") == "Reference"
+    assert OE.sigma_platform("OpenCL") == "OpenCL"
+    with pytest.raises(ValueError, match="Apple"):
+        sp("double", "OpenCL", "single", False)
+    with pytest.raises(ValueError):
+        sp("quad", "OpenCL", "mixed", True)
+    # the run's defaults and the benchmark's agree
+    cfg = L.LiquidSlabConfig()
+    assert (cfg.kb_every, cfg.kb_every_double, cfg.sigma_precision) == (OE.KB_EVERY, OE.KB_EVERY_DOUBLE, "auto")
+    with pytest.raises(ValueError, match="sigma_precision"):
+        L.LiquidSlabConfig(engine="openmm", sigma_precision="quad").resolved()
+    # the supervisor: where the samples go, in the segment's build record and on the command line
+    from quantabench.md import supervisor as SV
+
+    info = SV.OpenMMInfo("python", "test", {"version": "8.6.1", **nova})
+    assert SV.choose_sigma_precision(Path("nowhere"), info, "OpenCL:mixed") == "double"
+    assert SV.choose_sigma_precision(Path("nowhere"), SV.OpenMMInfo("p", "t", mac), "OpenCL:single") == "run"
+    rec = SV.openmm_build_record(info, "OpenCL:mixed", "double")
+    assert rec["sigma_precision"] == "double" and rec["sigma_context"] == "separate (double)"
+    assert SV.openmm_build_record(info, "OpenCL:mixed", "run")["sigma_precision"] == "mixed"
+    cmd, _n, _env = SV.openmm_command(info, "slab", "log.slab", "OpenCL:mixed", 1, None, "double")
+    assert cmd[-2:] == ["--sigma-precision", "double"]
+    if __import__("importlib.util").util.find_spec("openmm") is not None:
+        ok, why = OE.fp64_check("Reference")
+        assert ok and "verified" in why
 
 
 def test_ljpme_mesh_is_always_given():
@@ -307,12 +450,32 @@ def _openmm_like_folder(folder: Path, kb_bias: float = 0.0, n: int = 40_000, eve
 
 
 def test_analyze_takes_the_checked_on_the_fly_samples(tmp_path):
+    from quantabench.md import openmm_sigma as OS
     from quantabench.md import surface_tension as S
 
     _openmm_like_folder(tmp_path / "ok")
     r = S.analyze(tmp_path / "ok", skip_ns=0.0, block_ns=0.1)
     s = r["sigma"]
     assert r["engine"] == "openmm" and s["source"].startswith("on the fly") and s["check"]["ok"]
+    assert OS.read_kb_precision(tmp_path / "ok") is None and "sigma_precision" not in s   # a file from before
+    # GPU-SCREEN-2: sigma_kb.txt says where its samples were evaluated, per segment
+    kb = tmp_path / "ok" / "sigma_kb.txt"
+    body = kb.read_text(encoding="utf-8").splitlines()
+    tag = "# sigma_precision double (double precision, a second OpenCL context on the run's device); every 20 steps"
+    kb.write_text("\n".join([body[0], tag, *body[1:]]) + "\n", encoding="utf-8")
+    prec = OS.read_kb_precision(tmp_path / "ok")
+    assert prec["precision"] == "double" and prec["segments"] == [
+        {"from_step": 0, "precision": "double", "where": tag[len("# sigma_precision double ("):-len("); every 20 steps")],
+         "every": 20}]
+    r = S.analyze(tmp_path / "ok", skip_ns=0.0, block_ns=0.1)
+    assert r["sigma"]["sigma_precision"] == "double" and r["sigma"]["source"].startswith("on the fly in double")
+    assert "on the fly in double precision" in S.format_report(r)
+    with open(kb, "a", encoding="utf-8") as fh:               # a segment resumed on a GPU without FP64
+        fh.write("# segment from step 800000\n# sigma_precision single (single precision, the run's own OpenCL "
+                 "context); every 20 steps\n")
+    prec = OS.read_kb_precision(tmp_path / "ok")
+    assert prec["precision"] == "mixed segments: double, single" and prec["segments"][1]["from_step"] == 800_000
+    assert any("different precisions" in n for n in S.analyze(tmp_path / "ok", skip_ns=0.0, block_ns=0.1)["notes"])
     assert s["n_samples"] == 40_000 and s["sample_every_fs"] == 20 and abs(s["mean_mN_m"] - 12.0) < 5 * s["sem_mN_m"]
     assert r["sigma_rerun"]["n_samples"] == 800 and r["sigma_rerun"]["sem_mN_m"] > 2 * s["sem_mN_m"]
     assert "on the fly − rerun" in S.format_report(r)

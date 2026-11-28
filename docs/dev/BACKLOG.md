@@ -2641,7 +2641,7 @@ selection process (MD Engine: OpenMM, LAMMPS etc) and explain that OpenMM runs m
 - The on-the-fly σ error bar of the validation run was 0.53 mN/m against pilot B's 0.30 for the same number of
   samples (white noise 0.45 in both): longer production or 10-fs samples if 0.3 is the target.
 
-### GPU-SCREEN-1: OpenMM LJ-PME on the GPU as the σ screen? · in-PR 2026-11-25 (branch `feat/gpu-screen-1-openmm-ljpme-default`); the default change needs-Brandon
+### GPU-SCREEN-1: OpenMM LJ-PME on the GPU as the σ screen? · done (PR #63, merged 2026-11-27); Brandon chose option 2 (2026-11-27): GPU-SCREEN-2
 Brandon approved (2026-11-25) the check: make OpenMM LJ-PME (full long-range dispersion) + PME Coulomb on the GPU the
 GPU σ-screen default if it reproduces A-fine (12.62 ± 0.40 mN/m) and the frame-rerun check passes. Report:
 `Runs\md-pilot-2026-11-20\pilot_openmm_ljpme_report.md`; the run: `c6f14_oplsaa_openmm_ljpme\`.
@@ -2668,6 +2668,31 @@ GPU σ-screen default if it reproduces A-fine (12.62 ± 0.40 mN/m) and the frame
   3. keep 16 Å + tail as the screen.
 - Follow-ups: a GPU double-precision frame rerun (`--rerun openmm-gpu`: 10,001 frames in ~6 min on the RX 9060 XT
   against ~50 min of one LAMMPS CPU thread); OpenMM's own bulk NPT density with LJ-PME (this run used A-fine's).
+- Decided (Brandon, 2026-11-27): option 2, σ samples in double precision on GPUs with FP64, and OpenMM LJ-PME the GPU
+  σ screen there; done in GPU-SCREEN-2 (below).
+
+### GPU-SCREEN-2: double-precision σ samples on FP64 GPUs; OpenMM LJ-PME the GPU σ screen there · in-PR 2026-11-28 (branch `feat/gpu-screen-2-fp64-sigma-samples`)
+Brandon's choice of GPU-SCREEN-1's option 2 (2026-11-27). Report: `Runs\md-pilot-2026-11-20\pilot_openmm_ljpme_fp64_report.md`;
+the run: `c6f14_oplsaa_openmm_ljpme_fp64\`.
+- **Design** (measured on the RX 9060 XT, A-fine's slab with LJ-PME, the run's own loop): the dynamics stay in mixed
+  precision and every σ sample is evaluated in a second context of the full System in double precision on the same
+  GPU, every 40 fs (`sigma_precision` auto, `kb_every_double` 40): 55 ns/day, against 89 with the biased mixed samples
+  every 20 fs, 38 with double ones every 20 fs and 7.2 with the whole run in double (a double MD step costs 14 times a
+  mixed one there). Only the `NonbondedForce` in double saves almost nothing (39.7 vs 37.8 ms per sample), and both its
+  halves carry the bias (meshes +0.122 ± 0.002, direct space +0.092 ± 0.017 mN/m). Every 40 fs is as precise per ns as
+  every 20 fs within 2-5 % (σ's autocorrelation is negative at 40 fs); 50 and 80 fs alias with the bond vibrations.
+- FP64 is verified (`openmm_engine.fp64_check`: a double context that gets two stretched bonds' energies right, which
+  single and mixed precision cannot); recorded in `doctor`, the machine profile, the segment's `build` in `run.json`,
+  `sigma_kb.txt` (`# sigma_precision ...` per segment), the log (`QB_SIGMA`) and `surface_tension.json`.
+- The recommendation: on OpenMM with a GPU that has FP64, a slab gets LJ-PME on the GPU (screen and reference); without
+  FP64 (Apple) 16 Å + tail stays the OpenMM screen; LAMMPS' GPU package keeps 16 Å + tail. Pilot-table row
+  `openmm-ljpme-fp64` (engine "openmm"); `--md-variants openmm` times `openmm-gpu-ewald` too, and OpenMM's slab
+  benchmark includes its σ samples' cost.
+- **Validation** (2 + 10 ns, NOVA's GPU, the supervisor, WMI below normal, one CPU thread): __VALIDATION__
+- Follow-ups: the sample interval for other molecules (40 fs was checked for C6F14 only: `thinning_table` on a 10-fs
+  series of the new molecule); the `--rerun openmm-gpu` idea from GPU-SCREEN-1 (the double context could rerun the
+  frames on the GPU); with double samples the frame rerun is a confirmation only (per frame within 0.07 mN/m of LAMMPS
+  here), so fewer saved frames would do.
 
 ## Needs Brandon (hardware / Windows / decisions)
 

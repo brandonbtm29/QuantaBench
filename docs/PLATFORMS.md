@@ -31,7 +31,7 @@ and the work items are in [dev/BACKLOG.md](dev/BACKLOG.md) (`PLAT-*`, `DIST-*`, 
 | PySCF (future: NMR, GPU DFT) | 🔴 no native support ([5](#sources)): WSL or ↗ | 🟡 | 🟡 |
 | LAMMPS Python wheel (CPU) | ✅ but intermittently non-deterministic (MD-1) | ✅ | 🟡 needs PyPI's `mpich` (`lammps[mpi]`, in the `md` extra since 2026-11-06) |
 | LAMMPS GPU | ✅ OpenCL `lmp.exe`, pair style on the GPU (pilot B's slab 21.0 ns/day) | 🟡 | 🔴 not built: LAMMPS' mixed and double precision need device FP64, which Apple GPUs lack; single only, little gain (FORK-8, deferred) |
-| OpenMM MD engine (OPENMM-1, `envs/openmm.yml`) | ✅ OpenCL single/mixed/double on the RX 9060 XT: pilot B's slab 137 ns/day mixed | 🟡 CUDA/OpenCL/HIP | ✅ OpenCL, single precision only: pilot B's slab 84 ns/day; σ computed afterwards in double precision. Upstream Metal platform pending ([6](#sources)) |
+| OpenMM MD engine (OPENMM-1, `envs/openmm.yml`) | ✅ OpenCL single/mixed/double on the RX 9060 XT: pilot B's slab 137 ns/day mixed; FP64 verified, so σ samples in double precision (GPU-SCREEN-2) | 🟡 CUDA/OpenCL/HIP (FP64 on NVIDIA and AMD: σ samples in double) | ✅ OpenCL, single precision only (no FP64): pilot B's slab 84 ns/day; σ samples at single precision, checked afterwards in double precision. Upstream Metal platform pending ([6](#sources)) |
 
 ### MD on the GPUs (OPENMM-1, 2026-11-23)
 
@@ -52,6 +52,15 @@ no FP64, so OpenMM runs there in single precision; the pressure tensor such a GP
 precise enough for σ (one sample 19 mN/m off), so σ is computed afterwards in double precision (docs/ENGINES.md,
 "OpenMM, the second MD engine"). Validation against pilot B (σ 11.09 vs 11.41 ± 0.30 mN/m with the tail, B's value corrected for its Coulomb mesh by
 MD-LR-2 (11.71 as run), densities within 0.3 %, the GPU's single precision unbiased against a double-precision rerun): `Runs\openmm-validation-2026-11-23\`.
+
+**FP64 and σ (GPU-SCREEN-2, 2026-11-27).** With LJ-PME (full long-range dispersion) the σ samples need double
+precision: in mixed precision they read 0.3 mN/m high (GPU-SCREEN-1). Where the GPU has FP64, verified by
+`md.openmm_engine.fp64_check` (`quantabench-cli doctor` prints "FP64 verified"), each sample is evaluated in a second
+double-precision context on the same GPU every 40 fs while the dynamics stay mixed: A-fine's 9,780-atom C6F14 slab
+with LJ-PME ran at 55 ns/day on the RX 9060 XT this way (89 with mixed samples every 20 fs, 38 with double ones every
+20 fs, 7.2 all in double: a double MD step costs 14 times a mixed one there), and OpenMM LJ-PME is then the GPU σ
+screen. Apple GPUs have no FP64: the samples stay at single precision, and the GPU screen there stays 16 Å + tail
+(docs/ENGINES.md).
 
 The conda environments in `envs/` solve for linux-64, win-64 and osx-arm64; CREST is the only program
 with no Windows build. (An earlier note said xtb 6.7.1 and CREST were missing for osx-arm64. That was

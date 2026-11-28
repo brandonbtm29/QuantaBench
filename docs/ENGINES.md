@@ -1420,7 +1420,8 @@ record never is:
 
 | setup | recommended | because | pilot speed |
 |---|---|---|---|
-| slab, GPU usable, lateral box > 33 Å, screen | 16 Å cutoff + tail, on the GPU | pilot B reproduced Tsige & Grest: 11.41 ± 0.30 (Coulomb-corrected) against 11.25 mN/m; as a screen it reads 9.6 % below A-fine's 12.62 | 21.0 ns/day (GPU + 6 threads) |
+| slab, OpenMM engine with a GPU that has FP64 (screen or reference) | `ewald` as LJ-PME on the GPU, σ samples in double precision every 40 fs | **the GPU σ screen** (GPU-SCREEN-2): it reproduced A-fine's converged σ (__SIG__ against 12.62 ± 0.40, 12.51 ± 0.28 pooled) with no tail and the slab at the bulk density | __NSD__ (GPU + 1 thread) |
+| slab, GPU usable (LAMMPS' GPU package, or OpenMM on a GPU without FP64), lateral box > 33 Å, screen | 16 Å cutoff + tail, on the GPU | pilot B reproduced Tsige & Grest: 11.41 ± 0.30 (Coulomb-corrected) against 11.25 mN/m; as a screen it reads 9.6 % below A-fine's 12.62 | 21.0 ns/day (GPU + 6 threads) |
 | slab, CPU only | `ewald`, the defaults above | a cutoff's speed comes from the GPU (16 Å: 3.9 ns/day on 4 threads); no tail, and the slab stays within 0.5 % of the bulk density (A-fine: −0.44 %) | 5.85 (8 threads) |
 | slab, GPU, lateral box ≤ 33 Å | `ewald` | 16 Å does not fit (`plan_box` needs > 2 rc + 1), and shorter cutoffs bias a slab | 5.85 (8 threads) |
 | a reference value | `ewald`, the defaults above | converged to ~0.03 mN/m, no tail approximation; A-fine: 12.62 ± 0.40 mN/m for C6F14 | 5.85 (8 threads) |
@@ -1589,13 +1590,15 @@ sync, so a run can be analyzed, and resumed from its data file, on another machi
 
 A liquid-slab folder runs on **LAMMPS** (the reference engine) or on **OpenMM**. OpenMM runs much faster on GPUs, at
 reduced arithmetic precision: single precision on Apple GPUs (they have no FP64; "mixed" fails there), mixed on most
-others (NVIDIA, AMD). σ itself is computed afterwards in double precision. LAMMPS stays the reference.
+others (NVIDIA, AMD). On a GPU with FP64 its σ samples are evaluated in double precision (a second context on the
+same GPU; GPU-SCREEN-2, below); elsewhere at the run's precision. A double-precision rerun of the saved frames checks
+them afterwards. LAMMPS stays the reference.
 
 ```
 conda env create -f envs/openmm.yml                     # the qb-openmm environment: openmm and numpy only
 quantabench-cli doctor                                   # "OpenMM (MD engine)": its platforms and precisions
 quantabench-cli md liquid-slab --smiles ... -o DIR --engine openmm [--kb-every 20] [--frame-every 1000] [--ta-every 0]
-                                 [--frame-keep-every 10]
+                                 [--frame-keep-every 10] [--sigma-precision auto|double|run] [--kb-every-double 40]
 quantabench-cli md run DIR [--variant auto|gpu|cpu|opencl|opencl-mixed|cuda|hip] [--detach]
 quantabench-cli md run DIR --engine openmm               # switch a folder that has not started
 quantabench-cli md surface-tension DIR [--rerun auto|lammps|openmm|openmm-reference|none] [--threads 4] [--keep-frames]
@@ -1642,7 +1645,8 @@ measure it). Its CPU platform is still the fallback for the σ rerun where LAMMP
 **σ in double precision.** The pressure tensor σ comes from is not taken from a single-precision GPU (one sample's σ
 was 19 mN/m off there: Runs/mac-gpu-2026-11-23). Two series are written instead:
 
-- **On the fly** (`sigma_kb.txt`, every `kb_every` = 20 steps): σ_inst = [U(+ε) − U(−ε)] / (2ε · 2A), the energy at
+- **On the fly** (`sigma_kb.txt`, every `kb_every` = 20 steps, or `kb_every_double` = 40 in double precision,
+  below): σ_inst = [U(+ε) − U(−ε)] / (2ε · 2A), the energy at
   two boxes whose area is scaled by 1 ± ε at constant volume with every atom moved with the box, which is the
   Kirkwood-Buff virial σ of that configuration. Two energy evaluations per sample cost about 20 % (pilot B's slab on
   the M3 Max: 84 → 67 ns/day). Two details make it the same number as LAMMPS' virial: a force group that is never
@@ -1680,13 +1684,75 @@ With `ta_every` the run also samples the test-area method (Gloor et al.
 2005; ΔU(±ε) of the nonbonded energy with molecules moved as wholes), a second estimate in the report. The LJ tail
 for a cutoff is added afterwards as for LAMMPS runs.
 
+**σ samples in double precision on a GPU with FP64** (GPU-SCREEN-2; Decided (Brandon, 2026-11-27): GPU-SCREEN-1's
+option 2). With LJ-PME, mixed precision reads σ ~0.3 mN/m high (GPU-SCREEN-1, below). `sigma_precision` (in
+`liquid_setup.json`; `--sigma-precision`) says where the samples are evaluated:
+
+- `auto` (the default): where the run's GPU platform has **verified FP64**, every sample (and every test-area sample)
+  is evaluated in a **second context of the full System in double precision on the same GPU**, every
+  `kb_every_double` = 40 steps; the dynamics stay in mixed precision and the run's own context is not touched.
+  Elsewhere (Apple GPUs: no FP64; the CPU platform; a run that is already double) the samples are taken in the run's
+  own context every `kb_every` = 20 steps, as before.
+- `double`: the same, refused on a GPU without FP64 (on the CPU platform it means OpenMM's slow Reference platform).
+- `run`: the run's own context and precision, as before GPU-SCREEN-2.
+
+**FP64 is verified, not assumed** (`md.openmm_engine.fp64_check`, in `describe_platforms`, `doctor` and the machine
+profile): a GPU platform counts only if a double-precision context opens *and* gets the energy of two bonds stretched
+by 1e-6 and 5e-6 nm at 10 and 100 nm from the origin within 2 % (single and mixed precision, which round the positions
+to ~1e-6 nm there: 49-78 % off; the RX 9060 XT's OpenCL double: 0.3 %, its square root not a full double one, which
+does not matter for σ: OpenCL double equals the Reference platform on a C6F14 frame to 0.001 mN/m). Apple's OpenCL
+refuses a double context. The run supervisor decides it per segment from that probe (`choose_sigma_precision`),
+passes `--sigma-precision` to `md.openmm_run`, which checks again in its own process, and records it in the segment's
+`build` (`sigma_precision`, `sigma_context`, `sigma_every`) in `run.json`; `sigma_kb.txt` and `test_area.txt` carry a
+`# sigma_precision double (...); every 40 steps` line at the top and at each resumed segment's start, the log a
+`QB_SIGMA` line, and `md surface-tension` puts it in `surface_tension.json` (`sigma.sigma_precision`, per segment) and
+in the report's engine row ("on the fly in double precision"); a run resumed on a machine without FP64 is noted.
+
+How the design was chosen (on the workstation's RX 9060 XT, OpenCL, A-fine's 9,780-atom C6F14 slab with LJ-PME;
+`Runs\md-pilot-2026-11-20\pilot_openmm_ljpme_fp64_report.md`):
+
+| way to get double-precision σ samples | ns/day (the run's own loop, frames every 1 ps) | σ error per ns vs 20-fs samples |
+|---|---:|---:|
+| mixed-precision samples in the run's context every 20 fs (biased +0.3; before this change) | 89 | 1 |
+| no samples (the dynamics alone) | 115 | — |
+| the whole run in double precision, samples every 20 fs | 7.2 | 1 |
+| a second double context of the full System, every 20 fs | 38 | 1 |
+| **the same every 40 fs (the default)** | **55** | **1.02-1.05** |
+| the same every 60 fs | 65 | 1.14-1.19 |
+
+- A double-precision MD step costs 11.1 ms here against 0.80 mixed (14 times; consumer GPUs have little FP64), so a
+  whole double run is out. One strained energy of the full System costs 17.2 ms in double (2.25 mixed), the
+  `NonbondedForce` alone 16.0 (its direct space 8.5, its meshes 3.8), so evaluating only the `NonbondedForce` in
+  double (and the rest in the run's context) saves almost nothing (39.7 against 37.8 ms per sample, measured): the
+  second context holds the full System, which also removes the mixed bonded noise (rms 8.7 mN/m per sample).
+- Both halves of the `NonbondedForce` carry the bias (6,000 samples of a continuation, mixed − double on identical
+  configurations): the meshes (dispersion and Coulomb) +0.122 ± 0.002 mN/m (rms 0.21), the direct space +0.092 ±
+  0.017 (rms 1.3); the bonded terms +0.15 ± 0.11 (rms 8.7) and the LB table +0.0008 are not significant. So no cheaper
+  part can be left in mixed precision.
+- Sampling less often: σ's noise is the bonds' vibrations, and its autocorrelation oscillates (A-fine's 10-fs series:
+  +0.34 at 10 and 20 fs, −0.48 at 40 fs, −0.45 at 60 fs), so thinning is not monotonic. Block errors (100 blocks of
+  100 ps) of A-fine's 10-fs LAMMPS series thinned: 0.393 every 10 fs, 0.391 every 20, 0.385 every 30, 0.412 every 40,
+  0.679 every 50, 0.464 every 60, 0.712 every 80, 0.986 every 100 fs; of GPU-SCREEN-1's 20-fs OpenMM series: 0.518,
+  0.529 (40), 0.591 (60), 0.961 (80), 0.957 (100). Every 40 fs loses 2-5 % of the precision per ns for half the
+  double-precision evaluations, the best precision per hour of the intervals that divide the frames' 1000 steps (30
+  fs is as precise, but would match only every third frame in the rerun check); 50 and 80 fs alias with the
+  vibrations and lose 70-80 %. For a molecule with other vibrations the interval is worth checking
+  (`md.openmm_sigma.thinning_table` on a 10-fs series); `--kb-every-double` sets it.
+
 **Benchmark and estimates.** `quantabench-cli machines --bench md --md-variants default,openmm` adds
-`openmm-gpu-cutoff16` (any `openmm-gpu-<dispersion>` or `openmm-cpu-<dispersion>` works): the same box timed by
-OpenMM, its run-0 energy checked against LAMMPS' CPU run. `md estimate`, the run-time line of `md liquid-slab` and the
-long-range recommendation use those records; on OpenMM with a GPU the recommendation runs full long-range dispersion
-on the GPU as LJ-PME for a reference value or a box too narrow for 16 Å. Checked against A-fine (GPU-SCREEN-1,
-below): the model and the slab's σ match, but in mixed precision its on-the-fly σ samples read ~0.3 mN/m high, so
-16 Å + tail stays the OpenMM screen until that is handled (docs/dev/BACKLOG.md, GPU-SCREEN-1).
+`openmm-gpu-ewald` and `openmm-gpu-cutoff16` (any `openmm-gpu-<dispersion>` or `openmm-cpu-<dispersion>` works): the
+same box timed by OpenMM, its run-0 energy checked against LAMMPS' CPU run. A slab box also times 30 σ samples as a
+run takes them (in double precision every 40 steps where the GPU has FP64, else in the run's context every 20), so the
+record's `ns_per_day` is a slab run's speed with its samples (`ns_per_day_md` without; `sigma_samples` says how; a
+record from before GPU-SCREEN-2 has the dynamics alone). `md estimate`, the run-time line of `md liquid-slab` and the
+long-range recommendation use those records.
+
+**The GPU σ screen** (GPU-SCREEN-2): on OpenMM with a GPU that has FP64 (the workstation's Radeon, NVIDIA), a slab's
+recommendation is full long-range dispersion as LJ-PME on the GPU with double-precision σ samples, for a screen and a
+reference value alike (the reference protocol stays A-fine's LAMMPS settings on the CPU). Without FP64 (Apple GPUs)
+the OpenMM screen stays 16 Å + tail (−9.6 % for C6F14); LJ-PME there is a choice, with its note that its samples at
+the run's precision read ~0.3 mN/m high, so `md surface-tension` falls back to the frames' rerun. Validated against
+A-fine below.
 
 **Validation against pilot B** (2026-11-23; C6F14, OPLS-AA, 16 Å cutoff, from pilot B's own packing, bulk 1 ns +
 slab 2 + 10 ns on the M3 Max's GPU in single precision, 4.6 h; `Runs\openmm-validation-2026-11-23\report.md`):

@@ -642,6 +642,10 @@ def has_fp64(desc: Mapping, platform: str | None = None) -> bool:
 
 
 SIGMA_PRECISIONS = ("auto", "double", "run")
+#: ``md.liquid.LiquidSlabConfig``'s defaults (steps between σ samples): at the run's precision, and in double precision
+#: in a second context (as precise per ns as every 20 for C6F14, at half the double-precision evaluations)
+KB_EVERY = 20
+KB_EVERY_DOUBLE = 40
 
 
 def sigma_precision(requested: str | None, platform: str, precision: str, fp64: bool) -> str:
@@ -854,11 +858,16 @@ def platform_lines(desc: Mapping) -> list[str]:
 # ------------------------------------------------------------------------------------------- the MD benchmark
 def bench(data: str | Path, params: str | Path, molecule: Mapping, dispersion: str, *, geometry: str = "slab",
           platform: str = "gpu", threads: int = 1, steps: int = 10_000, max_seconds: float = 60.0,
-          temperature: float = 298.15, seed: int = 20261120) -> dict:
+          temperature: float = 298.15, seed: int = 20261120, sigma_samples: int = 30) -> dict:
     """``md.bench``'s OpenMM variant: the benchmark box under ``dispersion`` (``md.long_range``'s default settings,
     the slab's physics for a slab box, the bulk's with its tail for a bulk one), Langevin NVT at 1 fs; run 0's
     potential energy, then up to ``steps`` steps or ``max_seconds`` after 100 steps of warm-up. ``platform`` "gpu": the
-    fastest GPU platform at its best precision (``best_platform``)."""
+    fastest GPU platform at its best precision (``best_platform``).
+
+    A slab box also times ``sigma_samples`` on-the-fly σ samples as a run takes them (GPU-SCREEN-2: in a second
+    double-precision context where the GPU has FP64, every 40 steps; else in the run's context every 20): the record's
+    ``ns_per_day`` is then a slab run's speed with them ("ns_per_day_md" without; "sigma_samples" says how), since on
+    a consumer GPU the double-precision samples cost more than the dynamics."""
     import time
 
     import openmm as mm
@@ -900,6 +909,9 @@ def bench(data: str | Path, params: str | Path, molecule: Mapping, dispersion: s
     wall = time.perf_counter() - t0
     st = ctx.getState(getEnergy=True)
     temp = 2 * st.getKineticEnergy()._value / ((3 * model.n_atoms - 3) * 0.00831446261815324)
+    samples = None
+    if geometry == "slab" and sigma_samples > 0 and done:
+        samples = _bench_sigma_samples(ctx, integ, system, model, phys, name, prec, int(sigma_samples))
     dev = ""
     try:
         dev = ctx.getPlatform().getPropertyValue(ctx, "DeviceName")
@@ -909,11 +921,59 @@ def bench(data: str | Path, params: str | Path, molecule: Mapping, dispersion: s
     out = {"ns_per_day": round(nsday, 4), "steps": done, "seconds": round(wall, 2), "atoms": model.n_atoms,
            "timesteps_per_s": round(done / wall, 3) if wall > 0 else None, "platform": name, "precision": prec,
            "openmm": mm.__version__, "run0": {"pe": pe0}, "final_temp_K": round(temp, 2)}
+    if samples:
+        step_s = wall / done + samples["ms_per_sample"] / 1000.0 / samples["every"]
+        out["ns_per_day_md"] = out["ns_per_day"]
+        out["ns_per_day"] = round(1e-6 * 86400.0 / step_s, 4)
+        out["sigma_samples"] = samples
     if dev:
         out["device"] = str(dev)[:120]
     if not math.isfinite(temp) or temp > 2.0 * temperature:
         out["note"] = f"unstable run: T = {temp:g} K at the end"
     return out
+
+
+def _bench_sigma_samples(ctx, integ, system, model: LammpsModel, phys: Physics, platform: str, precision: str,
+                         n: int) -> dict | None:
+    """The time of one on-the-fly σ sample as a run takes it (``md.openmm_run.KBSampler``): ``sigma_precision``
+    auto's choice of context and ``md.liquid``'s default interval for it (GPU-SCREEN-2)."""
+    import time
+
+    import openmm as mm
+
+    from . import openmm_run as OR
+
+    fp64 = platform in ("CUDA", "HIP", "OpenCL") and fp64_check(platform)[0]
+    mode = sigma_precision("auto", platform, precision, fp64)
+    every = KB_EVERY_DOUBLE if mode == "double" else KB_EVERY
+    sctx = None
+    if mode == "double":
+        sctx = make_context(build_system(model, phys), mm.VerletIntegrator(0.001), sigma_platform(platform),
+                            precision="double")
+    groups = {f.getForceGroup() for f in system.getForces()}
+
+    def energy(c, x, b):
+        c.setPeriodicBoxVectors(mm.Vec3(float(b[0]), 0, 0), mm.Vec3(0, float(b[1]), 0), mm.Vec3(0, 0, float(b[2])))
+        c.setPositions(x)
+        return c.getState(getEnergy=True, groups=groups).getPotentialEnergy()._value
+
+    ts = []
+    for _ in range(n):
+        integ.step(every)
+        t = time.perf_counter()
+        st = ctx.getState(getPositions=True)
+        x = st.getPositions(asNumpy=True)._value
+        v = st.getPeriodicBoxVectors(asNumpy=True)._value
+        box = np.array([v[0][0], v[1][1], v[2][2]])
+        for e in (1e-4, -1e-4):
+            energy(sctx if sctx is not None else ctx, *OR.strained(x, box, e, None))
+        if sctx is None:
+            ctx.setPeriodicBoxVectors(*st.getPeriodicBoxVectors())
+            ctx.setPositions(st.getPositions(asNumpy=True))
+        ts.append(time.perf_counter() - t)
+    ms = float(np.median(ts[min(3, n - 1):])) * 1e3
+    return {"precision": "double" if mode == "double" else precision, "every": every, "ms_per_sample": round(ms, 3),
+            "context": "separate (double)" if mode == "double" else "the run's"}
 
 
 # ------------------------------------------------------------------------------------------- command line
@@ -941,6 +1001,7 @@ def _main(argv: Sequence[str] | None = None) -> int:
     b.add_argument("--threads", type=int, default=1)
     b.add_argument("--steps", type=int, default=10_000)
     b.add_argument("--max-seconds", type=float, default=60.0)
+    b.add_argument("--sigma-samples", type=int, default=30, help="slab: σ samples to time (0 = none)")
     args = ap.parse_args(argv)
     if args.cmd == "platforms":
         print(json.dumps(describe_platforms()))
@@ -949,7 +1010,7 @@ def _main(argv: Sequence[str] | None = None) -> int:
         mol = json.loads(Path(args.molecule).read_text(encoding="utf-8"))
         print(json.dumps(bench(args.data, args.params, mol, args.dispersion, geometry=args.geometry,
                                platform=args.platform, threads=args.threads, steps=args.steps,
-                               max_seconds=args.max_seconds)))
+                               max_seconds=args.max_seconds, sigma_samples=args.sigma_samples)))
         return 0
     if args.physics:
         phys = Physics(**json.loads(args.physics))

@@ -164,8 +164,10 @@ ACCELERATORS = ("cpu", "gpu", "kokkos")
 OPENMM_ACCELERATORS = ("openmm-gpu", "openmm-cpu")
 ALL_ACCELERATORS = ACCELERATORS + OPENMM_ACCELERATORS
 DEFAULT_VARIANTS = ("cpu-ewald", "cpu-cutoff12", "cpu-cutoff16", "gpu-cutoff12", "gpu-cutoff16")
-#: ``--md-variants openmm`` (OPENMM-1): the OpenMM variant worth timing where OpenMM has a GPU; never a default
-OPENMM_VARIANTS = ("openmm-gpu-cutoff16",)
+#: ``--md-variants openmm`` (OPENMM-1): the OpenMM variants worth timing where OpenMM has a GPU; never a default.
+#: LJ-PME (``ewald``) first: the GPU σ screen on a GPU with FP64 (GPU-SCREEN-2); 16 Å + tail is the quick option, and
+#: the screen on Apple GPUs. A slab record includes its σ samples' cost (``md.openmm_engine.bench``)
+OPENMM_VARIANTS = ("openmm-gpu-ewald", "openmm-gpu-cutoff16")
 MAX_STEPS = 10_000          # the timed run stops here or at max_seconds, whichever comes first
 WARMUP_STEPS = 100
 DEFAULT_MAX_SECONDS = 60.0
