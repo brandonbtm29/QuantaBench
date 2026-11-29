@@ -1532,7 +1532,7 @@ not try to match Spartan exactly.
 - Follow-ups: an entry for each new engine or QM list item (the tests ask for it); entries for the frequency and
   thermochemistry choices (qRRHO, symmetry number) and the Properties page if those raise questions.
 
-## DOCS-ST-1: A methods-guide chapter on surface tension from MD · in-PR (2026-11-29)
+## DOCS-ST-1: A methods-guide chapter on surface tension from MD · in-PR (PR #78, 2026-11-29)
 Brandon (2026-11-29), after a discussion of how the liquid-slab σ runs work: "I think these would be great points to
 include in QuantaBench help guide."
 - In the PR (branch `docs/surface-tension-guide`): a new family of the methods guide, "Surface tension from MD"
