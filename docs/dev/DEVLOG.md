@@ -1529,7 +1529,7 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - Tests: ruff clean; on the workstation `test_md_oplsaa_pf`, `test_md_liquid`, `test_md_long_range`, `test_md_openmm`,
   `test_md_bench`, `test_md_bench_slab`, `test_md_sim`: 188 passed, 4 skipped (the full suite is CI's, TEST-WIN-1).
 
-## 2026-11-29: UI-10, search from the Help menu on every OS (branch `feat/ui-10-help-search`)
+## 2026-11-29: UI-10, search from the Help menu on every OS (branch `feat/ui-10-help-search`, PR #80)
 - **Why:** Brandon (2026-11-29): "One thing I really like about Mac apps, is that on the Help tab, it's possible to
   search settings. Can we add something similar to the Windows/Linux versions?" macOS's own Help search finds menu
   items only; this also finds Settings fields and pages, the key bindings and the Methods guide.

@@ -408,7 +408,7 @@ Follow-up: when it shows up, fix the hanging test itself (a modal dialog at wind
   table read-only, which recreates `-wal` and cannot remove it. Fixed (#21): from the final counts on, `Job.finishing`
   makes polls report the stored counts without opening the table.
 
-## UI-10: Search from the Help menu on every OS · in-PR 2026-11-29 (branch `feat/ui-10-help-search`)
+## UI-10: Search from the Help menu on every OS · in-PR 2026-11-29 (PR #80, branch `feat/ui-10-help-search`)
 Brandon (2026-11-29): "One thing I really like about Mac apps, is that on the Help tab, it's possible to search
 settings. Can we add something similar to the Windows/Linux versions?"
 Done in the branch:
