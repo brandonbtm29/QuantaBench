@@ -14,6 +14,10 @@
   `openmm-gpu-ewald`, and OpenMM's slab benchmark includes its σ samples' cost.
 - A resumed segment keeps the run's σ sample interval.
 
+### One frequency analysis for every Hessian (ENG-3, 2026-11-28)
+- Internal: xTB, MMFF and ML Hessians and Psi4's go through one function, `vibrations.from_hessian`; no numbers
+  change. Psi4 frequency results now record the thermochemistry's time.
+
 ### OPLS-AA/PF, a force field for fluorinated liquids and PFAS (FF-1, 2026-11-28)
 - **`md liquid-slab --ff oplsaa-pf`:** OPLS-AA with Watkins & Jorgensen's perfluoroalkyl types, extended only with
   published OPLS-AA-compatible groups (GROMACS' other fluorine types, Pádua's fluorocarbon/hydrocarbon junction

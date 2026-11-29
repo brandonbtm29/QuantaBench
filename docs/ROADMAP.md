@@ -10,18 +10,19 @@ OpenMM as a second engine (OPENMM-1) and an MD benchmark per machine (MD-BENCH-1
 button and launchers on all three OSes (DIST-1), Settings > Controls (UI-9) and more Settings tabs, paste and
 drag-and-drop (UI-4) and the model kit's build mode (UI-7). What comes next, in this order unless plans change:
 
-1. **A scheduler by resource** (SCHED-3): each job gets its fastest device assignment (GPU, CPU or both), and jobs run
+1. **A scheduler by resource** (SCHED-3; PR 1, the planner, done 2026-11-28): each job gets its fastest device assignment (GPU, CPU or both), and jobs run
    side by side when that helps.
 2. **The Simulate panel** (SIM-1 PR 2), then setup templates (SIM-2: bulk liquid, solvation box, polymer melt,
    liquid-liquid interface) and pre-flight checks for MD setups (SIM-3).
-3. **A force field for PFAS in MD** (FF-1): today's OPLS-AA typing covers only alkanes, perfluoroalkanes and
-   (fluoro)benzenes.
-4. **Clean up** for a molecule's 2D layout and 3D structure (BUILD-CLEAN).
+3. **Force fields for PFAS in MD:** OPLS-AA/PF (FF-1, done 2026-11-28: 29 of the 93 fluorinated σ liquids) and its
+   follow-ups (FF-1b), a charge route for the groups no paper covers (FF-2), then our own fluorine force field tuned
+   to measured density, ΔHvap and σ (FF-3), and force-field development as a pipeline in the app (FF-PIPE).
+4. **Clean up** for a molecule's 2D layout and 3D structure (BUILD-CLEAN, done 2026-11-28).
 5. Then the rest of Spartan parity for properties (0.3's open items below: VAL-2, orbitals, scans and transition
    states, NMR, more ML potentials).
 
-Meanwhile: double-precision σ samples on GPUs that have FP64 (GPU-SCREEN-2), and the CREST rebuild's water phase
-(CREST-RUN-1).
+Meanwhile: the CREST rebuild's water phase (CREST-RUN-1, paused 2026-11-28 for the FF-1 σ slabs). Done 2026-11-28:
+double-precision σ samples on GPUs that have FP64 (GPU-SCREEN-2).
 
 ## Platform and multi-machine track (runs alongside the releases)
 
@@ -60,7 +61,7 @@ set's flexible neutral molecules finished its gas phase on 2026-11-22; its water
     lanes by rotatable bonds (SCHED-2); done 2026-11-19 (`machines set --window`, `batch run`, a rotor term in
     `timings --fit`). Left: routing by predicted cost, and a time limit that scales with it (SCHED-2)
   - the Update button and terminal-free launchers on all three OSes (DIST-1, done 2026-11-24); installers next
-  - a scheduler that gives each job its fastest device assignment (SCHED-3, next)
+  - a scheduler that gives each job its fastest device assignment (SCHED-3: PR 1, the planner, done 2026-11-28; PR 2 next)
   - native CREST on Windows (FORK-5, parked: CREST runs through WSL), LAMMPS fixes (FORK-8; the Mac GPU build is
     deferred), and MD on the Mac's GPU through OpenMM (FORK-9, done as OPENMM-1, 2026-11-25)
 

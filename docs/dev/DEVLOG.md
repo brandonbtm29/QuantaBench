@@ -1486,3 +1486,15 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   resumed segment's interval). The workstation's full suite on the branch before main moved: 22 failed, all failing on
   main too (TEST-WIN-1's lane tests, now fixed by #64, MOPAC, GUI); 5 left when re-run, the same 5 as on main.
 
+## 2026-11-28: vibrations.from_hessian (ENG-3, branch `nightly/2026-11-28-eng-3-from-hessian`)
+- `vibrations.analyze`'s second half is public as `vibrations.from_hessian`; `analyze` and the Psi4 frequencies
+  (`qm.vibrations_from_hessian`) share it instead of keeping two copies.
+- Old vs new on 15 cases (Psi4, MMFF, a custom calculator, dxtb): identical field by field (dxtb: its own run-to-run
+  noise at 1e-13). Psi4 results gain `timings["thermo"]`.
+- 172 passed in the affected test files on the workstation. Next ENG-3 bullet: QM charges for the exported conformer
+  charges.
+
+## 2026-11-28: planning after #65-#70: FF-1's decisions, FF-3 and FF-PIPE (branch `docs/ff-plan-2026-11-28`)
+- BACKLOG and ROADMAP: #66-#70 marked done; Brandon's answers to FF-1's open questions (FF-1b); the CREST water phase
+  paused for the FF-1 σ slabs; FF-3 (tune a fluorine force field) and FF-PIPE (force-field development as a pipeline
+  in the app, its own workspace proposed) added. First slab: C8F18, σ 15.98 ± 0.86 mN/m against 14.50 (+10 %).
