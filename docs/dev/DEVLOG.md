@@ -1552,10 +1552,17 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   centre S 0.055-0.087 per block (liquid baseline 0.060, p99 0.117; slope −0.002 ± 0.001 per block, no warn), bulk S
   0.058 (p99 0.096); C6F6 centre 0.034-0.041 (0.037, p99 0.073). The coordinator's ordering analysis of the same runs
   agrees (gauche 6-7 %, S ~0.07 vs ~0.05 for random vectors at N ≈ 400).
-- **σ corrected by a well-measured frame-check offset** (the coordinator's add-on): C6F6 23.85 ± 1.06 mN/m (on the fly
-  23.97 − 0.117 ± 0.001; was the rerun's 25.63 ± 4.18), +8.3 % on ThermoML's 22.02 instead of +16 %; C9F20 15.52 ± 0.97
-  (15.81 − 0.29 ± 0.08; was 15.73 ± 2.71), +0.9 %. C8F18, C7F16 and C7F14 passed their checks and are unchanged.
-- **Blow-up guard** (the coordinator's second add-on, after the `l4x` control's bulk ran 6.5 GPU-hours at 2.8e14 K):
-  `md.openmm_run` stops on a thermo row outside 0.5-2 x the thermostat's temperature or with a potential-energy jump of
-  more than 100 kT per atom, and the bulk's end refuses a bulk outside 0.8-1.2 x T or 0.75-1.25 x the packing density.
+- **The frame check beside σ** (the coordinator's add-on, revised after Brandon's review: "I don't want to be
+  flippantly adding a constant to the surface tension"): σ is the on-the-fly mean with its statistical error; the
+  offset is a systematic term beside it (ok below half the statistical error or 1 % of σ); corrected and rerun values are
+  stored and lead only with `--sigma-estimator`. C6F6: 23.97 ± 1.06 (stat), frame check +0.117 ± 0.001 (+0.5 %, an
+  OpenMM-vs-LAMMPS difference, both double), ok (was reported as the rerun's 25.63 ± 4.18); C9F20 15.81 ± 0.97, frame
+  check +0.29 ± 0.08 (+1.8 %, single-precision bias), ok (0.30 x the statistical error).
+- **Blow-up guard** (the coordinator's second add-on, after the `l4x` control's bulk ran 6.5 GPU-hours at 2.8e14 K; made
+  an option in both engines after Brandon's review): a thermo row outside 0.5-2 x the thermostat's temperature (no lower
+  bound in the warm-up) or with a potential energy beyond 100 kT per atom (OpenMM: a jump from the row before; LAMMPS:
+  in size, `fix halt`) stops the run with QB_ERROR; the bulk's end refuses a bulk outside 0.8-1.2 x T or 0.75-1.25 x the
+  packing density. `--no-guard` and `--guard-*` flags; in liquid_setup.json, run.json and README.txt. Checked with
+  lmp.exe on the workstation: a tiny hexane bulk with a melt-and-cool passes; a tight energy bound stops it at step 100
+  (exit 3, QB_ERROR), a tight density band at the bulk's end leaves no bulk_final.data.
 - Reruns: `Runs/slab-start-2026-11-29/` (README.md there), queued after the C8F18 controls on both machines.

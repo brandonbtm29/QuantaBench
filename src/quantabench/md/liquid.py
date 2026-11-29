@@ -149,6 +149,15 @@ class LiquidSlabConfig:
                                              # warm-up/compression, then a linear cool to T; None = off
     anneal_ps: float = 200.0                 # ... ps at the high temperature
     cool_ps: float = 200.0                   # ... ps of the linear cool to T
+    # the blow-up guard (both engines; 2026-11-29, after a C8F18 control bulk ran 6.5 GPU-hours at 2.8e14 K with
+    # finite energies): every thermo row's temperature within guard_t_band x the thermostat's and its potential energy
+    # within guard_pe_kt kT per atom (OpenMM: of the row before; LAMMPS: in size), and the bulk's end within
+    # guard_bulk_t_band x T and guard_bulk_rho_band x the packing density, or the run stops with QB_ERROR
+    guard: bool = True
+    guard_t_band: tuple[float, float] = (0.5, 2.0)
+    guard_pe_kt: float = 100.0
+    guard_bulk_t_band: tuple[float, float] = (0.8, 1.2)
+    guard_bulk_rho_band: tuple[float, float] = (0.75, 1.25)
     bulk_ns: float = 1.0
     settle_ns: float = 2.0
     production_ns: float = 10.0
@@ -211,6 +220,12 @@ class LiquidSlabConfig:
             raise ValueError(f"conformers {self.conformers}: 1 or more")
         if float(self.conformer_window) <= 0:
             raise ValueError(f"conformer_window {self.conformer_window:g} kcal/mol: more than 0")
+        for name in ("guard_t_band", "guard_bulk_t_band", "guard_bulk_rho_band"):
+            band = getattr(self, name)
+            if len(band) != 2 or not 0.0 < float(band[0]) < 1.0 < float(band[1]):
+                raise ValueError(f"{name} {list(band)}: two factors, low < 1 < high (e.g. 0.5 2)")
+        if float(self.guard_pe_kt) <= 0:
+            raise ValueError(f"guard_pe_kt {self.guard_pe_kt:g}: more than 0 kT per atom")
         if self.anneal_temperature is not None:
             if float(self.anneal_temperature) <= float(self.temperature):
                 raise ValueError(f"anneal_temperature {float(self.anneal_temperature):g} K: above the run's temperature "
@@ -266,6 +281,28 @@ class LiquidSlabConfig:
     def anneal_ns(self) -> float:
         """Simulated time of the melt-and-cool (ns; 0 without one)."""
         return (float(self.anneal_ps) + float(self.cool_ps)) / 1000.0 if self.anneal else 0.0
+
+    @property
+    def guard_record(self) -> dict:
+        """The blow-up guard's settings as run.json and README.txt record them ({"on": False} when it is off)."""
+        if not self.guard:
+            return {"on": False}
+        return {"on": True, "temperature_band": [float(x) for x in self.guard_t_band],
+                "energy_kt_per_atom": float(self.guard_pe_kt),
+                "bulk_end_temperature_band": [float(x) for x in self.guard_bulk_t_band],
+                "bulk_end_density_band": [float(x) for x in self.guard_bulk_rho_band],
+                "every_steps": int(self.thermo_every)}
+
+    def guard_text(self) -> str:
+        """The guard in one line (README.txt, the build's printout)."""
+        if not self.guard:
+            return "off (md liquid-slab --no-guard)"
+        lo, hi = self.guard_t_band
+        blo, bhi = self.guard_bulk_t_band
+        rlo, rhi = self.guard_bulk_rho_band
+        return (f"on: every {self.thermo_every} steps T within {lo:g}-{hi:g} x the thermostat's and the potential energy "
+                f"within {self.guard_pe_kt:g} kT per atom (OpenMM: of the row before; LAMMPS: in size); the bulk's end "
+                f"within {blo:g}-{bhi:g} x T and {rlo:g}-{rhi:g} x the packing density; else QB_ERROR")
 
 
 @dataclass
@@ -875,24 +912,91 @@ def _bulk_thermo() -> list[str]:
             "thermo          ${thermo_every}", "thermo_modify   flush yes", ""]
 
 
-def _bulk_stages(cfg: LiquidSlabConfig, compress_to: Sequence[float] | None, *, fresh: bool) -> list[str]:
+# ------------------------------------------------------------------------------------- the blow-up guard (LAMMPS)
+GUARD_KT = 0.0019872043          # kcal/mol/K
+
+
+def guard_lines(cfg: LiquidSlabConfig, warmup: bool = False) -> list[str]:
+    """The blow-up guard of a LAMMPS input (``LiquidSlabConfig.guard``): every thermo_every steps ``fix halt`` ends the
+    run when the temperature leaves qb_lo..qb_g_thi x the thermostat's target ``v_qb_target`` (set per stage) or
+    |pe| exceeds qb_g_pe kT per atom at the run's highest temperature (an input cannot keep the row before, so LAMMPS
+    bounds the energy's size; a blow-up is orders of magnitude beyond either), and ``guard_check`` after the run stops
+    with QB_ERROR. After the minimization: a minimized box has no temperature. ``warmup``: the bulk's warm-up follows,
+    where a minimized structure takes up to half its kinetic energy into the potential, so the lower bound qb_lo is 0
+    until ``guard_after_warmup``."""
+    if not cfg.guard:
+        return []
+    lo, hi = (float(x) for x in cfg.guard_t_band)
+    tmax = max(float(cfg.temperature), float(cfg.anneal_temperature or 0.0))
+    return ["# --- blow-up guard: every thermo_every steps T within qb_g_tlo..qb_g_thi x the thermostat's target and",
+            "# |pe| below qb_g_pe kT per atom, else the run ends and stops with QB_ERROR (md liquid-slab --no-guard) ---",
+            f"variable qb_g_tlo        index {lo:g}",
+            f"variable qb_g_thi        index {hi:g}",
+            f"variable qb_g_pe         index {float(cfg.guard_pe_kt):g}       # kT per atom",
+            f"variable qb_g_tmax       index {tmax:g}    # K: the energy bound's temperature",
+            "variable        qb_target equal ${T}",
+            "variable        qb_lo equal 0" if warmup else "variable        qb_lo equal ${qb_g_tlo}",
+            "variable        qb_bad equal (temp<v_qb_lo*v_qb_target)||(temp>v_qb_g_thi*v_qb_target)||"
+            f"(abs(pe)>v_qb_g_pe*atoms*{GUARD_KT}*v_qb_g_tmax)",
+            "fix             qb_guard all halt ${thermo_every} v_qb_bad > 0.5 error soft", ""]
+
+
+def guard_after_warmup(cfg: LiquidSlabConfig) -> list[str]:
+    """The guard's lower temperature bound from the end of the warm-up on."""
+    return ["variable        qb_lo equal ${qb_g_tlo}"] if cfg.guard else []
+
+
+def guard_target(cfg: LiquidSlabConfig, expr: str) -> list[str]:
+    """``variable qb_target equal expr``: the thermostat's target the guard compares with in the stage that follows."""
+    return [f"variable        qb_target equal {expr}"] if cfg.guard else []
+
+
+def guard_check(cfg: LiquidSlabConfig) -> list[str]:
+    """After a run: stop with QB_ERROR when the guard ended it (before the pause check, which would take it for a
+    pause)."""
+    if not cfg.guard:
+        return []
+    return ['if "${qb_bad} > 0.5" then "print \'QB_ERROR: blow-up guard: T $(temp:%.5g) K against a thermostat target '
+            "of $(v_qb_target:%.5g) K, pe $(pe:%.6g) kcal/mol at step $(step)'\" \"quit 3\""]
+
+
+def guard_bulk_end(cfg: LiquidSlabConfig, rho_ref: float | None) -> list[str]:
+    """Before ``bulk_final.data``: refuse a bulk whose temperature or density is far off (``guard_bulk_*_band``)."""
+    if not cfg.guard:
+        return []
+    tlo, thi = (float(x) for x in cfg.guard_bulk_t_band)
+    cond = [f"$(temp) < $(v_T*{tlo:g})", f"$(temp) > $(v_T*{thi:g})"]
+    if rho_ref:
+        rlo, rhi = (float(x) for x in cfg.guard_bulk_rho_band)
+        cond += [f"$(density) < {rlo * float(rho_ref):.6g}", f"$(density) > {rhi * float(rho_ref):.6g}"]
+    return [f"# the bulk's end (blow-up guard): T within {tlo:g}-{thi:g} x T"
+            + (f", density within {float(cfg.guard_bulk_rho_band[0]):g}-{float(cfg.guard_bulk_rho_band[1]):g} x the "
+               f"packing density {float(rho_ref):.4g} g/cm3" if rho_ref else "") + ", or no bulk_final.data",
+            f'if "{" || ".join(cond)}" then "print \'QB_ERROR: blow-up guard: the bulk end at T $(temp:%.5g) K and '
+            "$(density:%.5g) g/cm3 is far off: not handed to the slab'\" \"quit 3\""]
+
+
+def _bulk_stages(cfg: LiquidSlabConfig, compress_to: Sequence[float] | None, *, fresh: bool,
+                 rho_ref: float | None = None) -> list[str]:
     """The bulk's stages after the minimization. ``fresh``: from step 0 (velocities created, outputs started);
     else a resume input: each stage is skipped when the checkpoint's step is already past its end, and the outputs
-    are appended to."""
+    are appended to. ``rho_ref``: the packing density, for the blow-up guard's check of the bulk's end."""
     def skip(end_var: str, label: str) -> list[str]:
         return [] if fresh else [f'if "$(step) >= ${{{end_var}}}" then "jump SELF {label}"']
 
-    L = ["# --- 2. warm-up: NVT at half the time step ---", *skip("warmup_end", "qb_after_warmup")]
+    L = [*guard_lines(cfg, warmup=True), "# --- 2. warm-up: NVT at half the time step ---",
+         *skip("warmup_end", "qb_after_warmup")]
     if fresh:
         L.append("velocity        all create ${T} ${seed} dist gaussian mom yes rot yes")
     L += ["timestep        $(0.5*v_dt)",
           "fix             warm all nvt temp ${T} ${T} 50.0",
           "run             ${warmup_end} upto",
+          *guard_check(cfg),
           pause_check("bulk", "warmup_end"),
           "unfix           warm"]
     if not fresh:
         L.append("label           qb_after_warmup")
-    L += ["timestep        ${dt}", ""]
+    L += ["timestep        ${dt}", *guard_after_warmup(cfg), ""]
     if compress_to:
         L += ["# --- 3. lattice start: NVT compression to the estimated liquid density (fix deform) ---",
               *skip("compress_end", "qb_after_compress"),
@@ -900,6 +1004,7 @@ def _bulk_stages(cfg: LiquidSlabConfig, compress_to: Sequence[float] | None, *, 
               f"fix             squeeze all deform 1 x final 0.0 {compress_to[0]:.6f} y final 0.0 "
               f"{compress_to[1]:.6f} z final 0.0 {compress_to[2]:.6f} remap x",
               "run             ${compress_end} upto",
+              *guard_check(cfg),
               pause_check("bulk", "compress_end"),
               "unfix           squeeze", "unfix           nvt"]
         if not fresh:
@@ -910,15 +1015,19 @@ def _bulk_stages(cfg: LiquidSlabConfig, compress_to: Sequence[float] | None, *, 
               "# nothing of the start's order is left before the NPT; 'start'/'stop' keep the ramp of fix nvt on its",
               "# whole stage when a resumed segment continues it ---",
               *skip("anneal_end", "qb_after_anneal"),
+              *guard_target(cfg, "${T_anneal}"),
               "fix             hot all nvt temp ${T_anneal} ${T_anneal} ${tdamp}",
               "run             ${anneal_end} upto",
+              *guard_check(cfg),
               pause_check("bulk", "anneal_end"),
               "unfix           hot"]
         if not fresh:
             L.append("label           qb_after_anneal")
         L += [*skip("cool_end", "qb_after_cool"),
+              *guard_target(cfg, "${T_anneal}+(${T}-${T_anneal})*(step-${anneal_end})/(${cool_end}-${anneal_end})"),
               "fix             cool all nvt temp ${T_anneal} ${T} ${tdamp}",
               "run             ${cool_end} upto start ${anneal_end} stop ${cool_end}",
+              *guard_check(cfg),
               pause_check("bulk", "cool_end"),
               "unfix           cool"]
         if not fresh:
@@ -926,6 +1035,7 @@ def _bulk_stages(cfg: LiquidSlabConfig, compress_to: Sequence[float] | None, *, 
         L.append("")
     L += ["# --- NPT: Nosé-Hoover thermostat and barostat, isotropic (the box keeps its shape) ---",
           *skip("npt_end", "qb_after_npt"),
+          *guard_target(cfg, "${T}"),
           "fix             npt all npt temp ${T} ${T} ${tdamp} iso ${P} ${P} ${pdamp}",
           "variable        vol equal vol",
           "variable        lxv equal lx",
@@ -937,16 +1047,19 @@ def _bulk_stages(cfg: LiquidSlabConfig, compress_to: Sequence[float] | None, *, 
           + ("file" if fresh else "append") + " bulk_density.txt",
           f"restart         {cfg.restart_every} bulk.restart.a bulk.restart.b",
           "run             ${npt_end} upto",
+          *guard_check(cfg),
           pause_check("bulk", "npt_end"),
           "unfix           rhoavg"]
     if not fresh:
         L.append("label           qb_after_npt")
-    L += ["write_data      bulk_final.data nocoeff",
+    L += [*guard_bulk_end(cfg, rho_ref),
+          "write_data      bulk_final.data nocoeff",
           'print           "QB_BULK done: bulk_final.data written (box $(lx) $(ly) $(lz))"', ""]
     return L
 
 
-def bulk_input(tm: TypedMolecule, cfg: LiquidSlabConfig, compress_to: Sequence[float] | None) -> str:
+def bulk_input(tm: TypedMolecule, cfg: LiquidSlabConfig, compress_to: Sequence[float] | None,
+               rho_ref: float | None = None) -> str:
     L = _header(tm, cfg, "bulk liquid, NPT")
     L += ["log             log.bulk", ""]
     L += _variables(cfg)
@@ -966,7 +1079,7 @@ def bulk_input(tm: TypedMolecule, cfg: LiquidSlabConfig, compress_to: Sequence[f
           "min_style       cg",
           "minimize        1.0e-4 1.0e-6 2000 20000",
           "reset_timestep  0", ""]
-    L += _bulk_stages(cfg, compress_to, fresh=True)
+    L += _bulk_stages(cfg, compress_to, fresh=True, rho_ref=rho_ref)
     return "\n".join(x for x in L if x is not None) + "\n"
 
 
@@ -1010,6 +1123,7 @@ def _slab_nvt(cfg: LiquidSlabConfig, elements_by_type: Sequence[str], *, fresh: 
               '  "dump traj all custom ${dump_every} slab.lammpstrj id mol type element x y z ix iy iz" &',
               *[m + " &" for m in mods[:-1]], mods[-1]]
     L += ["run             ${slab_end} upto",
+          *guard_check(cfg),
           pause_check("slab", "slab_end"),
           "write_data      slab_final.data nocoeff",
           'print           "QB_SLAB done"', ""]
@@ -1039,6 +1153,7 @@ def slab_input(tm: TypedMolecule, cfg: LiquidSlabConfig, elements_by_type: Seque
           'T ${T} rc ${rc} bulk_lz $(v_lz0:%.6f)" file slab_box.txt',
           ""]
     L += pause_lines()
+    L += guard_lines(cfg)
     L += _slab_nvt(cfg, elements_by_type, fresh=True)
     return "\n".join(L) + "\n"
 
@@ -1051,7 +1166,7 @@ def _pair_lines(tm: TypedMolecule, cfg: LiquidSlabConfig, stage: str) -> list[st
 
 def resume_input(tm: TypedMolecule, cfg: LiquidSlabConfig, part: str, checkpoint: str, *, kind: str = "restart",
                  step: int | None = None, seg: int = 2, compress_to: Sequence[float] | None = None,
-                 elements_by_type: Sequence[str] = ()) -> str:
+                 elements_by_type: Sequence[str] = (), rho_ref: float | None = None) -> str:
     """The input of segment ``seg`` of ``part`` ("bulk" or "slab"): continue from ``checkpoint`` to the part's end.
 
     ``kind`` "restart": a binary restart file (``read_restart``; the thermostat and barostat states come back; only the
@@ -1091,9 +1206,10 @@ def resume_input(tm: TypedMolecule, cfg: LiquidSlabConfig, part: str, checkpoint
     L += pause_lines()
     if part == "bulk":
         L += _bulk_thermo()
-        L += _bulk_stages(cfg, compress_to, fresh=False)
+        L += _bulk_stages(cfg, compress_to, fresh=False, rho_ref=rho_ref)
     else:
         L += ["timestep        ${dt}", ""]
+        L += guard_lines(cfg)
         L += _slab_nvt(cfg, elements_by_type, fresh=False)
     return "\n".join(x for x in L if x is not None) + "\n"
 
@@ -1139,7 +1255,8 @@ def protocol_for(cfg: LiquidSlabConfig, compress: bool) -> sim.Protocol:
         outputs=outs, restart_files=["slab.restart.a", "slab.restart.b"], done_tag="QB_SLAB done",
         product="slab_final.data", needs=["bulk_final.data", "ff.params"])
     return sim.Protocol("liquid-slab", "Liquid slab (surface tension)", [bulk, slab], dispersion=cfg.dispersion,
-                        restart_every=int(cfg.restart_every), pause_every=int(cfg.pause_every))
+                        restart_every=int(cfg.restart_every), pause_every=int(cfg.pause_every),
+                        guard=cfg.guard_record)
 
 
 def _openmm_protocol(cfg: LiquidSlabConfig, bulk: sim.Part, slab_steps: int) -> sim.Protocol:
@@ -1164,7 +1281,7 @@ def _openmm_protocol(cfg: LiquidSlabConfig, bulk: sim.Part, slab_steps: int) -> 
         product="slab_final.data", needs=["bulk_final.data", "ff.params"])
     return sim.Protocol("liquid-slab", "Liquid slab (surface tension), OpenMM", [bulk, slab],
                         dispersion=cfg.dispersion, restart_every=int(cfg.restart_every),
-                        pause_every=int(cfg.pause_every))
+                        pause_every=int(cfg.pause_every), guard=cfg.guard_record)
 
 
 def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legacy: bool = False) -> sim.Run:
@@ -1296,7 +1413,8 @@ def write_segment_input(folder: str | Path, part: str, checkpoint: sim.Checkpoin
     tm, cfg, meta = load_folder(folder)
     compress_to = meta.get("box_target_A") if meta.get("packing") == "lattice" else None
     text = resume_input(tm, cfg, part, checkpoint.file, kind=checkpoint.kind, step=checkpoint.step, seg=seg,
-                        compress_to=compress_to, elements_by_type=[t.element for t in tm.lj_types.values()])
+                        compress_to=compress_to, elements_by_type=[t.element for t in tm.lj_types.values()],
+                        rho_ref=meta.get("density_pack_g_cm3"))
     name = f"in.{part}.seg{seg}"
     (folder / name).write_text(text, encoding="utf-8")
     return name
@@ -1405,7 +1523,8 @@ def _job_section(cfg: LiquidSlabConfig) -> list[str]:
             "  quantabench-cli md resume <this folder> [--variant ...]   continues: from the binary checkpoint on the same",
             "      machine and LAMMPS build, else from the data file (statistically, not bitwise, the same run). Outputs",
             "      are cut at the checkpoint's step and appended to, so they stay one series.",
-            "  Without QuantaBench: create a file named STOP to pause; in.bulk and in.slab run as before."]
+            "  Without QuantaBench: create a file named STOP to pause; in.bulk and in.slab run as before.",
+            f"  Blow-up guard: {_ascii(cfg.guard_text())}."]
 
 
 def sigma_samples_text(cfg: LiquidSlabConfig) -> str:
@@ -1680,7 +1799,7 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
     counts = write_data(out / "system.data", tm, pos, n, box, title)
     write_ff_params(out / "ff.params", tm)
     elements_by_type = [t.element for t in tm.lj_types.values()]
-    (out / "in.bulk").write_text(bulk_input(tm, cfg, compress_to), encoding="utf-8")
+    (out / "in.bulk").write_text(bulk_input(tm, cfg, compress_to, rho_ref=float(rho)), encoding="utf-8")
     (out / "in.slab").write_text(slab_input(tm, cfg, elements_by_type), encoding="utf-8")
     (out / "in.run").write_text(RUN_INPUT, encoding="utf-8")
     setup = LiquidSetup(out_dir=out, files=[], config=cfg, n_molecules=n, n_atoms=n * tm.n_atoms, box=tuple(box),

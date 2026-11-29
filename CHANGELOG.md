@@ -17,16 +17,20 @@
   run supervisor) and per production block in the slab's centre and its interfacial layers, next to each block's σ, in
   `md surface-tension`'s report (`ok`/`warn` lines and a table; `--no-isotropy` skips it), each against the isotropic
   baseline for its number of molecules (random unit vectors, corrected for the liquid's neighbour alignment).
-- **`md surface-tension`: a frame check that fails on a small, well-measured offset** (at least 100 frames, its SE ≤ 0.25
-  x the on-the-fly σ's) now gives σ as the on-the-fly mean minus the offset ("corrected by the frame check", the SEs
-  combined, a `warn` line), with the rerun's own σ as a secondary line; the rerun's σ stays the headline only when the
-  offset is not measured well. `surface_tension.json` names the estimator (`sigma_estimator`). Example: C6F6's
-  headline would be 23.85 ± 1.06 mN/m (on the fly 23.97 minus +0.117 ± 0.001) instead of the rerun's 25.63 ± 4.18.
-- **A blow-up guard for OpenMM runs** (`md.openmm_run`): a thermo row whose temperature leaves 0.5-2 x the thermostat's,
-  or whose potential energy moved by more than 100 kT per atom since the row before, stops the run with a `QB_ERROR`;
-  the bulk's end refuses to hand a bulk at a far-off temperature (outside 0.8-1.2 x T) or density (0.75-1.25 x the
-  packing density) to the slab. A C8F18 control bulk had run 6.5 GPU-hours at 2.8e14 K because only a non-finite energy
-  stopped a run.
+- **`md surface-tension`: the frame check beside σ, not in it.** An OpenMM run's σ is the on-the-fly mean with its
+  statistical error; the frame check's offset (on the fly − double-precision rerun, same frames) is reported beside it
+  as a systematic term with its error and meaning (precision bias, or an OpenMM-vs-LAMMPS difference when both are
+  double precision), ok below half the statistical error or 1 % of σ, warn above. The corrected value and the rerun's σ
+  are stored and shown as secondary lines; `--sigma-estimator on-the-fly|corrected|rerun` (default on-the-fly) picks the
+  headline, recorded as `sigma_estimator`. Before, a check that failed its 0.1 mN/m + 2 SE test made the rerun's σ
+  (25-50x fewer samples) the headline: C6F6 now reads 23.97 ± 1.06 mN/m (stat) with a +0.117 ± 0.001 frame check, not
+  25.63 ± 4.18.
+- **A blow-up guard in both engines** (on by default; `md liquid-slab --no-guard`, `--guard-temperature LO HI` 0.5 2,
+  `--guard-energy KT` 100, `--guard-bulk-temperature` 0.8 1.2, `--guard-bulk-density` 0.75 1.25): a thermo row whose
+  temperature leaves the band around the thermostat's, or whose potential energy jumps (OpenMM) or grows (LAMMPS) beyond
+  the bound, stops the run with a `QB_ERROR` (LAMMPS: `fix halt`, exit code 3), and the bulk's end refuses to hand a
+  far-off bulk to the slab. Recorded in liquid_setup.json, run.json (`protocol.guard`) and README.txt. A C8F18 control
+  bulk had run 6.5 GPU-hours at 2.8e14 K because only a non-finite energy stopped a run.
 
 ### Docs: Silva et al. 2020's MD surface tensions (2026-11-29)
 - FORCEFIELDS.md said Silva et al. took σ from soft-SAFT; their OPLS-AA slabs did compute σ, 1-2.5 mN/m above the

@@ -4,6 +4,7 @@ production block, against the isotropic baseline for the same number of molecule
 
 import json
 import math
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -329,13 +330,111 @@ def test_openmm_blow_up_guard(tmp_path):
             t, pe = self.rows.pop(0)
             return {"temp": t, "pe": pe, "ke": 1.0, "box": np.array([40.0, 40.0, 100.0]), "density": 1.7}
 
-    r = SimpleNamespace(log=Log(), prev_pe=None, thermostat_T=OR.Runner.thermostat_T)
+    guard = OR.guard_settings({})                                          # a folder from before: the defaults
+    assert guard == {"t_band": OR.T_BAND, "pe_kt": OR.PE_JUMP_KT, "bulk_t_band": OR.BULK_END_T,
+                     "bulk_rho_band": OR.BULK_END_RHO}
+    assert OR.guard_settings({"guard": False}) is None
+    custom = OR.guard_settings({"guard_t_band": [0.7, 1.5], "guard_pe_kt": 20, "guard_bulk_rho_band": [0.9, 1.1]})
+    assert custom["t_band"] == (0.7, 1.5) and custom["pe_kt"] == 20.0 and custom["bulk_rho_band"] == (0.9, 1.1)
+    assert OR.thermo_problem(250.0, 0.0, 298.15, None, n, t_band=(0.9, 1.1)).startswith("temperature 250 K")
+    assert OR.bulk_end_problem(300.0, 1.6, 298.15, 1.739, rho_band=(0.95, 1.05)).startswith("its density")
+    r = SimpleNamespace(log=Log(), prev_pe=None, thermostat_T=OR.Runner.thermostat_T, guard=guard, stage_name="npt")
     eng = Eng([(299.0, -900.0), (301.0, -905.0), (2.8e14, 4.8e20)])
     for k in range(2):
         OR.Runner.thermo_row(r, eng, 1000 * k, float(k), False)
     with pytest.raises(OR.RunFailed, match="blow-up guard"):
         OR.Runner.thermo_row(r, eng, 2000, 2.0, False)
     assert r.log.lines[-1].startswith("2000 2000.0 280000000000000")         # the bad row is in the log first
+    # the warm-up has no lower bound (a minimized box takes up kinetic energy); the guard off checks nothing
+    r = SimpleNamespace(log=Log(), prev_pe=None, thermostat_T=OR.Runner.thermostat_T, guard=guard, stage_name="warmup")
+    OR.Runner.thermo_row(r, Eng([(120.0, -900.0)]), 100, 0.1, False)
+    r.stage_name = "compress"
+    with pytest.raises(OR.RunFailed, match="outside 0.5-2"):
+        OR.Runner.thermo_row(r, Eng([(120.0, -900.0)]), 200, 0.2, False)
+    r = SimpleNamespace(log=Log(), prev_pe=None, thermostat_T=OR.Runner.thermostat_T, guard=None, stage_name="npt")
+    OR.Runner.thermo_row(r, Eng([(2.8e14, 4.8e20)]), 100, 0.1, False)
+
+
+def test_the_guard_in_the_lammps_inputs_and_the_record(c6f14, tmp_path):
+    """The blow-up guard in LAMMPS' inputs (fix halt on T and pe, QB_ERROR before the pause check, the bulk's end),
+    its options, and its record in run.json and README.txt; --no-guard writes none of it."""
+    cfg = L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice", anneal_temperature=400.0,
+                             guard_t_band=(0.6, 1.8), guard_pe_kt=50.0)
+    L.write_liquid_slab(c6f14, tmp_path / "g", cfg, density_estimate=1.67)
+    bulk = (tmp_path / "g" / "in.bulk").read_text(encoding="utf-8")
+    slab = (tmp_path / "g" / "in.slab").read_text(encoding="utf-8")
+    for text in (bulk, slab):
+        assert "fix             qb_guard all halt ${thermo_every} v_qb_bad > 0.5 error soft" in text
+        assert "variable qb_g_tlo        index 0.6" in text and "variable qb_g_thi        index 1.8" in text
+        assert "variable qb_g_pe         index 50" in text and "variable qb_g_tmax       index 400" in text
+        assert "(abs(pe)>v_qb_g_pe*atoms*0.0019872043*v_qb_g_tmax)" in text
+        for run in re.finditer(r"^run\s+\$\{\w+_end\} upto.*$", text, re.M):     # every run: the guard, then the pause
+            after = text[run.end():].lstrip("\n").splitlines()
+            assert after[0].startswith('if "${qb_bad} > 0.5" then "print \'QB_ERROR: blow-up guard') and \
+                after[1].startswith('if "$(step) <')
+    assert bulk.index("minimize") < bulk.index("fix             qb_guard")         # never during the minimization
+    assert "variable        qb_lo equal 0" in bulk and bulk.count("variable        qb_lo equal ${qb_g_tlo}") == 1
+    assert bulk.index("variable        qb_lo equal ${qb_g_tlo}") > bulk.index("unfix           warm")
+    assert "variable        qb_target equal 400" not in bulk and "variable        qb_target equal ${T_anneal}" in bulk
+    assert "variable        qb_target equal ${T_anneal}+(${T}-${T_anneal})*(step-${anneal_end})/" in bulk
+    assert "$(density) < 1.2525 || $(density) > 2.0875" in bulk                     # 0.75 / 1.25 x 1.67
+    assert bulk.index("QB_ERROR: blow-up guard: the bulk end") < bulk.index("write_data      bulk_final.data")
+    assert "variable        qb_lo equal ${qb_g_tlo}" in slab and "qb_lo equal 0" not in slab
+    run = json.loads((tmp_path / "g" / "run.json").read_text(encoding="utf-8"))
+    g = run["protocol"]["guard"]
+    assert g == {"on": True, "temperature_band": [0.6, 1.8], "energy_kt_per_atom": 50.0,
+                 "bulk_end_temperature_band": [0.8, 1.2], "bulk_end_density_band": [0.75, 1.25], "every_steps": 1000}
+    assert "Blow-up guard: on: every 1000 steps T within 0.6-1.8" in (tmp_path / "g" / "README.txt").read_text(
+        encoding="utf-8")
+    seg = L.resume_input(c6f14, L.load_folder(tmp_path / "g")[1], "bulk", "bulk.pause.restart", seg=2,
+                         compress_to=[34.0, 34.0, 20.0], rho_ref=1.67)
+    assert "fix             qb_guard all halt" in seg and seg.index("label           qb_after_warmup") < seg.index(
+        "variable        qb_lo equal ${qb_g_tlo}") and "QB_ERROR: blow-up guard: the bulk end" in seg
+    off = L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice", guard=False)
+    L.write_liquid_slab(c6f14, tmp_path / "off", off, density_estimate=1.67)
+    for name in ("in.bulk", "in.slab"):
+        assert "qb_guard" not in (tmp_path / "off" / name).read_text(encoding="utf-8")
+    assert json.loads((tmp_path / "off" / "run.json").read_text(encoding="utf-8"))["protocol"]["guard"] == {"on": False}
+    assert "Blow-up guard: off" in (tmp_path / "off" / "README.txt").read_text(encoding="utf-8")
+    for bad in (dict(guard_t_band=(1.2, 2.0)), dict(guard_bulk_rho_band=(0.5,)), dict(guard_pe_kt=0.0)):
+        with pytest.raises(ValueError, match="guard"):
+            L.LiquidSlabConfig(**bad).resolved()
+
+
+def test_the_guard_stops_a_lammps_run(tmp_path):
+    """A tiny hexane bulk in LAMMPS (the lmp QuantaBench finds; skipped without one): the default guard lets it through
+    the warm-up, compression, a melt-and-cool and the NPT; a tight energy bound stops it with QB_ERROR and exit 3; a
+    tight density band at the bulk's end leaves no bulk_final.data."""
+    import os
+    import subprocess
+
+    from quantabench.md import bench
+
+    info, why = bench.find_lammps()
+    if info is None:
+        pytest.skip(why)
+    tm = F.type_molecule("CCCCCC", "hexane", "oplsaa")
+    base = dict(lateral=26.0, slab_thickness=16.0, packing="lattice", dispersion="cutoff12", thermo_every=100,
+                warmup_ps=0.2, compress_ps=1.0, bulk_ns=0.001, pressure_every=10, profile_every=10, profile_repeat=10,
+                profile_freq=100, restart_every=1000, dump_every=0, vacuum=20.0, engine="lammps",
+                anneal_temperature=360.0, anneal_ps=0.3, cool_ps=0.3, orientation="aligned")
+    out = {}
+    for name, kw in (("ok", {}), ("energy", {"guard_pe_kt": 1e-6}), ("density", {"guard_bulk_rho_band": (0.999, 1.001)})):
+        f = tmp_path / name
+        L.write_liquid_slab(tm, f, L.LiquidSlabConfig(**base, **kw), density_estimate=0.66)
+        cp = subprocess.run([info.path, "-nocite", "-in", "in.bulk"], cwd=f, capture_output=True, text=True,
+                            timeout=900, env={**os.environ, "OMP_NUM_THREADS": "1"})
+        log = (f / "log.bulk").read_text(encoding="utf-8", errors="replace")
+        out[name] = (cp.returncode, [x for x in log.splitlines() if x.startswith("QB_")], (f / "bulk_final.data").is_file())
+    assert out["ok"][0] == 0 and out["ok"][2] and any(x.startswith("QB_BULK done") for x in out["ok"][1])
+    assert out["energy"][0] == 3 and not out["energy"][2]
+    assert any(x.startswith("QB_ERROR: blow-up guard: T") for x in out["energy"][1])
+    assert out["density"][0] == 3 and not out["density"][2]
+    assert any("the bulk end" in x for x in out["density"][1])
+    from quantabench.md import telemetry as T
+
+    st = T.summarize_log(tmp_path / "energy" / "log.bulk")
+    assert any("blow-up guard" in e for e in st.errors)                   # what the supervisor reports
 
 
 def test_cli_start_options(tmp_path, capsys):
@@ -349,8 +448,19 @@ def test_cli_start_options(tmp_path, capsys):
     c = json.loads((tmp_path / "a" / "liquid_setup.json").read_text(encoding="utf-8"))["config"]
     assert (c["orientation"], c["anneal_temperature"], c["anneal_ps"], c["cool_ps"], c["conformers"],
             c["conformer_window"]) == ("aligned", 380.0, 50.0, 60.0, 3, 2.0)
-    assert cli.main([*base, "-o", str(tmp_path / "b")]) == 0
-    assert "start: lattice, random orientations" in capsys.readouterr().out
+    assert (c["guard"], c["guard_t_band"], c["guard_pe_kt"]) == (True, [0.5, 2.0], 100.0)       # the defaults
+    assert "blow-up guard: on: every 1000 steps T within 0.5-2 x the thermostat's" in out
+    assert cli.main([*base, "-o", str(tmp_path / "b"), "--guard-temperature", "0.6", "1.8", "--guard-energy", "50",
+                     "--guard-bulk-temperature", "0.9", "1.1", "--guard-bulk-density", "0.8", "1.2"]) == 0
+    out = capsys.readouterr().out
+    assert "start: lattice, random orientations" in out and "T within 0.6-1.8" in out
+    c = json.loads((tmp_path / "b" / "liquid_setup.json").read_text(encoding="utf-8"))["config"]
+    assert (c["guard_t_band"], c["guard_pe_kt"], c["guard_bulk_t_band"], c["guard_bulk_rho_band"]) == (
+        [0.6, 1.8], 50.0, [0.9, 1.1], [0.8, 1.2])
+    assert cli.main([*base, "-o", str(tmp_path / "e"), "--no-guard"]) == 0
+    assert "blow-up guard: off" in capsys.readouterr().out
+    assert json.loads((tmp_path / "e" / "liquid_setup.json").read_text(encoding="utf-8"))["config"]["guard"] is False
+    assert cli.main([*base, "-o", str(tmp_path / "f"), "--guard-temperature", "1.2", "2"]) == 2
     assert cli.main([*base, "-o", str(tmp_path / "c"), "--anneal-temperature", "250"]) == 2
     assert cli.main([*base, "-o", str(tmp_path / "d"), "--conformers-from", str(tmp_path / "nowhere")]) == 2
 

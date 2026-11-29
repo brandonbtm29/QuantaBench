@@ -1316,11 +1316,12 @@ C6F6 +16 % with a large block scatter; C8F18's running σ climbed after ~6 ns). 
   `--cool-ps` (both engines; stages `anneal` and `cool` in run.json), `md.isotropy` (S after the bulk NPT in
   `isotropy.json`, written by the supervisor; S per production block in the slab's centre and interfacial layers in
   `md surface-tension`, against the isotropic baseline for that N corrected for the liquid's neighbour alignment).
-  Also (the coordinator, 2026-11-29): an on-the-fly σ whose frame check fails on a well-measured offset is reported
-  corrected by that offset instead of the 1-ps frames' rerun (`sigma_estimator`); and a blow-up guard for OpenMM runs
-  (thermo rows outside 0.5-2 x T or a PE jump > 100 kT per atom stop the run; the bulk's end refuses a far-off bulk).
-  Docs: ENGINES.md ("The start", "Isotropy checks", "A check that fails on a small, well-measured offset", "The
-  blow-up guard"), SURFACE_TENSION.md.
+  Also (the coordinator, 2026-11-29; revised after Brandon's review): the frame check's offset is reported beside the
+  on-the-fly σ as a systematic term, never added unless asked (`--sigma-estimator on-the-fly|corrected|rerun`,
+  `sigma_estimator`); and a blow-up guard in both engines, on by default, with `--no-guard` and `--guard-*` thresholds
+  (thermo rows outside 0.5-2 x T or a PE beyond 100 kT per atom stop the run; the bulk's end refuses a far-off bulk).
+  Docs: ENGINES.md ("The start", "Isotropy checks", "The frame check is reported beside σ", "The blow-up guard"),
+  SURFACE_TENSION.md.
 - Reruns with the branch's code (`Runs/slab-start-2026-11-29/`, README there): C8F18 random + melt-and-cool and C6F6
   random + melt-and-cool (workstation), C8F18 random + conformer ensemble and C9F20 random + melt-and-cool (MacBook),
   otherwise as the originals, queued after the C8F18 controls.

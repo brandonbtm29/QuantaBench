@@ -374,11 +374,14 @@ number of molecules (docs/ENGINES.md, "The start" and "Isotropy checks"). The or
 C8F18's centre S 0.055-0.087 per block against an isotropic liquid's 0.060 (99th percentile 0.117), C6F6's
 0.034-0.041 against 0.037; reruns with the new starts compare σ directly (`Runs/slab-start-2026-11-29/`).
 
-**Which σ the report gives for an OpenMM run.** The run's own σ samples (every 20-40 fs) when they agree with the
-double-precision rerun of the saved frames (every 1 ps) within 0.1 mN/m + 2 SE; when they differ by an offset that the
-frames measure well (≥ 100 frames, its SE ≤ 0.25 x the samples' SE), the samples' mean minus that offset, "corrected by
-the frame check" (C6F6: 23.85 ± 1.06 mN/m from 23.97 − 0.117; the frames' own rerun gave 25.63 ± 4.18 from 25-50x fewer
-samples); only otherwise the frames' rerun. `surface_tension.json`'s `sigma_estimator` says which.
+**Which σ the report gives for an OpenMM run** (Brandon, 2026-11-29: no constant added to σ unless asked for). The run's
+own σ samples (every 20-40 fs): their mean with its statistical error. Beside it, as a separate systematic term, the
+frame check: on the fly − the double-precision rerun of the saved frames (every 1 ps), with its error and what it means
+(a precision bias, or an OpenMM-vs-LAMMPS difference when both are double precision), e.g. C6F6 `σ = 23.97 ± 1.06
+(stat); frame check: on the fly − rerun = +0.117 ± 0.001 (+0.5 %)`. Its line is ok below half the statistical error or 1 %
+of σ, warn above. The corrected value (23.85 ± 1.06) and the rerun's σ (25.63 ± 4.18, 25-50x fewer samples) are
+stored and reported as secondary lines; `md surface-tension --sigma-estimator corrected|rerun` makes one of them the
+headline, and `surface_tension.json`'s `sigma_estimator` says which.
 
 ## Open questions
 - Which temperature: 25 °C (TEST, CRC, most PFAS work) or 20 °C (much of Jasper and HSDB)? Recommended: 25 °C,

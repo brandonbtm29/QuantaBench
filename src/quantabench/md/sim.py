@@ -200,6 +200,7 @@ class Protocol:
     dispersion: str = ""            # md.liquid: "ewald" | "cutoffN"
     restart_every: int = 0          # steps between periodic binary restarts
     pause_every: int = 0            # steps between the checks of the STOP file (pauses land on these steps)
+    guard: dict = field(default_factory=dict)   # md.liquid's blow-up guard ({"on": ..., the thresholds}); {} = none
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
 
     def part(self, name: str) -> Part:

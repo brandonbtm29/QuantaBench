@@ -1789,16 +1789,29 @@ evaluates the geometric-mixing table (a `CustomNonbondedForce`) without SIMD and
 0.3 ns/day on one thread where LAMMPS ran 8.4 (the cloud test machine; the MD benchmark's `openmm-cpu-*` variants
 measure it). Its CPU platform is still the fallback for the σ rerun where LAMMPS is missing.
 
-**The blow-up guard** (2026-11-29). A 40,352-atom C8F18 bulk (the `l4x` control) jumped from 298 K and 6,394 kcal/mol
-to 2.8e14 K and 4.8e20 kcal/mol within one ps of its NPT; the energies stayed finite, so the run went on for 6.5
-GPU-hours, wrote a `bulk_final.data` at 1.98 g/cm³ and started the slab from it. Now every thermo row (every 1000
-steps) stops the run with `QB_ERROR: RunFailed: ... (blow-up guard)` when its temperature is outside 0.5-2 times the
-thermostat's (the anneal's and the cool's ramp included; `T_BAND`) or its potential energy moved by more than 100 kT per
-atom since the row before (`PE_JUMP_KT`: 6e5 kcal/mol for 10,000 atoms at 298 K, far above anything a compression or a
-melt does), after writing the row to the log (`md.openmm_run.thermo_problem`). And the bulk's end writes
-`bulk_final.data` only when its temperature is within 0.8-1.2 times the run's and its density within 0.75-1.25 times the
-packing density (`bulk_end_problem`); otherwise the bulk part fails and the slab never starts. LAMMPS runs have no such
-guard yet.
+**The blow-up guard** (2026-11-29; both engines, on by default). A 40,352-atom C8F18 bulk (the `l4x` control) jumped
+from 298 K and 6,394 kcal/mol to 2.8e14 K and 4.8e20 kcal/mol within one ps of its NPT; the energies stayed finite, so
+the run went on for 6.5 GPU-hours, wrote a `bulk_final.data` at 1.98 g/cm³ and started the slab from it. Now:
+
+| option (`md liquid-slab`) | what | default |
+|---|---|---|
+| `--guard-temperature LO HI` | every thermo row (every 1000 steps): the temperature within LO-HI times the thermostat's target (the anneal's and the cool's ramp included; no lower bound in the warm-up, where a minimized box takes up kinetic energy) | 0.5 2 |
+| `--guard-energy KT` | the potential energy within KT kT per atom: OpenMM of the row before (a jump), LAMMPS in size (an input cannot keep the previous row; a blow-up is orders of magnitude beyond both; 6e5 kcal/mol for 10,000 atoms at 298 K) | 100 |
+| `--guard-bulk-temperature LO HI`, `--guard-bulk-density LO HI` | the bulk's end: the temperature within LO-HI times T and the density within LO-HI times the packing density, or no `bulk_final.data` and no slab | 0.8 1.2, 0.75 1.25 |
+| `--no-guard` | none of it | |
+
+OpenMM (`md.openmm_run.thermo_problem`, `bulk_end_problem`) writes the row to the log and stops with `QB_ERROR:
+RunFailed: ... (blow-up guard)`. LAMMPS (`md.liquid.guard_lines`): `fix halt ${thermo_every} v_qb_bad > 0.5 error soft`
+on an equal-style variable of `temp` against the stage's `v_qb_target` and of `pe`, defined after the minimization;
+after each `run` a check prints `QB_ERROR: blow-up guard: T ... K against a thermostat target of ... K, pe ...` and
+quits with exit code 3 before the pause check (which would take the early end for a pause); the bulk's end is an `if`
+before `write_data bulk_final.data`. The supervisor reports the QB_ERROR line as the segment's error. The settings are
+in `liquid_setup.json` (`guard`, `guard_t_band`, `guard_pe_kt`, `guard_bulk_t_band`, `guard_bulk_rho_band`), in
+run.json (`protocol.guard`) and README.txt; folders written before the guard get the defaults in OpenMM and none in
+their LAMMPS inputs. MD run defaults do not live in Settings (only the MD engine does), so there is no Settings entry.
+With the LAMMPS Python module (`md.liquid.run_liquid_slab`, for short checks) the guard's `quit 3`, like the pair-energy
+guard's, ends or hangs the calling Python process (seen on Windows); `lmp` and the run supervisor are not affected.
+Use `guard=False` for deliberately violent test protocols (the smoke tests' 0.2 ps compression heats a box to ~670 K).
 
 **σ in double precision.** The pressure tensor σ comes from is not taken from a single-precision GPU (one sample's σ
 was 19 mN/m off there: Runs/mac-gpu-2026-11-23). Two series are written instead:
@@ -1827,17 +1840,19 @@ samples with the rerun at the frames both have; when the mean difference is with
 error, σ is the on-the-fly series (its error bar), and the rerun's own value is reported beside it. Decided (Brandon,
 2026-11-24): σ is reported from the run's own 20-fs samples when they pass this check, as above.
 
-**A check that fails on a small, well-measured offset** (SLAB-START-1, 2026-11-29). C6F6 (double-precision samples,
-+0.117 ± 0.001 mN/m: an OpenMM-vs-LAMMPS model offset, like C6F14's +0.006) and C9F20 (the Mac's single precision,
-+0.29 ± 0.08) failed the check, and the report's σ became the 1-ps frames' rerun, 25-50 times fewer samples: 25.63 ±
-4.18 against 23.97 ± 1.06 on the fly for C6F6, 15.73 ± 2.71 against 15.81 ± 0.97 for C9F20. Now, when the offset is
-measured well (from at least 100 frames, with a standard error at most 0.25 times the on-the-fly σ's;
-`md.surface_tension.offset_measured`), σ is the **on-the-fly mean minus the offset**, its standard error the two
-combined in quadrature, "corrected by the frame check" (the block means and halves shifted the same way); the check
-line is a `warn` that says so, the rerun's own σ and the uncorrected on-the-fly σ stay as secondary lines, and
-`surface_tension.json` says which estimator gave σ (`sigma_estimator`: `on-the-fly`, `on-the-fly, corrected by the
-frame check`, `rerun`, `pressure tensor` for a LAMMPS run). The rerun's σ is the headline only when the offset cannot
-be measured that well. The frames of such a run are not thinned (the check did not pass).
+**The frame check is reported beside σ, never added to it** (SLAB-START-1; Brandon, 2026-11-29: "I don't want to be
+flippantly adding a constant to the surface tension"). The headline σ of an OpenMM run is the on-the-fly mean with its
+statistical error, as measured. The check's offset (on the fly − double-precision rerun, on the same frames) is a
+separate systematic term with its own error and its meaning: the precision bias of single- or mixed-precision samples,
+or an OpenMM-vs-LAMMPS implementation difference when both evaluations are double precision (C6F6's +0.117 ± 0.001,
+like C6F14's +0.006). The report says `σ = 23.97 ± 1.06 mN/m (stat; on-the-fly); frame check: on the fly − rerun =
++0.117 ± 0.001 (+0.5 %)`; the check line is `ok` when the offset is below half the statistical error or 1 % of σ
+(`FRAME_CHECK_STAT`, `FRAME_CHECK_REL`), else `warn`, with the advice to compare σ with the rerun's. The rerun's own σ
+(25-50 times fewer samples: C6F6 25.63 ± 4.18) stays a secondary line, and the corrected value (on the fly − offset,
+the errors combined: 23.85 ± 1.06) is computed and stored in `surface_tension.json` (`sigma_frame_check`,
+`sigma_corrected`). `md surface-tension --sigma-estimator on-the-fly|corrected|rerun` (default `on-the-fly`) picks
+which one leads the report; `sigma_estimator` records it. Before 2026-11-29 a check that failed its 0.1 mN/m + 2 SE
+test put the rerun's σ in the headline; the frames are still thinned only when that stricter test passes.
 
 **The frames after the check.** Decided (Brandon, 2026-11-24): once the slab part has finished, every frame is in
 `pressure_tensor.txt` and the check has passed, `md surface-tension` keeps every `frame_keep_every`-th frame of

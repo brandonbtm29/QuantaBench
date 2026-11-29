@@ -61,13 +61,15 @@ from .. import __version__
 ATM_A_TO_MN_M = 0.0101325
 #: tanh profile: the 10-90 % width is atanh(0.8) · d = 1.0986 d for ρ ∝ tanh(2(z − z0)/d)
 TANH_10_90 = math.atanh(0.8)
-#: An OpenMM run whose on-the-fly σ fails the check against the double-precision rerun of its frames (a mean offset
-#: beyond 0.1 mN/m + 2 SE: ``md.openmm_sigma.compare_series``) keeps the on-the-fly series as its σ, minus that offset,
-#: when the offset is measured well: from at least ``OFFSET_MIN_FRAMES`` frames, with a standard error at most
-#: ``OFFSET_SE_RATIO`` times the on-the-fly σ's. The rerun's own σ (a sample every ps, 25-50x fewer than on the fly) is
-#: then a secondary line; it stays the headline only when the offset cannot be measured that well.
-OFFSET_MIN_FRAMES = 100
-OFFSET_SE_RATIO = 0.25
+#: Which σ an OpenMM run's report leads with (``analyze(estimator=)``, ``md surface-tension --sigma-estimator``):
+#: "on-the-fly" (the default: the run's own samples, mean and statistical error as measured), "corrected" (the same
+#: minus the frame check's measured offset, the errors combined) or "rerun" (the saved frames evaluated again in double
+#: precision, 25-50x fewer samples). Brandon (2026-11-29): no constant is added to σ unless asked for.
+ESTIMATORS = ("on-the-fly", "corrected", "rerun")
+#: The frame check (on the fly − rerun on the same frames) is a systematic term reported beside σ; its line is ``ok``
+#: when the offset is below this fraction of σ's statistical error, or below ``FRAME_CHECK_REL`` of σ, else ``warn``
+FRAME_CHECK_STAT = 0.5
+FRAME_CHECK_REL = 0.01
 #: 1 kcal/mol/Å² in mN/m: 4184 J / N_A / 1e-20 m²
 KCAL_MOL_A2_TO_MN_M = 4184.0 / 6.02214076e23 / 1e-20 * 1e3
 AVOGADRO = 6.02214076e23
@@ -457,20 +459,51 @@ def _sigma_stats(steps: np.ndarray, sig: np.ndarray, dt: float, skip_steps: int,
     return out
 
 
-def offset_measured(check: dict | None, kb_stats: dict) -> bool:
-    """Is the frame check's offset (on the fly − rerun) measured well enough to correct the on-the-fly σ with it?
-    At least ``OFFSET_MIN_FRAMES`` frames and an SE at most ``OFFSET_SE_RATIO`` x the on-the-fly σ's SE."""
-    if not check or check.get("ok"):
-        return False
-    se, kse = float(check.get("sem_diff_mN_m", math.nan)), float(kb_stats.get("sem_mN_m", math.nan))
-    return (int(check.get("n") or 0) >= OFFSET_MIN_FRAMES and math.isfinite(se) and math.isfinite(kse) and kse > 0
-            and se <= OFFSET_SE_RATIO * kse)
+def frame_check(check: dict, kb_stats: dict) -> dict:
+    """The frame check as a systematic term beside the on-the-fly σ: the offset (on the fly − double-precision rerun on
+    the same frames) with its error, its size against σ and σ's statistical error, what it means (the samples'
+    precision bias, or an OpenMM-vs-LAMMPS difference when both evaluations are double precision), and ``ok`` (below
+    ``FRAME_CHECK_STAT`` x the statistical error or ``FRAME_CHECK_REL`` of σ). ``strict_ok``: compare_series' own
+    verdict (within 0.1 mN/m + 2 SE), which decides whether the frames may be thinned."""
+    off, ose = float(check["mean_diff_mN_m"]), float(check["sem_diff_mN_m"])
+    sigma, stat = float(kb_stats["mean_mN_m"]), float(kb_stats.get("sem_mN_m") or math.nan)
+    rel = off / sigma if sigma else math.nan
+    ratio = abs(off) / stat if stat and math.isfinite(stat) else math.nan
+    prec = str(kb_stats.get("sigma_precision") or "")
+    if prec == "double":
+        meaning = ("an OpenMM-vs-LAMMPS implementation difference: both evaluate the same frames in double precision")
+    elif prec in ("single", "mixed"):
+        meaning = f"the bias of the run's {prec}-precision samples against double precision"
+    elif prec.startswith("mixed segments"):
+        meaning = "segments sampled at different precisions: precision bias and implementation difference together"
+    else:
+        meaning = ("the samples' precision is not recorded (a file from before GPU-SCREEN-2): a precision bias or an "
+                   "implementation difference")
+    ok = (math.isfinite(ratio) and ratio < FRAME_CHECK_STAT) or (math.isfinite(rel) and abs(rel) < FRAME_CHECK_REL)
+    return {"offset_mN_m": off, "offset_sem_mN_m": ose, "n": int(check["n"]), "rms_diff_mN_m": check.get("rms_diff_mN_m"),
+            "relative": rel, "of_stat_error": ratio, "precision": prec, "meaning": meaning, "ok": bool(ok),
+            "strict_ok": bool(check.get("ok"))}
+
+
+def frame_check_line(fc: dict) -> dict:
+    """The report's ok/warn line for ``frame_check``."""
+    detail = (f"on the fly − rerun = {fc['offset_mN_m']:+.3f} ± {fc['offset_sem_mN_m']:.3f} mN/m over {fc['n']} frames "
+              f"({fc['relative']:+.1%} of σ, {fc['of_stat_error']:.2f} x its statistical error; rms "
+              f"{_f(fc.get('rms_diff_mN_m'), '.2f')}): {fc['meaning']}")
+    if fc["ok"]:
+        detail += "; small next to σ's statistical error"
+    else:
+        detail += (f"; more than {FRAME_CHECK_STAT:g} x the statistical error and {FRAME_CHECK_REL:.0%} of σ: compare σ "
+                   "with the rerun's (the secondary line), or report it corrected (--sigma-estimator corrected)")
+    return {"check": "on-the-fly sigma vs the double-precision rerun", "ok": fc["ok"], "warn": not fc["ok"],
+            "detail": detail}
 
 
 def corrected_by_offset(kb_stats: dict, check: dict) -> dict:
     """The on-the-fly σ statistics minus the frame check's mean offset (means, block means, halves); the standard
-    errors combine the series' and the offset's in quadrature. ``estimator`` "on-the-fly, corrected by the frame
-    check"; ``uncorrected_mean_mN_m`` and ``offset_mN_m`` / ``offset_sem_mN_m`` keep what was done."""
+    errors combine the series' and the offset's in quadrature. ``estimator`` "corrected"; ``uncorrected_mean_mN_m``
+    and ``offset_mN_m`` / ``offset_sem_mN_m`` keep what was done. Stored in every report with a frame check; the
+    headline only with ``estimator="corrected"``."""
     off, ose = float(check["mean_diff_mN_m"]), float(check["sem_diff_mN_m"])
     out = dict(kb_stats)
     for k in ("mean_mN_m", "first_half_mN_m", "second_half_mN_m", "settle_mean_mN_m"):
@@ -480,7 +513,7 @@ def corrected_by_offset(kb_stats: dict, check: dict) -> dict:
     for k in ("sem_mN_m", "sem_from_inefficiency_mN_m"):
         if k in out and out[k] is not None and math.isfinite(float(out[k])):
             out[k] = math.hypot(float(out[k]), ose)
-    out.update(estimator="on-the-fly, corrected by the frame check", uncorrected_mean_mN_m=kb_stats["mean_mN_m"],
+    out.update(estimator="corrected", uncorrected_mean_mN_m=kb_stats["mean_mN_m"],
                uncorrected_sem_mN_m=kb_stats["sem_mN_m"], offset_mN_m=off, offset_sem_mN_m=ose,
                source=f"{kb_stats.get('source', 'on the fly')}, corrected by the frame check "
                       f"({off:+.3f} ± {ose:.3f} mN/m)")
@@ -488,9 +521,12 @@ def corrected_by_offset(kb_stats: dict, check: dict) -> dict:
 
 
 def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float = 1.0,
-            min_blocks: int = 4, isotropy: bool = True) -> dict:
+            min_blocks: int = 4, isotropy: bool = True, estimator: str = "on-the-fly") -> dict:
     """The surface tension, densities and checks of a finished (or running) slab folder. ``isotropy``: also the
-    molecules' order after the bulk and per production block (``md.isotropy``; reads the saved frames)."""
+    molecules' order after the bulk and per production block (``md.isotropy``; reads the saved frames).
+    ``estimator``: which σ leads an OpenMM run's report (``ESTIMATORS``); ``sigma_estimator`` records the one used."""
+    if estimator not in ESTIMATORS:
+        raise ValueError(f"estimator {estimator!r}: {', '.join(ESTIMATORS)}")
     folder = Path(folder)
     setup = _setup(folder)
     cfg = setup.get("config", {})
@@ -552,48 +588,47 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
             kb_stats["check"] = OS.compare_series(kb, rs, skip_steps)
     if openmm:
         out["engine"] = "openmm"
+    if kb_stats is None and rerun_stats is None:
+        raise ValueError(f"fewer than 8 σ samples after the first {skip_steps * dt / 1e6:g} ns: the production run "
+                         "has not started (or use --skip-ns)")
+    # Brandon (2026-11-29): σ is the on-the-fly mean as measured; the frame check is a systematic term beside it, the
+    # corrected value is stored, and it or the rerun lead the report only when asked for (``estimator``)
     chk0 = (kb_stats or {}).get("check")
-    if kb_stats is not None and (rerun_stats is None or (chk0 or {}).get("ok")):
-        main = kb_stats
-        main["estimator"] = "on-the-fly" if rerun_stats is not None else "on-the-fly, unchecked"
-        if rerun_stats is not None:
-            out["sigma_rerun"] = {**rerun_stats, "source": "rerun of the saved frames in double precision"}
-            if "pressure_atm" in rerun_stats:
-                main["pressure_atm"] = rerun_stats["pressure_atm"]
-            chk = kb_stats["check"]
-            checks.append({"check": "on-the-fly sigma vs the double-precision rerun", "ok": True,
-                           "detail": f"{chk['mean_diff_mN_m']:+.3f} ± {chk['sem_diff_mN_m']:.3f} mN/m over "
-                                     f"{chk['n']} frames (rms {chk['rms_diff_mN_m']:.2f})"})
-        else:
-            notes.append("σ from the run's on-the-fly samples, not yet checked against a double-precision rerun of "
-                         "its frames (md surface-tension reruns them)")
-    elif rerun_stats is not None and kb_stats is not None and offset_measured(chk0, kb_stats):
-        main = corrected_by_offset(kb_stats, chk0)
-        out["sigma_rerun"] = {**rerun_stats, "source": "rerun of the saved frames in double precision"}
-        if "pressure_atm" in rerun_stats:
-            main["pressure_atm"] = rerun_stats["pressure_atm"]
-        checks.append({"check": "on-the-fly sigma vs the double-precision rerun", "ok": False, "warn": True,
-                       "detail": f"{chk0['mean_diff_mN_m']:+.3f} ± {chk0['sem_diff_mN_m']:.3f} mN/m over {chk0['n']} "
-                                 f"frames (rms {chk0['rms_diff_mN_m']:.2f}), outside 0.1 mN/m + 2 SE but measured "
-                                 f"well (SE ≤ {OFFSET_SE_RATIO:g} x the on-the-fly σ's {kb_stats['sem_mN_m']:.2f}): "
-                                 "σ is the on-the-fly mean minus this offset (corrected by the frame check), its SE "
-                                 "both combined; the rerun's own σ is the secondary line"})
-    elif rerun_stats is not None:
+    if kb_stats is not None and chk0:
+        fc = frame_check(chk0, kb_stats)
+        out["sigma_frame_check"] = fc
+        out["sigma_corrected"] = corrected_by_offset(kb_stats, chk0)
+        checks.append(frame_check_line(fc))
+    if kb_stats is None:
         main = rerun_stats
         main["estimator"] = "rerun" if openmm else "pressure tensor"
         if openmm:
             main["source"] = "rerun of the saved frames in double precision (pressure_tensor.txt)"
-        if kb_stats is not None:
-            out["sigma_on_the_fly"] = kb_stats
-            chk = kb_stats.get("check")
-            if chk:
-                checks.append({"check": "on-the-fly sigma vs the double-precision rerun", "ok": False,
-                               "detail": f"{chk['mean_diff_mN_m']:+.3f} ± {chk['sem_diff_mN_m']:.3f} mN/m over "
-                                         f"{chk['n']} frames: the on-the-fly samples are biased and the offset is not "
-                                         "measured well enough to correct them; σ is the rerun's"})
+        if estimator != "on-the-fly":
+            notes.append(f"--sigma-estimator {estimator}: the run has no on-the-fly samples, so σ is the "
+                         f"{main['estimator']}'s")
+    elif estimator == "rerun" and rerun_stats is not None:
+        main = rerun_stats
+        main["estimator"] = "rerun"
+        main["source"] = "rerun of the saved frames in double precision (pressure_tensor.txt), as asked"
+        out["sigma_on_the_fly"] = kb_stats
+    elif estimator == "corrected" and "sigma_corrected" in out:
+        main = out["sigma_corrected"]
+        out["sigma_on_the_fly"] = kb_stats
+        out["sigma_rerun"] = {**rerun_stats, "source": "rerun of the saved frames in double precision"}
     else:
-        raise ValueError(f"fewer than 8 σ samples after the first {skip_steps * dt / 1e6:g} ns: the production run "
-                         "has not started (or use --skip-ns)")
+        main = kb_stats
+        main["estimator"] = "on-the-fly" if chk0 else "on-the-fly, unchecked"
+        if rerun_stats is not None:
+            out["sigma_rerun"] = {**rerun_stats, "source": "rerun of the saved frames in double precision"}
+        if estimator != "on-the-fly":
+            notes.append(f"--sigma-estimator {estimator}: no {'frame check' if estimator == 'corrected' else 'rerun'} "
+                         "yet, so σ is the on-the-fly samples'")
+        if not chk0:
+            notes.append("σ from the run's on-the-fly samples, not yet checked against a double-precision rerun of "
+                         "its frames (md surface-tension reruns them)")
+    if rerun_stats is not None and "pressure_atm" in rerun_stats and "pressure_atm" not in main:
+        main["pressure_atm"] = rerun_stats["pressure_atm"]
     out["sigma"] = main
     out["sigma_estimator"] = main.get("estimator", "")
     ba_mean, ba_sem = main["mean_mN_m"], main["sem_mN_m"]
@@ -757,12 +792,16 @@ def _f(x, fmt: str = ".3f") -> str:
 
 def format_report(r: dict) -> str:
     s = r["sigma"]
+    fc = r.get("sigma_frame_check")
+    summary = [f"- σ = {s['mean_mN_m']:.2f} ± {_f(s['sem_mN_m'], '.2f')} mN/m (stat; {r.get('sigma_estimator') or 'σ'})"
+               + (f"; frame check: on the fly − rerun = {fc['offset_mN_m']:+.3f} ± {fc['offset_sem_mN_m']:.3f} "
+                  f"({fc['relative']:+.1%})" if fc else "")]
     L = [f"# Surface tension: {r.get('molecule')} ({r.get('dispersion')})", "",
          f"- Force field: {r.get('forcefield')}",
          f"- {r.get('n_molecules')} molecules, T = {r.get('temperature_K')} K, cutoff {r.get('cutoff_A')} Å, box "
          f"{' x '.join(_f(v, '.2f') for v in r['box_A'])} Å",
          f"- Production: {s['production_ns']:.3g} ns after skipping {r['skip_ns']:.3g} ns; "
-         f"{s['n_samples']} samples every {s['sample_every_fs']:g} fs", "",
+         f"{s['n_samples']} samples every {s['sample_every_fs']:g} fs", *summary, "",
          "| quantity | value |", "|---|---|",
          f"| **σ (mN/m)** | **{s['mean_mN_m']:.2f} ± {_f(s['sem_mN_m'], '.2f')}** ({s['n_blocks']} blocks of "
          f"{s['block_ns']:.3g} ns) |",
@@ -774,12 +813,21 @@ def format_report(r: dict) -> str:
                  f"{s['pressure_atm']['Pzz']:.1f} |")
     if r.get("engine") == "openmm":           # OPENMM-1: where σ came from, and the other estimates
         L.insert(L.index("|---|---|") + 1, f"| engine | OpenMM; σ: {s.get('source', '')} |")
+        if fc:
+            L.append(f"| frame check, a systematic term (not in σ) | on the fly − rerun = {fc['offset_mN_m']:+.3f} ± "
+                     f"{fc['offset_sem_mN_m']:.3f} mN/m ({fc['relative']:+.1%} of σ, {fc['of_stat_error']:.2f} x its "
+                     f"statistical error): {fc['meaning']} |")
+        corr = r.get("sigma_corrected")
+        if corr and r.get("sigma_estimator") != "corrected":
+            L.append(f"| σ corrected by the frame check (not the headline; --sigma-estimator corrected) | "
+                     f"{corr['mean_mN_m']:.2f} ± {_f(corr['sem_mN_m'], '.2f')} |")
         if s.get("offset_mN_m") is not None:
             L.append(f"| σ on the fly before the correction | {s['uncorrected_mean_mN_m']:.2f} ± "
                      f"{_f(s['uncorrected_sem_mN_m'], '.2f')} (offset {s['offset_mN_m']:+.3f} ± "
-                     f"{s['offset_sem_mN_m']:.3f} subtracted) |")
+                     f"{s['offset_sem_mN_m']:.3f} subtracted, as asked: --sigma-estimator corrected) |")
         for key, label in (("sigma_rerun", "σ from the double-precision rerun of the frames"),
-                           ("sigma_on_the_fly", "σ on the fly (not used: biased against the rerun)"),
+                           ("sigma_on_the_fly", f"σ on the fly (not the headline: --sigma-estimator "
+                                                f"{r.get('sigma_estimator')})"),
                            ("sigma_test_area", "σ by test-area (second estimate)")):
             x = r.get(key)
             if x:

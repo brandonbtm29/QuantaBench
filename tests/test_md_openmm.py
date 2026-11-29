@@ -493,39 +493,64 @@ def test_analyze_takes_the_checked_on_the_fly_samples(tmp_path):
     assert r["sigma_estimator"] == "on-the-fly"
 
 
-def test_a_well_measured_offset_corrects_the_on_the_fly_sigma(tmp_path):
-    """A check that fails on a small, well-measured offset (C6F6's +0.117 ± 0.001, C9F20's +0.29 ± 0.08) keeps the
-    on-the-fly σ, minus the offset, as the headline (its SE combined with the offset's); the rerun's own σ, from 25-50x
-    fewer samples, is a secondary line. The rerun stays the headline only when the offset is not measured well."""
+def test_the_frame_check_offset_is_reported_beside_sigma(tmp_path, capsys):
+    """Brandon (2026-11-29): "I don't want to be flippantly adding a constant to the surface tension." σ is the
+    on-the-fly mean with its statistical error; the frame check's offset (on the fly − rerun on the same frames) is a
+    systematic term beside it, ok when small next to the statistical error (or 1 % of σ), warn otherwise. The
+    corrected value is stored, and leads only with --sigma-estimator corrected; the rerun's σ with rerun."""
+    from quantabench import cli
     from quantabench.md import surface_tension as S
 
     _openmm_like_folder(tmp_path / "biased", kb_bias=1.0)
     r = S.analyze(tmp_path / "biased", skip_ns=0.0, block_ns=0.1)
-    s, chk = r["sigma"], r["sigma"]["check"]
-    assert r["sigma_estimator"] == s["estimator"] == "on-the-fly, corrected by the frame check"
-    assert chk["ok"] is False and chk["n"] == 800 and chk["mean_diff_mN_m"] == pytest.approx(1.0, abs=0.01)
-    assert s["mean_mN_m"] == pytest.approx(s["uncorrected_mean_mN_m"] - chk["mean_diff_mN_m"])
-    assert s["sem_mN_m"] == pytest.approx(math.hypot(s["uncorrected_sem_mN_m"], chk["sem_diff_mN_m"]))
-    assert s["offset_mN_m"] == chk["mean_diff_mN_m"] and s["n_samples"] == 40_000
-    assert abs(s["mean_mN_m"] - 11.0) < 5 * s["sem_mN_m"] and "corrected by the frame check" in s["source"]
-    assert r["sigma_rerun"]["n_samples"] == 800 and "sigma_on_the_fly" not in r
+    s, fc = r["sigma"], r["sigma_frame_check"]
+    assert r["sigma_estimator"] == s["estimator"] == "on-the-fly" and "offset_mN_m" not in s
+    assert fc["offset_mN_m"] == pytest.approx(1.0, abs=0.01) and fc["n"] == 800 and not fc["strict_ok"]
+    assert fc["relative"] == pytest.approx(fc["offset_mN_m"] / s["mean_mN_m"])
+    assert fc["of_stat_error"] == pytest.approx(fc["offset_mN_m"] / s["sem_mN_m"])
+    assert not fc["ok"] and "not recorded" in fc["meaning"]                  # a sigma_kb.txt without its tag
     line = next(c for c in r["checks"] if "on-the-fly" in c["check"])
-    assert not line["ok"] and line["warn"] and "corrected by the frame check" in line["detail"]
+    assert not line["ok"] and line["warn"] and "--sigma-estimator corrected" in line["detail"]
+    corr = r["sigma_corrected"]
+    assert corr["mean_mN_m"] == pytest.approx(s["mean_mN_m"] - fc["offset_mN_m"])
+    assert corr["sem_mN_m"] == pytest.approx(math.hypot(s["sem_mN_m"], fc["offset_sem_mN_m"]))
+    assert r["sigma_rerun"]["n_samples"] == 800 and s["n_samples"] == 40_000 and "sigma_on_the_fly" not in r
     md = S.format_report(r)
+    assert f"- σ = {s['mean_mN_m']:.2f} ± {s['sem_mN_m']:.2f} mN/m (stat; on-the-fly); frame check: on the fly − rerun = +1.0" in md
+    assert "frame check, a systematic term (not in σ)" in md and "σ corrected by the frame check (not the headline" in md
     assert "**warn**: on-the-fly sigma vs the double-precision rerun" in md
-    assert "σ on the fly before the correction" in md and "σ from the double-precision rerun of the frames" in md
-    js, _md = S.write_report(tmp_path / "biased", r)
-    assert json.loads(js.read_text(encoding="utf-8"))["sigma_estimator"] == "on-the-fly, corrected by the frame check"
-    # an offset measured from too few frames, or too loosely, cannot correct anything: the rerun's σ stays
-    assert not S.offset_measured({**chk, "n": S.OFFSET_MIN_FRAMES - 1}, s)
-    assert not S.offset_measured({**chk, "sem_diff_mN_m": S.OFFSET_SE_RATIO * s["uncorrected_sem_mN_m"] * 1.01},
-                                 {"sem_mN_m": s["uncorrected_sem_mN_m"]})
-    assert not S.offset_measured({**chk, "ok": True}, s) and not S.offset_measured(None, s)
-    _openmm_like_folder(tmp_path / "loose", kb_bias=1.0, n=4_000, frame_every=1000, every=20)
-    r = S.analyze(tmp_path / "loose", skip_ns=0.0, block_ns=0.01)
-    assert r["sigma_estimator"] == "rerun" and r["sigma"]["source"].startswith("rerun")
-    assert r["sigma_on_the_fly"]["check"]["ok"] is False and r["sigma_on_the_fly"]["check"]["n"] == 80
-    assert any(not c["ok"] and not c.get("warn") and "not measured well" in c["detail"] for c in r["checks"])
+    # the corrected value, or the rerun, lead only when asked for
+    rc = S.analyze(tmp_path / "biased", skip_ns=0.0, block_ns=0.1, estimator="corrected")
+    assert rc["sigma_estimator"] == "corrected" and rc["sigma"]["mean_mN_m"] == pytest.approx(corr["mean_mN_m"])
+    assert rc["sigma_on_the_fly"]["mean_mN_m"] == pytest.approx(s["mean_mN_m"]) and "σ on the fly before" in \
+        S.format_report(rc)
+    rr = S.analyze(tmp_path / "biased", skip_ns=0.0, block_ns=0.1, estimator="rerun")
+    assert rr["sigma_estimator"] == "rerun" and rr["sigma"]["n_samples"] == 800 and "sigma_rerun" not in rr
+    with pytest.raises(ValueError, match="estimator"):
+        S.analyze(tmp_path / "biased", estimator="best")
+    assert cli.main(["md", "surface-tension", str(tmp_path / "biased"), "--skip-ns", "0", "--block-ns", "0.1",
+                     "--rerun", "none", "--sigma-estimator", "corrected", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["sigma_estimator"] == "corrected" and out["sigma_frame_check"]["offset_mN_m"] == pytest.approx(1.0, abs=0.01)
+    js = json.loads((tmp_path / "biased" / "surface_tension.json").read_text(encoding="utf-8"))
+    assert js["sigma_estimator"] == "corrected" and "sigma_corrected" in js
+    # a small offset (C6F6's +0.117 against 1.06, C9F20's +0.29 against 0.97) is ok beside σ
+    _openmm_like_folder(tmp_path / "small", kb_bias=0.3)
+    r = S.analyze(tmp_path / "small", skip_ns=0.0, block_ns=0.1)
+    fc = r["sigma_frame_check"]
+    assert fc["ok"] and fc["of_stat_error"] < S.FRAME_CHECK_STAT and not fc["strict_ok"]
+    assert r["sigma_estimator"] == "on-the-fly" and next(c for c in r["checks"] if "on-the-fly" in c["check"])["ok"]
+    kb = tmp_path / "small" / "sigma_kb.txt"
+    body = kb.read_text(encoding="utf-8").splitlines()
+    kb.write_text("\n".join([body[0], "# sigma_precision double (double precision, a second OpenCL context on the "
+                              "run's device); every 20 steps", *body[1:]]) + "\n", encoding="utf-8")
+    fc = S.analyze(tmp_path / "small", skip_ns=0.0, block_ns=0.1)["sigma_frame_check"]
+    assert fc["precision"] == "double" and "OpenMM-vs-LAMMPS" in fc["meaning"]
+    # an offset under 1 % of σ is ok whatever the statistical error
+    assert S.frame_check({"mean_diff_mN_m": 0.05, "sem_diff_mN_m": 0.001, "n": 500, "ok": False},
+                         {"mean_mN_m": 12.0, "sem_mN_m": 0.01})["ok"]
+    assert not S.frame_check({"mean_diff_mN_m": 0.3, "sem_diff_mN_m": 0.01, "n": 500, "ok": False},
+                             {"mean_mN_m": 12.0, "sem_mN_m": 0.2})["ok"]
 
 
 def _with_frames(folder: Path, frame_every: int = 1000, n_frames: int = 800, keep: int | None = None) -> None:
