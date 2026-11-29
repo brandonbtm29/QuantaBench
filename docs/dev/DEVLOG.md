@@ -1528,3 +1528,31 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   in `md.long_range`, the tests and the current docs; DEVLOG entries and Runs reports keep theirs.
 - Tests: ruff clean; on the workstation `test_md_oplsaa_pf`, `test_md_liquid`, `test_md_long_range`, `test_md_openmm`,
   `test_md_bench`, `test_md_bench_slab`, `test_md_sim`: 188 passed, 4 skipped (the full suite is CI's, TEST-WIN-1).
+
+## 2026-11-29: SLAB-START-1, the liquid slab's start and its isotropy (branch `feat/slab-start-1`)
+- **Why:** Brandon (2026-11-29): "Let's make those improvements and do a few reruns to see how the answer compares."
+  Every lattice start so far copied one conformer onto aligned sites, and the OPLS-AA/PF slabs read σ high against
+  ThermoML (C6F14 +2 %, C7F16 +5 %, C8F18 +10 %, C7F14 +13.5 %, C6F6 +16 %).
+- **Random orientations** (`--orientation random`, the new default; `aligned` = the old start, checked number for
+  number against main's `pack_lattice`): uniform rotations (quaternions from normal deviates) in cubic cells of the
+  molecule's diameter + 2 Å. C8F18 (388 molecules) starts at 0.31 g/cm³ instead of 1.33 and is compressed in the same
+  50 ps; a 60-molecule C8F18 box on OpenMM's CPU platform went through warm-up, compression (0.26 → 1.73 g/cm³), a
+  10 ps anneal at 400 K, a 10 ps cool and the NPT without trouble. The tiny test protocol (0.5 ps compression) blew up
+  with random orientations and keeps `aligned`.
+- **Conformer ensemble** (`--conformers`, `--conformer-window`, `--conformers-from`): C8F18's own search gives 8
+  conformers within 1 kcal/mol (MMFF94s; 64/64/64/60/48/48/28/12 molecules of 388), the first the single-conformer
+  start's; C6F6 has one. A run folder's refined conformers are matched to the typed atoms by graph (equivalent atoms
+  may come back relabelled).
+- **Melt-and-cool** (`--anneal-temperature`): stages `anneal` and `cool` (kind `nvt`) between the compression and the
+  NPT in `in.bulk` (with `run ... start stop`, so a resumed segment keeps the ramp), the OpenMM runner (`Cool`) and
+  run.json.
+- **`md.isotropy`**: S of the molecules' axes against the baseline of N random unit vectors corrected for the liquid's
+  neighbour alignment (G2), after the bulk (`isotropy.json`, written by the supervisor) and per production block in the
+  slab's centre and interfacial layers, plus the backbone gauche fraction. On the original slabs (read-only): C8F18
+  centre S 0.055-0.087 per block (liquid baseline 0.060, p99 0.117; slope −0.002 ± 0.001 per block, no warn), bulk S
+  0.058 (p99 0.096); C6F6 centre 0.034-0.041 (0.037, p99 0.073). The coordinator's ordering analysis of the same runs
+  agrees (gauche 6-7 %, S ~0.07 vs ~0.05 for random vectors at N ≈ 400).
+- **σ corrected by a well-measured frame-check offset** (the coordinator's add-on): C6F6 23.85 ± 1.06 mN/m (on the fly
+  23.97 − 0.117 ± 0.001; was the rerun's 25.63 ± 4.18), +8.3 % on ThermoML's 22.02 instead of +16 %; C9F20 15.52 ± 0.97
+  (15.81 − 0.29 ± 0.08; was 15.73 ± 2.71), +0.9 %. C8F18, C7F16 and C7F14 passed their checks and are unchanged.
+- Reruns: `Runs/slab-start-2026-11-29/` (README.md there), queued after the C8F18 controls on both machines.

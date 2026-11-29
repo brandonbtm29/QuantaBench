@@ -9,9 +9,10 @@ the model ``md.openmm_engine`` builds from the folder's own LAMMPS files, and wr
 the Jobs dock and ``md surface-tension`` read an OpenMM run like a LAMMPS one:
 
 * **bulk**: minimize, NVT warm-up at half the time step, [a lattice start's NVT compression to the target box,
-  molecules moved as wholes], NPT (Monte Carlo barostat, isotropic) -> ``bulk_density.txt`` (1-ps averages of 10
-  samples: step, density, volume, lx, ly, lz, pe), ``bulk_final.data`` (LAMMPS data with velocities) and
-  ``bulk_final.xml``.
+  molecules moved as wholes], [the melt-and-cool (SLAB-START-1): NVT at ``anneal_temperature``, then the thermostat's
+  temperature moved linearly to T, ``Cool``], NPT (Monte Carlo barostat, isotropic) -> ``bulk_density.txt`` (1-ps
+  averages of 10 samples: step, density, volume, lx, ly, lz, pe), ``bulk_final.data`` (LAMMPS data with velocities)
+  and ``bulk_final.xml``.
 * **slab**: the bulk box opened along z with ``vacuum`` Å on each side (molecules whole, the slab in the middle of the
   new box, which starts at 0), ``slab_start.data`` (the opened box, for the σ rerun), ``slab_box.txt``, then NVT:
   ``density_profile.txt`` (fix ave/chunk's layout), ``slab.dcd`` (frames every ``frame_every`` steps, molecules
@@ -474,6 +475,15 @@ class Runner:
         self.log.line(f"Performance: {nsday:.3f} ns/day, {24.0 / nsday if nsday else 0.0:.3f} hours/ns, "
                       f"{sps:.3f} timesteps/s")
 
+    def stage_temperature(self, stage: sim.Stage) -> float:
+        """The thermostat's temperature at the start of ``stage`` (K): ``anneal_temperature`` in the melt-and-cool's
+        anneal, else the run's (the cool's ramp then moves it; ``Cool``)."""
+        t = float(self.cfg.get("temperature", 298.15))
+        ta = self.cfg.get("anneal_temperature")
+        if stage.name == "anneal" and ta is not None:
+            return float(ta)
+        return t
+
     def periodic_restart(self, eng: Engine, step: int) -> None:
         name = state_files(self.part.name)[self.restart_toggle]
         eng.save_xml(self.folder / name, step)
@@ -501,6 +511,9 @@ class Runner:
         # minimized lattice turns kinetic energy into potential; the NPT and production use ``friction``
         warm = stage.name in ("warmup", "compress")
         eng.integrator.setFriction(WARMUP_FRICTION if warm else float(self.cfg.get("friction") or 1.0))
+        # the thermostat's temperature: the run's, except in the melt-and-cool (SLAB-START-1), where the anneal holds
+        # anneal_temperature and the cool's ramp (``Cool``, among the outputs) sets it from the step
+        eng.integrator.setTemperature(self.stage_temperature(stage))
         periods = [self.pause_every, int(self.cfg.get("thermo_every") or 1000)]
         periods += [o.every for o in outputs if o.every]
         if stage.kind == "nvt" and stage.name == "compress":
@@ -573,6 +586,8 @@ class Runner:
             if stage.name == "compress":
                 outputs.append(Compress(eng, model, np.array(self.meta.get("box_target_A") or box0, dtype=float),
                                         stage))
+            if stage.name == "cool" and cfg.get("anneal_temperature") is not None:
+                outputs.append(Cool(float(cfg["anneal_temperature"]), float(cfg.get("temperature", 298.15)), stage))
             self.log.line(f"QB_STAGE bulk {stage.name} steps {max(step, stage.start)}-{stage.end} "
                           f"dt {stage.timestep_fs:g} fs")
             step, paused = self.run_stage(eng, stage, max(step, stage.start), outputs, slab=False)
@@ -749,6 +764,29 @@ class Compress(Output):
         com = molecule_com(x, self.masses, self.mols)
         eng.set_box(new)
         eng.set_positions(x + com * (new / old - 1.0))
+
+
+class Cool(Output):
+    """The melt-and-cool's linear cool (SLAB-START-1; LAMMPS: ``fix nvt temp T_anneal T`` with ``run ... start stop``):
+    every 100 steps the thermostat's temperature moves linearly from ``t_from`` at the stage's start to ``t_to`` at its
+    end. It is set from the step itself, so a segment resumed inside the cool continues the ramp where it stopped."""
+
+    every = 100
+
+    def __init__(self, t_from: float, t_to: float, stage: sim.Stage):
+        self.t_from, self.t_to, self.stage = float(t_from), float(t_to), stage
+
+    def temperature(self, step: int) -> float:
+        span = max(1, int(self.stage.end) - int(self.stage.start))
+        frac = min(1.0, max(0.0, (int(step) - int(self.stage.start)) / span))
+        return self.t_from + (self.t_to - self.t_from) * frac
+
+    def start(self, eng: Engine, step: int) -> None:
+        eng.integrator.setTemperature(self.temperature(step))
+
+    def after(self, eng: Engine, step: int) -> None:
+        if step % 100 == 0 or step == self.stage.end:
+            eng.integrator.setTemperature(self.temperature(step))
 
 
 class Profile(Output):

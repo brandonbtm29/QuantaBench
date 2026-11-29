@@ -90,7 +90,8 @@ class Stage:
     the stage runs from ``start`` to ``end`` (``run end upto``). A minimization or the slab's box opening has no
     steps (start == end)."""
 
-    name: str                       # "minimize", "warmup", "compress", "npt", "open-box", "nvt", "soft", "equil", "pull"
+    name: str                       # "minimize", "warmup", "compress", "anneal", "cool", "npt", "open-box", "nvt",
+                                    # "soft", "equil", "pull" (anneal/cool: md.liquid's melt-and-cool, SLAB-START-1)
     kind: str                       # minimize | nvt | npt | open-box | smd | production
     start: int
     end: int

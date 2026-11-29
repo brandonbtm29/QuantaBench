@@ -1385,6 +1385,58 @@ the bulk box), 5 nm of vacuum added on each side (still periodic in z), then NVT
 plus 10 ns of production; the pressure tensor every 10 fs (`fix ave/time`), the mass density in 0.5 Å bins along z
 averaged over 10 ps blocks (`compute chunk/atom bin/1d` + `fix ave/chunk`), `fix momentum` against drift.
 
+**The start** (SLAB-START-1, Brandon 2026-11-29). Until then every lattice start copied one conformer (the lowest
+MMFF94s of ≤ 30 ETKDG conformers) onto every site, all aligned on their principal axes, and OPLS-AA/PF slabs read σ
+high against ThermoML (C6F14 +2 %, C7F16 +5 %, C8F18 +10 %, C7F14 +13.5 %, C6F6 +16 %), so the start was a suspect.
+Three options, recorded in `liquid_setup.json` (`config` and `start`), `run.json` (`system.packing`: orientation,
+conformers and their molecules, the start's S; the protocol's stages) and README.txt ("THE START"):
+
+| option | what | default |
+|---|---|---|
+| `--orientation random\|aligned` | lattice start: `random` turns every molecule by its own rotation, uniform over SO(3), in cubic cells of the molecule's diameter (twice its largest atom distance from its centre) + the 2 Å tolerance, so no turn can bring two molecules closer than 2 Å; the start is isotropic but less dense (C8F18: 0.31 g/cm³ against 1.33 aligned, before the same 50 ps compression to 1.74). `aligned`: every molecule on its principal axes, as every build before SLAB-START-1 (the same positions and box, number for number). Packmol starts (where Packmol is found) are random anyway and unchanged | `random` |
+| `--conformers N`, `--conformer-window KCAL` | up to N distinct low-energy conformers within the window (QuantaBench's own search, `chem.conformers`: the same 30 ETKDGv3 embeddings and seed as the single-conformer start, MMFF94s, RMSD 0.5 Å), Boltzmann-weighted at the run's temperature, the molecules per conformer rounded from the weights and assigned at random (`md.liquid.conformer_ensemble`). MMFF94s ranks them, not the liquid's force field: for perfluoroalkanes it favours gauche-rich chains, which OPLS-AA relaxes to ~6 % gauche within the bulk NPT (the C8F18 controls, 2026-11-29), so the ensemble diversifies the start (C8F18: helices of both hands, different gauche patterns) rather than fixing a population. A rigid molecule (C6F6) has one conformer | 1 (the lowest everywhere), 3 kcal/mol |
+| `--conformers-from RUN_FOLDER` | the conformers and relative energies of a QuantaBench run folder's molecule with the same structure (`<id>_summary.json` + `<id>_conformers.sdf`, `QB_RelEnergy_kcal`, refined by that run's method, e.g. GFN2-xTB), matched to the typed molecule's atoms by their bonds (equivalent atoms may come back relabelled: the same geometry) | none |
+| `--anneal-temperature K`, `--anneal-ps`, `--cool-ps` | melt-and-cool: after the warm-up (and a lattice start's compression), NVT at K at the liquid density for `--anneal-ps`, then a linear cool to the run's temperature over `--cool-ps`, then the bulk NPT as before. In both engines: `in.bulk`'s `fix nvt temp ${T_anneal} ${T}` with `run ... upto start ${anneal_end} stop ${cool_end}` (a resumed segment continues the ramp), and `md.openmm_run`'s `Cool` (the Langevin thermostat's temperature from the step); `run.json` has the stages `anneal` and `cool` (kind `nvt`), so pauses, resumes and the ETA know them | off; 200 ps + 200 ps |
+
+**Which anneal temperature.** High enough that the liquid forgets its start in 200 ps, well below its critical
+temperature so that the NVT box at liquid density stays one liquid phase (it is a compressed liquid there, at a
+high pressure, which NVT allows). About 0.8 T_c: 400 K for C8F18 (T_c 502 K), C9F20 (higher still) and C6F6 (517 K),
+about 360 K for C6F14 (448 K). A model that overbinds has a higher T_c than the measured one, so the margin errs on the
+safe side. It costs 0.4 ns of NVT, about 3 % of a 13 ns run.
+
+**Isotropy checks** (`md.isotropy`). The molecules' axes (the longest axis of a rod-like molecule, the normal of a
+disc-like one such as C6F6's ring, from the mass-weighted gyration tensor; none for a near-spherical one) and the
+nematic order parameter S, the largest eigenvalue of Q = ⟨(3 u⊗u − I)/2⟩:
+
+- **after the bulk NPT**: the run supervisor writes `isotropy.json` once the bulk part is done (and logs an `ok`/`warn`
+  line); `md surface-tension` reads it, or computes it from `system.data` and `bulk_final.data`. It reports S, the
+  alignment with the lattice axes (⟨P2(u·x)⟩, ⟨P2(u·y)⟩, ⟨P2(u·z)⟩; an aligned start has +1, −0.5, −0.5) and the start's
+  S for comparison;
+- **per production block of the slab** (the σ blocks, from the saved frames: `slab.dcd` of an OpenMM run, at most 50
+  per block, or LAMMPS' `slab.lammpstrj`): S and ⟨P2(cos θ)⟩ to the surface normal in the slab's centre (|z − zc| <
+  z0 − 2d, md surface-tension's plateau) and in the two interfacial layers (z0 − 2d to z0 + 2d), next to each block's σ,
+  in `surface_tension.md`'s "Isotropy" table and `surface_tension.json` (`isotropy_bulk`, `isotropy_slab`).
+
+S is never compared with a fixed number: N randomly oriented molecules have S ≈ 0.8/√N (0.041 for 388, p99 0.080), so
+each check computes the **isotropic baseline for that N** from 4000 sets of N random unit vectors (mean, standard
+deviation, 99th percentile; seeded). A liquid is a little more ordered than random vectors because neighbours align
+(G2 = 1 + ⟨Σ_{neighbours} P2(u_i·u_j)⟩ ≈ 1.3-1.5 within 1.5 times the cube root of the volume per molecule), which
+raises an isotropic sample's S as N/G2 independent molecules would; G2 is measured in the same frame and the verdict
+uses the baseline of N/G2 molecules (both baselines are reported). The original C8F18 slab: centre S 0.055-0.087 per
+block against 0.060 ± 0.021 (p99 0.117; G2 1.49, 182 of 271 molecules independent), bulk S 0.058 against 0.049 (p99
+0.096); C6F6 centre 0.034-0.041 against 0.037 (p99 0.073); interfacial layers ~0.13-0.15 (C8F18), with ⟨P2⟩ to the
+normal near 0 (the coordinator's ordering analysis of the same runs, gauche 6-7 %, found no ordering either). The
+checks:
+
+| check | `warn` when |
+|---|---|
+| bulk isotropy after the NPT | S above the liquid baseline's 99th percentile, or a lattice-axis ⟨P2⟩ beyond ±3 √(G2/5N) |
+| slab centre isotropic in every block | a block's mean S above the centre's liquid baseline 99th percentile |
+| slab centre S has no trend | the slope of S over the blocks beyond 3 standard errors and its change over the production run larger than the baseline's standard deviation |
+
+The interfacial layers are reported, never judged: a liquid-vapour interface may order molecules for real.
+`md surface-tension --no-isotropy` skips the frames.
+
 **Long-range interactions** (`md.long_range`, MD-LR). Two methods, a cutoff, and the k-space accuracies, each a
 command-line option; without a choice the folder gets the recommendation for its setup (below), and the
 recommendation is printed and written to README.txt and `liquid_setup.json` (`long_range`) either way:
@@ -1761,9 +1813,20 @@ number of samples, and frames are big (117 KB each for 9,780 atoms). Pilot B's o
 gives a block error of 0.30 mN/m every 10 fs, 0.30 every 20 fs, 0.38 every 50 fs, 0.81 every 100 fs, 2.9 every 1 ps
 over 10 ns: 1-ps frames alone are ten times less precise than pilot B. So `md surface-tension` compares the on-the-fly
 samples with the rerun at the frames both have; when the mean difference is within 0.1 mN/m plus twice its standard
-error, σ is the on-the-fly series (its error bar), and the rerun's own value is reported beside it; otherwise σ is the
-rerun's and the check fails in the report. Decided (Brandon, 2026-11-24): σ is reported from the run's own 20-fs
-samples when they pass this check, as above.
+error, σ is the on-the-fly series (its error bar), and the rerun's own value is reported beside it. Decided (Brandon,
+2026-11-24): σ is reported from the run's own 20-fs samples when they pass this check, as above.
+
+**A check that fails on a small, well-measured offset** (SLAB-START-1, 2026-11-29). C6F6 (double-precision samples,
++0.117 ± 0.001 mN/m: an OpenMM-vs-LAMMPS model offset, like C6F14's +0.006) and C9F20 (the Mac's single precision,
++0.29 ± 0.08) failed the check, and the report's σ became the 1-ps frames' rerun, 25-50 times fewer samples: 25.63 ±
+4.18 against 23.97 ± 1.06 on the fly for C6F6, 15.73 ± 2.71 against 15.81 ± 0.97 for C9F20. Now, when the offset is
+measured well (from at least 100 frames, with a standard error at most 0.25 times the on-the-fly σ's;
+`md.surface_tension.offset_measured`), σ is the **on-the-fly mean minus the offset**, its standard error the two
+combined in quadrature, "corrected by the frame check" (the block means and halves shifted the same way); the check
+line is a `warn` that says so, the rerun's own σ and the uncorrected on-the-fly σ stay as secondary lines, and
+`surface_tension.json` says which estimator gave σ (`sigma_estimator`: `on-the-fly`, `on-the-fly, corrected by the
+frame check`, `rerun`, `pressure tensor` for a LAMMPS run). The rerun's σ is the headline only when the offset cannot
+be measured that well. The frames of such a run are not thinned (the check did not pass).
 
 **The frames after the check.** Decided (Brandon, 2026-11-24): once the slab part has finished, every frame is in
 `pressure_tensor.txt` and the check has passed, `md surface-tension` keeps every `frame_keep_every`-th frame of

@@ -24,6 +24,11 @@ z0 the Gibbs dividing surface, d the interface width (10-90 % width = 1.0986·d)
 directly over the slab's middle (|z−zc| < z0 − 2d), and compared with the bulk NPT density: a slab whose middle is
 not at the bulk density is too thin or not equilibrated.
 
+Isotropy (SLAB-START-1, ``md.isotropy``): the nematic order S of the molecules' axes after the bulk NPT (with the
+alignment to the start lattice's axes) and per production block in the slab's centre and its two interfacial layers,
+next to each block's σ, each compared with the isotropic baseline for its number of molecules; ``warn`` lines when the
+bulk or the slab's centre is ordered or the centre's S trends (``analyze(isotropy=False)`` skips the frames).
+
 LJ tail (cutoff variants): a slab run with a plain LJ cutoff misses the dispersion beyond rc, and LAMMPS' tail
 correction assumes a uniform density, so the slab runs without it. ``lj_tail_sigma`` adds it afterwards as
 Tsige & Grest (J. Phys. Chem. C 2008, 112, 5029) did, with the mean-field result for a tanh profile
@@ -56,6 +61,13 @@ from .. import __version__
 ATM_A_TO_MN_M = 0.0101325
 #: tanh profile: the 10-90 % width is atanh(0.8) · d = 1.0986 d for ρ ∝ tanh(2(z − z0)/d)
 TANH_10_90 = math.atanh(0.8)
+#: An OpenMM run whose on-the-fly σ fails the check against the double-precision rerun of its frames (a mean offset
+#: beyond 0.1 mN/m + 2 SE: ``md.openmm_sigma.compare_series``) keeps the on-the-fly series as its σ, minus that offset,
+#: when the offset is measured well: from at least ``OFFSET_MIN_FRAMES`` frames, with a standard error at most
+#: ``OFFSET_SE_RATIO`` times the on-the-fly σ's. The rerun's own σ (a sample every ps, 25-50x fewer than on the fly) is
+#: then a secondary line; it stays the headline only when the offset cannot be measured that well.
+OFFSET_MIN_FRAMES = 100
+OFFSET_SE_RATIO = 0.25
 #: 1 kcal/mol/Å² in mN/m: 4184 J / N_A / 1e-20 m²
 KCAL_MOL_A2_TO_MN_M = 4184.0 / 6.02214076e23 / 1e-20 * 1e3
 AVOGADRO = 6.02214076e23
@@ -445,9 +457,40 @@ def _sigma_stats(steps: np.ndarray, sig: np.ndarray, dt: float, skip_steps: int,
     return out
 
 
+def offset_measured(check: dict | None, kb_stats: dict) -> bool:
+    """Is the frame check's offset (on the fly − rerun) measured well enough to correct the on-the-fly σ with it?
+    At least ``OFFSET_MIN_FRAMES`` frames and an SE at most ``OFFSET_SE_RATIO`` x the on-the-fly σ's SE."""
+    if not check or check.get("ok"):
+        return False
+    se, kse = float(check.get("sem_diff_mN_m", math.nan)), float(kb_stats.get("sem_mN_m", math.nan))
+    return (int(check.get("n") or 0) >= OFFSET_MIN_FRAMES and math.isfinite(se) and math.isfinite(kse) and kse > 0
+            and se <= OFFSET_SE_RATIO * kse)
+
+
+def corrected_by_offset(kb_stats: dict, check: dict) -> dict:
+    """The on-the-fly σ statistics minus the frame check's mean offset (means, block means, halves); the standard
+    errors combine the series' and the offset's in quadrature. ``estimator`` "on-the-fly, corrected by the frame
+    check"; ``uncorrected_mean_mN_m`` and ``offset_mN_m`` / ``offset_sem_mN_m`` keep what was done."""
+    off, ose = float(check["mean_diff_mN_m"]), float(check["sem_diff_mN_m"])
+    out = dict(kb_stats)
+    for k in ("mean_mN_m", "first_half_mN_m", "second_half_mN_m", "settle_mean_mN_m"):
+        if k in out and out[k] is not None:
+            out[k] = float(out[k]) - off
+    out["block_means_mN_m"] = [float(b) - off for b in kb_stats.get("block_means_mN_m") or []]
+    for k in ("sem_mN_m", "sem_from_inefficiency_mN_m"):
+        if k in out and out[k] is not None and math.isfinite(float(out[k])):
+            out[k] = math.hypot(float(out[k]), ose)
+    out.update(estimator="on-the-fly, corrected by the frame check", uncorrected_mean_mN_m=kb_stats["mean_mN_m"],
+               uncorrected_sem_mN_m=kb_stats["sem_mN_m"], offset_mN_m=off, offset_sem_mN_m=ose,
+               source=f"{kb_stats.get('source', 'on the fly')}, corrected by the frame check "
+                      f"({off:+.3f} ± {ose:.3f} mN/m)")
+    return out
+
+
 def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float = 1.0,
-            min_blocks: int = 4) -> dict:
-    """The surface tension, densities and checks of a finished (or running) slab folder."""
+            min_blocks: int = 4, isotropy: bool = True) -> dict:
+    """The surface tension, densities and checks of a finished (or running) slab folder. ``isotropy``: also the
+    molecules' order after the bulk and per production block (``md.isotropy``; reads the saved frames)."""
     folder = Path(folder)
     setup = _setup(folder)
     cfg = setup.get("config", {})
@@ -509,8 +552,10 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
             kb_stats["check"] = OS.compare_series(kb, rs, skip_steps)
     if openmm:
         out["engine"] = "openmm"
-    if kb_stats is not None and (rerun_stats is None or (kb_stats.get("check") or {}).get("ok")):
+    chk0 = (kb_stats or {}).get("check")
+    if kb_stats is not None and (rerun_stats is None or (chk0 or {}).get("ok")):
         main = kb_stats
+        main["estimator"] = "on-the-fly" if rerun_stats is not None else "on-the-fly, unchecked"
         if rerun_stats is not None:
             out["sigma_rerun"] = {**rerun_stats, "source": "rerun of the saved frames in double precision"}
             if "pressure_atm" in rerun_stats:
@@ -522,8 +567,20 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
         else:
             notes.append("σ from the run's on-the-fly samples, not yet checked against a double-precision rerun of "
                          "its frames (md surface-tension reruns them)")
+    elif rerun_stats is not None and kb_stats is not None and offset_measured(chk0, kb_stats):
+        main = corrected_by_offset(kb_stats, chk0)
+        out["sigma_rerun"] = {**rerun_stats, "source": "rerun of the saved frames in double precision"}
+        if "pressure_atm" in rerun_stats:
+            main["pressure_atm"] = rerun_stats["pressure_atm"]
+        checks.append({"check": "on-the-fly sigma vs the double-precision rerun", "ok": False, "warn": True,
+                       "detail": f"{chk0['mean_diff_mN_m']:+.3f} ± {chk0['sem_diff_mN_m']:.3f} mN/m over {chk0['n']} "
+                                 f"frames (rms {chk0['rms_diff_mN_m']:.2f}), outside 0.1 mN/m + 2 SE but measured "
+                                 f"well (SE ≤ {OFFSET_SE_RATIO:g} x the on-the-fly σ's {kb_stats['sem_mN_m']:.2f}): "
+                                 "σ is the on-the-fly mean minus this offset (corrected by the frame check), its SE "
+                                 "both combined; the rerun's own σ is the secondary line"})
     elif rerun_stats is not None:
         main = rerun_stats
+        main["estimator"] = "rerun" if openmm else "pressure tensor"
         if openmm:
             main["source"] = "rerun of the saved frames in double precision (pressure_tensor.txt)"
         if kb_stats is not None:
@@ -532,11 +589,13 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
             if chk:
                 checks.append({"check": "on-the-fly sigma vs the double-precision rerun", "ok": False,
                                "detail": f"{chk['mean_diff_mN_m']:+.3f} ± {chk['sem_diff_mN_m']:.3f} mN/m over "
-                                         f"{chk['n']} frames: the on-the-fly samples are biased; σ is the rerun's"})
+                                         f"{chk['n']} frames: the on-the-fly samples are biased and the offset is not "
+                                         "measured well enough to correct them; σ is the rerun's"})
     else:
         raise ValueError(f"fewer than 8 σ samples after the first {skip_steps * dt / 1e6:g} ns: the production run "
                          "has not started (or use --skip-ns)")
     out["sigma"] = main
+    out["sigma_estimator"] = main.get("estimator", "")
     ba_mean, ba_sem = main["mean_mN_m"], main["sem_mN_m"]
     if main["n_blocks"] >= 2 and abs(main["first_half_mN_m"] - main["second_half_mN_m"]) > 3 * max(ba_sem, 1e-9) * math.sqrt(2):
         checks.append({"check": "sigma drift", "ok": False,
@@ -605,6 +664,9 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
         out["density"]["plateau_vs_bulk"] = rel
         checks.append({"check": "slab centre at the bulk density", "ok": abs(rel) < 0.01,
                        "detail": f"plateau {rp:.4f} vs bulk NPT {rb:.4f} g/cm3 ({rel:+.2%})"})
+    # --- isotropy (SLAB-START-1): the bulk's order after its NPT, the slab's per production block ---
+    if isotropy:
+        _isotropy(folder, out, main, checks, notes, skip_steps=skip_steps, dt=dt, bulk_lz=box.get("bulk_lz"))
     # --- references and cost ---
     ref_s, ref_d = cfg.get("reference_sigma"), cfg.get("reference_density")
     if ref_s:
@@ -648,6 +710,30 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
     return out
 
 
+def _isotropy(folder: Path, out: dict, main: dict, checks: list, notes: list, *, skip_steps: int, dt: float,
+              bulk_lz: float | None) -> None:
+    """``md.isotropy``'s bulk and slab checks into the report (a failure is a note: σ never depends on it)."""
+    from . import isotropy as ISO
+
+    try:
+        bulk = ISO.read_bulk_isotropy(folder)
+        if bulk:
+            out["isotropy_bulk"] = bulk
+            checks.append(ISO.bulk_check(bulk))
+    except Exception as exc:  # noqa: BLE001 - a check never stops the analysis
+        notes.append(f"bulk isotropy not computed ({type(exc).__name__}: {exc})")
+    try:
+        fit = (out.get("density") or {}).get("tanh_fit") or {}
+        slab = ISO.slab_isotropy(folder, skip_steps=int(skip_steps), block_steps=int(round(main["block_ns"] * 1e6 / dt)),
+                                 n_blocks=int(main["n_blocks"]), dt_fs=dt, z0=fit.get("z0"), d=fit.get("d"),
+                                 bulk_lz=bulk_lz, sigma_blocks=main.get("block_means_mN_m") or ())
+        if slab:
+            out["isotropy_slab"] = slab
+            checks.extend(slab["checks"])
+    except Exception as exc:  # noqa: BLE001
+        notes.append(f"slab isotropy not computed ({type(exc).__name__}: {exc})")
+
+
 def _jsonable(o):
     if isinstance(o, np.generic):
         return o.item()
@@ -688,6 +774,10 @@ def format_report(r: dict) -> str:
                  f"{s['pressure_atm']['Pzz']:.1f} |")
     if r.get("engine") == "openmm":           # OPENMM-1: where σ came from, and the other estimates
         L.insert(L.index("|---|---|") + 1, f"| engine | OpenMM; σ: {s.get('source', '')} |")
+        if s.get("offset_mN_m") is not None:
+            L.append(f"| σ on the fly before the correction | {s['uncorrected_mean_mN_m']:.2f} ± "
+                     f"{_f(s['uncorrected_sem_mN_m'], '.2f')} (offset {s['offset_mN_m']:+.3f} ± "
+                     f"{s['offset_sem_mN_m']:.3f} subtracted) |")
         for key, label in (("sigma_rerun", "σ from the double-precision rerun of the frames"),
                            ("sigma_on_the_fly", "σ on the fly (not used: biased against the rerun)"),
                            ("sigma_test_area", "σ by test-area (second estimate)")):
@@ -738,7 +828,12 @@ def format_report(r: dict) -> str:
             f"{s['part']} {s['first_step']:,}-{s['last_step']:,} {s.get('variant') or ''} x {s.get('threads')} on "
             f"{s.get('machine')}: {_f(s.get('ns_per_day'), '.2f')} ns/day" for s in segs) + " |")
     L += ["", "## Checks", ""]
-    L += [f"- {'ok' if c['ok'] else '**check**'}: {c['check']}: {c['detail']}" for c in r.get("checks", [])]
+    L += [f"- {'ok' if c['ok'] else ('**warn**' if c.get('warn') else '**check**')}: {c['check']}: {c['detail']}"
+          for c in r.get("checks", [])]
+    if r.get("isotropy_slab"):
+        from . import isotropy as ISO
+
+        L += ["", "## Isotropy (SLAB-START-1)", "", *ISO.format_slab_table(r["isotropy_slab"])]
     if r.get("notes"):
         L += ["", "## Notes", ""] + [f"- {n}" for n in r["notes"]]
     L += ["", f"σ = (Lz/2)·⟨Pzz − (Pxx+Pyy)/2⟩ (Kirkwood & Buff 1949); 1 atm·Å = {ATM_A_TO_MN_M} mN/m. "

@@ -2,6 +2,27 @@
 
 ## Unreleased (after 0.3.0)
 
+### The liquid slab's start and its isotropy; σ corrected by a well-measured frame-check offset (SLAB-START-1, 2026-11-29)
+- **Random orientations on the lattice** (`md liquid-slab --orientation random|aligned`, default `random`): every
+  molecule turned by its own uniform rotation, in cells that clear any turn, then the same compression. `aligned` gives
+  the earlier builds exactly; Packmol starts are unchanged; the MD benchmark's box stays aligned.
+- **A conformer ensemble** (`--conformers N`, `--conformer-window KCAL`, default 1 and 3): up to N distinct low-energy
+  conformers of QuantaBench's own search, Boltzmann-weighted at the run's temperature and assigned at random; or a
+  QuantaBench run folder's refined conformers (`--conformers-from RUN_FOLDER`).
+- **Melt-and-cool** (`--anneal-temperature K`, `--anneal-ps 200`, `--cool-ps 200`; off by default): NVT at K after the
+  warm-up/compression, a linear cool to T, then the bulk NPT, in LAMMPS' inputs and the OpenMM runner alike, with
+  pauses and resumes inside it. About 0.8 T_c is recommended (400 K for C8F18 and C6F6).
+- The start is recorded in `liquid_setup.json` (`start`), `run.json` (`system.packing`, the stages) and README.txt.
+- **Isotropy checks** (`md.isotropy`): the molecules' nematic order S after the bulk NPT (`isotropy.json`, written by the
+  run supervisor) and per production block in the slab's centre and its interfacial layers, next to each block's σ, in
+  `md surface-tension`'s report (`ok`/`warn` lines and a table; `--no-isotropy` skips it), each against the isotropic
+  baseline for its number of molecules (random unit vectors, corrected for the liquid's neighbour alignment).
+- **`md surface-tension`: a frame check that fails on a small, well-measured offset** (at least 100 frames, its SE ≤ 0.25
+  x the on-the-fly σ's) now gives σ as the on-the-fly mean minus the offset ("corrected by the frame check", the SEs
+  combined, a `warn` line), with the rerun's own σ as a secondary line; the rerun's σ stays the headline only when the
+  offset is not measured well. `surface_tension.json` names the estimator (`sigma_estimator`). Example: C6F6's
+  headline would be 23.85 ± 1.06 mN/m (on the fly 23.97 minus +0.117 ± 0.001) instead of the rerun's 25.63 ± 4.18.
+
 ### Docs: Silva et al. 2020's MD surface tensions (2026-11-29)
 - FORCEFIELDS.md said Silva et al. took σ from soft-SAFT; their OPLS-AA slabs did compute σ, 1-2.5 mN/m above the
   measured values for the six fluorotelomer alcohols (read in the full text).

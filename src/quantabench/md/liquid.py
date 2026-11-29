@@ -20,6 +20,14 @@ The protocol, and why
   NVT compression to that density), minimized, warmed at 0.5 fs, then equilibrated NPT (Nosé-Hoover thermostat
   and barostat, 1 fs, isotropic so the box keeps its shape). The bulk density of the force field is a result
   of its own (``bulk_density.txt``) and the reference the slab's centre is checked against.
+* **The start (SLAB-START-1).** On the lattice every molecule is turned at random (``orientation="random"``, the
+  default; cubic cells of the molecule's diameter, so no turn can make two overlap) or, as before SLAB-START-1, all
+  aligned on their principal axes (``"aligned"``). ``conformers`` > 1 seeds up to that many distinct low-energy
+  conformers (QuantaBench's own search, ``chem.conformers``, or a QuantaBench run folder's refined ones,
+  ``conformers_from``), Boltzmann-weighted at T and assigned at random to the molecules (``conformer_ensemble``).
+  ``anneal_temperature`` adds a melt-and-cool after the warm-up/compression: NVT at that temperature for
+  ``anneal_ps``, a linear cool to T over ``cool_ps``, then the bulk NPT as before. ``md.isotropy`` checks what is
+  left: the nematic order of the molecules' axes after the bulk NPT and per production block of the slab.
 * **Then the slab.** ``in.slab`` makes every molecule whole across the z boundary (unwrapped coordinates,
   molecule centres of mass put back into the bulk box), adds ``vacuum_A`` of empty space on each side, and runs
   NVT. The box stays periodic in z (two interfaces, no walls, no slab correction): with 2 x 50 Å of vacuum
@@ -69,6 +77,10 @@ from .. import __version__
 from . import long_range as LR
 from . import sim
 from .forcefield import AVOGADRO, ForceFieldError, TypedMolecule, choice_lines
+
+#: lattice starts (SLAB-START-1): "random" (each molecule turned at random) or "aligned" (all on their principal axes,
+#: the start before SLAB-START-1)
+ORIENTATIONS = ("random", "aligned")
 
 SIZES: dict[str, tuple[float, float]] = {
     # lateral box edge (Å) and liquid slab thickness (Å) at the estimated density
@@ -122,9 +134,21 @@ class LiquidSlabConfig:
     packing: str = "auto"                    # auto (packmol if found) | packmol | lattice
     pack_tolerance: float = 2.0              # Å, Packmol's tolerance and the lattice margin
     packmol_density_factor: float = 0.95     # pack slightly below the estimate; NPT closes the gap
+    # the start (SLAB-START-1, Brandon 2026-11-29): how the molecules are placed, and which conformers they start in
+    orientation: str = "random"              # lattice start: "random" (each molecule turned at random, in cells that
+                                             # clear any turn) | "aligned" (all on their principal axes, as before)
+    conformers: int = 1                      # up to this many distinct low-energy conformers, Boltzmann-weighted at T
+                                             # and assigned at random to the molecules; 1 = the lowest one everywhere
+    conformer_window: float = 3.0            # kcal/mol above the lowest conformer that the ensemble may take
+    conformers_from: str = ""                # a QuantaBench run folder whose refined conformers to use ("": this
+                                             # build's own search, chem.conformers, MMFF94s)
     # protocol
     warmup_ps: float = 10.0                  # NVT at half the timestep after the minimization
     compress_ps: float = 50.0                # lattice start only: NVT + fix deform to the estimated density
+    anneal_temperature: float | None = None  # melt-and-cool (SLAB-START-1): NVT at this temperature (K) after the
+                                             # warm-up/compression, then a linear cool to T; None = off
+    anneal_ps: float = 200.0                 # ... ps at the high temperature
+    cool_ps: float = 200.0                   # ... ps of the linear cool to T
     bulk_ns: float = 1.0
     settle_ns: float = 2.0
     production_ns: float = 10.0
@@ -181,6 +205,18 @@ class LiquidSlabConfig:
             raise ValueError(f"sigma_precision {self.sigma_precision!r}: auto, double or run")
         if int(self.kb_every_double) < 0:
             raise ValueError(f"kb_every_double {self.kb_every_double}: 0 (as kb_every) or more")
+        if self.orientation not in ORIENTATIONS:
+            raise ValueError(f"orientation {self.orientation!r}: {' or '.join(ORIENTATIONS)}")
+        if int(self.conformers) < 1:
+            raise ValueError(f"conformers {self.conformers}: 1 or more")
+        if float(self.conformer_window) <= 0:
+            raise ValueError(f"conformer_window {self.conformer_window:g} kcal/mol: more than 0")
+        if self.anneal_temperature is not None:
+            if float(self.anneal_temperature) <= float(self.temperature):
+                raise ValueError(f"anneal_temperature {float(self.anneal_temperature):g} K: above the run's temperature "
+                                 f"({float(self.temperature):g} K)")
+            if float(self.anneal_ps) <= 0 or float(self.cool_ps) <= 0:
+                raise ValueError("anneal_ps and cool_ps must be more than 0 with an anneal_temperature")
         if kind == "cutoff" and self.cutoff is not None and abs(float(self.cutoff) - rc) > 1e-9:
             raise ValueError(f"dispersion {self.dispersion!r} and cutoff {self.cutoff:g} Å disagree: give "
                              f"dispersion='cutoff{self.cutoff:g}'")
@@ -221,6 +257,16 @@ class LiquidSlabConfig:
         """The long-range settings, resolved (``md.long_range.settings``)."""
         return LR.settings_of(self)
 
+    @property
+    def anneal(self) -> bool:
+        """A melt-and-cool before the bulk NPT (``anneal_temperature`` set)."""
+        return self.anneal_temperature is not None
+
+    @property
+    def anneal_ns(self) -> float:
+        """Simulated time of the melt-and-cool (ns; 0 without one)."""
+        return (float(self.anneal_ps) + float(self.cool_ps)) / 1000.0 if self.anneal else 0.0
+
 
 @dataclass
 class LiquidSetup:
@@ -237,6 +283,7 @@ class LiquidSetup:
     min_contact: float
     notes: list[str] = field(default_factory=list)
     long_range: dict = field(default_factory=dict)   # the choice and the recommendation (md.long_range), if any
+    start: dict = field(default_factory=dict)        # SLAB-START-1: orientations, conformers, melt-and-cool, order
 
 
 # ---------------------------------------------------------------------------------------------- the box
@@ -266,14 +313,47 @@ def _aligned(pos: np.ndarray) -> np.ndarray:
     return r
 
 
-def pack_lattice(tm: TypedMolecule, n: int, box: Sequence[float], tolerance: float, seed: int
-                 ) -> tuple[np.ndarray, tuple[float, float, float]]:
-    """Molecules on a rectangular lattice, all on their principal axes (every other one turned by 180° about z so
-    the lattice has no net dipole), in the smallest box of ``box``'s shape whose cells clear each molecule by
+def random_rotations(rng: np.random.Generator, n: int) -> np.ndarray:
+    """``n`` rotation matrices (n, 3, 3) drawn uniformly from SO(3): unit quaternions from four normal deviates each
+    (a normalized 4-D Gaussian is uniform on the 3-sphere; Shoemake, Graphics Gems III, 1992)."""
+    q = rng.normal(size=(int(n), 4))
+    q /= np.linalg.norm(q, axis=1, keepdims=True)
+    w, x, y, z = q.T
+    return np.stack([np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], axis=-1),
+                     np.stack([2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], axis=-1),
+                     np.stack([2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], axis=-1)], axis=1)
+
+
+def pack_lattice(tm: TypedMolecule, n: int, box: Sequence[float], tolerance: float, seed: int,
+                 orientation: str = "aligned", shapes: Sequence[np.ndarray] | None = None,
+                 assign: Sequence[int] | None = None) -> tuple[np.ndarray, tuple[float, float, float]]:
+    """Molecules on a rectangular lattice in the smallest box of ``box``'s shape whose cells clear each molecule by
     ``tolerance``. Returns (positions (n * atoms, 3), that box). The box is larger than ``box``; the bulk input
-    then compresses it (NVT + fix deform) before the NPT stage."""
-    ref = _aligned(tm.positions)
-    ext = ref.max(axis=0) - ref.min(axis=0) + tolerance
+    then compresses it (NVT + fix deform) before the NPT stage.
+
+    ``orientation`` "aligned" (every start before SLAB-START-1, still this function's default): every molecule on its
+    principal axes, longest along x (every other one turned by 180° about z so the lattice has no net dipole), in cells
+    of the aligned molecule's extent. "random" (``LiquidSlabConfig``'s default): every molecule turned by its own
+    rotation, uniform over SO(3) (``random_rotations``), in cubic cells of the molecule's diameter (twice its largest
+    atom distance from its centre) + ``tolerance``, so no turn can bring two molecules closer than ``tolerance``. The
+    start is then isotropic, at a lower density than an aligned one (the compression closes the gap). The sites are
+    drawn first from ``seed``'s generator, as before, then the rotations.
+
+    ``shapes``: the coordinates of the conformers to place (default: ``tm.positions`` alone), ``assign``: the conformer
+    of each molecule (default: all the first); the cells clear the largest conformer."""
+    if orientation not in ORIENTATIONS:
+        raise ValueError(f"orientation {orientation!r}: {' or '.join(ORIENTATIONS)}")
+    shapes = [np.asarray(tm.positions, dtype=float)] if shapes is None else [np.asarray(s, dtype=float) for s in shapes]
+    assign = np.zeros(int(n), dtype=int) if assign is None else np.asarray(assign, dtype=int)
+    if len(assign) != int(n) or assign.min() < 0 or assign.max() >= len(shapes):
+        raise ValueError(f"assign: {n} conformer indices below {len(shapes)} expected")
+    if orientation == "aligned":
+        refs = [_aligned(s) for s in shapes]
+        ext = np.max([r.max(axis=0) - r.min(axis=0) for r in refs], axis=0) + tolerance
+    else:
+        refs = [s - s.mean(axis=0) for s in shapes]
+        radius = max(float(np.sqrt((r * r).sum(axis=1)).max()) for r in refs)
+        ext = np.full(3, 2.0 * radius + tolerance)
     b = np.asarray(box, dtype=float)
     s = 1.0
     while True:
@@ -285,13 +365,177 @@ def pack_lattice(tm: TypedMolecule, n: int, box: Sequence[float], tolerance: flo
     spacing = big / counts
     rng = np.random.default_rng(seed)
     sites = np.sort(rng.choice(int(np.prod(counts)), size=n, replace=False))
-    flip = ref * np.array([-1.0, -1.0, 1.0])
-    out = np.empty((n, len(ref), 3))
-    for m, site in enumerate(sites):
-        ix, iy, iz = np.unravel_index(site, counts)
-        centre = (np.array([ix, iy, iz]) + 0.5) * spacing
-        out[m] = (flip if (ix + iy + iz) % 2 else ref) + centre
+    out = np.empty((n, len(refs[0]), 3))
+    if orientation == "aligned":
+        flips = [r * np.array([-1.0, -1.0, 1.0]) for r in refs]
+        for m, site in enumerate(sites):
+            ix, iy, iz = np.unravel_index(site, counts)
+            centre = (np.array([ix, iy, iz]) + 0.5) * spacing
+            k = int(assign[m])
+            out[m] = (flips[k] if (ix + iy + iz) % 2 else refs[k]) + centre
+    else:
+        rot = random_rotations(rng, n)
+        for m, site in enumerate(sites):
+            ix, iy, iz = np.unravel_index(site, counts)
+            centre = (np.array([ix, iy, iz]) + 0.5) * spacing
+            out[m] = refs[int(assign[m])] @ rot[m].T + centre
     return out.reshape(-1, 3), (float(big[0]), float(big[1]), float(big[2]))
+
+
+# ------------------------------------------------------------------------------------------------ conformers
+@dataclass
+class ConformerEnsemble:
+    """The conformers a liquid box starts from (SLAB-START-1): coordinates in the typed molecule's atom order, their
+    energies relative to the lowest (kcal/mol) and their Boltzmann weights at ``temperature``."""
+
+    positions: list[np.ndarray]
+    energies_kcal: list[float]
+    weights: list[float]
+    method: str                              # where the coordinates and energies come from, in words
+    source: str = ""                         # "" = this build's own conformer search; else the run folder read
+    window_kcal: float = 3.0
+    temperature: float = 298.15
+    notes: list[str] = field(default_factory=list)
+
+    def counts(self, n: int) -> list[int]:
+        """Molecules per conformer: ``n`` × the weights, rounded to whole molecules that add up to ``n`` (largest
+        remainders first)."""
+        w = np.asarray(self.weights, dtype=float)
+        raw = w / w.sum() * int(n)
+        c = np.floor(raw).astype(int)
+        for k in np.argsort(-(raw - c), kind="stable")[: int(n) - int(c.sum())]:
+            c[k] += 1
+        return [int(x) for x in c]
+
+    def assignment(self, n: int, seed: int) -> np.ndarray:
+        """The conformer of each of ``n`` molecules: ``counts(n)`` of each, shuffled by a generator of its own (the
+        lattice's sites and rotations stay what ``seed`` gives them)."""
+        idx = np.repeat(np.arange(len(self.positions)), self.counts(n))
+        np.random.default_rng([int(seed), 1729]).shuffle(idx)
+        return idx
+
+    def to_dict(self, n: int | None = None) -> dict:
+        d = {"n": len(self.positions), "method": self.method, "source": self.source, "window_kcal": self.window_kcal,
+             "temperature_K": self.temperature, "energies_kcal": [round(float(e), 4) for e in self.energies_kcal],
+             "weights": [round(float(w), 5) for w in self.weights], "notes": list(self.notes)}
+        if n:
+            d["molecules"] = self.counts(n)
+        return d
+
+
+def _reference_mol(tm: TypedMolecule):
+    """The RDKit molecule of ``tm.smiles`` with explicit H, refused unless its atoms and bonds are ``tm``'s, in
+    ``tm``'s order (the typing keeps ``forcefield.prepare_molecule``'s order)."""
+    from rdkit import Chem
+
+    mol = Chem.MolFromSmiles(tm.smiles)
+    if mol is None:
+        raise ValueError(f"cannot parse {tm.smiles!r}")
+    mol = Chem.AddHs(mol)
+    bonds = {tuple(sorted((b.GetBeginAtomIdx(), b.GetEndAtomIdx()))) for b in mol.GetBonds()}
+    if [a.GetSymbol() for a in mol.GetAtoms()] != list(tm.elements) or \
+            bonds != {tuple(sorted((int(b[0]), int(b[1])))) for b in tm.bonds}:
+        raise ValueError("the typed molecule's atoms are not in its SMILES' order: no conformer ensemble for it")
+    return mol
+
+
+def _boltzmann(rel_kcal: Sequence[float], temperature: float) -> list[float]:
+    from ..chem.conformers import boltzmann_weights
+
+    return [float(w) for w in boltzmann_weights(list(rel_kcal), float(temperature))]
+
+
+def conformer_ensemble(tm: TypedMolecule, n: int, *, temperature: float = 298.15, window_kcal: float = 3.0,
+                       seed: int = 42, source: str | Path = "") -> ConformerEnsemble:
+    """Up to ``n`` distinct low-energy conformers of ``tm`` within ``window_kcal`` of the lowest, with their
+    Boltzmann weights at ``temperature`` (SLAB-START-1).
+
+    ``source`` "" (the default): QuantaBench's own conformer search (``chem.conformers.generate``: ETKDGv3 embedding,
+    MMFF94s, RMSD pruning at 0.5 Å), with the same 30 embeddings and seed as ``forcefield.prepare_molecule``, so the
+    first conformer is the one a single-conformer box copies. MMFF94s energies rank the conformers; the liquid's own
+    force field may rank them otherwise (for perfluoroalkanes MMFF94s favours gauche-rich chains that OPLS-AA relaxes
+    within the bulk NPT), so the ensemble diversifies the start rather than fixing the population.
+
+    ``source`` a QuantaBench run folder (or one molecule's folder in it): the kept conformers of the molecule with the
+    same structure (``<id>_summary.json`` and ``<id>_conformers.sdf``, ``chem.export``), refined by that run's method,
+    with its relative energies (``QB_RelEnergy_kcal``), matched to ``tm``'s atoms by their bonds."""
+    ref = _reference_mol(tm)
+    n = max(1, int(n))
+    if source:
+        pos, rel, method, notes = read_run_conformers(source, ref, n, window_kcal)
+        return ConformerEnsemble(pos, rel, _boltzmann(rel, temperature), method, str(source), float(window_kcal),
+                                 float(temperature), notes)
+    from ..chem import conformers as C
+
+    cs = C.generate(ref, max_conformers=30, window_kcal=float(window_kcal), seed=int(seed), timeout_s=0)
+    ids, e = cs.conf_ids[:n], cs.energies_kcal[:n]
+    rel = [float(x) - float(e[0]) for x in e]
+    pos = [cs.mol.GetConformer(i).GetPositions() for i in ids]
+    notes = list(cs.notes)
+    if len(ids) < n:
+        notes.append(f"{len(ids)} distinct conformer{'s' if len(ids) != 1 else ''} within {window_kcal:g} kcal/mol "
+                     f"(of {n} asked for)")
+    method = (f"{cs.forcefield} energies (QuantaBench's conformer search, chem.conformers: ETKDGv3, {cs.n_embedded} "
+              f"embedded, seed {seed}, RMSD 0.5 Å)")
+    return ConformerEnsemble(pos, rel, _boltzmann(rel, temperature), method, "", float(window_kcal),
+                             float(temperature), notes)
+
+
+def read_run_conformers(folder: str | Path, ref, n: int, window_kcal: float
+                        ) -> tuple[list[np.ndarray], list[float], str, list[str]]:
+    """(coordinates in ``ref``'s atom order, relative energies kcal/mol, method, notes) of up to ``n`` conformers
+    within ``window_kcal`` of a QuantaBench run folder's molecule with ``ref``'s structure (``conformer_ensemble``)."""
+    from rdkit import Chem
+
+    from ..chem.conformers import _graph_only
+
+    folder = Path(folder).expanduser()
+    if not folder.is_dir():
+        raise ValueError(f"conformers from {folder}: no such folder")
+    want = Chem.MolToSmiles(Chem.RemoveHs(ref))
+    summaries = sorted(folder.glob("*_summary.json")) + sorted(folder.glob("*/*_summary.json"))
+    hit = None
+    for p in summaries:
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        smi = d.get("smiles") or (d.get("input") or {}).get("smiles") or ""
+        m = Chem.MolFromSmiles(smi) if smi else None
+        if m is not None and Chem.MolToSmiles(m) == want and d.get("status", "ok") == "ok":
+            hit = (p, d)
+            break
+    if hit is None:
+        raise ValueError(f"conformers from {folder}: no molecule {want} with status ok in its *_summary.json files")
+    p, d = hit
+    sdf = p.with_name(p.name[: -len("_summary.json")] + "_conformers.sdf")
+    if not sdf.is_file():
+        raise ValueError(f"conformers from {folder}: {sdf.name} is missing (the run kept no conformer file)")
+    gref = _graph_only(ref)
+    rows = []
+    for m in Chem.SDMolSupplier(str(sdf), removeHs=False, sanitize=False):
+        if m is None or m.GetNumAtoms() != ref.GetNumAtoms():
+            continue
+        match = _graph_only(m).GetSubstructMatch(gref)
+        if len(match) != ref.GetNumAtoms():
+            continue
+        x = m.GetConformer().GetPositions()[list(match)]
+        if m.HasProp("QB_RelEnergy_kcal"):
+            e = float(m.GetProp("QB_RelEnergy_kcal"))
+        elif m.HasProp("QB_Energy_eV"):
+            e = float(m.GetProp("QB_Energy_eV")) * 23.060548
+        else:
+            continue
+        rows.append((e, x, m.GetProp("QB_Method") if m.HasProp("QB_Method") else d.get("method", "")))
+    if not rows:
+        raise ValueError(f"conformers from {folder}: no conformer of {sdf.name} matches the molecule's atoms")
+    rows.sort(key=lambda r: r[0])
+    e0 = rows[0][0]
+    kept = [r for r in rows if r[0] - e0 <= float(window_kcal)][: int(n)]
+    notes = [f"{len(kept)} of the {len(rows)} conformers in {sdf.name} (within {window_kcal:g} kcal/mol, at most {n})"]
+    method = (f"{kept[0][2] or 'the run method'} energies (QuantaBench run {folder.name}, molecule "
+              f"{p.name[: -len('_summary.json')]})")
+    return [r[1] for r in kept], [r[0] - e0 for r in kept], method, notes
 
 
 def find_packmol() -> str | None:
@@ -302,17 +546,28 @@ def find_packmol() -> str | None:
 
 
 def pack_packmol(tm: TypedMolecule, n: int, box: Sequence[float], tolerance: float, seed: int, work: Path,
-                 packmol: str, timeout: float = 3600.0) -> np.ndarray:
+                 packmol: str, timeout: float = 3600.0, shapes: Sequence[np.ndarray] | None = None,
+                 counts: Sequence[int] | None = None) -> np.ndarray:
     """``n`` copies packed by Packmol (Martínez et al., J. Comput. Chem. 2009, 30, 2157) inside ``box``, kept
-    ``tolerance``/2 from every face so that images across the periodic boundaries are also ``tolerance`` apart."""
+    ``tolerance``/2 from every face so that images across the periodic boundaries are also ``tolerance`` apart.
+    ``shapes`` and ``counts`` (SLAB-START-1): several conformers, ``counts[k]`` copies of ``shapes[k]`` (one Packmol
+    structure each; the output has them in that order)."""
     work.mkdir(parents=True, exist_ok=True)
-    lines = [str(tm.n_atoms), tm.name]
-    lines += [f"{e} {x:.6f} {y:.6f} {z:.6f}" for e, (x, y, z) in zip(tm.elements, tm.positions)]
-    (work / "molecule.xyz").write_text("\n".join(lines) + "\n", encoding="utf-8")
     m = tolerance / 2.0
-    inp = (f"tolerance {tolerance:g}\nfiletype xyz\noutput packed.xyz\nseed {seed}\n\n"
-           f"structure molecule.xyz\n  number {n}\n"
-           f"  inside box {m:.4f} {m:.4f} {m:.4f} {box[0] - m:.4f} {box[1] - m:.4f} {box[2] - m:.4f}\nend structure\n")
+    inside = f"  inside box {m:.4f} {m:.4f} {m:.4f} {box[0] - m:.4f} {box[1] - m:.4f} {box[2] - m:.4f}\nend structure\n"
+    blocks = []
+    if shapes is None:
+        shapes, counts, names = [tm.positions], [n], ["molecule.xyz"]
+    else:
+        names = [f"molecule_{k + 1}.xyz" for k in range(len(shapes))]
+    for name, pos, count in zip(names, shapes, counts):
+        if not count:
+            continue
+        lines = [str(tm.n_atoms), tm.name]
+        lines += [f"{e} {x:.6f} {y:.6f} {z:.6f}" for e, (x, y, z) in zip(tm.elements, pos)]
+        (work / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        blocks.append(f"structure {name}\n  number {int(count)}\n" + inside)
+    inp = f"tolerance {tolerance:g}\nfiletype xyz\noutput packed.xyz\nseed {seed}\n\n" + "\n".join(blocks)
     (work / "packmol.inp").write_text(inp, encoding="utf-8")
     with open(work / "packmol.inp", encoding="utf-8") as fin, open(work / "packmol.log", "w", encoding="utf-8") as log:
         cp = subprocess.run([packmol], stdin=fin, stdout=log, stderr=subprocess.STDOUT, cwd=work,  # noqa: S603
@@ -589,15 +844,29 @@ def _steps(x: float) -> int:
     return int(math.floor(float(x) + 0.5))
 
 
-def _bulk_stage_vars(compress: bool) -> list[str]:
+def _bulk_stage_vars(compress: bool, anneal: bool = False) -> list[str]:
+    before = "v_compress_end" if compress else "v_warmup_end"
     L = ["variable warmup_steps   equal round(v_warmup_ps*1000/(0.5*v_dt))",
          "variable compress_steps equal round(v_compress_ps*1000/v_dt)" if compress else None,
+         "variable anneal_steps   equal round(v_anneal_ps*1000/v_dt)" if anneal else None,
+         "variable cool_steps     equal round(v_cool_ps*1000/v_dt)" if anneal else None,
          "variable bulk_steps     equal round(v_bulk_ns*1000000/v_dt)",
          "# the end step of each stage (the step counter starts at 0 after the minimization; runs go 'upto' them)",
          "variable warmup_end     equal v_warmup_steps",
          "variable compress_end   equal v_warmup_end+v_compress_steps" if compress else None,
-         f"variable npt_end        equal {'v_compress_end' if compress else 'v_warmup_end'}+v_bulk_steps", ""]
+         f"variable anneal_end     equal {before}+v_anneal_steps" if anneal else None,
+         "variable cool_end       equal v_anneal_end+v_cool_steps" if anneal else None,
+         f"variable npt_end        equal {'v_cool_end' if anneal else before}+v_bulk_steps", ""]
     return [x for x in L if x is not None]
+
+
+def _anneal_vars(cfg: LiquidSlabConfig) -> list[str]:
+    """The melt-and-cool's variables (SLAB-START-1), none without one."""
+    if not cfg.anneal:
+        return []
+    return [f"variable T_anneal       index {float(cfg.anneal_temperature):g}       # K, melt-and-cool (NVT)",
+            f"variable anneal_ps      index {cfg.anneal_ps:g}",
+            f"variable cool_ps        index {cfg.cool_ps:g}"]
 
 
 def _bulk_thermo() -> list[str]:
@@ -636,6 +905,25 @@ def _bulk_stages(cfg: LiquidSlabConfig, compress_to: Sequence[float] | None, *, 
         if not fresh:
             L.append("label           qb_after_compress")
         L.append("")
+    if cfg.anneal:
+        L += ["# --- melt-and-cool (SLAB-START-1): NVT at T_anneal at the liquid density, then a linear cool to T, so",
+              "# nothing of the start's order is left before the NPT; 'start'/'stop' keep the ramp of fix nvt on its",
+              "# whole stage when a resumed segment continues it ---",
+              *skip("anneal_end", "qb_after_anneal"),
+              "fix             hot all nvt temp ${T_anneal} ${T_anneal} ${tdamp}",
+              "run             ${anneal_end} upto",
+              pause_check("bulk", "anneal_end"),
+              "unfix           hot"]
+        if not fresh:
+            L.append("label           qb_after_anneal")
+        L += [*skip("cool_end", "qb_after_cool"),
+              "fix             cool all nvt temp ${T_anneal} ${T} ${tdamp}",
+              "run             ${cool_end} upto start ${anneal_end} stop ${cool_end}",
+              pause_check("bulk", "cool_end"),
+              "unfix           cool"]
+        if not fresh:
+            L.append("label           qb_after_cool")
+        L.append("")
     L += ["# --- NPT: Nosé-Hoover thermostat and barostat, isotropic (the box keeps its shape) ---",
           *skip("npt_end", "qb_after_npt"),
           "fix             npt all npt temp ${T} ${T} ${tdamp} iso ${P} ${P} ${pdamp}",
@@ -664,8 +952,9 @@ def bulk_input(tm: TypedMolecule, cfg: LiquidSlabConfig, compress_to: Sequence[f
     L += _variables(cfg)
     L += [f"variable warmup_ps      index {cfg.warmup_ps:g}",
           f"variable compress_ps    index {cfg.compress_ps:g}" if compress_to else "",
+          *_anneal_vars(cfg),
           f"variable bulk_ns        index {cfg.bulk_ns:g}"]
-    L += _bulk_stage_vars(bool(compress_to))
+    L += _bulk_stage_vars(bool(compress_to), cfg.anneal)
     L += _styles(tm, cfg, "bulk")
     L += ["read_data       system.data", "include         ff.params"]
     L += _kspace(tm, cfg)
@@ -785,8 +1074,9 @@ def resume_input(tm: TypedMolecule, cfg: LiquidSlabConfig, part: str, checkpoint
     if part == "bulk":
         L += [f"variable warmup_ps      index {cfg.warmup_ps:g}",
               f"variable compress_ps    index {cfg.compress_ps:g}" if compress_to else "",
+              *_anneal_vars(cfg),
               f"variable bulk_ns        index {cfg.bulk_ns:g}"]
-        L += _bulk_stage_vars(bool(compress_to))
+        L += _bulk_stage_vars(bool(compress_to), cfg.anneal)
     else:
         L += _slab_variables(cfg)
     if kind == "restart":
@@ -815,13 +1105,21 @@ def protocol_for(cfg: LiquidSlabConfig, compress: bool) -> sim.Protocol:
     dt = float(cfg.timestep)
     w = _steps(cfg.warmup_ps * 1000.0 / (0.5 * dt))
     c = _steps(cfg.compress_ps * 1000.0 / dt) if compress else 0
+    a = _steps(cfg.anneal_ps * 1000.0 / dt) if cfg.anneal else 0
+    k = _steps(cfg.cool_ps * 1000.0 / dt) if cfg.anneal else 0
     b = _steps(cfg.bulk_ns * 1e6 / dt)
+    s0 = w + c
+    ta = float(cfg.anneal_temperature) if cfg.anneal else 0.0
     bulk = sim.Part("bulk", "in.bulk", "log.bulk", stages=[
         sim.Stage("minimize", "minimize", 0, 0, dt, "conjugate gradient"),
         sim.Stage("warmup", "nvt", 0, w, dt / 2, f"NVT {cfg.warmup_ps:g} ps at {dt / 2:g} fs"),
         *([sim.Stage("compress", "nvt", w, w + c, dt, f"NVT + fix deform to the density, {cfg.compress_ps:g} ps")]
           if compress else []),
-        sim.Stage("npt", "npt", w + c, w + c + b, dt,
+        *([sim.Stage("anneal", "nvt", s0, s0 + a, dt, f"melt-and-cool: NVT {cfg.anneal_ps:g} ps at {ta:g} K"),
+           sim.Stage("cool", "nvt", s0 + a, s0 + a + k, dt,
+                     f"melt-and-cool: NVT, linear cool {ta:g} → {cfg.temperature:g} K in {cfg.cool_ps:g} ps")]
+          if cfg.anneal else []),
+        sim.Stage("npt", "npt", s0 + a + k, s0 + a + k + b, dt,
                   f"NPT {cfg.bulk_ns:g} ns at {cfg.temperature:g} K, {cfg.pressure_atm:g} atm")],
         outputs=[sim.OutputFile("bulk_density.txt", "ave/time", 1000, rewrites_start=False)],
         restart_files=["bulk.restart.a", "bulk.restart.b"], done_tag="QB_BULK done", product="bulk_final.data",
@@ -873,6 +1171,8 @@ def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legac
     """The ``md.sim.Run`` of a liquid-slab folder, from what ``write_liquid_slab`` knows (or a ``liquid_setup.json``
     written before SIM-1: ``legacy``, whose inputs have no STOP lines)."""
     lr = dict(meta.get("long_range") or {})
+    start = dict(meta.get("start") or {})
+    conf = dict(start.get("conformers") or {})
     system = sim.System(
         name=f"{tm.name} liquid slab", kind="liquid-slab",
         components=[{"name": tm.name, "smiles": tm.smiles, "count": int(meta.get("n_molecules") or 0),
@@ -881,7 +1181,12 @@ def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legac
              "packed_A": meta.get("box_packed_A"), "target_A": meta.get("box_target_A")},
         packing={"method": meta.get("packing"), "density_g_cm3": meta.get("density_pack_g_cm3"),
                  "density_source": meta.get("density_source"), "tolerance_A": cfg.pack_tolerance,
-                 "seed": cfg.seed, "min_contact_A": meta.get("min_intermolecular_contact_A")},
+                 "seed": cfg.seed, "min_contact_A": meta.get("min_intermolecular_contact_A"),
+                 # SLAB-START-1: the orientations on the lattice and the conformers the molecules start in
+                 "orientation": start.get("orientation", cfg.orientation if meta.get("packing") == "lattice" else ""),
+                 "conformers": int(conf.get("n") or 1), "conformer_molecules": conf.get("molecules"),
+                 "conformer_method": conf.get("method", ""),
+                 "start_order_S": (start.get("isotropy") or {}).get("S")},
         n_atoms=int(meta.get("n_atoms") or 0))
     physics = {"vdw": {"form": "LJ 12-6", "method": lr.get("method"), "cutoff_A": cfg.cutoff,
                        "long_range": "Ewald (pppm/disp)" if lr.get("method") == "ewald"
@@ -910,6 +1215,9 @@ def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legac
     if legacy:
         notes.append("inputs written before SIM-1: no STOP lines, so 'md pause' can only stop the run now (the next "
                      "segment resumes from the last periodic restart file); rewrite the folder for pauses")
+    if cfg.anneal:
+        notes.append(f"melt-and-cool (SLAB-START-1): NVT {cfg.anneal_ps:g} ps at {float(cfg.anneal_temperature):g} K, "
+                     f"then a linear cool to {cfg.temperature:g} K in {cfg.cool_ps:g} ps, before the bulk NPT")
     if cfg.engine == "openmm":
         variant = ""                    # OpenMM picks its platform (the GPU where it has one) per segment
         physics["engine"] = {"name": "openmm", "platform": cfg.openmm_platform, "precision": cfg.openmm_precision,
@@ -949,6 +1257,7 @@ def set_engine(folder: str | Path, engine: str, **openmm_settings) -> sim.Run:
     if bad:
         raise ValueError(f"unknown settings {bad}")
     raw = {k: v for k, v in (meta.get("config") or {}).items() if k in known}
+    raw.setdefault("orientation", "aligned")     # written before SLAB-START-1: its lattice was aligned
     raw.update(engine=engine, **openmm_settings)
     raw["pause_every"] = None
     cfg = LiquidSlabConfig(**raw).resolved()
@@ -976,6 +1285,7 @@ def load_folder(folder: str | Path) -> tuple[TypedMolecule, LiquidSlabConfig, di
         raw["pause_every"] = None
     if "coul_grid" not in raw:            # written before MD-LR-2: its in.slab lets LAMMPS pick the Coulomb mesh, and
         raw["coul_grid"] = "accuracy"     # a resumed segment must keep it (one model per run)
+    raw.setdefault("orientation", "aligned")   # written before SLAB-START-1: its lattice was aligned
     cfg = LiquidSlabConfig(**raw).resolved()
     return TypedMolecule.from_dict(meta["molecule"]), cfg, meta
 
@@ -1153,6 +1463,46 @@ def _long_range_section(cfg: LiquidSlabConfig, s: LiquidSetup) -> list[str]:
     return L
 
 
+def _start_section(cfg: LiquidSlabConfig, s: LiquidSetup) -> list[str]:
+    """README lines on the start (SLAB-START-1): orientations, conformers, melt-and-cool, the start's order."""
+    st = s.start or {}
+    L = ["", "THE START (SLAB-START-1)"]
+    if s.packing == "lattice":
+        L.append("  Lattice, " + ("random orientations: each molecule turned by its own rotation (uniform over SO(3)) in "
+                                  "cubic cells of its diameter + the tolerance, so none overlap." if
+                                  st.get("orientation", cfg.orientation) == "random" else
+                                  "aligned: every molecule on its principal axes (longest along x), every other one "
+                                  "turned 180 degrees about z (the start before SLAB-START-1)."))
+    else:
+        L.append("  Packmol: random positions and orientations.")
+    iso = st.get("isotropy")
+    if iso:
+        b = iso.get("baseline") or {}
+        L.append(f"  Order of the start: S = {iso['S']:.3f} of the molecules' "
+                 f"{'long axes' if iso.get('axis') == 'long' else 'plane normals'} (isotropic baseline for "
+                 f"{iso['n']} molecules {b.get('mean', math.nan):.3f}, 99th percentile {b.get('p99', math.nan):.3f}; "
+                 "md.isotropy).")
+    conf = st.get("conformers") or {}
+    if int(conf.get("n") or 1) > 1 or conf.get("source"):
+        mols = conf.get("molecules") or []
+        L.append(f"  Conformers: {conf['n']}, {_ascii(conf.get('method', ''))}; within {conf.get('window_kcal', 0):g} "
+                 f"kcal/mol, Boltzmann-weighted at {conf.get('temperature_K', cfg.temperature):g} K and assigned at "
+                 "random: " + ", ".join(f"+{e:.2f} kcal/mol x {m}" for e, m in zip(conf.get("energies_kcal", []), mols))
+                 + " molecules.")
+        L += [f"  Note: {_ascii(n)}." for n in conf.get("notes", [])]
+    else:
+        L.append("  Conformers: one in every molecule, the lowest of QuantaBench's conformer search (MMFF94s).")
+    if cfg.anneal:
+        L.append(f"  Melt-and-cool: after the warm-up{'/compression' if s.packing == 'lattice' else ''}, NVT "
+                 f"{cfg.anneal_ps:g} ps at {float(cfg.anneal_temperature):g} K (at the liquid density), then a linear "
+                 f"cool to {cfg.temperature:g} K in {cfg.cool_ps:g} ps, then the NPT.")
+    else:
+        L.append("  Melt-and-cool: none (md liquid-slab --anneal-temperature K adds one).")
+    L.append("  After the bulk NPT the run supervisor writes isotropy.json (the molecules' order vs the isotropic "
+             "baseline); md surface-tension reports it and the order per production block.")
+    return L
+
+
 def _readme(tm: TypedMolecule, cfg: LiquidSlabConfig, s: LiquidSetup, counts: dict[str, int]) -> str:
     kind, _rc = parse_dispersion(cfg.dispersion)
     lx, ly, lz = s.target_box
@@ -1175,12 +1525,15 @@ def _readme(tm: TypedMolecule, cfg: LiquidSlabConfig, s: LiquidSetup, counts: di
          f"{lx:.2f} x {ly:.2f} x {lz:.2f} A.",
          f"  Bulk (in.bulk): minimize, {cfg.warmup_ps:g} ps NVT warm-up at {cfg.timestep / 2:g} fs"
          + (f", {cfg.compress_ps:g} ps NVT compression to that box" if s.packing == "lattice" else "")
+         + (f", melt-and-cool ({cfg.anneal_ps:g} ps NVT at {float(cfg.anneal_temperature):g} K, then a "
+            f"{cfg.cool_ps:g} ps linear cool)" if cfg.anneal else "")
          + f", then {cfg.bulk_ns:g} ns NPT at {cfg.temperature:g} K and {cfg.pressure_atm:g} atm (Nose-Hoover,",
          f"  Tdamp {cfg.tdamp:g} fs, Pdamp {cfg.pdamp:g} fs, isotropic), time step {cfg.timestep:g} fs.",
          f"  Slab (in.slab): the bulk box opened along z with {cfg.vacuum:g} A of vacuum on each side, periodic in all",
          f"  three directions; NVT at {cfg.temperature:g} K for {cfg.settle_ns:g} ns to settle + {cfg.production_ns:g} ns of "
          "production (one run;", "  the analysis skips the settle time).",
          f"  Long-range interactions: {disp}.",
+         *_start_section(cfg, s),
          *_long_range_section(cfg, s),
          "",
          "FORCE FIELD",
@@ -1244,14 +1597,31 @@ def _readme(tm: TypedMolecule, cfg: LiquidSlabConfig, s: LiquidSetup, counts: di
     return "\n".join(x for x in L if x is not None) + "\n"
 
 
+def start_order(tm: TypedMolecule, positions: np.ndarray, n: int) -> dict | None:
+    """The nematic order of a packed box's molecular axes, with its isotropic baseline (``md.isotropy``); None for a
+    near-spherical molecule."""
+    from . import isotropy as ISO
+
+    masses = np.array([tm.lj_types[t].mass for t in tm.atom_types], dtype=float)
+    kind = ISO.axis_kind(tm.positions, masses)
+    if kind == "none":
+        return None
+    o = ISO.box_order(positions, n, kind, np.tile(masses, n))
+    return {"S": o["S"], "n": int(n), "axis": kind, "p2_xyz": o["p2_xyz"], "ok": o["ok"],
+            "baseline": {k: o["baseline"][k] for k in ("mean", "std", "p99")}}
+
+
 def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlabConfig | None = None, *,
                       density_estimate: float | None = None, density_source: str = "",
-                      long_range: Mapping | None = None) -> LiquidSetup:
+                      long_range: Mapping | None = None, ensemble: ConformerEnsemble | None = None) -> LiquidSetup:
     """Write a runnable liquid-slab folder for the typed molecule ``tm`` (see the module docstring).
 
     ``long_range``: optional record of how the long-range settings were chosen, written to README.txt and
     liquid_setup.json: ``{"chosen_by": "user" | "recommendation", "recommendation": LongRangeRecommendation.to_dict(),
-    "differences": [...], "warnings": [...]}`` (the CLI's; the Simulate panel passes the same)."""
+    "differences": [...], "warnings": [...]}`` (the CLI's; the Simulate panel passes the same).
+
+    ``ensemble`` (SLAB-START-1): the conformers to start from; None = ``conformer_ensemble`` when ``config.conformers``
+    > 1 or ``config.conformers_from`` is set, else ``tm.positions`` in every molecule."""
     cfg = (config or LiquidSlabConfig()).resolved()
     tm.check()
     if abs(tm.net_charge) > 1e-6:
@@ -1261,6 +1631,13 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
         raise ValueError("no density to pack at: pass config.density or density_estimate")
     how = "given" if cfg.density else (density_source or "estimate")
     n, target = plan_box(tm, rho, cfg)
+    if ensemble is None and (int(cfg.conformers) > 1 or cfg.conformers_from):
+        ensemble = conformer_ensemble(tm, int(cfg.conformers), temperature=cfg.temperature,
+                                      window_kcal=cfg.conformer_window, seed=cfg.seed, source=cfg.conformers_from)
+    shapes = counts_k = assign = None
+    if ensemble is not None and (len(ensemble.positions) > 1 or ensemble.source):
+        shapes, counts_k = ensemble.positions, ensemble.counts(n)
+        assign = ensemble.assignment(n, cfg.seed)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     notes: list[str] = []
@@ -1270,14 +1647,32 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
     if packmol:
         f = (1.0 / cfg.packmol_density_factor) ** (1.0 / 3.0)
         box = (target[0] * f, target[1] * f, target[2] * f)
-        pos = pack_packmol(tm, n, box, cfg.pack_tolerance, cfg.seed, out / "packing", packmol)
+        pos = pack_packmol(tm, n, box, cfg.pack_tolerance, cfg.seed, out / "packing", packmol, shapes=shapes,
+                           counts=counts_k)
+        if shapes is not None:              # Packmol writes the conformers' molecules in their blocks' order
+            assign = np.repeat(np.arange(len(shapes)), counts_k)
         packing, compress_to = "packmol", None
         notes.append(f"packed by Packmol at {cfg.packmol_density_factor:g} x the estimated density; NPT closes the gap")
     else:
-        pos, box = pack_lattice(tm, n, target, cfg.pack_tolerance, cfg.seed)
+        pos, box = pack_lattice(tm, n, target, cfg.pack_tolerance, cfg.seed, orientation=cfg.orientation,
+                                shapes=shapes, assign=assign)
         packing, compress_to = "lattice", target
-        notes.append(f"lattice start at {rho * np.prod(target) / np.prod(box):.3f} g/cm3, compressed to "
+        notes.append(f"lattice start{' with random orientations' if cfg.orientation == 'random' else ''} at "
+                     f"{rho * np.prod(target) / np.prod(box):.3f} g/cm3, compressed to "
                      f"{rho:.3f} g/cm3 in {cfg.compress_ps:g} ps before the NPT stage")
+    if cfg.anneal:
+        notes.append(f"melt-and-cool: {cfg.anneal_ps:g} ps NVT at {float(cfg.anneal_temperature):g} K, then a "
+                     f"{cfg.cool_ps:g} ps linear cool to {cfg.temperature:g} K, before the NPT stage")
+    start = {"orientation": cfg.orientation if packing == "lattice" else "random (Packmol)",
+             "conformers": (ensemble.to_dict(n) if ensemble is not None else
+                            {"n": 1, "method": "the lowest conformer of QuantaBench's conformer search (MMFF94s; "
+                                           "forcefield.prepare_molecule)", "molecules": [n]}),
+             "anneal": ({"temperature_K": float(cfg.anneal_temperature), "anneal_ps": float(cfg.anneal_ps),
+                         "cool_ps": float(cfg.cool_ps)} if cfg.anneal else None),
+             "isotropy": start_order(tm, pos, n)}
+    if ensemble is not None and len(ensemble.positions) > 1:
+        notes.append(f"{len(ensemble.positions)} conformers ({ensemble.method}), molecules "
+                     + "/".join(str(c) for c in ensemble.counts(n)))
     contact = min_contact(pos, tm.n_atoms, box)
     if contact < 0.8:
         raise RuntimeError(f"packing left atoms of different molecules {contact:.2f} Å apart")
@@ -1290,14 +1685,14 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
     (out / "in.run").write_text(RUN_INPUT, encoding="utf-8")
     setup = LiquidSetup(out_dir=out, files=[], config=cfg, n_molecules=n, n_atoms=n * tm.n_atoms, box=tuple(box),
                         target_box=tuple(target), density_estimate=float(rho), density_source=how, packing=packing,
-                        min_contact=contact, notes=notes, long_range=dict(long_range or {}))
+                        min_contact=contact, notes=notes, long_range=dict(long_range or {}), start=start)
     (out / "README.txt").write_text(_readme(tm, cfg, setup, counts), encoding="utf-8")
     meta = {"generator": f"QuantaBench {__version__}", "created": datetime.now().isoformat(timespec="seconds"),
             "kind": "liquid-slab", "config": asdict(cfg), "long_range": {**cfg.long_range, **dict(long_range or {})},
             "n_molecules": n, "n_atoms": n * tm.n_atoms,
             "counts": counts, "box_packed_A": list(box), "box_target_A": list(target),
             "density_pack_g_cm3": float(rho), "density_source": how, "packing": packing,
-            "min_intermolecular_contact_A": contact, "notes": notes,
+            "min_intermolecular_contact_A": contact, "notes": notes, "start": start,
             "forcefield": {"key": tm.forcefield, "label": tm.label, **dict(tm.ff_choice), "options": dict(tm.options)},
             "molecule": tm.to_dict(),
             "type_ids": _type_maps(tm), "commands": _commands(cfg)}

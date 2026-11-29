@@ -1,0 +1,438 @@
+"""SLAB-START-1: the start of a liquid slab (random orientations on the lattice, a conformer ensemble, a melt-and-cool
+in both engines' protocols) and the isotropy checks (md.isotropy: the bulk's order after its NPT and the slab's per
+production block, against the isotropic baseline for the same number of molecules)."""
+
+import json
+import math
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from quantabench import cli
+from quantabench.md import dcd, sim
+from quantabench.md import forcefield as F
+from quantabench.md import isotropy as I
+from quantabench.md import liquid as L
+from quantabench.md import surface_tension as S
+
+C6F14 = "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F"
+C4F10 = "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)F"
+C6F6 = "Fc1c(F)c(F)c(F)c(F)c1F"
+
+
+@pytest.fixture(scope="module")
+def c6f14():
+    return F.type_molecule(C6F14, "C6F14", "oplsaa")
+
+
+@pytest.fixture(scope="module")
+def c4f10():
+    return F.type_molecule(C4F10, "C4F10", "oplsaa")
+
+
+def _masses(tm):
+    return np.array([tm.lj_types[t].mass for t in tm.atom_types])
+
+
+def _old_pack_lattice(tm, n, box, tolerance, seed):
+    """md.liquid.pack_lattice as it was before SLAB-START-1 (main e87079c), for the aligned start's regression."""
+    ref = L._aligned(tm.positions)
+    ext = ref.max(axis=0) - ref.min(axis=0) + tolerance
+    b = np.asarray(box, dtype=float)
+    s = 1.0
+    while True:
+        counts = np.maximum(1, np.floor(s * b / ext)).astype(int)
+        if int(np.prod(counts)) >= n:
+            break
+        s *= 1.01
+    big = s * b
+    spacing = big / counts
+    rng = np.random.default_rng(seed)
+    sites = np.sort(rng.choice(int(np.prod(counts)), size=n, replace=False))
+    flip = ref * np.array([-1.0, -1.0, 1.0])
+    out = np.empty((n, len(ref), 3))
+    for m, site in enumerate(sites):
+        ix, iy, iz = np.unravel_index(site, counts)
+        centre = (np.array([ix, iy, iz]) + 0.5) * spacing
+        out[m] = (flip if (ix + iy + iz) % 2 else ref) + centre
+    return out.reshape(-1, 3), (float(big[0]), float(big[1]), float(big[2]))
+
+
+def _pair_distances(x):
+    d = x[:, None, :] - x[None, :, :]
+    return np.sqrt((d * d).sum(axis=2))
+
+
+# ------------------------------------------------------------------------------------------- orientations
+def test_aligned_lattice_is_the_start_before_slab_start(c6f14):
+    """--orientation aligned reproduces today's builds: the same positions and box, number for number."""
+    for n, box, seed in ((50, (30.0, 30.0, 40.0), 1), (120, (34.0, 34.0, 60.0), 20261120)):
+        old = _old_pack_lattice(c6f14, n, box, 2.0, seed)
+        for new in (L.pack_lattice(c6f14, n, box, 2.0, seed), L.pack_lattice(c6f14, n, box, 2.0, seed, "aligned")):
+            assert new[1] == old[1] and np.array_equal(new[0], old[0])
+    u, _c = I.molecule_axes(old[0], 120, "long", np.tile(_masses(c6f14), 120))
+    assert I.nematic(u)[0] == pytest.approx(1.0) and I.axis_p2(u)[0] == pytest.approx(1.0, abs=1e-3)   # mass-weighted
+
+
+def test_random_lattice_turns_every_molecule(c6f14):
+    n, tol = 200, 2.0
+    pos, box = L.pack_lattice(c6f14, n, (34.0, 34.0, 60.0), tol, 5, orientation="random")
+    assert pos.shape == (n * 20, 3) and np.all(pos > -1e-6) and np.all(pos < np.array(box) + 1e-6)
+    assert L.min_contact(pos, 20, box) >= tol - 1e-6                 # cells clear any turn
+    ref = _pair_distances(c6f14.positions)
+    mols = pos.reshape(n, 20, 3)
+    for m in (0, 77, n - 1):                                         # rigid rotations: the shape is kept
+        assert np.allclose(_pair_distances(mols[m]), ref, atol=1e-9)
+    o = I.box_order(pos, n, "long", np.tile(_masses(c6f14), n))
+    assert o["ok"] and o["S"] < o["baseline"]["p99"]                  # isotropic, as random vectors
+    again, box2 = L.pack_lattice(c6f14, n, (34.0, 34.0, 60.0), tol, 5, orientation="random")
+    assert box2 == box and np.array_equal(again, pos)                 # seeded
+    aligned = L.pack_lattice(c6f14, n, (34.0, 34.0, 60.0), tol, 5)[1]
+    assert np.prod(box) > np.prod(aligned)                            # a lower start density
+    R = L.random_rotations(np.random.default_rng(0), 500)
+    assert np.allclose(np.einsum("nij,nkj->nik", R, R), np.eye(3), atol=1e-12) and np.allclose(np.linalg.det(R), 1.0)
+    assert abs(R[:, :, 0].mean(axis=0)).max() < 0.1                   # no preferred direction
+    with pytest.raises(ValueError, match="orientation"):
+        L.pack_lattice(c6f14, 10, (30.0, 30.0, 30.0), 2.0, 1, orientation="sideways")
+
+
+def test_folder_records_the_start(c6f14, tmp_path):
+    cfg = L.LiquidSlabConfig(lateral=34.0, slab_thickness=24.0, packing="lattice")
+    assert cfg.orientation == "random" and cfg.conformers == 1 and cfg.anneal_temperature is None
+    s = L.write_liquid_slab(c6f14, tmp_path / "r", cfg, density_estimate=1.67)
+    meta = json.loads((tmp_path / "r" / "liquid_setup.json").read_text(encoding="utf-8"))
+    st = meta["start"]
+    assert st["orientation"] == "random" and st["conformers"]["n"] == 1 and st["anneal"] is None
+    assert st["isotropy"]["S"] < st["isotropy"]["baseline"]["p99"] and st["isotropy"]["axis"] == "long"
+    assert meta["config"]["orientation"] == "random" and "random orientations" in meta["notes"][0]
+    run = json.loads((tmp_path / "r" / "run.json").read_text(encoding="utf-8"))
+    assert run["system"]["packing"]["orientation"] == "random" and run["system"]["packing"]["conformers"] == 1
+    readme = (tmp_path / "r" / "README.txt").read_text(encoding="utf-8")
+    assert "THE START (SLAB-START-1)" in readme and "random orientations" in readme and "Melt-and-cool: none" in readme
+    assert s.start == st
+    a = L.write_liquid_slab(c6f14, tmp_path / "a", L.LiquidSlabConfig(lateral=34.0, slab_thickness=24.0,
+                                                                     packing="lattice", orientation="aligned"),
+                            density_estimate=1.67)
+    assert a.start["isotropy"]["S"] == pytest.approx(1.0) and not a.start["isotropy"]["ok"]
+    # a folder written before SLAB-START-1 (no orientation in its config) was aligned
+    p = tmp_path / "a" / "liquid_setup.json"
+    m = json.loads(p.read_text(encoding="utf-8"))
+    del m["config"]["orientation"]
+    p.write_text(json.dumps(m), encoding="utf-8")
+    assert L.load_folder(tmp_path / "a")[1].orientation == "aligned"
+    with pytest.raises(ValueError, match="orientation"):
+        L.LiquidSlabConfig(orientation="tilted").resolved()
+
+
+# ------------------------------------------------------------------------------------------- conformers
+def test_conformer_ensemble_seeds_the_box(c4f10, tmp_path):
+    ens = L.conformer_ensemble(c4f10, 4, temperature=298.15, window_kcal=3.0, seed=11)
+    k = len(ens.positions)
+    assert 1 <= k <= 4 and len(ens.energies_kcal) == k and ens.energies_kcal[0] == 0.0
+    assert sum(ens.weights) == pytest.approx(1.0) and all(e <= 3.0 + 1e-9 for e in ens.energies_kcal)
+    assert np.allclose(ens.positions[0], F.prepare_molecule(C4F10, seed=11).GetConformer().GetPositions())
+    for n in (7, 100, 333):
+        c = ens.counts(n)
+        assert sum(c) == n and all(abs(ci - n * w) < 1.0 for ci, w in zip(c, ens.weights))
+        a = ens.assignment(n, 11)
+        assert np.bincount(a, minlength=k).tolist() == c and np.array_equal(a, ens.assignment(n, 11))
+    # a hand-made ensemble of two distinct conformers: each molecule gets one, in the counts of the weights
+    flat = np.array(c4f10.positions, dtype=float)
+    other = flat.copy()
+    other[:, 2] *= 1.05                                               # a different shape (stretched along z)
+    two = L.ConformerEnsemble([flat, other], [0.0, 0.4], [0.75, 0.25], "test")
+    cfg = L.LiquidSlabConfig(lateral=30.0, n_molecules=40, packing="lattice", seed=3)
+    s = L.write_liquid_slab(c4f10, tmp_path / "two", cfg, density_estimate=1.6, ensemble=two)
+    meta = json.loads((tmp_path / "two" / "liquid_setup.json").read_text(encoding="utf-8"))
+    conf = meta["start"]["conformers"]
+    assert conf["n"] == 2 and conf["molecules"] == [30, 10] and conf["method"] == "test"
+    from quantabench.md import openmm_engine as OE
+
+    model = OE.load_model(tmp_path / "two" / "system.data")
+    x = model.positions.reshape(40, c4f10.n_atoms, 3)
+    d_flat, d_other = _pair_distances(flat), _pair_distances(other)
+    kinds = [0 if np.allclose(_pair_distances(m), d_flat, atol=1e-4) else
+             1 if np.allclose(_pair_distances(m), d_other, atol=1e-4) else -1 for m in x]
+    assert kinds.count(0) == 30 and kinds.count(1) == 10
+    assert kinds == two.assignment(40, 3).tolist()
+    assert "Conformers: 2" in (tmp_path / "two" / "README.txt").read_text(encoding="utf-8") and s.n_molecules == 40
+    with pytest.raises(ValueError, match="conformers"):
+        L.LiquidSlabConfig(conformers=0).resolved()
+
+
+def _fake_run_folder(root: Path, tm, rows: list[tuple[float, np.ndarray]], shuffle: list[int]) -> None:
+    """A QuantaBench run folder with one molecule: <id>/<id>_summary.json and <id>_conformers.sdf whose atoms are in
+    another order (``shuffle``), with QB_RelEnergy_kcal and QB_Method."""
+    from rdkit import Chem
+
+    mol = Chem.AddHs(Chem.MolFromSmiles(tm.smiles))
+    new = Chem.RenumberAtoms(mol, shuffle)
+    d = root / "x1"
+    d.mkdir(parents=True)
+    (d / "x1_summary.json").write_text(json.dumps({"status": "ok", "smiles": tm.smiles, "method": "tblite-gfn2"}),
+                                       encoding="utf-8")
+    w = Chem.SDWriter(str(d / "x1_conformers.sdf"))
+    for rank, (e, pos) in enumerate(rows):
+        m = Chem.Mol(new)
+        conf = Chem.Conformer(m.GetNumAtoms())
+        for i, j in enumerate(shuffle):                               # new atom i is old atom j
+            conf.SetAtomPosition(i, [float(v) for v in pos[j]])
+        m.RemoveAllConformers()
+        m.AddConformer(conf, assignId=True)
+        m.SetProp("QB_Rank", str(rank))
+        m.SetProp("QB_Method", "tblite-gfn2")
+        m.SetProp("QB_RelEnergy_kcal", f"{e:.6f}")
+        w.write(m)
+    w.close()
+
+
+def test_conformers_from_a_run_folder(c4f10, tmp_path):
+    base = np.array(c4f10.positions, dtype=float)
+    rows = [(0.9, base * 1.01), (0.0, base), (5.0, base * 1.02), (0.4, base * 0.99)]
+    shuffle = list(range(c4f10.n_atoms))[::-1]
+    _fake_run_folder(tmp_path / "run", c4f10, rows, shuffle)
+    ens = L.conformer_ensemble(c4f10, 3, temperature=298.15, window_kcal=3.0, source=tmp_path / "run")
+    assert ens.energies_kcal == pytest.approx([0.0, 0.4, 0.9]) and ens.source == str(tmp_path / "run")
+    # matched by the bonds: the conformer's atoms in the typed molecule's order up to a symmetry of the molecule
+    # (equivalent atoms, here the chain read from its other end, may come back relabelled: the same geometry), so the
+    # bonds have the conformer's bond lengths and every distance is there (SDF coordinates: 4 decimals)
+    for got, want in ((ens.positions[0], base), (ens.positions[1], base * 0.99), (ens.positions[2], base * 1.01)):
+        bl = lambda x: sorted(float(np.linalg.norm(x[i] - x[j])) for i, j, _t in c4f10.bonds)   # noqa: E731
+        assert np.allclose(bl(got), bl(want), atol=1e-3)
+        assert np.allclose(np.sort(_pair_distances(got).ravel()), np.sort(_pair_distances(want).ravel()), atol=1e-3)
+    assert "tblite-gfn2" in ens.method and ens.weights[0] > ens.weights[1] > ens.weights[2]
+    cfg = L.LiquidSlabConfig(lateral=30.0, n_molecules=30, packing="lattice", conformers=3,
+                             conformers_from=str(tmp_path / "run"))
+    s = L.write_liquid_slab(c4f10, tmp_path / "slab", cfg, density_estimate=1.6)
+    assert s.start["conformers"]["n"] == 3 and sum(s.start["conformers"]["molecules"]) == 30
+    with pytest.raises(ValueError, match="no molecule"):
+        L.conformer_ensemble(F.type_molecule(C6F14, "C6F14", "oplsaa"), 2, source=tmp_path / "run")
+    with pytest.raises(ValueError, match="no such folder"):
+        L.conformer_ensemble(c4f10, 2, source=tmp_path / "nowhere")
+
+
+# ------------------------------------------------------------------------------------------- melt-and-cool
+def test_melt_and_cool_in_the_lammps_inputs_and_the_protocol(c6f14, tmp_path):
+    cfg = L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice", anneal_temperature=400.0,
+                             anneal_ps=100.0, cool_ps=150.0)
+    L.write_liquid_slab(c6f14, tmp_path, cfg, density_estimate=1.67)
+    bulk = (tmp_path / "in.bulk").read_text(encoding="utf-8")
+    for line in ("variable T_anneal       index 400", "variable anneal_ps      index 100",
+                 "variable cool_ps        index 150", "variable anneal_end     equal v_compress_end+v_anneal_steps",
+                 "variable cool_end       equal v_anneal_end+v_cool_steps",
+                 "variable npt_end        equal v_cool_end+v_bulk_steps",
+                 "fix             hot all nvt temp ${T_anneal} ${T_anneal} ${tdamp}",
+                 "fix             cool all nvt temp ${T_anneal} ${T} ${tdamp}",
+                 "run             ${cool_end} upto start ${anneal_end} stop ${cool_end}"):
+        assert line in bulk, line
+    order = [bulk.index(x) for x in ("fix             squeeze", "fix             hot", "fix             cool",
+                                     "fix             npt")]
+    assert order == sorted(order)
+    proto = sim.Run.load(tmp_path).protocol.part("bulk")
+    names = [s.name for s in proto.stages]
+    assert names == ["minimize", "warmup", "compress", "anneal", "cool", "npt"]
+    st = {s.name: s for s in proto.stages}
+    assert (st["anneal"].start, st["anneal"].end) == (70_000, 170_000) and st["cool"].end == 320_000
+    assert st["npt"].start == 320_000 and st["npt"].end == 1_320_000 and st["anneal"].kind == st["cool"].kind == "nvt"
+    assert "400 K" in st["anneal"].description and "→ 298.15 K" in st["cool"].description
+    run = sim.Run.load(tmp_path)
+    assert any("melt-and-cool" in n for n in run.notes)
+    readme = (tmp_path / "README.txt").read_text(encoding="utf-8")
+    assert "melt-and-cool (100 ps NVT at 400 K" in readme and "Melt-and-cool: after the warm-up/compression" in readme
+    # a resumed bulk segment skips the stages already done and continues the ramp
+    seg = L.resume_input(c6f14, L.load_folder(tmp_path)[1], "bulk", "bulk.pause.restart", seg=2,
+                         compress_to=json.loads((tmp_path / "liquid_setup.json").read_text())["box_target_A"])
+    for label in ("qb_after_anneal", "qb_after_cool"):
+        assert f'"jump SELF {label}"' in seg and f"label           {label}" in seg
+    assert "upto start ${anneal_end} stop ${cool_end}" in seg and "variable T_anneal       index 400" in seg
+    # without it nothing changes; a Packmol-free start without compression anneals after the warm-up
+    plain = L.bulk_input(c6f14, L.LiquidSlabConfig().resolved(), None)
+    assert "T_anneal" not in plain and "variable npt_end        equal v_warmup_end+v_bulk_steps" in plain
+    nc = L.bulk_input(c6f14, L.LiquidSlabConfig(anneal_temperature=380.0).resolved(), None)
+    assert "variable anneal_end     equal v_warmup_end+v_anneal_steps" in nc
+    for bad in (dict(anneal_temperature=290.0), dict(anneal_temperature=400.0, cool_ps=0.0),
+                dict(anneal_temperature=400.0, anneal_ps=-1.0)):
+        with pytest.raises(ValueError, match="anneal"):
+            L.LiquidSlabConfig(**bad).resolved()
+    assert L.LiquidSlabConfig(anneal_temperature=400.0).resolved().anneal_ns == pytest.approx(0.4)
+
+
+def test_melt_and_cool_in_the_openmm_runner():
+    """md.openmm_run: the anneal holds the thermostat at anneal_temperature; the cool's ramp is set from the step,
+    so a resumed segment continues it where it stopped."""
+    from quantabench.md import openmm_run as OR
+
+    class Integrator:
+        def __init__(self):
+            self.t = []
+
+        def setTemperature(self, t):
+            self.t.append(t)
+
+    eng = SimpleNamespace(integrator=Integrator())
+    stage = sim.Stage("cool", "nvt", 1000, 3000, 1.0)
+    cool = OR.Cool(400.0, 300.0, stage)
+    assert cool.temperature(1000) == 400.0 and cool.temperature(2000) == 350.0 and cool.temperature(3000) == 300.0
+    assert cool.temperature(5000) == 300.0 and cool.temperature(0) == 400.0
+    cool.start(eng, 2500)                                             # a segment resumed inside the cool
+    cool.after(eng, 2550)                                             # not on a 100-step boundary: unchanged
+    cool.after(eng, 2600)
+    assert eng.integrator.t == [325.0, 320.0]
+    r = SimpleNamespace(cfg={"temperature": 298.15, "anneal_temperature": 420.0})
+    assert OR.Runner.stage_temperature(r, sim.Stage("anneal", "nvt", 0, 10)) == 420.0
+    assert OR.Runner.stage_temperature(r, sim.Stage("npt", "npt", 0, 10)) == 298.15
+    r = SimpleNamespace(cfg={"temperature": 298.15})
+    assert OR.Runner.stage_temperature(r, sim.Stage("anneal", "nvt", 0, 10)) == 298.15
+
+
+def test_cli_start_options(tmp_path, capsys):
+    base = ["md", "liquid-slab", "--smiles", C4F10, "--name", "c4f10", "--lateral", "30", "--molecules", "40",
+            "--packing", "lattice", "--engine", "lammps", "--long-range", "ewald", "--gpu", "no"]
+    assert cli.main([*base, "-o", str(tmp_path / "a"), "--orientation", "aligned", "--anneal-temperature", "380",
+                     "--anneal-ps", "50", "--cool-ps", "60", "--conformers", "3", "--conformer-window", "2"]) == 0
+    out = capsys.readouterr().out
+    assert "start: lattice, aligned orientations; order S = 1.000" in out
+    assert "melt-and-cool: 50 ps NVT at 380 K, then a 60 ps linear cool to 298.15 K" in out
+    c = json.loads((tmp_path / "a" / "liquid_setup.json").read_text(encoding="utf-8"))["config"]
+    assert (c["orientation"], c["anneal_temperature"], c["anneal_ps"], c["cool_ps"], c["conformers"],
+            c["conformer_window"]) == ("aligned", 380.0, 50.0, 60.0, 3, 2.0)
+    assert cli.main([*base, "-o", str(tmp_path / "b")]) == 0
+    assert "start: lattice, random orientations" in capsys.readouterr().out
+    assert cli.main([*base, "-o", str(tmp_path / "c"), "--anneal-temperature", "250"]) == 2
+    assert cli.main([*base, "-o", str(tmp_path / "d"), "--conformers-from", str(tmp_path / "nowhere")]) == 2
+
+
+# ------------------------------------------------------------------------------------------- isotropy
+def test_isotropic_baseline_and_order_parameter():
+    b = [I.isotropic_baseline(n) for n in (10, 100, 1000)]
+    assert b[0]["mean"] > b[1]["mean"] > b[2]["mean"] > 0 and all(x["p99"] > x["p95"] > x["mean"] for x in b)
+    assert b[1]["mean"] == pytest.approx(0.081, abs=0.006)            # ≈ 0.8/√N for random vectors
+    assert I.isotropic_baseline(100) == b[1]                          # seeded and cached
+    rng = np.random.default_rng(1)
+    v = rng.normal(size=(1000, 3))
+    v /= np.linalg.norm(v, axis=1, keepdims=True)
+    s, _d = I.nematic(v)
+    assert s < b[2]["p99"] and abs(I.axis_p2(v)).max() < 3 * b[2]["p2_std"]
+    z = np.tile([0.0, 0.0, 1.0], (50, 1))
+    s, d = I.nematic(z)
+    assert s == pytest.approx(1.0) and abs(d[2]) == pytest.approx(1.0) and I.axis_p2(z)[2] == pytest.approx(1.0)
+    assert I.axis_kind(F.prepare_molecule(C6F6).GetConformer().GetPositions()) == "normal"
+    assert I.axis_kind(F.prepare_molecule(C6F14).GetConformer().GetPositions()) == "long"
+    assert I.axis_kind(F.prepare_molecule("FC(F)(F)F").GetConformer().GetPositions()) == "none"
+    # neighbour alignment: G2 ~ 1 for independent orientations, > 1 when neighbours align
+    c = rng.uniform(0, 30, size=(400, 3))
+    assert I.local_g2(v[:400], c, (30, 30, 30), 6.0) == pytest.approx(1.0, abs=0.15)
+    pairs = np.repeat(v[:200], 2, axis=0)                             # molecules in parallel pairs, 1 Å apart
+    cp = np.repeat(c[:200], 2, axis=0) + np.tile([[0, 0, 0], [1.0, 0, 0]], (200, 1))
+    g2 = I.local_g2(pairs, cp, (30, 30, 30), 1.5)
+    assert g2 == pytest.approx(2.0, abs=0.05)
+    lb = I.liquid_baseline(400, g2)
+    assert lb["n_effective"] == round(400 / g2) and lb["mean"] == I.isotropic_baseline(round(400 / g2))["mean"]
+
+
+def _slab_folder(folder: Path, tm, n: int, ordered=lambda k: False, frames: int = 40, every: int = 50_000,
+                 lz: float = 160.0):
+    """A slab folder with slab_start.data (``n`` molecules of ``tm``) and slab.dcd: molecules at random places in a
+    slab |z - lz/2| < 30 Å of a 40 x 40 x lz box, turned at random, or all along x in the frames ``ordered(k)``."""
+    rng = np.random.default_rng(4)
+    folder.mkdir(parents=True, exist_ok=True)
+    ref = np.asarray(tm.positions, dtype=float) - np.asarray(tm.positions).mean(axis=0)
+    ref = L._aligned(tm.positions)
+    centres = np.column_stack([rng.uniform(0, 40, n), rng.uniform(0, 40, n), rng.uniform(lz / 2 - 30, lz / 2 + 30, n)])
+    pos0 = (ref[None] + centres[:, None]).reshape(-1, 3)
+    L.write_data(folder / "slab_start.data", tm, pos0, n, (40.0, 40.0, lz), "test")
+    w = dcd.DCDWriter(folder / "slab.dcd", n * tm.n_atoms, every, every / 1000.0)
+    for k in range(frames):
+        if ordered(k):
+            x = ref[None] + centres[:, None]
+        else:
+            R = L.random_rotations(rng, n)
+            x = np.einsum("aj,nij->nai", ref, R) + centres[:, None]
+        w.write(k * every, x.reshape(-1, 3), (40.0, 40.0, lz))
+    (folder / "run.json").write_text(json.dumps({"engine": "openmm", "segments": []}), encoding="utf-8")
+
+
+def test_slab_isotropy_per_block(c4f10, tmp_path):
+    kw = dict(skip_steps=0, block_steps=500_000, n_blocks=4, z0=30.0, d=3.0, sigma_blocks=[1.0, 2.0, 3.0, 4.0])
+    _slab_folder(tmp_path / "iso", c4f10, 150)
+    r = I.slab_isotropy(tmp_path / "iso", **kw)
+    assert r["source"] == "slab.dcd" and r["axis"] == "long" and len(r["blocks"]) == 4
+    assert 0.0 <= r["blocks"][0]["gauche"] <= 1.0                     # C4F10 has a backbone of four carbons
+    assert [b["frames"] for b in r["blocks"]] == [10, 10, 10, 10] and r["blocks"][2]["sigma_mN_m"] == 3.0
+    c = r["blocks"][0]["centre"]
+    assert c["n"] > 50 and c["S"] < r["baselines"]["centre"]["p99"] and abs(c["p2z"]) < 0.2
+    assert r["regions_A"]["centre"] == [0.0, 24.0] and r["regions_A"]["interface"] == [24.0, 36.0]
+    assert all(x["ok"] for x in r["checks"]) and {x["check"] for x in r["checks"]} == {
+        "slab centre isotropic in every block", "slab centre S has no trend"}
+    small = I.slab_isotropy(tmp_path / "iso", **{**kw, "max_frames_per_block": 3})
+    assert [b["frames"] for b in small["blocks"]] == [3, 3, 3, 3]
+    table = "\n".join(I.format_slab_table(r))
+    assert "| 0-0.5 | 1.00 |" in table and "isotropic liquid baseline" in table
+    # an ordered centre warns
+    _slab_folder(tmp_path / "ord", c4f10, 150, ordered=lambda k: k >= 20)
+    r = I.slab_isotropy(tmp_path / "ord", **kw)
+    first = {x["check"]: x for x in r["checks"]}
+    assert first["slab centre isotropic in every block"]["warn"] and r["blocks"][3]["centre"]["S"] > 0.9
+    # a centre whose order grows block by block: a trend
+    _slab_folder(tmp_path / "trend", c4f10, 150, ordered=lambda k: (k % 10) < (k // 10) * 2)
+    r = I.slab_isotropy(tmp_path / "trend", **kw)
+    t = {x["check"]: x for x in r["checks"]}["slab centre S has no trend"]
+    assert t["warn"] and "+" in t["detail"]
+    assert I.slab_isotropy(tmp_path / "nothing", **kw) is None
+
+
+def test_backbone_gauche_fraction():
+    """The carbon backbone of a chain molecule and the share of its C-C-C-C dihedrals that are gauche."""
+    def chain_at(phi_deg):                                           # four carbons with a given dihedral
+        p = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.5]])
+        t = math.radians(phi_deg)
+        return np.vstack([p, [math.cos(t), math.sin(t), 1.5]])
+
+    x = np.vstack([chain_at(60.0), chain_at(180.0), chain_at(-70.0), chain_at(170.0)])
+    assert I.gauche_fraction(x, 4, np.arange(4)) == pytest.approx(0.5)
+    model = SimpleNamespace(masses=np.array([12.011, 18.998, 12.011, 12.011, 12.011]),
+                            bonds=[(0, 1, 1), (0, 2, 1), (2, 3, 1), (3, 4, 1)])
+    assert I.carbon_backbone(model, 5).tolist() == [0, 2, 3, 4]
+    ring = SimpleNamespace(masses=np.full(6, 12.011), bonds=[(i, (i + 1) % 6, 1) for i in range(6)])
+    assert I.carbon_backbone(ring, 6) is None
+
+
+def test_bulk_isotropy_and_the_report(c4f10, tmp_path):
+    """The bulk check reads system.data and bulk_final.data; md surface-tension shows it and the slab's table."""
+    folder = tmp_path / "f"
+    cfg = L.LiquidSlabConfig(lateral=30.0, n_molecules=120, packing="lattice", orientation="aligned")
+    L.write_liquid_slab(c4f10, folder, cfg, density_estimate=1.6)
+    assert I.bulk_isotropy(folder) is None                            # no bulk yet
+    (folder / "bulk_final.data").write_text((folder / "system.data").read_text(encoding="utf-8"), encoding="utf-8")
+    r = I.write_bulk_isotropy(folder)
+    assert r["axis"] == "long" and r["start"]["S"] == pytest.approx(1.0, abs=1e-4) and not r["ok"]
+    c = I.bulk_check(r)
+    assert c["warn"] and not c["ok"] and "keeps order" in c["detail"] and "(aligned lattice)" in c["detail"]
+    assert "backbone gauche" in c["detail"] and 0.0 <= r["after_bulk"]["gauche"] <= 1.0
+    assert json.loads((folder / I.ISOTROPY_FILE).read_text(encoding="utf-8"))["bulk"]["ok"] is False
+    rnd = tmp_path / "g"
+    L.write_liquid_slab(c4f10, rnd, L.LiquidSlabConfig(lateral=30.0, n_molecules=120, packing="lattice"),
+                        density_estimate=1.6)
+    (rnd / "bulk_final.data").write_text((rnd / "system.data").read_text(encoding="utf-8"), encoding="utf-8")
+    ok = I.read_bulk_isotropy(rnd)
+    assert ok["ok"] and I.bulk_check(ok)["ok"] and ok["after_bulk"]["liquid_baseline"]["g2"] >= 1.0
+    assert (rnd / I.ISOTROPY_FILE).is_file()
+
+    # md surface-tension: an OpenMM-like folder with frames gets both checks and the per-block table
+    from test_md_openmm import _openmm_like_folder
+
+    slab = tmp_path / "slab"
+    _openmm_like_folder(slab, n=100_000, every=20)
+    _slab_folder(slab, c4f10, 150, frames=40, every=50_000, lz=200.0)
+    (slab / "bulk_final.data").write_text((rnd / "system.data").read_text(encoding="utf-8"), encoding="utf-8")
+    (slab / "system.data").write_text((rnd / "system.data").read_text(encoding="utf-8"), encoding="utf-8")
+    rep = S.analyze(slab, skip_ns=0.0, block_ns=0.5)
+    names = {c["check"] for c in rep["checks"]}
+    assert {"bulk isotropy after the NPT", "slab centre isotropic in every block"} <= names
+    assert rep["isotropy_slab"]["blocks"][0]["sigma_mN_m"] == pytest.approx(rep["sigma"]["block_means_mN_m"][0])
+    md = S.format_report(rep)
+    assert "## Isotropy (SLAB-START-1)" in md and "S centre (n)" in md
+    assert "isotropy_slab" not in S.analyze(slab, skip_ns=0.0, block_ns=0.5, isotropy=False)
+    assert math.isfinite(rep["sigma"]["mean_mN_m"])
