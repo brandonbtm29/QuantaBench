@@ -1557,7 +1557,7 @@ include in QuantaBench help guide."
   when SIGMA-TA lands, and `st-slab-size` / `st-error-bars` with the C8F18 controls (replicas, 2x and 4x the area, 2x
   the thickness).
 
-## DOCS-MD-1: Methods-guide chapters on MD force fields and MD basics · in-PR (2026-11-29)
+## DOCS-MD-1: Methods-guide chapters on MD force fields and MD basics · in-PR (PR #82, 2026-11-29)
 Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields and the MD basics. Follows DOCS-ST-1
 (PR #78; this branch is based on it).
 - In the PR (branch `docs/methods-md-forcefields`): two new families of `chem/method_guide.py`, before "Surface
