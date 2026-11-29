@@ -249,9 +249,37 @@ Started early for the PFAS surface-tension work. The Simulate workspace's design
       terminal window, for git checkouts (DIST-1, 2026-11-23: Help > Check for updates..., `quantabench-cli
       shortcuts`). The installers above and their updates are designed in [DISTRIBUTION.md](DISTRIBUTION.md).
 
+## Eventual add-ins: major workflows (Brandon, 2026-11-29)
+
+Approved as eventual add-ins, not scheduled. Each gets a design note before it is built. The first two fit the current
+work best: they build on the MD engines, the job system and the force fields.
+
+1. **Polymers and networks.** Chains from repeat units (tacticity, end groups, copolymer sequences), amorphous cells, and
+   crosslinking by reaction rules (urethane, epoxy-amine, reversible Diels-Alder bonds for vitrimer-like networks); then
+   density, Tg from a cooling ramp, thermal expansion, moduli, and the diffusion and solubility of small molecules (water,
+   PFAS) in a gel. The builder goes in Build and the property protocols in Simulate; SIM-2's polymer-melt template is the
+   start.
+2. **Free energies.** Alchemical solvation and partition free energies (hydration, water-octanol, air-water) with MBAR
+   analysis, and potentials of mean force (umbrella sampling or metadynamics) for a PFAS molecule across the air-water
+   interface or off a sorbent surface. A family of Simulate protocols with its own analysis view; today's steered pull (a
+   gas-phase lower bound) becomes one of its inputs.
+3. **Sorbent binding screens.** PFAS x functional-group binding energies: xTB for every pair, dispersion-corrected DFT
+   with counterpoise for the best, then MD uptake in a hydrated gel model. A Calculate task on the batch machinery the
+   PFAS QSAR set uses.
+4. **Liquid-phase thermodynamics from quantum chemistry (COSMO-RS type).** Activity coefficients, partition
+   coefficients, solubility and Henry's law constants from one QM calculation per molecule, for thousands of molecules,
+   and new features for the σ models. An open implementation (openCOSMO-RS) to evaluate first: license, inputs, and which
+   QM program it needs.
+5. **Reactions.** Transition-state search (NEB or Sella on xTB or an ML potential, then DFT), IRC, barriers and rate
+   constants, for PFAS defluorination pathways and Diels-Alder kinetics. It grows from 0.3's scan and transition-state
+   items into a reaction-path view in Calculate.
+
+The Force Fields workspace (FF-PIPE) also takes ML-potential fine-tuning (the parking lot's active-learning item) and
+coarse-graining for large gel systems: both follow its fit, validate and version pipeline.
+
 ## Ideas parking lot
 
-- Active-learning fine-tune of an ML potential on PFAS DFT data (closes the domain-of-applicability gap).
+- Active-learning fine-tune of an ML potential on PFAS DFT data (closes the domain-of-applicability gap); now under the Force Fields workspace (FF-PIPE).
 - Results database with substructure search (like Spartan's SSPD, built from your own runs).
 - Plugin entry points for third-party engines and builders.
 - Remote execution on a lab server through Tailscale, with the GUI on a laptop (now planned as
