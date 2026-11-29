@@ -2,6 +2,10 @@
 
 ## Unreleased (after 0.3.0)
 
+### Docs: Silva et al. 2020's MD surface tensions (2026-11-29)
+- FORCEFIELDS.md said Silva et al. took σ from soft-SAFT; their OPLS-AA slabs did compute σ, 1-2.5 mN/m above the
+  measured values for the six fluorotelomer alcohols (read in the full text).
+
 ### FF-1's follow-ups: the default force field's switch, C6F6 types in `oplsaa`, the F-C-C-F option, ThermoML references (FF-1b, 2026-11-28)
 - **The default `--ff` switches to `oplsaa-pf` when `oplsaa` refuses a molecule `oplsaa-pf` types.** `md liquid-slab`
   prints a NOTE (why, and that `--ff oplsaa` keeps the strict behaviour); the force field asked for, the one used and

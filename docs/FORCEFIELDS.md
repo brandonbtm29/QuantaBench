@@ -64,7 +64,7 @@ well inside their uncertainties.
 | OPLS-AA, Watkins & Jorgensen | CF4 to C6F14, branched, c-C4F8, c-C5F10 (MC, 12 Å + tail) | mean unsigned error 1 % (C6F14 1.681 vs 1.675 at 25 °C) | < 3 % (C6F14 7.86 vs 7.51 kcal/mol) | not fitted | [2] |
 | same | C6-C9 perfluoroalkanes, slabs, 16 Å + tail | near experiment | | C6F14 11.25 vs 11.36 (Caço); C7-C9 within -1 to +3 % of older data | [3] |
 | OPLS-AA + W&J, modified H-F terms | semifluorinated alkanes F(CF2)n(CH2)mH | agrees with the available data | | agrees (abstract) | [13] |
-| OPLS-AA: W&J tail + TFE's -CF2CH2OH + Pádua junction | 1H,1H-perfluoroalcohols, n:1 FTOH (2:1-5:1) | within 2 % (Table 7) | 4-11 % high | MD used for structure, σ from soft-SAFT | [14, 15] |
+| OPLS-AA: W&J tail + TFE's -CF2CH2OH + Pádua junction | 1H,1H-perfluoroalcohols, n:1 FTOH (2:1-5:1) | within 2 % (Table 7) | 4-11 % high | MD slabs (14 Å, LJ-PME, 20 ns): 1-2.5 mN/m above measured for all six n:1 FTOH at 298 and 323 K (Silva et al. 2020, §3.3, Fig. 8) | [14, 15] |
 | OPLS-AA-based PFPE (Black et al.) | perfluorodiglyme, perfluorotriglyme | < 0.02 g/cm³ | < 0.3 kcal/mol | | [12] |
 | OPLS-AA (GROMACS) | 146 organic liquids incl. fluorobenzenes | OPLS somewhat better than GAFF | | cutoff-biased in [6]; 61 liquids with a proper long-range correction in [7]; LJ-PME in [20] | [6, 7, 20] |
 | GROMOS 54A7 (ATB) | 19 PFAS | about 10 % too high | | | [24] |
