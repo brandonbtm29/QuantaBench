@@ -15,7 +15,7 @@ drag-and-drop (UI-4) and the model kit's build mode (UI-7). What comes next, in 
 2. **The Simulate panel** (SIM-1 PR 2), then setup templates (SIM-2: bulk liquid, solvation box, polymer melt,
    liquid-liquid interface) and pre-flight checks for MD setups (SIM-3).
 3. **Force fields for PFAS in MD:** OPLS-AA/PF (FF-1, done 2026-11-28: 29 of the 93 fluorinated σ liquids) and its
-   follow-ups (FF-1b), a charge route for the groups no paper covers (FF-2), then our own fluorine force field tuned
+   follow-ups (FF-1b, done 2026-11-28), a charge route for the groups no paper covers (FF-2), then our own fluorine force field tuned
    to measured density, ΔHvap and σ (FF-3), and force-field development as a pipeline in the app, in its own Force Fields workspace (FF-PIPE).
 4. **Clean up** for a molecule's 2D layout and 3D structure (BUILD-CLEAN, done 2026-11-28).
 5. Then the rest of Spartan parity for properties (0.3's open items below: VAL-2, orbitals, scans and transition
@@ -213,7 +213,7 @@ Started early for the PFAS surface-tension work. The Simulate workspace's design
 - [x] **Liquid-slab MD and surface tension** (MD-2, 2026-11-20): `md liquid-slab` writes the packed box and the bulk
       NPT and slab NVT inputs; `md surface-tension` gives σ with block errors, and the LJ tail beyond the cutoff for
       cutoff runs (2026-11-21). C6F14 with OPLS-AA and full long-range dispersion reads 12.62 ± 0.40 mN/m (A-fine),
-      against 12.33 measured.
+      against 12.23 ± 0.14 measured (Freire 2006 via ThermoML).
 - [x] **Long-range settings for slabs** with recommendations and warnings (MD-LR, 2026-11-23; MD-LR-2, 2026-11-25):
       slab-safe pppm/disp meshes, an isotropic Coulomb mesh for cutoff runs, the pilots' table.
 - [x] **MD runs as jobs** (SIM-1 PR 1, 2026-11-23): segments, pause and resume, ns/day and ETA in the Jobs dock.

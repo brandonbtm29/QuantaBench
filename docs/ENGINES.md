@@ -1363,8 +1363,9 @@ A pure liquid's surface tension σ from a liquid-vapour slab in LAMMPS, starting
 
 ```
 quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name c6f14 -o c6f14_ewald \
-    [--ff oplsaa|oplsaa-pf|openff|gaff2] [--long-range auto|ewald|cutoff] [--cutoff RC] [--purpose screen|reference] \
-    [--gpu auto|yes|no] [--size pilot|full] [--molecules N] [--sigma-ref 12.33 --density-ref 1.67 --ref-note "..."]
+    [--ff oplsaa|oplsaa-pf|openff|gaff2] [--fccf-torsion gromacs|wj2001] \
+    [--long-range auto|ewald|cutoff] [--cutoff RC] [--purpose screen|reference] \
+    [--gpu auto|yes|no] [--size pilot|full] [--molecules N] [--sigma-ref 12.23 --density-ref 1.67 --ref-note "..."]
 cd c6f14_ewald && lmp -in in.bulk && lmp -in in.slab          # README.txt: OpenMP, MPI and GPU commands
 quantabench-cli md surface-tension c6f14_ewald                 # sigma +- error, densities, checks (.json, .md)
 quantabench-cli md liquid-slab --list-ff                       # which force fields are installed
@@ -1505,7 +1506,8 @@ Isele-Holder et al. 2012), pppm/disp looser than the converged settings, a mesh 
 validated, Coulomb looser than 1e-6 (at 1e-5 σ is +0.15 to +0.25 mN/m high), a box too narrow for the cutoff. The user's choice always wins; when it differs,
 both are printed and recorded. The numbers live in one table, `md.long_range.PILOT_TABLE` (with each row's
 source). They were provisional until the A-fine run (pilot A with these settings): it measured 12.62 ± 0.40 mN/m on
-2026-11-24, on Freire 2006's 12.33 within its error bar (`Runs\md-pilot-2026-11-20\pilot_A_fine_report.md`).
+2026-11-24, on Freire 2006's 12.23 ± 0.14 (the 298.15 K point as NIST TRC's ThermoML archive holds it; the project used
+12.33 until 2026-11-28) within its error bar, +3.2 % (`Runs\md-pilot-2026-11-20\pilot_A_fine_report.md`).
 Caveat: the CPU speeds compare 4 threads (16 Å) with 8 (pppm/disp); `machines --bench md` measures both on one machine,
 and its numbers then replace the pilots' speeds on that machine.
 
@@ -1517,20 +1519,27 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
 
 | key | what | charges | mixing, 1-4 LJ / Coulomb | covers | runs |
 |---|---|---|---|---|---|
-| `oplsaa` | OPLS-AA with Watkins & Jorgensen's 2001 perfluoroalkane types (opls_961-965) | the force field's | geometric, 0.5 / 0.5 | alkanes, perfluoroalkanes (CF4, branched, cyclic), benzene and fluorobenzenes; everything else is refused with a pointer to the others | in process, core install |
+| `oplsaa` (default) | OPLS-AA with Watkins & Jorgensen's 2001 perfluoroalkane types (opls_961-965) | the force field's | geometric, 0.5 / 0.5 | alkanes, perfluoroalkanes (CF4, branched, cyclic), benzene and fluorobenzenes (GROMACS' ring C-F types: 718/719, 727/728 next to one ring F, 720/721 between two); everything else is refused with a pointer to the others | in process, core install |
 | `oplsaa-pf` | OPLS-AA/PF (FF-1, `md.oplsaa_pf`): `oplsaa` plus published fluorinated-group parameters (GROMACS' other fluorine types, Pádua 2002's fluorocarbon/hydrocarbon junction torsions, Silva et al. 2016's 1H,1H-perfluoroalcohols, Black et al. 2017's perfluoroethers, CL&P's sulfonate and trifluoroacetate heads) | the published group charges, never redistributed | geometric, 0.5 / 0.5 | everything `oplsaa` covers (same model), plus semifluorinated chains, ring F/CF3/CH3/Br, monoalkyl fluorides, alcohols, TFE and n:1 FTOHs, open-chain perfluoroethers (written with `dihedral_style fourier`); anions and Li+/Na+/K+ typed but not run as liquids | in process, core install |
 | `gaff2` | GAFF2 (AmberTools' gaff2.dat + parmchk2) | AM1-BCC (antechamber, sqm) | Lorentz-Berthelot, 0.5 / 0.8333 | any organic molecule | AmberTools' Python (below) |
 | `openff` | OpenFF Sage, `openff-2.3.0.offxml` (`--offxml` for another) | AM1-BCC (AmberTools sqm through the OpenFF toolkit) | Lorentz-Berthelot, 0.5 / 0.8333 | any organic molecule Sage covers | AmberTools' Python, exported by OpenFF Interchange |
 
-- **Which force field to pick.** For alkanes and perfluoroalkanes, `oplsaa` (the default) and `oplsaa-pf` give the
-  same model (the pilots' C6F14). For any other fluorinated liquid, try `--ff oplsaa-pf`: it either types the
-  molecule from published tables, or refuses with the atom and the reason (an ester O next to CF2, a CHF2 group,
-  chlorine, ...). Each typed molecule is labelled in README.txt and liquid_setup.json with the published recipe it
-  follows, or as `composed` (published groups in a combination no paper validated) or `transferred` (one labelled
-  transfer); check its bulk density against a measured one before a slab. `openff` and `gaff2` cover any organic
-  molecule but are cross-checks only: GAFF2 put C6F14's density 10 % and its σ 2.6x too high. Hexafluorobenzene is
-  the one molecule both OPLS-AA backends type differently (opls_718/719 in `oplsaa`, its own opls_720/721 in
-  `oplsaa-pf`). Why, the sources, the coverage of the project's σ and PFAS sets and the validation: docs/FORCEFIELDS.md.
+- **Which force field to pick.** For every molecule `oplsaa` types, `oplsaa` and `oplsaa-pf` give the same model
+  (the pilots' C6F14; since FF-1b also the fluorinated benzenes, hexafluorobenzene with its own opls_720/721).
+  Without `--ff`, a molecule `oplsaa` refuses but `oplsaa-pf` types gets `oplsaa-pf` automatically: `md liquid-slab`
+  prints a NOTE (why, and that `--ff oplsaa` keeps the strict behaviour), and the force field asked for, the one used
+  and the reason are in README.txt, liquid_setup.json (`forcefield`), run.json (the parameterization's component)
+  and ff.params' header. An explicit `--ff oplsaa` still refuses. `oplsaa-pf` either types the molecule from
+  published tables or refuses with the atom and the reason (an ester O next to CF2, a CHF2 group, chlorine, ...);
+  then the default says why both refused. Each typed molecule is labelled in README.txt and liquid_setup.json with
+  the published recipe it follows, or as `composed` (published groups in a combination no paper validated) or
+  `transferred` (one labelled transfer); check its bulk density against a measured one before a slab. `openff` and
+  `gaff2` cover any organic molecule but are cross-checks only: GAFF2 put C6F14's density 10 % and its σ 2.6x too
+  high. Why, the sources, the coverage of the project's σ and PFAS sets and the validation: docs/FORCEFIELDS.md.
+- **The F-C-C-F torsion** (`--fccf-torsion`, both OPLS-AA backends). `gromacs` (the default) is GROMACS' 1,2-difluoride
+  term (V1 -2.5, V3 0 kcal/mol), what the validated C6F14 pilots ran; `wj2001` is Watkins & Jorgensen's own term
+  (Table 5: V3 0.25 kcal/mol). The choice is in ff.params (a header line, and the term's label `F-CT-CT-F W&J 2001`),
+  liquid_setup.json and run.json (`options`). C6F14's bulk density with either: docs/FORCEFIELDS.md, caveat 2.
 - **Where the OPLS-AA/PF numbers come from.** `md/oplsaa_pf.py` keeps each value as GROMACS' oplsaa.ff or CL&P's
   il.ff (github.com/paduagroup/clandp, commit 898c19d5a4, MIT) or Black et al.'s PFE.xml
   (github.com/mosdef-hub/forcefield_perfluoroethers, commit f8fa0aff6c) writes it, with its line;
@@ -1540,7 +1549,8 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   (`ffnonbonded.itp`, `ffbonded.itp`, commit bc88adaf4e) with its line number, and converts to LAMMPS units in
   one place (bonds and angles K = k/2; Ryckaert-Bellemans to OPLS V1-V4 by the GROMACS manual's relations).
   `scripts/check_oplsaa_params.py --gromacs DIR --foyer oplsaa.xml` compares every entry with both GROMACS and
-  foyer's `oplsaa.xml` (MIT, commit 89b7fa867d): 85 checks, no difference on 2026-11-20.
+  foyer's `oplsaa.xml` (MIT, commit 89b7fa867d): 97 checks (with FF-1b's ring C-F types), no difference on
+  2026-11-28.
 - **Two deliberate differences from foyer.** (1) Watkins & Jorgensen fitted their own C-C-C-C torsion for
   perfluoroalkanes (V1..V4 = 6.622, 0.948, -1.388, -2.118 kcal/mol). Its carbons share the bond type `CT` with
   alkanes, so GROMACS keeps it as `#define dih_perfluoroalkane_CT_CT_CT_CT` for a topology to apply by hand, and

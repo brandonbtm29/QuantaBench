@@ -12,7 +12,7 @@ difluoro- and hexafluorobenzene, benzotrifluoride, monoalkyl fluorides, 2,2,2-tr
 fluorocarbon/hydrocarbon junction torsions [8], Black et al.'s perfluoroether groups [12] and CL&P's sulfonyl and
 carboxylate heads [9-11], all with OPLS-AA's
 own transferable charges and geometric mixing. This is the route our own pilots validated (C6F14: σ 12.46 ± 0.40 mN/m
-over four runs against Freire's 12.33, +1 %) and the one the fluorinated-liquid literature validates for density, ΔHvap
+over four runs against Freire's 12.23 ± 0.14, +1.9 %) and the one the fluorinated-liquid literature validates for density, ΔHvap
 and σ (below). It is built as the `oplsaa-pf` force field (`md.oplsaa_pf`). It covers the perfluorinated and the
 simpler partly fluorinated molecules; it does not cover most functional PFAS (esters, ethers, amides, sulfonamides,
 ketones, acids, CHF2 groups), because no published OPLS-AA group parameters exist for the CF2 next to those groups.
@@ -24,7 +24,7 @@ the route, until a density check on perfluorocarbons says otherwise.
 ## What the force field has to get right
 
 - **The liquid density first.** σ rises steeply with liquid density along coexistence; a force field that misses
-  the density by 10 % cannot give σ (the GAFF2 pilot: density +10 %, σ 32.18 vs 12.33, `pilot_GAFF2_report.md`). A
+  the density by 10 % cannot give σ (the GAFF2 pilot: density +10 %, σ 32.18 vs 12.23, `pilot_GAFF2_report.md`). A
   1 ns bulk NPT is the cheap screen before a slab.
 - **Dispersion summed properly** (pppm/disp or LJ-PME; MD-LR). The force field must have been fitted with a long-range
   treatment the slab can reproduce; OPLS-AA's were fitted with a cutoff plus a homogeneous tail correction, which is
@@ -46,8 +46,15 @@ the route, until a density check on perfluorocarbons says otherwise.
 
 | run | force field | σ (mN/m) | bulk density | against |
 |---|---|---|---|---|
-| A-fine + split test, four runs, 26 ns | OPLS-AA + W&J (`oplsaa`) | 12.46 ± 0.40 | 1.6716 g/cm³ (A-fine) | Freire 2006: 12.33 (+1.0 %) |
+| A-fine + split test, four runs, 26 ns | OPLS-AA + W&J (`oplsaa`) | 12.46 ± 0.40 | 1.6716 g/cm³ (A-fine) | Freire 2006: 12.23 ± 0.14 (+1.9 %) |
 | GAFF2 slab | GAFF2 + AM1-BCC | 32.18 ± 2.11 | 1.8364 (+10 %) | 2.6x Freire |
+
+The measured σ are Freire et al. 2006's points as NIST TRC's ThermoML archive holds them
+(trc.nist.gov/ThermoML/10.1021/je060199g.xml, 95 % expanded uncertainties; Brandon, 2026-11-28): C6F14 12.23 ± 0.14
+mN/m at 298.15 K (the project compared against 12.33 until then), C8F18 14.47 ± 0.18 at 298.35 K (14.50 before),
+C6F6 22.02 ± 0.18 at 298.45 K (22.11 before), perfluoro(methylcyclohexane) C7F14 15.10 ± 0.15 at 298.35 K (the same).
+The nearest points are 0.2-0.3 K above 298.15 K; interpolated to 298.15 K they are 14.49 and 22.06 (C7F14 15.12),
+well inside their uncertainties.
 | OpenFF Sage | written (`c6f14_openff_ewald`), never run | | | |
 
 ### Published validations of the candidate force fields on fluorinated liquids
@@ -133,24 +140,45 @@ showed it catches them):
   `composed` (published groups combined in
   a way no paper validated, e.g. an n:2 fluorotelomer alcohol) or `transferred`.
 
-**What stays the same.** For every molecule `oplsaa` types except hexafluorobenzene, `oplsaa-pf` gives the same
-types, charges, Lennard-Jones and bonded terms (a test compares them term by term, C6F14 included, and its ff.params
-numbers line by line), so the validated C6F14 model is unchanged: the pilots' own ff.params files
-(`c6f14_oplsaa_ewald`, `_finemesh`, `_cutoff16`) are identical, line for line, to what `oplsaa-pf` writes (NOVA,
-2026-11-28). `oplsaa` stays the default `--ff`.
+**What stays the same.** For every molecule `oplsaa` types, `oplsaa-pf` gives the same types, charges,
+Lennard-Jones and bonded terms (a test compares them term by term, C6F14 and the fluorinated benzenes included, with
+either F-C-C-F torsion, and C6F14's ff.params numbers line by line), so the validated C6F14 model is unchanged: the
+pilots' own ff.params files (`c6f14_oplsaa_ewald`, `_finemesh`, `_cutoff16`) are identical, line for line, to what
+`oplsaa-pf` writes (NOVA, 2026-11-28). Until FF-1b hexafluorobenzene and the other benzenes with neighbouring ring F
+were the exception (caveat 1).
+
+**The default `--ff` (FF-1b, Brandon 2026-11-28).** `oplsaa` stays the default. Without `--ff`, a molecule `oplsaa`
+refuses but `oplsaa-pf` types gets `oplsaa-pf` automatically: `md liquid-slab` prints a NOTE saying why and that
+`--ff oplsaa` keeps the strict behaviour, and the force field asked for, the one used and the reason go into README.txt,
+liquid_setup.json (`forcefield`), run.json (the parameterization's component: `forcefield_requested`,
+`forcefield_automatic`, `forcefield_reason`) and ff.params' header (`md.forcefield.type_molecule(ff=None)`,
+`TypedMolecule.ff_choice`). Because `oplsaa-pf` gives `oplsaa`'s model wherever `oplsaa` types, the switch only widens
+the coverage; it never changes a molecule `oplsaa` covers. An explicit `--ff oplsaa` still refuses, and a molecule
+both refuse is refused with both reasons.
 
 ### Caveats (each also in the code or the molecule's notes)
 
-1. **Hexafluorobenzene.** `md.oplsaa` types every aromatic C-F with fluorobenzene's opls_718/719 (q ±0.22);
-   GROMACS has hexafluorobenzene's own opls_720/721 (q ±0.13) and foyer assigns them. `oplsaa-pf` uses 720/721
-   (and 727/728 for ortho-difluorobenzenes). The written-but-never-run pilot `c6f6_oplsaa_ewald` used 718/719. The
-   validation below favours 720/721 clearly (density -1.9 % and ΔHvap +0.9 kJ/mol, against +7.6 % and +21 kJ/mol
-   with 718/719); that pilot folder should not be run as written.
+1. **Hexafluorobenzene.** Until FF-1b `md.oplsaa` typed every aromatic C-F with fluorobenzene's opls_718/719
+   (q ±0.22); GROMACS has hexafluorobenzene's own opls_720/721 (q ±0.13) and foyer assigns them. The validation below
+   favours 720/721 clearly (density -1.9 % and ΔHvap +0.9 kJ/mol, against +7.6 % and +21 kJ/mol with 718/719).
+   Since FF-1b (Brandon, 2026-11-28) both backends type a ring C-F the way GROMACS does: 718/719 with no fluorinated
+   ring neighbour, 727/728 next to one (the difluorobenzenes' types), 720/721 between two. Besides C6F6 that changes
+   `oplsaa` for the benzenes with neighbouring ring F (1,2-difluoro-, 1,2,4-trifluoro-, the tetrafluoro- and
+   pentafluorobenzene: 6 molecules of the PFAS QSAR set; none of the σ set but C6F6); none of them was validated
+   with either typing. The never-run pilot folder `c6f6_oplsaa_ewald` (718/719) was written again with 720/721; the
+   2026-11-20 version is kept in `Runs/md-pilot-2026-11-20/_superseded_2026-11-28/`.
 2. **W&J's F-C-C-F torsion.** Watkins & Jorgensen's Table 5 has F-C-C-F V1 = -2.500, V3 = 0.250 kcal/mol (the project's
    extraction, `Runs/md-plan-2026-11-19/wj2001_oplsaa_perfluoroalkane_params.csv`; CL&P and Black et al.'s PFE.xml
    carry the same V3). GROMACS' oplsaa.ff (and foyer) apply their 1,2-difluoride term instead, which has V3 = 0. The
-   pilots ran with GROMACS' term, and `oplsaa-pf` keeps it so that C6F14 stays the validated model. Whether to switch
-   to the paper's V3 (a 0.25 kcal/mol threefold term) is a question for Brandon; it would need a new C6F14 check.
+   pilots ran with GROMACS' term, and it stays the default of both OPLS-AA backends so that C6F14 stays the validated
+   model (Brandon, 2026-11-28). `--fccf-torsion wj2001` (`type_molecule(..., fccf_torsion="wj2001")`) gives every
+   F-CT-CT-F the paper's term instead (labelled `F-CT-CT-F W&J 2001`); the choice is in ff.params' header,
+   liquid_setup.json and run.json (`options`). C6F14's bulk density with each (FF-1b, the workstation, FF-1's protocol: 100
+   molecules, 12 Å + tail, 0.25 ns NPT, the first 0.1 ns dropped; `Runs/ff-1b-2026-11-28/c6f14_fccf/`): V3 = 0
+   1.668 ± 0.007 g/cm³ (-0.4 % against the measured 1.675; FF-1's run 1.667), V3 = 0.25 1.687 ± 0.006 (+0.7 %;
+   W&J's own Monte Carlo with their term: 1.681 ± 0.005). The paper's term makes the liquid 1.1 % denser (+0.019 ±
+   0.009 g/cm³, about two standard errors, which are lower bounds for runs this short); both stay within 1 % of the
+   measured density, and which gives the better σ would need slabs.
 3. **No H-F cross term.** Semifluorinated molecules use global geometric mixing. Pierce et al. reduced the H-F
    interaction for their semifluorinated alkanes [13]; without it, attraction between CH and CF segments is too
    strong [28], so density and σ of those liquids may come out high. Adding pair-specific cross terms needs the
@@ -159,7 +187,8 @@ numbers line by line), so the validated C6F14 model is unchanged: the pilots' ow
 5. **Long perfluoroalkyl chains**: OPLS-AA overpredicts their melting point and σ grows too fast with chain length
    [3]; above about C10 expect crystallization in slabs.
 6. **Perfluoroethers mix two F-C-C-F terms**: a term that touches an O-bonded carbon takes Black et al.'s
-   (V3 = 1.046 kJ/mol, W&J's paper value), one inside a perfluoroalkyl chain GROMACS' (V3 = 0, as in the pilots).
+   (V3 = 1.046 kJ/mol, W&J's paper value), one inside a perfluoroalkyl chain GROMACS' (V3 = 0, as in the pilots;
+   with `--fccf-torsion wj2001` W&J's too, so all of them agree).
    Black et al.'s own molecules (perfluorodiglyme, -triglyme, Krytox, Zdol) have no chain C-C-C-C; through an O-bonded
    carbon it takes W&J's perfluoro torsion here.
 7. **Anions**: the PFSA combination (W&J chain + CL&P's perfluoroalkanesulfonyl head) is what Damião et al. describe
@@ -218,6 +247,15 @@ What this shows:
 - **The 3:1 FTOH recipe reproduces Silva et al.'s own MD** (density within 1 %, ΔHvap 53.9 vs their 53.2 ± 1.0). Its
   ~12 % excess over the measured ΔHvap is the recipe's: Silva et al.'s MD has it too. This checks the derived CF2
   charge and the labelled torsion transfer only as far as these two properties go.
+- **The fluorotelomer alcohol's ΔHvap excess is accepted** (Brandon, 2026-11-28): +5.6 kJ/mol against the measured
+  48.3 (Silva et al.'s own MD with the same recipe: +4.9). It stays, uncorrected, because (1) it belongs to the
+  published recipe, not to our implementation: the model reproduces its authors' MD in density (-0.7 % here, +0.5 %
+  theirs) and ΔHvap within the error bars, which is what checks the derived CF2 charge and the labelled torsion
+  transfer; (2) FF-1's rule is to use published parameters as published and never tune a group to one property, and
+  a correction would make the n:1 FTOHs a model no paper validated; (3) the density, which σ follows most closely,
+  is within 1 %; (4) refitting the fluorinated alcohols against density, ΔHvap and σ together is FF-3's job, where
+  this excess is a target. What it means for σ: a ΔHvap 12 % high says the liquid is too cohesive, so an n:1 FTOH
+  slab's σ may come out high; read such a σ with that in mind.
 - **Hexafluorobenzene needs its own types**: opls_720/721 are within 2 % and 1 kJ/mol; fluorobenzene's 718/719 bind
   far too strongly (+7.6 %, +21 kJ/mol). See caveat 1.
 - **Ring F and alkyl F**: 4-fluorotoluene and 1-fluoroheptane are within 1.2-2.5 % in density and 0.5 kJ/mol in
@@ -246,7 +284,8 @@ What this shows:
 3. Tsige, Grest. Surface tension and surface orientation of perfluorinated alkanes. J. Phys. Chem. C 2008, 112,
    5029-5035. doi:10.1021/jp710678w
 4. Freire et al. Surface tension of liquid fluorocompounds. J. Chem. Eng. Data 2006, 51, 1820-1824.
-   doi:10.1021/je060199g
+   doi:10.1021/je060199g (the σ values as NIST TRC's ThermoML archive holds them: trc.nist.gov/ThermoML/10.1021/je060199g.xml,
+   read 2026-11-28)
 5. Jorgensen, Ulmschneider, Tirado-Rives. J. Phys. Chem. B 2004, 108, 16264-16270. doi:10.1021/jp0484579 (aromatic C-F
    types, as foyer cites them)
 6. Caleman et al. Force field benchmark of organic liquids. J. Chem. Theory Comput. 2012, 8, 61-74.

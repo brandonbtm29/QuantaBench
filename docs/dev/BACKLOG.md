@@ -1173,7 +1173,8 @@ and surface tension"; why: docs/SURFACE_TENSION.md, "Surface tension by molecula
   - The test-area method as a second σ estimator.
   - A GUI page (the Simulate workspace, SIM-1) and runs through the job queue.
 - Open: the C6F14 reference. Freire et al. 2006 measured 12.33 mN/m at 298.15 K; Jasper's compilation (Stiles &
-  Cady 1952) gives 11.44. The plan uses 12.33; both are recorded in the pilot READMEs.
+  Cady 1952) gives 11.44. The plan uses 12.33; both are recorded in the pilot READMEs. **Decided (Brandon,
+  2026-11-28; FF-1b):** ThermoML's value for Freire et al. 2006, 12.23 ± 0.14 mN/m at 298.15 K.
 - **Done since (DOCS-1, 2026-11-28):** the LJ tail for the cutoff variants (PR #37, 2026-11-21); the C6F14 OPLS-AA
   pilots A, B and C, then A-fine, in `md.long_range.PILOT_TABLE` (MD-LR #52, MD-LR-2 #61); MD runs as jobs (SIM-1 PR 1,
   #55); OpenMM as a second engine (OPENMM-1, #59). Still open from the list above: the default force field for PFAS,
@@ -1237,7 +1238,7 @@ Brandon approved this follow-up of MD-LR (relayed 2026-11-24). Reports: `Runs\md
   - The recommendation for GPU screens stays 16 Å + tail (Brandon's 2026-11-22 default); it reads 9.6 % low for
     C6F14. Whether screens should say so in the GUI or move to another default is Brandon's call.
 
-## FF-1: A force field for PFAS in MD (OPLS-AA/PF, `--ff oplsaa-pf`) · done 2026-11-28 (PR #68); follow-ups decided (FF-1b, below)
+## FF-1: A force field for PFAS in MD (OPLS-AA/PF, `--ff oplsaa-pf`) · done 2026-11-28 (PR #68); follow-ups FF-1b done 2026-11-28 (PR #72)
 Brandon (2026-11-27): "building a force field for PFAS in MD". Design note: docs/FORCEFIELDS.md; how to pick it:
 docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, `md/forcefield.py` (`oplsaa-pf`,
 `type_oplsaa_pf`); data and runs: `Runs\ff-1-2026-11-27\`.
@@ -1262,19 +1263,36 @@ docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, 
     -1.2 % / +0.4, 1-fluoroheptane -2.5 % / +0.5; C6F6 with 718/719 +7.6 % / +21. Method checks (plain OPLS-AA):
     toluene -0.3 % / +1.4, n-hexane -1.0 % / +0.9.
   - Tests: `tests/test_md_oplsaa_pf.py` (61, incl. three LAMMPS smoke runs).
-- Decided (Brandon, 2026-11-28); FF-1b builds the code parts:
+- Decided (Brandon, 2026-11-28); FF-1b builds the code parts (**FF-1b: done in PR #72**, branch
+  `feat/ff-1b-followups`; data `Runs\ff-1b-2026-11-28\`):
   - σ slabs: C8F18, C6F6 (opls_720/721) and perfluoromethylcyclohexane (C7F14) with `oplsaa-pf` on the workstation's
     GPU (OpenMM LJ-PME with FP64 σ samples, 2 + 10 ns, then the LAMMPS frame rerun), one after another from 2026-11-28
     with the CREST water phase paused; `Runs\ff1-slabs-2026-11-28\`. C8F18: σ 15.98 ± 0.86 mN/m against Freire et
-    al. 2006's 14.50 (+10 %); on the fly − rerun +0.014 ± 0.001; slab plateau 1.754 g/cm³ (bulk NPT 1.755).
+    al. 2006's 14.47 ± 0.18 at 298.35 K as ThermoML has it (+10 %; the project had 14.50); on the fly − rerun
+    +0.014 ± 0.001; slab plateau 1.754 g/cm³ (bulk NPT 1.755).
   - F-C-C-F torsion: keep GROMACS' V3 = 0 (the pilots') as the default; W&J's V3 = 0.25 kcal/mol as an option, with
-    C6F14's density rechecked under it.
-  - Hexafluorobenzene: `oplsaa` gets opls_720/721 as well, and the never-run C6F6 pilot folder is rewritten.
+    C6F14's density rechecked under it. **Done (PR #72):** `--fccf-torsion gromacs|wj2001` (`fccf_torsion=`), recorded
+    in ff.params, liquid_setup.json and run.json. C6F14 bulk density (the workstation, FF-1's protocol, 0.25 ns): V3 = 0
+    1.668 ± 0.007 g/cm³ (-0.4 %), V3 = 0.25 1.687 ± 0.006 (+0.7 %), against the measured 1.675 (FF-1's run with
+    V3 = 0: 1.667): +1.1 % with W&J's term, about two standard errors.
+  - Hexafluorobenzene: `oplsaa` gets opls_720/721 as well, and the never-run C6F6 pilot folder is rewritten. **Done
+    (PR #72):** `oplsaa` types a ring C-F as `oplsaa-pf` does (718 / 727 / 720 by the fluorinated ring neighbours),
+    so the two agree on every molecule `oplsaa` types; this also changes 6 other benzenes with neighbouring ring F in
+    `oplsaa` (none in the σ set). `Runs\md-pilot-2026-11-20\c6f6_oplsaa_ewald\` written again (803 molecules,
+    720/721, today's ewald settings, ThermoML's 22.02 as reference); the 2026-11-20 version in `_superseded_2026-11-28\`.
   - The default `--ff`: when `oplsaa` refuses a fluorinated molecule, `oplsaa-pf` is picked, with a visible note and
-    the choice recorded in `run.json`.
+    the choice recorded in `run.json`. **Done (PR #72):** without `--ff` any molecule `oplsaa` refuses and `oplsaa-pf`
+    types gets `oplsaa-pf` (also the non-fluorinated ones it covers: alcohols, alkylbenzenes); a NOTE on stdout and
+    stderr; requested / used / reason in README.txt, liquid_setup.json, run.json and ff.params; `--ff oplsaa` still
+    refuses. No GUI path sets up liquid slabs yet; a future one gets it through `md.forcefield.type_molecule(ff=None)`.
   - FORCEFIELDS.md notes the fluorotelomer alcohol's ΔHvap excess (+5.6 kJ/mol; Silva et al.'s own MD: +4.9).
+    **Done (PR #72).**
   - Reference σ values from ThermoML (Brandon, 2026-11-28): C6F14 12.23 ± 0.14 mN/m at 298.15 K (Freire et al. 2006 as
-    archived there; the project used 12.33), and the other Freire references from ThermoML where it has them.
+    archived there; the project used 12.33), and the other Freire references from ThermoML where it has them. **Done
+    (PR #72):** checked against the TRC file itself (trc.nist.gov/ThermoML/10.1021/je060199g.xml): C6F14 12.23 ±
+    0.14 at 298.15 K; C8F18 14.47 ± 0.18 at 298.35 K (was 14.50); C6F6 22.02 ± 0.18 at 298.45 K (was 22.11); C7F14
+    15.10 ± 0.15 at 298.35 K (unchanged). `md.long_range.REFERENCES` / `FREIRE_C6F14`, the tests and the current docs
+    use 12.23; dated records keep what they used.
   - The charge method for groups no paper covers is FF-2's (below).
 - Next (FF-2 and later):
   - A charge route for groups without published charges, with OPLS-AA LJ and bonded terms by bond type, gated by the

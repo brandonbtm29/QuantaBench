@@ -1501,3 +1501,30 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - Brandon's answers the same day, after the literature review: a Force Fields workspace of its own; ThermoML reference
   values (C6F14 12.23); alkane + perfluoroalkane mixtures as FF-3 targets; LigParGen charges for FF-2 with local CM5
   as the fallback.
+
+## 2026-11-28: FF-1b, FF-1's follow-ups (branch `feat/ff-1b-followups`, PR #72; follows #71)
+- **Why:** Brandon's answers to FF-1's questions (2026-11-28, recorded in #71): keep V3 = 0 for F-C-C-F with W&J's 0.25 as
+  an option, give `oplsaa` hexafluorobenzene's own types, let the default force field fall back to `oplsaa-pf`, accept
+  the FTOH ΔHvap excess, and take the reference σ from ThermoML.
+- **The default `--ff`:** `type_molecule(ff=None)` tries `oplsaa`, then `oplsaa-pf` with a note; `ff_choice` (requested,
+  used, automatic, reason) goes to README.txt, liquid_setup.json (`forcefield`), run.json (the component's
+  `forcefield_requested/_automatic/_reason`) and ff.params. Any molecule `oplsaa-pf` types qualifies, not only
+  fluorinated ones (ethanol, toluene). No GUI path writes liquid slabs yet (the Simulate panel will call the same
+  function).
+- **Ring C-F types in `oplsaa`:** 718 / 727 / 720 by the number of fluorinated ring neighbours, as `oplsaa-pf` and
+  GROMACS; the two backends now agree on every molecule `oplsaa` types (test over 9 molecules x both F-C-C-F options).
+  `scripts/check_oplsaa_params.py`: 97 checks against GROMACS and foyer, 0 differences; `check_oplsaa_pf_params.py`:
+  204 entries, 0 mismatches (both re-run on the workstation with the source files).
+- **The C6F6 pilot folder** `Runs\md-pilot-2026-11-20\c6f6_oplsaa_ewald\` written again with its original command
+  (`--dispersion ewald`, defaults; plus `--engine lammps --gpu no`, ThermoML's 22.02 as `--sigma-ref`): 803 molecules,
+  opls_720/721, lattice start (no Packmol on the workstation). The 2026-11-20 version is in `_superseded_2026-11-28\`.
+- **F-C-C-F option** `--fccf-torsion wj2001`: W&J 2001 Table 5's V1 -2.5, V3 0.25 kcal/mol (= CL&P il.ff line 463) on every
+  F-CT-CT-F; GROMACS' V3 = 0 stays the default. C6F14 bulk NPT on the workstation (100 molecules, 12 Å + tail, PPPM 1e-5,
+  0.25 ns, the first 0.1 ns dropped, lmp.exe 2 OpenMP threads; `Runs\ff-1b-2026-11-28\c6f14_fccf\`): V3 = 0
+  1.668 ± 0.007 g/cm³ (-0.4 %), V3 = 0.25 1.687 ± 0.006 (+0.7 %), against the measured 1.675 (FF-1's run with V3 = 0:
+  1.667): +1.1 % with W&J's term, about two standard errors.
+- **ThermoML** (TRC's file for doi:10.1021/je060199g, fetched 2026-11-28): C6F14 12.23 ± 0.14 mN/m at 298.15 K, C8F18
+  14.47 ± 0.18 at 298.35 K, C6F6 22.02 ± 0.18 at 298.45 K, C7F14 15.10 ± 0.15 at 298.35 K (95 % expanded). 12.33 replaced
+  in `md.long_range`, the tests and the current docs; DEVLOG entries and Runs reports keep theirs.
+- Tests: ruff clean; on the workstation `test_md_oplsaa_pf`, `test_md_liquid`, `test_md_long_range`, `test_md_openmm`,
+  `test_md_bench`, `test_md_bench_slab`, `test_md_sim`: 188 passed, 4 skipped (the full suite is CI's, TEST-WIN-1).
