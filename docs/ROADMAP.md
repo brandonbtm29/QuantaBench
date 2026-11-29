@@ -16,7 +16,7 @@ drag-and-drop (UI-4) and the model kit's build mode (UI-7). What comes next, in 
    liquid-liquid interface) and pre-flight checks for MD setups (SIM-3).
 3. **Force fields for PFAS in MD:** OPLS-AA/PF (FF-1, done 2026-11-28: 29 of the 93 fluorinated σ liquids) and its
    follow-ups (FF-1b), a charge route for the groups no paper covers (FF-2), then our own fluorine force field tuned
-   to measured density, ΔHvap and σ (FF-3), and force-field development as a pipeline in the app (FF-PIPE).
+   to measured density, ΔHvap and σ (FF-3), and force-field development as a pipeline in the app, in its own Force Fields workspace (FF-PIPE).
 4. **Clean up** for a molecule's 2D layout and 3D structure (BUILD-CLEAN, done 2026-11-28).
 5. Then the rest of Spartan parity for properties (0.3's open items below: VAL-2, orbitals, scans and transition
    states, NMR, more ML potentials).

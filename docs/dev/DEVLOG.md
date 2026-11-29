@@ -1498,3 +1498,6 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - BACKLOG and ROADMAP: #66-#70 marked done; Brandon's answers to FF-1's open questions (FF-1b); the CREST water phase
   paused for the FF-1 σ slabs; FF-3 (tune a fluorine force field) and FF-PIPE (force-field development as a pipeline
   in the app, its own workspace proposed) added. First slab: C8F18, σ 15.98 ± 0.86 mN/m against 14.50 (+10 %).
+- Brandon's answers the same day, after the literature review: a Force Fields workspace of its own; ThermoML reference
+  values (C6F14 12.23); alkane + perfluoroalkane mixtures as FF-3 targets; LigParGen charges for FF-2 with local CM5
+  as the fallback.

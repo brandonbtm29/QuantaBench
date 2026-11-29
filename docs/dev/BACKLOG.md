@@ -1273,11 +1273,16 @@ docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, 
   - The default `--ff`: when `oplsaa` refuses a fluorinated molecule, `oplsaa-pf` is picked, with a visible note and
     the choice recorded in `run.json`.
   - FORCEFIELDS.md notes the fluorotelomer alcohol's ΔHvap excess (+5.6 kJ/mol; Silva et al.'s own MD: +4.9).
-  - The charge method for groups no paper covers is FF-2's first decision, made with the 2026-11-28 literature review
-    (FF-3).
+  - Reference σ values from ThermoML (Brandon, 2026-11-28): C6F14 12.23 ± 0.14 mN/m at 298.15 K (Freire et al. 2006 as
+    archived there; the project used 12.33), and the other Freire references from ThermoML where it has them.
+  - The charge method for groups no paper covers is FF-2's (below).
 - Next (FF-2 and later):
   - A charge route for groups without published charges, with OPLS-AA LJ and bonded terms by bond type, gated by the
     bulk density of the σ set's esters and ethers before any slab.
+    Charges (Brandon, 2026-11-28, after the literature review): 1.14·CM1A-LBCC through LigParGen (its web server
+    receives the structure; allowed), with a local 1.2·CM5 as the fallback. Both are validated with OPLS-AA LJ on neat
+    liquids but not yet on fluorinated ones, so FF-2's charges are first checked on C6F14, C6F6, 3:1 FTOH and
+    perfluorodiglyme against FF-1's published-charge results. No extra charge sites on F.
   - CHF2 / HFC / HFE groups from class-specific force fields where they fit OPLS-AA's forms; the H-F cross term
     for semifluorinated molecules (`pair_coeff i j` in the writers and OpenMM).
   - Aqueous PFAS: a water model matched to the ions; PFCA anion heads beyond TFA.
@@ -1289,15 +1294,20 @@ Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked
   liquids come out right together, starting with the covered σ liquids (29 of 93) and growing with FF-2.
 - Parameters: mainly the LJ σ and ε of the fluorinated types, perhaps the junction torsions and the F-C-C-F term;
   charges fixed by FF-2's method; each parameter with its published value as a prior, and bounds.
-- Targets: measured density and ΔHvap (bulk NPT and gas runs) and σ (slabs, on the GPU σ screen); QM torsion scans
-  and dimers where the liquid data cannot fix a term. Training and held-out sets split by class and chain length.
-- Method: picked from the review (for example ForceBalance-style optimization with thermodynamic reweighting, or a
-  surrogate model over short runs, with full runs to confirm each step); the cost on the machines estimated first.
+- Targets: measured density and ΔHvap (bulk NPT and gas runs) and σ (slabs, on the GPU σ screen), with ThermoML as the
+  first source; alkane + perfluoroalkane mixtures as well (Brandon, 2026-11-28); QM torsion scans and dimers where the
+  liquid data cannot fix a term. Training and held-out sets split by class and chain length. One fit with σ as a
+  target and one without (σ is correlated with ΔHvap).
+- Method (the review's recommendation): CombiFF-style family fitting (sensitivity matrix, trust region, calibration
+  and validation split by size) with a Gaussian-process surrogate for the slabs; full long-range dispersion in every
+  run. LJ of the fluorinated types first, testing whether F needs more than one type; perfluoroalkyl torsions second,
+  only if the chain-length σ trend remains (C8F18 with LJ-PME: +10 %). The cost on the machines estimated first.
+- Review: `Literature Reviews/2026-11-28 Fluorinated force fields for MD/` in Brandon's files (not in the repository).
 - Output: a new, versioned force field with its training data, objective history and validation table, next to
   `oplsaa-pf` (never replacing it silently).
 - Depends on FF-1b; FF-2 for the classes beyond the 29; SCHED-3 PR 2 for many runs across machines.
 
-## FF-PIPE: Force-field development as a feature: a pipeline in the app · proposed 2026-11-28 (where it lives: needs-Brandon)
+## FF-PIPE: Force-field development as a feature: a pipeline in the app, in its own Force Fields workspace · planned 2026-11-28
 Brandon (2026-11-28): "As part of the development plan for QuantaBench, I think developing custom force fields
 should be a feature that has pipeline. Do you think that should go on the MD/Simulate tab or somewhere else?"
 - What FF-3 does by hand becomes a pipeline for any class of molecules:
@@ -1311,7 +1321,7 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
      parameters, objective and residuals by molecule kept.
   6. Validation and output: the held-out set, then a versioned force field with its provenance that Simulate's
      parameterization builder (SIMULATE_DESIGN.md §9.1) offers like the shipped ones.
-- Proposal (2026-11-28): its own workspace on the activity bar ("Force Fields"), beside Build, Calculate, Simulate,
+- Its own workspace (Brandon, 2026-11-28: "let's give Force Fields its own workspace") on the activity bar, beside Build, Calculate, Simulate,
   Analyze and Library. Simulate works on one system and its runs; a fit works on a force field across tens of
   molecules and hundreds of runs, with its own views (training-set table, parameter table, objective plot, residuals,
   held-out check). It reuses Simulate's engines, protocols and jobs, Calculate's QM jobs and Analyze's table and
