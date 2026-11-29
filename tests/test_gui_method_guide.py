@@ -180,3 +180,16 @@ def test_simulate_dock_links_the_surface_tension_chapter(window):
     g.show_entry("st-slab-size")                           # the slab schematic, preformatted
     assert "+----------+" in g.browser.toPlainText()
     g.close()
+
+
+def test_simulate_dock_links_the_md_chapters(window):
+    """DOCS-MD-1: the Simulate dock also links the MD force fields chapter."""
+    w = window
+    assert 'href="guide:mdff-overview"' in w.simulate_info.text()
+    w.simulate_info.linkActivated.emit("guide:mdff-overview")
+    g = w.methods_guide
+    assert g.isVisible() and g.current_key == "mdff-overview"
+    assert "OPLS-AA" in g.browser.toPlainText()
+    g.search.setText("MD basics")                          # the family, by its name
+    assert {"md-ensembles", "md-precision", "md-block-averaging"} <= set(g.visible_keys())
+    g.close()

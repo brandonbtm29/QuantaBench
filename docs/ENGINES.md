@@ -1518,7 +1518,8 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
 `recommend_long_range(...)`, `settings(...)` / `config_kwargs(...)` (to `LiquidSlabConfig`), `check_settings(...)`,
 `notes_for(...)`, `differences(...)` and `detect_machine()`. The module is pure Python.
 
-**Force fields** (`--ff`, `md.forcefield`):
+**Force fields** (`--ff`, `md.forcefield`; for users: the methods guide's chapter
+[MD force fields](METHODS.md#mdff-overview), and [MD basics](METHODS.md#md-ensembles) for the settings every run makes):
 
 | key | what | charges | mixing, 1-4 LJ / Coulomb | covers | runs |
 |---|---|---|---|---|---|

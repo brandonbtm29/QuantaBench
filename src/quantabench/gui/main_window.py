@@ -1001,13 +1001,16 @@ class MainWindow(QMainWindow):
             "running; <code>quantabench-cli md status</code> follows it too.<br><br>"
             "<b>Surface tension from MD:</b> how a liquid slab is built, how its σ is computed and how to read the "
             'result, in the <a href="guide:st-overview">Methods guide</a>.<br><br>'
+            "<b>MD force fields and basics:</b> which force field a run uses and why, ensembles, thermostats, the "
+            "time step, long-range interactions, GPU precision and error bars, in the "
+            '<a href="guide:mdff-overview">Methods guide</a>.<br><br>'
             "Next: the Simulate workspace proper (system, force field, protocol, engine, live telemetry), designed "
             "in docs/SIMULATE_DESIGN.md (SIM-1).")
         text.setWordWrap(True)
         text.setTextFormat(Qt.TextFormat.RichText)
         text.setOpenExternalLinks(False)
         text.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
-        text.linkActivated.connect(self._on_guide_link)          # the methods guide's surface-tension chapter
+        text.linkActivated.connect(self._on_guide_link)          # the methods guide's MD chapters
         self.simulate_info = text
         lay.addWidget(text)
         btn = QPushButton("Surface builder...")

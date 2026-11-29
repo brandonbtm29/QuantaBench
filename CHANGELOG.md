@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### Docs: methods-guide chapters on MD force fields and MD basics (DOCS-MD-1, 2026-11-29)
+- Help > Methods guide... has two new families (14 entries; `quantabench-cli methods mdff-overview`,
+  docs/METHODS.md): **MD force fields** (choosing one and the per-system rules, OPLS-AA, OPLS-AA/PF with its
+  coverage, refusals, default fallback and `--fccf-torsion`, OpenFF Sage, GAFF2, the steered pull's rigid UFF,
+  water and ion models) and **MD basics** (ensembles, thermostats and barostats, time step and constraints,
+  equilibration, long-range interactions, precision on GPUs, block averaging). The Simulate dock links to them.
+
 ### Docs: a methods-guide chapter on surface tension from MD (DOCS-ST-1, 2026-11-29)
 - Help > Methods guide... has a new chapter, "Surface tension from MD" (9 entries; `quantabench-cli methods
   st-overview`, docs/METHODS.md): how a liquid slab is built, its size and shape (with a drawing of the box), σ from
