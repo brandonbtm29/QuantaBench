@@ -873,6 +873,10 @@ class MainWindow(QMainWindow):
         t.addAction(self.a_controls)
         t.addAction(act("tools.hardware_report", "Hardware report", self.show_hardware_report))
         h = m.addMenu("&Help")
+        self.a_user_guide = act("help.user_guide", "User guide...", lambda _checked=False: self.show_user_guide(),
+                                "How to do things in QuantaBench: getting started, the workspaces, running jobs, your "
+                                "computers, settings, troubleshooting, files")
+        h.addAction(self.a_user_guide)
         self.a_methods_guide = act("help.methods_guide", "Methods guide...",
                                    lambda _checked=False: self.show_methods_guide(),
                                    "What each method, basis set, solvent model and conformer search is, what it is "
@@ -1294,6 +1298,13 @@ class MainWindow(QMainWindow):
         from . import method_guide_window
 
         return method_guide_window.show(self, key)
+
+    def show_user_guide(self, chapter: str = "", anchor: str = ""):
+        """Help > User guide... at ``chapter`` (a key, slug, number or title: ``user_guide.get``; "" = the one shown,
+        else the first) and its section ``anchor``."""
+        from . import user_guide_window
+
+        return user_guide_window.show(self, chapter, anchor)
 
     @staticmethod
     def _guide_tooltips(combo: QComboBox, table: dict[str, str] | None = None) -> None:

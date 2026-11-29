@@ -1528,3 +1528,27 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   in `md.long_range`, the tests and the current docs; DEVLOG entries and Runs reports keep theirs.
 - Tests: ruff clean; on the workstation `test_md_oplsaa_pf`, `test_md_liquid`, `test_md_long_range`, `test_md_openmm`,
   `test_md_bench`, `test_md_bench_slab`, `test_md_sim`: 188 passed, 4 skipped (the full suite is CI's, TEST-WIN-1).
+
+## 2026-11-29: USER-GUIDE-1, the User guide's format, viewer and first chapter (branch `feat/user-guide-1`)
+- **Why:** Brandon agreed to a task-oriented User guide beside the Methods guide; two other workers write chapters in
+  parallel (40 your computers: PR #81; 60 troubleshooting), so the chapter format came first and is checked by tests.
+- **Format and loader:** `src/quantabench/user_guide/NN-slug.md` with a `title` / `order` / `keywords` header;
+  `quantabench.user_guide` reads them (`list_chapters`, `get`, `search`, `resolve`, `links`, `problems`, `text`).
+  Heading anchors follow GitHub's rule, so a link like `../../../docs/INSTALL.md#updating` works in the app (opened on
+  GitHub) and when the chapter is read on GitHub. A chapter whose body repeats its title as `# Title` (PR #81's) is
+  shown as it is. hatch's wheel takes every file under `src/quantabench`, so the chapters ship without a packaging
+  change.
+- **Viewer:** Help > User guide... (`gui/user_guide_window.py`), the keymap action `help.user_guide` (no default key),
+  Find in page on Ctrl+F through `help.guide_find`, which both guide windows now share (one action, so no key
+  conflict). `MainWindow.show_user_guide(chapter, anchor)` for Help search (UI-10). `quantabench-cli guide`.
+- **Chapters:** 00 (what the guide is, how it differs from the Methods guide) and 10 Getting started (what QuantaBench
+  is, installing in short with links to docs/INSTALL.md, the launchers and Python environments, a first molecule
+  with MMFF94s, the five workspaces, updating, where files live), each statement checked against the code and docs.
+  OpenMM runs in its own conda environment; LAMMPS is the user's `lmp` program, not a conda environment as the brief
+  had it: both run as separate processes whatever launcher started the app.
+- **Checked with PR #81's chapter:** it loads and passes every check except its link to `60-troubleshooting.md`,
+  which needs chapter 60 merged first.
+- Tests: `tests/test_user_guide.py` (12: headers and links of every chapter, the checks on a synthetic folder, get,
+  search ranking, the terminal text, the CLI, the window offscreen, the Help menu); with `test_gui_controls`,
+  `test_gui_method_guide` and `test_method_guide`: 88 passed on the workstation; ruff clean.
+

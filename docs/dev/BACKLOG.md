@@ -1532,6 +1532,34 @@ not try to match Spartan exactly.
 - Follow-ups: an entry for each new engine or QM list item (the tests ask for it); entries for the frequency and
   thermochemistry choices (qRRHO, symmetry number) and the Properties page if those raise questions.
 
+## USER-GUIDE-1: A task-oriented User guide in Help · in-PR (the format, the viewer and chapters 00 and 10, 2026-11-29)
+Brandon (2026-11-29) agreed to a User guide beside the Methods guide (DOC-1): the Methods guide says what the methods
+are, the User guide how to use the app.
+- **Format** (fixed, so chapters can be written in parallel): one Markdown file per chapter in
+  `src/quantabench/user_guide/`, `NN-slug.md` with NN = its `order`, starting with a `---` header of `title`, `order`
+  and `keywords`. Links: other chapters by file name (`40-your-computers.md#section`), `#section`, `methods:KEY` for a
+  Methods guide entry, repository files relative to the folder (`../../../docs/INSTALL.md#updating`, opened on
+  GitHub), web pages, pictures in `img/`. One link per line. `quantabench.user_guide`'s docstring has the rules.
+- **Loader** (`quantabench.user_guide`, no Qt): `list_chapters()`, `get(name)`, `search(text)` (title > keywords >
+  section heading > text, one hit per section, with a snippet), `resolve`/`links`, `problems()` (what the tests
+  check), `text()` (the CLI). Help search (UI-10) indexes the chapters through `list_chapters()` / `search()` and opens
+  a hit with `MainWindow.show_user_guide(chapter, anchor)`.
+- **Viewer:** Help > User guide... (`gui/user_guide_window.py`; keymap action `help.user_guide`, no default key):
+  table of contents with each chapter's sections, search box, the chapter rendered by `QTextBrowser.setMarkdown`, links
+  followed in the window or opened in the Methods guide or the web browser, Find in page with every match highlighted
+  (Ctrl+F: `help.guide_find`, now shared by both guide windows). `quantabench-cli guide [CHAPTER] [--search TEXT]`.
+- **Chapters planned:**
+  - 00 about this guide (done) and 10 getting started (done in this PR);
+  - 20 a tour of the workspaces;
+  - 30 running jobs (the job dialog, the queue, resuming, the review);
+  - 40 your computers: machines, workers, budgets (PR #81);
+  - 50 settings reference, generated from the Settings dialog and `settings.py` (a script and a staleness test, as
+    `scripts/write_methods_doc.py`);
+  - 60 troubleshooting (being written);
+  - 70 files and formats (what QuantaBench reads and writes, the run folder and project layouts).
+- Left for later: pictures (screenshots of each workspace under `img/`, taken offscreen); a default key for Help > User
+  guide... (needs-Brandon: F1 stays the Methods guide's).
+
 ## ENG-3: Engine follow-ups · ready (the robustness part done 2026-11-22: PR #41, and ENG-3b PR #49)
 - `vibrations.from_hessian(...)`: make the second half of `analyze()` public so `qm.vibrations_from_hessian`
   stops duplicating it (see the QM builder's suggested signature in DEVLOG 2026-11-01) · done 2026-11-28 (PR #69).

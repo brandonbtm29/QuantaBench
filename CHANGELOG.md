@@ -2,6 +2,17 @@
 
 ## Unreleased (after 0.3.0)
 
+### Help > User guide... and its first chapter (USER-GUIDE-1, 2026-11-29)
+- **A User guide beside the Methods guide:** how to do things in the app, chapter by chapter. Help > User guide...
+  shows a table of contents with each chapter's sections, a search over titles, keywords and text, links between
+  chapters and to the Methods guide and the docs, and Find in page (Ctrl+F, every match highlighted).
+  `quantabench-cli guide [CHAPTER] [--search TEXT]` prints a chapter or searches them. Settings > Controls can give
+  it a key (`help.user_guide`).
+- **First chapters:** "About this guide" and "Getting started": installing, the launchers and Python environments
+  (CPU, AMD GPU, NVIDIA, Apple), a first molecule from SMILES to files, the five workspaces, updating, where files live.
+- The chapters are Markdown files in `src/quantabench/user_guide/` with a short header; `quantabench.user_guide`
+  reads, searches and checks them (`tests/test_user_guide.py` fails on a broken header or link).
+
 ### Docs: Silva et al. 2020's MD surface tensions (2026-11-29)
 - FORCEFIELDS.md said Silva et al. took σ from soft-SAFT; their OPLS-AA slabs did compute σ, 1-2.5 mN/m above the
   measured values for the six fluorotelomer alcohols (read in the full text).

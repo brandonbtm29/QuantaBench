@@ -29,6 +29,7 @@
     quantabench-cli sketcher [--install [--from-zip ZIP]] [--use DIR]            # the Sketch dock's editor files
     quantabench-cli monitor [--interval 2] [--count N] [--worker NAME]         # live load, clocks, temperatures
     quantabench-cli review --file cohort.csv --phase water [--json]             # the review before a run
+    quantabench-cli guide [CHAPTER] [--search TEXT]                             # the User guide (Help > User guide)
 
 Splitting work (``quantabench.dist``):
 
@@ -1383,6 +1384,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_methods import register as register_methods
 
     register_methods(sub)       # methods [NAME]: the methods guide (quantabench.chem.method_guide)
+    from .cli_guide import register as register_guide
+
+    register_guide(sub)         # guide [CHAPTER]: the User guide (quantabench.user_guide)
     from .cli_monitor import register as register_monitor
 
     register_monitor(sub)       # monitor: live CPU/GPU load, clocks, temperatures, power (quantabench.sensors)

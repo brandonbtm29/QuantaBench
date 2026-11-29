@@ -218,8 +218,9 @@ Model Kit's actions (UI-7) and Paste, Copy molecules and Copy as (UI-4) are in t
 | Tools | Settings... | Ctrl+, | ⌘, | window | `tools.settings` |
 | Tools | Keyboard controls... | - | - | window | `tools.controls` |
 | Tools | Hardware report | - | - | window | `tools.hardware_report` |
+| Help | User guide... | - | - | window | `help.user_guide` |
 | Help | Methods guide... | F1\* | ⌘? | window | `help.methods_guide` |
-| Help | Find in the Methods guide | Ctrl+F\* | ⌘F | Methods guide | `help.guide_find` |
+| Help | Find in the Methods guide or the User guide | Ctrl+F\* | ⌘F | Methods guide, User guide | `help.guide_find` |
 | Help | Check for updates... | - | - | window | `help.check_updates` |
 | Help | Create app shortcuts... | - | - | window | `help.create_shortcuts` |
 | Help | About QuantaBench | - | - | window | `help.about` |

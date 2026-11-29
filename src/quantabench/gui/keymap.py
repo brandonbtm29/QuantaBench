@@ -11,7 +11,7 @@ view3d      the 3D view only
 view2d      the 2D view only
 molecules   the Molecules dock only
 table       Analyze's table only
-guide       the Methods guide window (a window of its own)
+guide       the Methods guide and User guide windows (each a window of its own)
 ==========  =====================================================================================================
 
 Two keys conflict when they are the same and their scopes overlap (one scope contains the other): Qt would call such
@@ -55,7 +55,7 @@ SCOPES: dict[str, str | None] = {
 }
 SCOPE_LABELS = {"window": "anywhere in the window", "views": "in the 2D and 3D views", "view3d": "in the 3D view",
                 "view2d": "in the 2D view", "molecules": "in the Molecules dock", "table": "in Analyze's table",
-                "guide": "in the Methods guide"}
+                "guide": "in the Methods guide and the User guide"}
 
 
 @dataclass(frozen=True)
@@ -179,8 +179,11 @@ SPECS: tuple[ActionSpec, ...] = (
     ActionSpec("tools.settings", "Settings...", "Tools", ("Ctrl+,",)),
     ActionSpec("tools.controls", "Keyboard controls...", "Tools"),
     ActionSpec("tools.hardware_report", "Hardware report", "Tools"),
+    # no key by default for the User guide: F1 stays the Methods guide's (docs/CONTROLS.md)
+    ActionSpec("help.user_guide", "User guide...", "Help"),
     ActionSpec("help.methods_guide", "Methods guide...", "Help", (SK.HelpContents,)),
-    ActionSpec("help.guide_find", "Find in the Methods guide", "Help", (SK.Find,), scope="guide"),
+    # one action for both guide windows: their search (Methods guide) and Find in page (User guide)
+    ActionSpec("help.guide_find", "Find in the Methods guide or the User guide", "Help", (SK.Find,), scope="guide"),
     ActionSpec("help.check_updates", "Check for updates...", "Help"),
     ActionSpec("help.create_shortcuts", "Create app shortcuts...", "Help"),
     ActionSpec("help.about", "About QuantaBench", "Help"),
