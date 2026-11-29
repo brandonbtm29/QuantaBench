@@ -2,6 +2,21 @@
 
 ## Unreleased (after 0.3.0)
 
+### Help > Search: menus, Settings, keys and the Methods guide from one field (UI-10, 2026-11-29)
+- **A search field at the top of the Help menu** on Windows and Linux, and **Help > Search menus and settings...**
+  (Ctrl+Shift+P, ⇧⌘P on macOS; rebindable on Settings > Controls) on every system: a search window with the results
+  as you type (Up/Down, Enter, Esc). macOS keeps its own Help search over the menu items.
+- It finds every **menu command** (its menu path and key; a disabled one is greyed and Enter only says it is not
+  available now), every **Settings page, section and field** (label, tooltip, choices: Enter opens Settings at that
+  page, opens the section, focuses the field and highlights it for a moment), every **key binding** (Enter opens
+  Settings > Controls at that action) and every **Methods guide** entry (Enter opens the guide there).
+- Ranking: exact label, then prefix, then every word, then the item's place or choices, then its tooltip; typos
+  ("setings") and letters in order ("opnprj") only when nothing better matches; synonyms such as "theme" → Appearance,
+  "shortcut" → keys, "preferences" → Settings.
+- The Settings index is read from the Settings dialog itself (form labels, check box and button texts, accessible
+  names, captions, group boxes), so new settings are found without updating a list; `tests/test_gui_help_search.py`
+  fails on a field with no label. Settings > Controls' table and key field got accessible names for it.
+
 ### Docs: Silva et al. 2020's MD surface tensions (2026-11-29)
 - FORCEFIELDS.md said Silva et al. took σ from soft-SAFT; their OPLS-AA slabs did compute σ, 1-2.5 mN/m above the
   measured values for the six fluorotelomer alcohols (read in the full text).

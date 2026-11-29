@@ -1528,3 +1528,30 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   in `md.long_range`, the tests and the current docs; DEVLOG entries and Runs reports keep theirs.
 - Tests: ruff clean; on the workstation `test_md_oplsaa_pf`, `test_md_liquid`, `test_md_long_range`, `test_md_openmm`,
   `test_md_bench`, `test_md_bench_slab`, `test_md_sim`: 188 passed, 4 skipped (the full suite is CI's, TEST-WIN-1).
+
+## 2026-11-29: UI-10, search from the Help menu on every OS (branch `feat/ui-10-help-search`)
+- **Why:** Brandon (2026-11-29): "One thing I really like about Mac apps, is that on the Help tab, it's possible to
+  search settings. Can we add something similar to the Windows/Linux versions?" macOS's own Help search finds menu
+  items only; this also finds Settings fields and pages, the key bindings and the Methods guide.
+- **Built:** `gui/help_search.py`: a search field at the top of the Help menu on Windows and Linux (it hands over to
+  the search window at the first key, where the menu was); Help > Search menus and settings... (`help.search`,
+  Ctrl+Shift+P, ⇧⌘P; rebindable) on every system, a menu item on native menu bars, under macOS's own search. The
+  search window: results as you type, keyboard only, palette colours. Enter runs a menu command (a disabled one only
+  says so), opens Settings at a page, section or field (focused, outlined for 1.6 s), opens Settings > Controls at a
+  key binding, or the Methods guide at an entry.
+- **The Settings index** is read from a Settings dialog built once for it and never shown (0.16 s on the workstation
+  for the whole index: 79 menu commands, 9 pages, 22 sections, 89 fields, 94 key bindings, 62 guide entries). Labels
+  come from the dialog's form rows, own texts, accessible names, captions and group boxes; the test fails on a field
+  none of them names. Settings > Controls' table and key field got accessible names, the only fields without one.
+- **Ranking:** exact > prefix > words > place/choices > tooltip; typos and letters-in-order only when fewer than 3
+  results match otherwise (they had put "Strip these counter-ions" under "theme"), synonyms for a few words.
+- Main window: `help_search` is one more panel of `_install_panels`; `open_settings(tab, field=, key=)` reveals a
+  field or a key. `keymap.SPECS` has `help.search`; docs/CONTROLS.md lists it and why Ctrl+Shift+P.
+- **Tests:** `tests/test_gui_help_search.py` (15). On the workstation (offscreen, below-normal priority): it with
+  `test_gui_controls`, `test_gui_method_guide`, `test_gui_settings_compute`, `test_gui_settings_display`,
+  `test_gui_declutter` and `test_gui_clipboard`: 81 passed, 1 skipped (no 3D view offscreen); ruff clean. Not the
+  full suite.
+- Screenshots: `docs/dev/screenshots/UI-10/` (offscreen, Fusion style: the Help menu's field, searches, a disabled
+  command, a typo, Settings opened at a field and at a key, a dark palette).
+- Open: the hand checks on Windows (the real menu's focus and hand-over), macOS and a Linux global menu bar; the
+  key (Ctrl+Shift+P); whether the docks' own fields (Pipeline, Appearance) should be indexed too.
