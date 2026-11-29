@@ -1347,19 +1347,34 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
   parameterization builder, with a link that opens a fit.
 - Order: after FF-3 has been done once from the CLI, so the pipeline follows a protocol that worked.
 
-## SIGMA-TA: The test-area method, a third σ estimator · planned (Brandon, 2026-11-29)
-Brandon (2026-11-29): "let's add the test-area method as a third method." Today σ comes from the Kirkwood-Buff pressure
-tensor sampled on the fly, checked against a double-precision LAMMPS rerun of the frames. The test-area method (Gloor,
-Jackson, Blas & de Miguel 2005, J. Chem. Phys. 123, 134703) gets σ from the free-energy change of a small change of the
-interface area at constant volume: σ = −(kT/ΔA) ln⟨exp(−ΔU/kT)⟩, from both a small increase and a small decrease of the area.
-- On the saved slab frames (no new MD): scale the box and the molecular centres (molecules rigid) by (1 ± ε) in x and y and
-  1/(1 ± ε)² in z, and evaluate ΔU in double precision with the run's own long-range treatment (LJ-PME / pppm/disp), with
-  OpenMM or LAMMPS.
-- Report it in `md surface-tension` beside the pressure-tensor σ, with its own block error; the increase and decrease
-  estimates must agree within their errors (a check line).
-- Why: an independent route to σ that reviewers ask for, and a check that the pressure-tensor numbers are not an artefact
-  of the virial (molecular vs atomic, constraints, long-range terms).
-- First cases: the C6F14 pilots and the FF-1 / chain-length slabs (`Runs/ff1-slabs-2026-11-28/`, `Runs/ff-chain-2026-11-29/`).
+## SIGMA-TA: The test-area method, a third σ estimator · in-PR (`feat/sigma-ta`, 2026-11-29)
+Brandon (2026-11-29): "let's add the test-area method as a third method." σ came from the Kirkwood-Buff pressure tensor
+sampled on the fly, checked against a double-precision LAMMPS rerun of the frames. The test-area method (Gloor, Jackson,
+Blas & de Miguel 2005, J. Chem. Phys. 123, 134703) gets σ from the free-energy change of a small change of the interface
+area at constant volume: σ = −(kT/ΔA) ln⟨exp(−ΔU/kT)⟩, from both a small increase and a small decrease of the area.
+- Already there before this item (OPENMM-1; this item's first text missed it): OpenMM runs can sample the test area as
+  they go (`--ta-every N`, off by default; `md.openmm_run.TestArea` writes `test_area.txt`, each interface's area ×
+  (1 ± ε) with x, y by √(1 ± ε) and z by 1/(1 ± ε), molecules moved as wholes, ε = `ta_strain` 5e-4), and
+  `md surface-tension` reports it as "σ by test-area (second estimate)" (`md.openmm_sigma.test_area_sigma`). Those samples
+  are at the run's precision unless the run takes its σ samples in double precision (GPU-SCREEN-2).
+- Done (2026-11-29): `md.test_area` and `quantabench-cli md test-area DIR`: the post-hoc version on the saved frames
+  (no new MD), for LAMMPS and OpenMM runs, in double precision (a LAMMPS rerun with the run's own model and long-range
+  treatment: its `in.slab` for a LAMMPS run, the LAMMPS form of an OpenMM run's model; or OpenMM's Reference platform),
+  with the on-the-fly sampler's deformation (`md.openmm_run.strained`, `molecule_com`), the same meaning of ε and one
+  estimator for both (`md.test_area.estimate`, which `test_area_sigma` now calls). Reports σ(+ΔA), σ(−ΔA), their mean
+  with 1-ns block errors, the ε window, the on-the-fly samples on the same frames, and the pressure-tensor σ of
+  `surface_tension.json`; checks: ± agree, ΔU spread < kT, σ independent of ε below the main ε, test area vs pressure
+  tensor. The ε test chose ε = 2e-4 (σ the same at 1e-4 and 2e-4; +0.11 mN/m at 5e-4, +0.52 at 1e-3). Results and the
+  table of the slabs: docs/SURFACE_TENSION.md, "Surface tension by the test-area method";
+  `Runs/ff-chain-2026-11-29/test_area_summary.md`.
+- Next:
+  - The line in `md surface-tension`'s report (σ by test area beside the pressure tensor, its error and the ± check), once
+    SLAB-START-1 (#77) has merged: `md.test_area.analyze` returns what it needs; the integration is small.
+  - The on-the-fly sampler's `ta_strain` default (5e-4) reads ~1 % high on C6F14's slab: lower it to 2e-4? (Brandon)
+  - The error bar is the number of independent frames: OpenMM runs that want the test area precise keep every frame
+    (`--frame-keep-every 0`) or sample it on the fly in double precision (`--ta-every 200` with a GPU that has FP64).
+  - The real-space terms that LAMMPS cannot shift at rc (the Coulomb erfc term, `lj/long`'s 1.8 % of r⁻⁶) add an
+    impulsive part; measure it on a slab against OpenMM's Reference platform (its LJ-PME is shifted) if it matters.
 
 ## MD-BENCH-1: An MD benchmark of each machine (ns/day) · done 2026-11-20 (PR #35); the workstation run needs-Brandon (see MD-BENCH-2)
 Brandon (2026-11-20): "Maybe the worker benchmarking could include a short MD run?" Docs: docs/WORKERS.md, "The MD

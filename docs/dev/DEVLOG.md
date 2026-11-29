@@ -1528,3 +1528,30 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   in `md.long_range`, the tests and the current docs; DEVLOG entries and Runs reports keep theirs.
 - Tests: ruff clean; on the workstation `test_md_oplsaa_pf`, `test_md_liquid`, `test_md_long_range`, `test_md_openmm`,
   `test_md_bench`, `test_md_bench_slab`, `test_md_sim`: 188 passed, 4 skipped (the full suite is CI's, TEST-WIN-1).
+
+## 2026-11-29: SIGMA-TA, σ by the test-area method on the saved frames (branch `feat/sigma-ta`)
+- `md.test_area` and `quantabench-cli md test-area DIR` (registered from `cli_test_area.py`, so `md surface-tension`'s
+  code, which SLAB-START-1 (#77) edits, is untouched): σ(±) = −kT ln⟨exp(−ΔU(±)/kT)⟩ / ΔA(±) and their mean (Gloor et
+  al. 2005) on an OpenMM run's `slab.dcd` or a LAMMPS run's `slab.lammpstrj`, in double precision: a LAMMPS rerun of the
+  strained copies with the run's own model (`in.slab` for a LAMMPS run, since A-fine's `liquid_setup.json` does not
+  hold the settings it ran with; the LAMMPS form of an OpenMM run's model), or OpenMM's Reference platform.
+- OpenMM runs could already sample the test area on the fly (`--ta-every`, OPENMM-1; the item's text missed it). The
+  post-hoc version uses its deformation (`md.openmm_run.strained`, `molecule_com`: each interface's area × (1 ± ε),
+  molecules rigid) and the same estimator: `md.openmm_sigma.test_area_sigma` now calls `md.test_area.estimate` (same
+  numbers on its samples; `test_md_openmm.py` passes). On GPU-SCREEN-1's run (on the fly in OpenCL mixed precision,
+  ε 5e-4) the two agree on the 5,001 frames both have: +0.029 ± 0.009 mN/m (on the fly − post hoc).
+- The ε test on the double-precision C6F14 run, 2,001 frames: σ the same at 1e-4 and 2e-4 (−0.012 ± 0.016) and equal to
+  the first-order (molecular-virial) value; +0.11 at 5e-4, +0.52 at 1e-3, +2.1 at 2e-3 (on A-fine's 101 frames the same
+  terms have the other sign): the default is 2e-4. σ(+) and σ(−) agree at every ε, so the ± check is weak; the window
+  check (smaller ε give the same σ) is in the report.
+- Validation (ε 2e-4): C6F14 12.27 ± 0.87 (10,001 frames) and 13.24 ± 1.05 (GPU-SCREEN-1, 5,001) against 12.52 ± 0.39
+  and 13.02 ± 0.63 from the pressure tensor; A-fine's 101 frames give 12.29 ± 9.36. FF-1 / chain slabs: C7F14 17.99 ±
+  2.61 (PT 17.14), C8F18 16.04 ± 2.74 (15.98), C6F6 21.20 ± 1.79 (23.85), C7F16 14.48 ± 2.13 (14.17), C9F20 13.55 ± 1.10
+  (15.52); all within 1.3 SE. `Runs/ff-chain-2026-11-29/test_area_summary.md`.
+- Found on the way: the dump must carry positions to 1e-9 Å (rounding each configuration to 1e-7 Å put 6e-5 kcal/mol of
+  noise into an atom-strained ΔU at ε 1e-5); unshifted real-space terms make a tiny ε noisy on a small box (atom strain
+  at 1e-5 on 940 atoms: 10 % off LAMMPS' virial; at 1e-3: 0.2-0.7 %); a LAMMPS rerun keeps G and the meshes across
+  strained boxes (the same configuration gives the same energy anywhere in a rerun).
+- Tests: `tests/test_md_test_area.py` (11: 6 numpy-only, 4 with LAMMPS, 1 with LAMMPS and OpenMM) and
+  `tests/test_md_openmm.py` (19 passed, 2 skipped) on the workstation; ruff clean.
+- Next: the line in `md surface-tension`'s report after #77; whether to lower `ta_strain` to 2e-4 (Brandon).

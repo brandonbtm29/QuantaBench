@@ -1777,7 +1777,9 @@ QuantaBench's SyncThing folder, so each stays on the computer that ran it.
 
 With `ta_every` the run also samples the test-area method (Gloor et al.
 2005; ΔU(±ε) of the nonbonded energy with molecules moved as wholes), a second estimate in the report. The LJ tail
-for a cutoff is added afterwards as for LAMMPS runs.
+for a cutoff is added afterwards as for LAMMPS runs. The same estimator on the saved frames, in double precision and
+for any run (no `ta_every` needed): `quantabench-cli md test-area DIR` (SIGMA-TA; docs/SURFACE_TENSION.md, "Surface
+tension by the test-area method").
 
 **σ samples in double precision on a GPU with FP64** (GPU-SCREEN-2; Decided (Brandon, 2026-11-27): GPU-SCREEN-1's
 option 2). With LJ-PME, mixed precision reads σ ~0.3 mN/m high (GPU-SCREEN-1, below). `sigma_precision` (in

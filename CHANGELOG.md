@@ -2,6 +2,24 @@
 
 ## Unreleased (after 0.3.0)
 
+### σ by the test-area method on the saved frames, a third estimator (SIGMA-TA, 2026-11-29)
+- **`quantabench-cli md test-area DIR`** (`md.test_area`): σ = −(kT/ΔA) ln⟨exp(−ΔU/kT)⟩ for a small increase and a small
+  decrease of the interface area at constant volume (Gloor et al. 2005), their mean, on the frames a liquid-slab run
+  saved (OpenMM `slab.dcd`, LAMMPS `slab.lammpstrj`); no new MD. Molecules move as rigid bodies (centres of mass scaled)
+  and ΔU is the nonbonded energy in double precision with the run's own model and long-range treatment: a LAMMPS rerun
+  (`in.slab` for a LAMMPS run, the LAMMPS form of an OpenMM run's model; plain LJ cutoffs shifted at rc), or OpenMM's
+  Reference platform (`--engine openmm`). Writes `test_area_frames_<engine>.txt` (resumable; more ε values add to it),
+  `test_area.json` and `test_area.md`: σ(+ΔA), σ(−ΔA), their mean with 1-ns block errors, the ε table, the checks, the
+  pressure-tensor σ beside it.
+- **The same convention and estimator as the on-the-fly sampler** OpenMM runs already had (`--ta-every`): the deformation
+  is `md.openmm_run.strained` (each interface's area × (1 ± ε)), and `md.openmm_sigma.test_area_sigma` now calls
+  `md.test_area.estimate` (same numbers as before on its samples). Where a run has both, the report compares them on the
+  frames they share.
+- **ε = 2e-4 by default**, from the ε test on C6F14's slab: σ the same at 1e-4 and 2e-4 (and equal to the first-order,
+  molecular-virial value), +0.11 mN/m at 5e-4 (the on-the-fly default), +0.52 at 1e-3.
+- C6F14 (A-fine's model, OpenMM with double-precision σ samples, 10,001 frames): 12.27 ± 0.87 mN/m by test area against
+  12.52 ± 0.39 from the pressure tensor. The other slabs: docs/SURFACE_TENSION.md.
+
 ### Docs: Silva et al. 2020's MD surface tensions (2026-11-29)
 - FORCEFIELDS.md said Silva et al. took σ from soft-SAFT; their OPLS-AA slabs did compute σ, 1-2.5 mN/m above the
   measured values for the six fluorotelomer alcohols (read in the full text).
