@@ -1532,7 +1532,7 @@ not try to match Spartan exactly.
 - Follow-ups: an entry for each new engine or QM list item (the tests ask for it); entries for the frequency and
   thermochemistry choices (qRRHO, symmetry number) and the Properties page if those raise questions.
 
-## USER-GUIDE-1: A task-oriented User guide in Help · in-PR (the format, the viewer and chapters 00 and 10, 2026-11-29)
+## USER-GUIDE-1: A task-oriented User guide in Help · in-PR (PR #84: the format, the viewer and chapters 00 and 10, 2026-11-29)
 Brandon (2026-11-29) agreed to a User guide beside the Methods guide (DOC-1): the Methods guide says what the methods
 are, the User guide how to use the app.
 - **Format** (fixed, so chapters can be written in parallel): one Markdown file per chapter in

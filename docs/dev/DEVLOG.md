@@ -1529,7 +1529,7 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - Tests: ruff clean; on the workstation `test_md_oplsaa_pf`, `test_md_liquid`, `test_md_long_range`, `test_md_openmm`,
   `test_md_bench`, `test_md_bench_slab`, `test_md_sim`: 188 passed, 4 skipped (the full suite is CI's, TEST-WIN-1).
 
-## 2026-11-29: USER-GUIDE-1, the User guide's format, viewer and first chapter (branch `feat/user-guide-1`)
+## 2026-11-29: USER-GUIDE-1, the User guide's format, viewer and first chapter (branch `feat/user-guide-1`, PR #84)
 - **Why:** Brandon agreed to a task-oriented User guide beside the Methods guide; two other workers write chapters in
   parallel (40 your computers: PR #81; 60 troubleshooting), so the chapter format came first and is checked by tests.
 - **Format and loader:** `src/quantabench/user_guide/NN-slug.md` with a `title` / `order` / `keywords` header;
