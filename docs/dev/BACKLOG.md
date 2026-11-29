@@ -1568,6 +1568,24 @@ not try to match Spartan exactly.
 - MOPAC COSMO: energies step as surface segments switch (CF3COO⁻ in water: finite-difference forces off by
   0.3 eV/Å at h = 1 mÅ); consider running MOPAC frequencies in the gas phase automatically.
 
+## ENV-1: One launcher; GPU machine-learning stages run in the GPU environment by themselves · planned (Brandon, 2026-11-29)
+Brandon (2026-11-29) agreed that having to choose between the "QuantaBench" and "QuantaBench (AMD GPU)" launchers is
+awkward, and asked for this item.
+- Today, on the Windows workstation: `.venv` holds PyPI's CPU build of PyTorch (faster for CPU work: MMFF, xTB, dxtb;
+  PERF-1) and `.venv-rocm` AMD's ROCm build for machine-learning potentials on the Radeon GPU, each with its own
+  launcher (`launchers.py`, `cli_shortcuts.py`). A job uses the PyTorch of the process it runs in, so the user picks
+  the environment by picking the launcher. MD's GPU engines already run in their own conda environments, whichever
+  launcher started the app.
+- Plan: one launcher (the `.venv` one). A stage that wants a GPU PyTorch (AIMNet2, MACE, dxtb on the GPU, when the
+  device planner, SCHED-3, chooses the GPU for it) runs in a helper process started with the GPU environment's
+  interpreter, with the same inputs, run folder and result format; one helper per batch, kept alive across molecules
+  (importing PyTorch per molecule would cost more than the work), as the tblite CPCM helper does. The environment is
+  found and probed once and shown by `doctor` and the Machines dock; without it, the stage runs on the CPU with a note.
+- The same on Linux (a CUDA or ROCm environment beside the CPU one); macOS needs one environment (MPS is in the
+  standard build).
+- To decide when it is built: whether to keep the second Start-menu entry for a release or two; how a GPU helper
+  shares the GPU with MD runs (the planner's device ledger, SCHED-3 PR 2).
+
 ## TEST-WIN-1: The full suite on the workstation: failures that are not the code's · ready (the first bullet done 2026-11-27, PR #64)
 Found 2026-11-22 (ENG-3), each also on `main`:
 - `test_eng_mopac.py::test_real_pipeline_native_cosmo` leaves this process's tblite CPCM helper running (it lives
