@@ -1347,6 +1347,20 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
   parameterization builder, with a link that opens a fit.
 - Order: after FF-3 has been done once from the CLI, so the pipeline follows a protocol that worked.
 
+## SIGMA-TA: The test-area method, a third σ estimator · planned (Brandon, 2026-11-29)
+Brandon (2026-11-29): "let's add the test-area method as a third method." Today σ comes from the Kirkwood-Buff pressure
+tensor sampled on the fly, checked against a double-precision LAMMPS rerun of the frames. The test-area method (Gloor,
+Jackson, Blas & de Miguel 2005, J. Chem. Phys. 123, 134703) gets σ from the free-energy change of a small change of the
+interface area at constant volume: σ = −(kT/ΔA) ln⟨exp(−ΔU/kT)⟩, from both a small increase and a small decrease of the area.
+- On the saved slab frames (no new MD): scale the box and the molecular centres (molecules rigid) by (1 ± ε) in x and y and
+  1/(1 ± ε)² in z, and evaluate ΔU in double precision with the run's own long-range treatment (LJ-PME / pppm/disp), with
+  OpenMM or LAMMPS.
+- Report it in `md surface-tension` beside the pressure-tensor σ, with its own block error; the increase and decrease
+  estimates must agree within their errors (a check line).
+- Why: an independent route to σ that reviewers ask for, and a check that the pressure-tensor numbers are not an artefact
+  of the virial (molecular vs atomic, constraints, long-range terms).
+- First cases: the C6F14 pilots and the FF-1 / chain-length slabs (`Runs/ff1-slabs-2026-11-28/`, `Runs/ff-chain-2026-11-29/`).
+
 ## MD-BENCH-1: An MD benchmark of each machine (ns/day) · done 2026-11-20 (PR #35); the workstation run needs-Brandon (see MD-BENCH-2)
 Brandon (2026-11-20): "Maybe the worker benchmarking could include a short MD run?" Docs: docs/WORKERS.md, "The MD
 benchmark"; code: `md/bench.py`.
