@@ -2,6 +2,24 @@
 
 ## Unreleased (after 0.3.0)
 
+### FF-1's follow-ups: the default force field's switch, C6F6 types in `oplsaa`, the F-C-C-F option, ThermoML references (FF-1b, 2026-11-28)
+- **The default `--ff` switches to `oplsaa-pf` when `oplsaa` refuses a molecule `oplsaa-pf` types.** `md liquid-slab`
+  prints a NOTE (why, and that `--ff oplsaa` keeps the strict behaviour); the force field asked for, the one used and
+  the reason are in README.txt, liquid_setup.json, run.json and ff.params. An explicit `--ff oplsaa` still refuses.
+  `md.forcefield.type_molecule(ff=None)` is the default; `TypedMolecule.ff_choice` records it.
+- **Hexafluorobenzene in `oplsaa` takes its own types, opls_720/721** (FF-1's bulk check: -1.9 % in density against
+  +7.6 % with fluorobenzene's 718/719): `oplsaa` types a ring C-F as `oplsaa-pf` does (727/728 next to one ring F), so
+  the two give the same model for every molecule `oplsaa` types. The never-run C6F6 pilot folder was written again.
+- **`--fccf-torsion gromacs|wj2001`** for both OPLS-AA force fields: GROMACS' 1,2-difluoride term (V3 = 0, the
+  validated pilots') stays the default; `wj2001` is Watkins & Jorgensen 2001's own (V3 = 0.25 kcal/mol). Recorded in
+  ff.params, liquid_setup.json and run.json. C6F14's bulk density (0.25 ns checks): 1.668 g/cm³ with V3 = 0, 1.687
+  with 0.25, against 1.675 measured (docs/FORCEFIELDS.md, caveat 2).
+- **Reference σ from ThermoML:** C6F14's target is Freire et al. 2006's point as NIST TRC's ThermoML holds it, 12.23 ±
+  0.14 mN/m at 298.15 K (was 12.33): `md.long_range.REFERENCES`, the docs and the tests. A-fine's 12.62 ± 0.40 is
+  +3.2 % on it, the four-run mean 12.46 +1.9 %.
+- docs/FORCEFIELDS.md: why the 3:1 fluorotelomer alcohol's ΔHvap excess (+5.6 kJ/mol; Silva et al.'s own MD +4.9) is
+  accepted; the ThermoML values of the other Freire references (C8F18 14.47, C6F6 22.02, C7F14 15.10 mN/m).
+
 ### Double-precision σ samples on GPUs with FP64; OpenMM LJ-PME the GPU σ screen there (GPU-SCREEN-2, 2026-11-28)
 - **OpenMM σ samples in double precision.** The dynamics stay in mixed precision; every 40 fs (`--kb-every-double`) the
   Kirkwood-Buff σ sample is evaluated in a second, double-precision context of the full System on the same GPU

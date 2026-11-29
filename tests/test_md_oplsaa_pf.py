@@ -1,13 +1,16 @@
 """FF-1: OPLS-AA/PF (md.oplsaa_pf, the ``oplsaa-pf`` backend of md.forcefield). Typing of representative molecules,
 total charges, the source of every parameter, the C6F14 model of the validated pilots unchanged, refusals, and a
-LAMMPS smoke run (skipped without the ``lammps`` module)."""
+LAMMPS smoke run (skipped without the ``lammps`` module). FF-1b: the F-C-C-F torsion option, the ring C-F types in
+``oplsaa`` too, and the default force field's switch to ``oplsaa-pf``."""
 
+import json
 import math
 
 import numpy as np
 import pytest
 from rdkit import Chem
 
+from quantabench import cli
 from quantabench.md import forcefield as F
 from quantabench.md import liquid as L
 from quantabench.md import oplsaa as O
@@ -38,15 +41,19 @@ def _same_model(a: F.TypedMolecule, b: F.TypedMolecule) -> None:
 
 # ---------------------------------------------------------------------------------- the validated C6F14 model
 @pytest.mark.parametrize("smiles", [C6F14, "CCCCCC", "Fc1ccccc1", "FC1(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C1(F)F",
-                                    "FC(F)(F)C(F)(C(F)(F)F)C(F)(F)F"])
-def test_same_model_as_oplsaa_where_oplsaa_types(smiles):
-    """The pilots' C6F14 (and every other molecule md.oplsaa types, but hexafluorobenzene: below) gets exactly the
-    same types, charges, Lennard-Jones and bonded terms from both backends, and so the same ff.params numbers."""
+                                    "FC(F)(F)C(F)(C(F)(F)F)C(F)(F)F", "Fc1c(F)c(F)c(F)c(F)c1F", "Fc1ccccc1F",
+                                    "Fc1cc(F)c(F)c(F)c1F", "Fc1ccc(F)cc1"])
+@pytest.mark.parametrize("fccf", ["gromacs", "wj2001"])
+def test_same_model_as_oplsaa_where_oplsaa_types(smiles, fccf):
+    """The pilots' C6F14, and every other molecule md.oplsaa types (since FF-1b the fluorinated benzenes too: both
+    give a ring C-F GROMACS' 718/727/720 type), gets exactly the same types, charges, Lennard-Jones and bonded terms
+    from both backends, and so the same ff.params numbers, with either F-C-C-F torsion."""
     mol = F.prepare_molecule(smiles)
-    a = F.type_molecule(smiles, "m", "oplsaa", mol=mol)
-    b = F.type_molecule(smiles, "m", "oplsaa-pf", mol=mol)
+    a = F.type_molecule(smiles, "m", "oplsaa", mol=mol, fccf_torsion=fccf)
+    b = F.type_molecule(smiles, "m", "oplsaa-pf", mol=mol, fccf_torsion=fccf)
     _same_model(a, b)
     assert b.forcefield == "oplsaa-pf" and b.tier == "published"
+    assert a.options == b.options and a.options["fccf_torsion"] == fccf
 
 
 def test_c6f14_ff_params_numbers_unchanged(tmp_path):
@@ -62,14 +69,19 @@ def test_c6f14_ff_params_numbers_unchanged(tmp_path):
 
 
 def test_hexafluorobenzene_takes_its_own_types():
-    """md.oplsaa types every aromatic C-F as fluorobenzene (opls_718/719); GROMACS' oplsaa.ff (and foyer, which
-    cites Caleman et al. 2012) has hexafluorobenzene's own opls_720/721 (q 0.13 instead of 0.22). OPLS-AA/PF uses
-    them, and 1,2-difluorobenzene's opls_727/728."""
-    tm = typed("Fc1c(F)c(F)c(F)c(F)c1F")
-    assert set(tm.atom_types) == {"opls_720", "opls_721"}
-    assert set(np.round(tm.charges, 6)) == {0.13, -0.13}
+    """GROMACS' oplsaa.ff (and foyer, which cites Caleman et al. 2012) has hexafluorobenzene's own opls_720/721 (q
+    0.13 instead of fluorobenzene's 0.22) and 1,2-difluorobenzene's opls_727/728. OPLS-AA/PF uses them, and since
+    FF-1b md.oplsaa does too (it typed every aromatic C-F as fluorobenzene's opls_718/719 before; FF-1's bulk check:
+    720/721 -1.9 % in density, 718/719 +7.6 %)."""
+    for tm in (typed("Fc1c(F)c(F)c(F)c(F)c1F"), F.type_molecule("Fc1c(F)c(F)c(F)c(F)c1F", "C6F6", "oplsaa")):
+        assert set(tm.atom_types) == {"opls_720", "opls_721"}
+        assert set(np.round(tm.charges, 6)) == {0.13, -0.13}
+        assert len(tm.impropers) == 6
+        assert any("Caleman" in r for r in tm.references)
     assert set(typed("Fc1ccccc1F").atom_types) == {"opls_727", "opls_728", "opls_145", "opls_146"}
     assert "opls_718" in typed("Fc1ccc(F)cc1").atom_types          # para: no C(F) neighbour, fluorobenzene's type
+    assert set(O.assign_types(Chem.AddHs(Chem.MolFromSmiles("Fc1cc(F)c(F)c(F)c1F")))) == {
+        "opls_145", "opls_146", "opls_720", "opls_721", "opls_727", "opls_728"}
 
 
 # ------------------------------------------------------------------------------------------------- typing
@@ -244,6 +256,116 @@ def test_perfluoroether_ff_params_line():
         f = ln.split("#")[0].split()
         m = int(f[2])
         assert len(f) == 3 + 3 * m and all(float(x) == int(float(x)) for x in f[4::3])     # m (K n d) x m
+
+
+# ------------------------------------------------------------------------------- FF-1b: the F-C-C-F torsion
+def test_fccf_torsion_option():
+    """GROMACS' 1,2-difluoride term (V3 = 0, the pilots') stays the default; ``wj2001`` gives every F-CT-CT-F
+    Watkins & Jorgensen's own term (V3 = 0.25 kcal/mol), the numbers CL&P's il.ff line 463 carries; nothing else
+    changes, and the choice is recorded."""
+    v, line = PF.CLP_DIHEDRALS[("F", "CF", "CF", "F")]
+    assert line == 463 and np.allclose(np.array(v) / 4.184, O.WJ2001_FCCF_V, atol=1e-12)
+    mol = F.prepare_molecule(C6F14)
+    for ff in ("oplsaa", "oplsaa-pf"):
+        g = F.type_molecule(C6F14, "m", ff, mol=mol)
+        w = F.type_molecule(C6F14, "m", ff, mol=mol, fccf_torsion="wj2001")
+        assert g.options == {"fccf_torsion": "gromacs", "fccf_dihedrals": 24}
+        assert w.options == {"fccf_torsion": "wj2001", "fccf_dihedrals": 24}
+        assert g.dihedral_types["F-CT-CT-F"].coeffs == pytest.approx([-2.5, 0, 0, 0])
+        t = w.dihedral_types["F-CT-CT-F W&J 2001"]
+        assert "F-CT-CT-F" not in w.dihedral_types and t.coeffs == pytest.approx([-2.5, 0, 0.25, 0])
+        assert "Table 5" in t.source and "line 463" in t.source
+        assert {k: x.coeffs for k, x in g.dihedral_types.items() if k != "F-CT-CT-F"} == \
+            {k: x.coeffs for k, x in w.dihedral_types.items() if k != "F-CT-CT-F W&J 2001"}
+        assert [d[:4] for d in g.dihedrals] == [d[:4] for d in w.dihedrals]
+        assert "wj2001" in w.label and "wj2001" not in g.label
+    # oplsaa-pf's other F-CT-CT-F (a semifluorinated chain, Silva's alcohol) take it too
+    for smi in ("CCCCC(F)(F)C(F)(F)C(F)(F)C(F)(F)F", "OCC(F)(F)C(F)(F)C(F)(F)F"):
+        w = F.type_oplsaa_pf(Chem.AddHs(Chem.MolFromSmiles(smi)), smi, smi, fccf="wj2001")
+        assert "F-CT-CT-F W&J 2001" in w.dihedral_types and "F-CT-CT-F" not in w.dihedral_types
+    with pytest.raises(F.ForceFieldError, match="F-C-C-F torsion"):
+        F.type_molecule(C6F14, "m", "oplsaa", mol=mol, fccf_torsion="v3")
+    with pytest.raises(F.ForceFieldError, match="OPLS-AA force fields"):
+        F.type_molecule(C6F14, "m", "gaff2", mol=mol, fccf_torsion="wj2001")
+
+
+SMALL = dict(lateral=25.5, slab_thickness=18.0, packing="lattice", dispersion="cutoff12", dump_every=0)
+
+
+def _folder(path):
+    meta = json.loads((path / "liquid_setup.json").read_text(encoding="utf-8"))
+    comp = json.loads((path / "run.json").read_text(encoding="utf-8"))["parameterization"]["components"][0]
+    return meta, comp, (path / "README.txt").read_text(encoding="utf-8"), (path / "ff.params").read_text(encoding="utf-8")
+
+
+def test_fccf_option_is_written_down(tmp_path):
+    tm = F.type_molecule(C6F14, "c6f14", fccf_torsion="wj2001")        # the default force field types C6F14
+    assert tm.forcefield == "oplsaa" and tm.ff_choice["requested"] == "default" and not tm.ff_choice["automatic"]
+    L.write_liquid_slab(tm, tmp_path, L.LiquidSlabConfig(**SMALL), density_estimate=1.6)
+    meta, comp, readme, params = _folder(tmp_path)
+    assert "# Option fccf_torsion = wj2001 (F-C-C-F torsion; 24 per molecule)." in params
+    assert "-2.5 0 0.25 0  # F-CT-CT-F W&J 2001" in params
+    assert meta["forcefield"]["options"]["fccf_torsion"] == "wj2001" == meta["molecule"]["options"]["fccf_torsion"]
+    assert comp["options"]["fccf_torsion"] == "wj2001" and comp["forcefield_requested"] == "default"
+    assert "F-C-C-F torsion: wj2001" in readme
+    back, _cfg, _meta = L.load_folder(tmp_path)
+    assert back.options == tm.options and back.ff_choice == tm.ff_choice
+
+
+# ----------------------------------------------------------------- FF-1b: the default force field's switch
+def test_default_switches_to_oplsaa_pf_with_a_note(tmp_path):
+    """Without ``ff`` a molecule ``oplsaa`` refuses but ``oplsaa-pf`` types gets ``oplsaa-pf`` (the same model as
+    asking for it), with a note, and the choice is in README.txt, liquid_setup.json, run.json and ff.params; an
+    explicit ``oplsaa`` still refuses."""
+    smi = "OCC(F)(F)C(F)(F)C(F)(F)F"                                       # 3:1 FTOH: oplsaa refuses the O
+    mol = F.prepare_molecule(smi)
+    with pytest.raises(F.ForceFieldError, match="not C, H or F"):
+        F.type_molecule(smi, "ftoh", "oplsaa", mol=mol)
+    tm = F.type_molecule(smi, "ftoh", mol=mol)
+    c = tm.ff_choice
+    assert tm.forcefield == "oplsaa-pf" and c["automatic"] and (c["requested"], c["default"], c["used"]) == (
+        "default", "oplsaa", "oplsaa-pf")
+    assert c["reason"].startswith("oplsaa refused it: ") and "not C, H or F" in c["reason"] and "Try" not in c["reason"]
+    assert "--ff oplsaa keeps the strict behaviour" in c["strict"]
+    assert tm.notes[0].startswith("force field: oplsaa-pf chosen automatically")
+    explicit = F.type_molecule(smi, "ftoh", "oplsaa-pf", mol=mol)
+    _same_model(tm, explicit)
+    assert explicit.ff_choice == {"requested": "oplsaa-pf", "used": "oplsaa-pf", "automatic": False,
+                                  "reason": "chosen explicitly"}
+    L.write_liquid_slab(tm, tmp_path, L.LiquidSlabConfig(**SMALL), density_estimate=1.6)
+    meta, comp, readme, params = _folder(tmp_path)
+    assert "Force field: oplsaa-pf, chosen automatically. Requested: the default (oplsaa). Why: oplsaa refused it" \
+        in readme and "--ff oplsaa keeps the strict behaviour" in readme
+    f = meta["forcefield"]
+    assert (f["key"], f["requested"], f["used"], f["automatic"]) == ("oplsaa-pf", "default", "oplsaa-pf", True)
+    assert comp["forcefield"] == "oplsaa-pf" and comp["forcefield_requested"] == "default"
+    assert comp["forcefield_automatic"] and comp["forcefield_reason"].startswith("oplsaa refused it")
+    assert "# Force field used: oplsaa-pf (requested: default (oplsaa); chosen automatically: oplsaa refused" in params
+
+
+def test_default_keeps_oplsaa_where_it_types_and_refuses_what_neither_types():
+    tm = F.type_molecule("Fc1c(F)c(F)c(F)c(F)c1F", "C6F6")
+    assert tm.forcefield == "oplsaa" and not tm.ff_choice["automatic"] and set(tm.atom_types) == {"opls_720",
+                                                                                                   "opls_721"}
+    with pytest.raises(F.ForceFieldError, match="the default force field refuses this molecule.*oplsaa-pf, tried next"):
+        F.type_molecule("FC(F)(Cl)C(F)(Cl)Cl", "cfc")
+
+
+def test_cli_default_ff_switch_is_printed_and_recorded(tmp_path, capsys):
+    base = ["md", "liquid-slab", "--name", "toluene", "--lateral", "25.5", "--thickness", "18", "--packing", "lattice",
+            "--dispersion", "cutoff12", "--engine", "lammps", "--gpu", "no"]
+    assert cli.main([*base, "--smiles", "Cc1ccccc1", "-o", str(tmp_path / "auto")]) == 0
+    io = capsys.readouterr()
+    assert "NOTE: force field oplsaa-pf, not the default oplsaa: oplsaa refused it" in io.out
+    assert "--ff oplsaa keeps the strict behaviour" in io.out and "NOTE: force field oplsaa-pf" in io.err
+    _meta, comp, _readme, _params = _folder(tmp_path / "auto")
+    assert comp["forcefield"] == "oplsaa-pf" and comp["forcefield_automatic"]
+    assert cli.main([*base, "--smiles", "Cc1ccccc1", "-o", str(tmp_path / "strict"), "--ff", "oplsaa"]) == 2
+    assert "Refused:" in capsys.readouterr().err and not (tmp_path / "strict").exists()
+    assert cli.main([*base, "--smiles", C6F14, "-o", str(tmp_path / "wj"), "--fccf-torsion", "wj2001"]) == 0
+    out = capsys.readouterr().out
+    assert "NOTE:" not in out and "F-C-C-F torsion: wj2001" in out
+    assert "F-CT-CT-F W&J 2001" in (tmp_path / "wj" / "ff.params").read_text(encoding="utf-8")
 
 
 # -------------------------------------------------------------------------------------------- LAMMPS smoke

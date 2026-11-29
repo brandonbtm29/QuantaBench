@@ -68,7 +68,7 @@ import numpy as np
 from .. import __version__
 from . import long_range as LR
 from . import sim
-from .forcefield import AVOGADRO, ForceFieldError, TypedMolecule
+from .forcefield import AVOGADRO, ForceFieldError, TypedMolecule, choice_lines
 
 SIZES: dict[str, tuple[float, float]] = {
     # lateral box edge (Å) and liquid slab thickness (Å) at the estimated density
@@ -413,12 +413,26 @@ def write_data(path: Path, tm: TypedMolecule, positions: np.ndarray, n_mol: int,
     return counts
 
 
+def _ff_choice_comments(tm: TypedMolecule) -> list[str]:
+    """ff.params comment lines: the force field requested and used, and its options (FF-1b)."""
+    out = []
+    c = tm.ff_choice
+    if c:
+        req = f"default ({c.get('default', '')})" if c.get("requested") == "default" else c.get("requested")
+        out.append(f"# Force field used: {c.get('used', tm.forcefield)} (requested: {req}"
+                   + (f"; chosen automatically: {c.get('reason', '')}" if c.get("automatic") else "") + ").")
+    if "fccf_torsion" in tm.options:
+        out.append(f"# Option fccf_torsion = {tm.options['fccf_torsion']} (F-C-C-F torsion; "
+                   f"{tm.options.get('fccf_dihedrals', 0)} per molecule).")
+    return [_ascii(x) for x in out]
+
+
 def write_ff_params(path: Path, tm: TypedMolecule) -> None:
     maps = _type_maps(tm)
     L = [f"# Force-field coefficients for {tm.name}: {tm.label}",
          f"# QuantaBench {__version__}. Units real (kcal/mol, Å, degrees). Sources: README.txt and liquid_setup.json.",
          f"# Mixing: {tm.mixing} (pair_modify in the inputs); 1-4 scaling LJ {tm.special_lj[2]:g}, "
-         f"Coulomb {tm.special_coul[2]:.6g} (special_bonds).", ""]
+         f"Coulomb {tm.special_coul[2]:.6g} (special_bonds).", *_ff_choice_comments(tm), ""]
     for k, t in tm.lj_types.items():
         L.append(f"pair_coeff {maps['atom'][k]} {maps['atom'][k]} {_g(t.epsilon)} {_g(t.sigma)}  # {k} {t.element}")
     for kind, types in (("bond", tm.bond_types), ("angle", tm.angle_types), ("dihedral", tm.dihedral_types),
@@ -880,7 +894,12 @@ def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legac
                "mixing": tm.mixing, "special_lj": list(tm.special_lj), "special_coul": list(tm.special_coul)}
     par = sim.Parameterization(
         components=[{"component": tm.name, "forcefield": tm.forcefield, "label": tm.label, "resolution": "all-atom",
-                     "charges": tm.forcefield, "overrides": list(tm.overrides)}],
+                     "charges": tm.forcefield, "overrides": list(tm.overrides),
+                     # FF-1b: the force field asked for, the one used, and why; its options
+                     "forcefield_requested": (tm.ff_choice or {}).get("requested", tm.forcefield),
+                     "forcefield_automatic": bool((tm.ff_choice or {}).get("automatic")),
+                     "forcefield_reason": (tm.ff_choice or {}).get("reason", ""),
+                     "options": dict(tm.options or {})}],
         physics=physics,
         checks=[{"check": "neutral", "ok": abs(tm.net_charge) < 1e-6},
                 {"check": "lateral box > 2 x cutoff + 1 Å", "ok": float(cfg.lateral) > 2 * float(cfg.cutoff) + 1}])
@@ -1166,6 +1185,7 @@ def _readme(tm: TypedMolecule, cfg: LiquidSlabConfig, s: LiquidSetup, counts: di
          "",
          "FORCE FIELD",
          f"  {tm.label}.",
+         *(f"  {x}" for x in choice_lines(tm)),
          f"  Mixing: {tm.mixing}. 1-4 scaling: LJ {tm.special_lj[2]:g}, Coulomb {tm.special_coul[2]:.6g}.",
          f"  Bonded styles: {', '.join(f'{k} {v}' for k, v in tm.styles.items())}.",
          "  Atom types (epsilon kcal/mol, sigma A, charge e):"]
@@ -1277,7 +1297,9 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
             "n_molecules": n, "n_atoms": n * tm.n_atoms,
             "counts": counts, "box_packed_A": list(box), "box_target_A": list(target),
             "density_pack_g_cm3": float(rho), "density_source": how, "packing": packing,
-            "min_intermolecular_contact_A": contact, "notes": notes, "molecule": tm.to_dict(),
+            "min_intermolecular_contact_A": contact, "notes": notes,
+            "forcefield": {"key": tm.forcefield, "label": tm.label, **dict(tm.ff_choice), "options": dict(tm.options)},
+            "molecule": tm.to_dict(),
             "type_ids": _type_maps(tm), "commands": _commands(cfg)}
     (out / "liquid_setup.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
     run_record(tm, cfg, meta).save(out)

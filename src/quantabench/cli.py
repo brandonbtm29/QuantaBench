@@ -17,7 +17,7 @@
                          [--lammps-dir DIR]
     quantabench-cli md smd --system pfoa_graphite.extxyz -o DIR [--gpu] [--run]
     quantabench-cli md parse DIR
-    quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)..." --name c6f14 -o DIR [--ff oplsaa|openff|gaff2]
+    quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)..." --name c6f14 -o DIR [--ff oplsaa|oplsaa-pf|openff|gaff2]
                          [--dispersion ewald|cutoff12|cutoff16] [--size pilot|full] [--molecules N] [--run]
     quantabench-cli md surface-tension DIR                                      # sigma +- error, densities, checks
     quantabench-cli md estimate DIR | --atoms N --ns NS                         # hours per machine (MD-BENCH-1)

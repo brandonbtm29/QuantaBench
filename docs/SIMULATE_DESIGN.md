@@ -32,7 +32,7 @@ data model, its engines and force fields, and the order to build it in.
 - **σ by default: 16 Å LJ cutoff + tail correction, on the GPU** (Brandon, 2026-11-22). Ewald dispersion on the CPU
   stays as the check. Brandon later the same day: options for the user, with recommendations based on the setup;
   MD-LR's `md.long_range.recommend_long_range` gives 16 Å + tail where LAMMPS can use a GPU and converged Ewald
-  dispersion on a CPU-only machine or for a reference value. The C6F14 target is Freire 2006 (12.33 mN/m); OPLS-AA's shortfall is documented, not corrected.
+  dispersion on a CPU-only machine or for a reference value. The C6F14 target is Freire 2006 (12.23 ± 0.14 mN/m as NIST TRC's ThermoML holds it; 12.33 until 2026-11-28, FF-1b); OPLS-AA's shortfall is documented, not corrected.
 - **Splitting a calculation across machines waits for a consistency test** with pilot A (section 6). v1 runs on this
   computer; machine splitting is v2.
 - **The queue schedules by resource** (SCHED-3, section 7): a GPU-bound job and a CPU-bound job run side by side, and
@@ -99,7 +99,7 @@ Pilot runs: `Runs/md-pilot-2026-11-20` in Brandon's output folder: C6F14 with OP
 | 8 | OPLS-AA typing covers only alkanes, perfluoroalkanes and (fluoro)benzenes. | Coverage is checked before anything is written, with the alternatives offered. |
 | 9 | The pilots ran beside the paused CREST rebuild at below-normal priority on a thread budget. | MD jobs use the same priority and budget settings as builds. A GPU is a resource with its own lane (section 7). |
 | 10 | Pilot A's error bar (0.70) missed the 0.5 target, and its blocking curve kept rising. LAMMPS chose a 2 x 2 x 8 dispersion mesh for `force/disp/kspace 0.002`, which may not resolve the interface; a `rerun` of the saved frames with a finer mesh is the proposed check. | The σ result shows the blocking curve and says when it has not levelled off. The README and the review report the PPPM grids LAMMPS chose. Re-evaluating saved frames (`rerun`) becomes an analysis (v2). |
-| 11 | Every complete estimate (A, B + tail, C + tail) is 10.7-11.7 mN/m: on Tsige & Grest and the older experiments (11.25-11.44), 5-13 % below Freire 2006 (12.33). | The gap to Freire is the force field, not the method. The C6F14 target stays Freire 2006 with no offset: the OPLS-AA shortfall is documented, not corrected (Brandon, 2026-11-22). Each result is shown against every reference the system has. |
+| 11 | Every complete estimate (A, B + tail, C + tail) is 10.7-11.7 mN/m: on Tsige & Grest and the older experiments (11.25-11.44), 4-13 % below Freire 2006 (12.23 as ThermoML holds it; 5-13 % against the 12.33 used then). | The gap to Freire is the force field, not the method. The C6F14 target stays Freire 2006 with no offset: the OPLS-AA shortfall is documented, not corrected (Brandon, 2026-11-22). Each result is shown against every reference the system has. |
 
 ## 3. Survey: how other MD front ends do it
 
@@ -597,7 +597,7 @@ Notes:
 
 | Route | Covers | Charges | Where it runs | What we know |
 |---|---|---|---|---|
-| OPLS-AA + Watkins-Jorgensen (`oplsaa`) | Alkanes, perfluoroalkanes, (fluoro)benzenes | OPLS-AA's own | In process, any OS | Tsige & Grest's route ([46](#sources)). C6F14 in the pilots: bulk density 1.664-1.672 g/cm³ (measured about 1.67-1.68); σ 10.7-11.7 mN/m, with 16 Å + tail reproducing Tsige & Grest's 11.25 within 4 % |
+| OPLS-AA + Watkins-Jorgensen (`oplsaa`; the default, which switches to `oplsaa-pf` for a molecule it refuses, FF-1b) | Alkanes, perfluoroalkanes, (fluoro)benzenes | OPLS-AA's own | In process, any OS | Tsige & Grest's route ([46](#sources)). C6F14 in the pilots: bulk density 1.664-1.672 g/cm³ (measured about 1.67-1.68); σ 10.7-11.7 mN/m, with 16 Å + tail reproducing Tsige & Grest's 11.25 within 4 % |
 | OpenFF Sage 2.3.0 (`openff`) | Organic molecules in Sage's coverage | AM1-BCC by AmberTools' sqm; **NAGL** in v2: graph-network charges, independent of the conformer, production model `openff-gnn-am1bcc-1.0.0` ([25](#sources), [26](#sources)) | The md conda env (Linux, macOS; WSL on Windows) through `md/ff_driver.py` | Exported with Interchange's LAMMPS writer. Interchange's LAMMPS input is a single point to be edited, and LAMMPS has no switching function, so energies differ from OpenMM/GROMACS ([24](#sources)). QuantaBench reads only the parameters and writes its own inputs. The C6F14 pilot folder is written, not run |
 | GAFF2 + AM1-BCC (`gaff2`) | Organic molecules | AM1-BCC by sqm | The md conda env | 1.836 against about 1.67-1.68 g/cm³ for C6F14 (lesson 7). For fluorocarbons, only with the Träg & Zahn refit ([47](#sources)) through `--overrides`, once its numbers are taken from the paper |
 | UFF, rigid (`md.lammps`) | Any molecule; no bonded terms | xTB or AIMNet2 charges from the pipeline | Any OS | Steered pull in vacuum; a gas-phase lower bound on the work |
@@ -918,7 +918,9 @@ editable inputs.
    below the bulk density), or Ewald dispersion on the CPU (pilot A: no correction, 7.6 ns/day, its mesh still to
    check)? And the C6F14 target: Freire 2006 (12.33), which OPLS-AA misses by 5-13 %, or Caço 2003 (11.36)?
    **Answered (Brandon, 2026-11-22):** 16 Å + tail on the GPU is the default ("that default is fine"). The target
-   stays Freire 2006 (12.33) with no offsets; the OPLS-AA shortfall is documented, not corrected.
+   stays Freire 2006 (12.33) with no offsets; the OPLS-AA shortfall is documented, not corrected. (2026-11-28,
+   FF-1b: the same measurement, as NIST TRC's ThermoML archive holds it, is 12.23 ± 0.14 at 298.15 K, Brandon's
+   choice; that is now the target.)
 8. **OpenMM's place:** in v2 next to the workers, or after the workers and sweeps? Is AIMNet2 MD (a PFAS molecule
    in water or on graphite) worth a v2 spike? (Open; PR 1's Run and Segment model has an `engine` field for it.)
    **Answered (Brandon, 2026-11-23):** keep both, LAMMPS and OpenMM: "we can just add a note as a part of the

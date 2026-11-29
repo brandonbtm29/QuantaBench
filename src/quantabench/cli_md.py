@@ -2,11 +2,12 @@
 LAMMPS and their surface tension.
 
     quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name c6f14 -o DIR
-        [--ff oplsaa|oplsaa-pf|openff|gaff2] [--long-range auto|ewald|cutoff] [--cutoff RC] [--purpose screen|reference]
+        [--ff oplsaa|oplsaa-pf|openff|gaff2] [--fccf-torsion gromacs|wj2001]
+        [--long-range auto|ewald|cutoff] [--cutoff RC] [--purpose screen|reference]
         [--gpu auto|yes|no] [--coulomb-accuracy A] [--coulomb-mesh spacing|accuracy] [--disp-grid spacing|accuracy]
         [--disp-gewald G]
         [--disp-spacing H] [--disp-accuracy REAL KSPACE] [--dispersion ewald|cutoff12|cutoff16|...]
-        [--size pilot|full] [--molecules N] [--sigma-ref 12.33 --density-ref 1.67] [--run]
+        [--size pilot|full] [--molecules N] [--sigma-ref 12.23 --density-ref 1.67] [--run]
         [--engine lammps|openmm] [--frame-every N] [--kb-every N] [--ta-every N] (OPENMM-1)
         [--sigma-precision auto|double|run] [--kb-every-double N] (GPU-SCREEN-2)
         (the long-range options and their recommendation: md.long_range, MD-LR)
@@ -39,8 +40,13 @@ def register(msub) -> None:
     ls.add_argument("--smiles", help="the molecule (neutral; one fragment)")
     ls.add_argument("--name", default="", help="a short name for files and reports")
     ls.add_argument("-o", "--out", help="folder for system.data, ff.params, in.bulk, in.slab, README.txt")
-    ls.add_argument("--ff", default="oplsaa", help="force field: oplsaa (default), oplsaa-pf (OPLS-AA + published fluorinated "
-                    "groups, FF-1), openff, gaff2 (--list-ff)")
+    ls.add_argument("--ff", default=None, help="force field: oplsaa (the default; without --ff a molecule it refuses but "
+                    "oplsaa-pf types gets oplsaa-pf, with a note; --ff oplsaa refuses it), oplsaa-pf (OPLS-AA + published "
+                    "fluorinated groups, FF-1), openff, gaff2 (--list-ff)")
+    ls.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
+                    help="oplsaa / oplsaa-pf: the F-C-C-F torsion of fluoroalkyl chains: gromacs (default; GROMACS' "
+                         "1,2-difluoride term, V3 = 0, as the validated pilots ran) or wj2001 (Watkins & Jorgensen "
+                         "2001's own term, V3 = 0.25 kcal/mol)")
     ls.add_argument("--offxml", default=None, help="with --ff openff: the SMIRNOFF file (default openff-2.3.0.offxml)")
     ls.add_argument("--overrides", help="JSON file of Lennard-Jones overrides by atom type: "
                                         '{"lj": {"f": {"epsilon": .., "sigma": ..}}, "source": "..."}')
@@ -291,10 +297,16 @@ def _liquid_slab(args) -> int:
         mol = F.prepare_molecule(args.smiles, seed=args.seed)
         rho, how = F.estimate_density(mol)
         tm = F.type_molecule(args.smiles, args.name, args.ff, mol=mol, offxml=args.offxml or F.DEFAULT_OPENFF,
-                             overrides=overrides)
+                             overrides=overrides, fccf_torsion=getattr(args, "fccf_torsion", "gromacs"))
     except F.ForceFieldError as exc:
         print(f"Refused: {exc}", file=sys.stderr)
         return 2
+    if tm.ff_choice.get("automatic"):         # FF-1b: say it before anything else, on stdout and stderr
+        c = tm.ff_choice
+        msg = (f"NOTE: force field {c['used']}, not the default {c['default']}: {c['reason']} {c['strict']}. "
+               "The choice is recorded in run.json, liquid_setup.json and README.txt.")
+        print(msg)
+        print(msg, file=sys.stderr)
     cfg = L.LiquidSlabConfig(temperature=args.temperature, size=args.size,
                              lateral=args.lateral, slab_thickness=args.thickness, n_molecules=args.molecules,
                              vacuum=args.vacuum, density=args.density, packing=args.packing, bulk_ns=args.bulk_ns,
@@ -313,13 +325,16 @@ def _liquid_slab(args) -> int:
         return 2
     print(f"Wrote {', '.join(p.name for p in s.files)} to {s.out_dir}")
     print(f"  {tm.label}")
+    for line in F.choice_lines(tm)[1 if tm.ff_choice.get("automatic") else 0:]:   # the switch: printed above
+        print(f"  {line}")
     print(f"  {s.n_molecules} molecules ({s.n_atoms} atoms), packed by {s.packing} at {s.density_estimate:.3f} g/cm3 "
           f"({s.density_source}); box at that density {' x '.join(f'{v:.1f}' for v in s.target_box)} A")
     print(f"  dispersion {s.config.dispersion}, cutoff {s.config.cutoff:g} A, vacuum {s.config.vacuum:g} A per side, "
           f"bulk {s.config.bulk_ns:g} ns, slab {s.config.settle_ns:g} + {s.config.production_ns:g} ns")
     _print_long_range(s.config, record)
     for n in tm.notes + s.notes:
-        print(f"  note: {n}")
+        if not n.startswith("force field: "):          # the automatic choice: the NOTE above
+            print(f"  note: {n}")
     _runtime_estimate(s)
     if s.config.engine == "openmm":
         print(f"  Engine: OpenMM. {L.ENGINE_NOTE}")

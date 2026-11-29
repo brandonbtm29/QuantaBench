@@ -83,7 +83,7 @@ def test_hexane_and_hexafluorobenzene(hexane):
     k, r0 = tm.bond_types["CT-CT"].coeffs
     assert math.isclose(k, 268.0, rel_tol=1e-9) and math.isclose(r0, 1.529)
     tm6 = F.type_molecule(C6F6, "C6F6", "oplsaa")
-    assert sorted(set(tm6.atom_types)) == ["opls_718", "opls_719"] and abs(tm6.net_charge) < 1e-12
+    assert sorted(set(tm6.atom_types)) == ["opls_720", "opls_721"] and abs(tm6.net_charge) < 1e-12     # FF-1b
     assert len(tm6.impropers) == 6 and tm6.improper_types["Z-CA-X-Y"].coeffs == [pytest.approx(1.1), -1, 2]
     assert np.allclose(tm6.dihedral_types["X-CA-CA-X"].coeffs, [0, 30.334 / 4.184, 0, 0])
     nbrs = {}
@@ -398,7 +398,7 @@ def _synthetic_run(folder: Path, sigma=12.0, lz=200.0, ns=6.0, settle_ns=1.0, se
                          np.full(1000, 40.0), np.full(1000, 40.0), np.full(1000, 95.0), np.full(1000, -1e4)])
     np.savetxt(folder / "bulk_density.txt", b)
     (folder / "liquid_setup.json").write_text(json.dumps({"config": {"dispersion": "ewald", "settle_ns": settle_ns,
-                                                                     "reference_sigma": 12.33, "reference_density": 1.67},
+                                                                     "reference_sigma": 12.23, "reference_density": 1.67},
                                                           "n_molecules": 476, "molecule": {"name": "syn"}}))
 
 
@@ -414,7 +414,7 @@ def test_analyze_synthetic_slab(tmp_path):
     assert d["vapour_g_cm3"] < 0.01 and abs(d["centre_drift_A"]) < 1.0
     assert abs(r["bulk"]["density_g_cm3"] - 1.66) < 0.002
     assert {c["check"] for c in r["checks"]} >= {"production length", "slab centre at the bulk density", "slab drift"}
-    assert r["reference"]["sigma_mN_m"] == 12.33
+    assert r["reference"]["sigma_mN_m"] == 12.23
     js, md = S.write_report(tmp_path, r)
     assert json.loads(js.read_text(encoding="utf-8"))["sigma"]["mean_mN_m"] == s["mean_mN_m"]
     assert "**σ (mN/m)**" in md.read_text(encoding="utf-8")
@@ -480,7 +480,7 @@ def test_analyze_cutoff_slab_adds_the_lj_tail(tmp_path):
     assert s["tail"]["w_A"] == pytest.approx(0.5 * fit["d"]) and s["tail"]["rc_A"] == 12.0
     assert 0 < s["tail"]["mN_m"] < s["tail"]["sharp_interface_mN_m"]
     assert s["corrected_mN_m"] == pytest.approx(s["mean_mN_m"] + s["tail"]["mN_m"])
-    assert r["reference"]["sigma_corrected_rel"] == pytest.approx((s["corrected_mN_m"] - 12.33) / 12.33)
+    assert r["reference"]["sigma_corrected_rel"] == pytest.approx((s["corrected_mN_m"] - 12.23) / 12.23)
     md = S.format_report(r)
     assert "σ + LJ tail beyond 12 Å" in md and "with the tail" in md
     assert any("the LJ beyond rc adds" in n for n in r["notes"])
@@ -508,7 +508,8 @@ def test_cli_liquid_slab_and_surface_tension(tmp_path):
     lr = meta["long_range"]          # an explicit choice wins; the recommendation (whatever this machine) differs
     assert meta["config"]["dispersion"] == "cutoff12" and lr["chosen_by"] == "user" and lr["differences"]
     assert any("4.7 %" in w for w in lr["warnings"]) and lr["recommendation"]["summary"].startswith("Recommended")
-    assert cli.main(["md", "liquid-slab", "--smiles", "CCO", "-o", str(tmp_path / "x")]) == 2      # refused by OPLS rules
+    assert cli.main(["md", "liquid-slab", "--smiles", "CCO", "--ff", "oplsaa", "-o", str(tmp_path / "x")]) == 2  # OPLS rules
+    assert cli.main(["md", "liquid-slab", "--smiles", "ClCCl", "-o", str(tmp_path / "y")]) == 2   # oplsaa-pf too (FF-1b)
     assert cli.main(["md", "liquid-slab", "--list-ff"]) == 0
     _synthetic_run(tmp_path / "syn")
     assert cli.main(["md", "surface-tension", str(tmp_path / "syn")]) == 0

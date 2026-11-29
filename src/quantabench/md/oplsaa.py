@@ -10,7 +10,9 @@ GAFF2), never typed by guess. Supported:
 
 * alkanes, linear, branched and cyclic (opls_135-140);
 * perfluoroalkanes, linear, branched and cyclic, CF4 included (Watkins & Jorgensen 2001: opls_961-965);
-* benzene and its (per)fluorinated derivatives (opls_145/146, opls_718/719).
+* benzene and its (per)fluorinated derivatives (opls_145/146; a ring C-F as GROMACS' oplsaa.ff types it: a C(F)
+  with no fluorinated ring neighbour takes fluorobenzene's opls_718/719, one between two C(F) hexafluorobenzene's
+  opls_720/721, one next to a single C(F) the difluorobenzenes' opls_727/728; FF-1b, as ``md.oplsaa_pf`` types them).
 
 Semifluorinated chains (a CF2 bonded to a CH2) are refused: their junction needs extra H-F terms (the modified
 OPLS-AA of Pierce et al., J. Chem. Phys. 2008, 128, 214903) that are not in the table.
@@ -36,6 +38,13 @@ Two deliberate differences from foyer's XML, both following GROMACS:
 
 Nonbonded conventions of OPLS-AA: geometric combining rules for σ and ε, 1-4 interactions scaled by 0.5 for both
 Lennard-Jones and Coulomb (GROMACS forcefield.itp: ``comb-rule 3``, ``fudgeLJ 0.5``, ``fudgeQQ 0.5``).
+
+The F-C-C-F torsion (FF-1b)
+---------------------------
+GROMACS (and foyer) apply their 1,2-difluoride term to every F-C-C-F (V1 = -2.5, V3 = 0 kcal/mol); Watkins &
+Jorgensen's Table 5 has V1 = -2.500, V3 = 0.250 kcal/mol for perfluoroalkanes (CL&P's il.ff carries the same values).
+The pilots, and so the validated C6F14 model, ran with GROMACS' term, which stays the default
+(``FCCF_TORSIONS["gromacs"]``); ``fccf="wj2001"`` (``--fccf-torsion wj2001``) applies the paper's term instead.
 """
 
 from __future__ import annotations
@@ -64,6 +73,9 @@ REFERENCES = {
                      "(the aromatic C-F types, as cited by foyer's oplsaa.xml)",
     "gromacs": f"GROMACS share/top/oplsaa.ff (ffnonbonded.itp, ffbonded.itp), LGPL-2.1, commit {GROMACS_COMMIT[:10]}",
     "foyer": f"foyer foyer/forcefields/xml/oplsaa.xml, MIT, commit {FOYER_COMMIT[:10]} (cross-check)",
+    "caleman2012": "Caleman, van Maaren, Hong, Hub, Costa, van der Spoel. Force field benchmark of organic liquids. "
+                   "J. Chem. Theory Comput. 2012, 8, 61-74. doi:10.1021/ct200731v (the aromatic F/CF3/Br types "
+                   "opls_720-730, as foyer's oplsaa.xml cites them)",
 }
 
 #: GROMACS forcefield.itp [ defaults ]: comb-rule 3 (geometric σ and ε), fudgeLJ 0.5, fudgeQQ 0.5
@@ -121,6 +133,14 @@ ATOM_TYPES: dict[str, AtomType] = {t.name: t for t in (
     _t("opls_146", "HA", "H", 1.00800, 0.115, 0.242, 0.125520, "benzene H", "jorgensen1996", 157),
     _t("opls_718", "CA", "C", 12.01100, 0.220, 0.355, 0.292880, "fluorobenzene C(F)", "jorgensen2004", 700),
     _t("opls_719", "F", "F", 18.99840, -0.220, 0.285, 0.255224, "fluorobenzene F", "jorgensen2004", 701),
+    _t("opls_720", "CA", "C", 12.01100, 0.130, 0.355, 0.292880, "ring C(F) between two C(F) (hexafluorobenzene)",
+       "caleman2012", 702),
+    _t("opls_721", "F", "F", 18.99840, -0.130, 0.285, 0.255224, "F on opls_720 (hexafluorobenzene)", "caleman2012",
+       703),
+    _t("opls_727", "CA", "C", 12.01100, 0.200, 0.355, 0.292880, "ring C(F) next to one C(F) (difluorobenzenes)",
+       "caleman2012", 708),
+    _t("opls_728", "F", "F", 18.99840, -0.200, 0.285, 0.255224, "F on opls_727 (difluorobenzenes)", "caleman2012",
+       709),
     _t("opls_961", "CT", "C", 12.01100, 0.360, 0.350, 0.276144, "perfluoroalkane CF3", "watkins2001", 815),
     _t("opls_962", "CT", "C", 12.01100, 0.240, 0.350, 0.276144, "perfluoroalkane CF2", "watkins2001", 816),
     _t("opls_963", "CT", "C", 12.01100, 0.120, 0.350, 0.276144, "perfluoroalkane CF", "watkins2001", 817),
@@ -129,6 +149,10 @@ ATOM_TYPES: dict[str, AtomType] = {t.name: t for t in (
 )}
 
 PERFLUORO_CARBONS = frozenset({"opls_961", "opls_962", "opls_963", "opls_964"})
+#: aromatic carbons (each gets the planarity improper)
+AROMATIC_C = frozenset({"opls_145", "opls_718", "opls_720", "opls_727"})
+#: the F on each ring C(F) type
+RING_F = {"opls_718": "opls_719", "opls_720": "opls_721", "opls_727": "opls_728"}
 
 #: [ bondtypes ] funct 1: (b0 nm, kb kJ mol⁻¹ nm⁻²), V = ½ kb (b - b0)²; key sorted
 BONDS: dict[tuple[str, str], tuple[float, float, int, str]] = {
@@ -161,6 +185,28 @@ DIHEDRALS_RB: dict[tuple[str, str, str, str], tuple[tuple[float, ...], int, str]
     ("HC", "CT", "CT", "HC"): ((0.62760, 1.88280, 0.0, -2.51040, 0.0, 0.0), 1824, "hydrocarbon *new* 11/99"),
     ("X", "CA", "CA", "X"): ((30.33400, 0.0, -30.33400, 0.0, 0.0, 0.0), 1956, "aromatic ring"),
 }
+
+#: The F-C-C-F torsion (OPLS V1..V4, kcal/mol): "gromacs" is ffbonded.itp line 1756 (the 1,2-difluoride term, V3 = 0;
+#: what the pilots ran, the default); "wj2001" is Watkins & Jorgensen 2001 Table 5 (V1 -2.500, V3 0.250 kcal/mol; the
+#: project's extraction Runs/md-plan-2026-11-19/wj2001_oplsaa_perfluoroalkane_params.csv), which CL&P's il.ff line 463
+#: carries as -10.4600 / 1.0460 kJ/mol (``oplsaa_pf.CLP_DIHEDRALS``; a test checks they agree).
+FCCF_DEFAULT = "gromacs"
+WJ2001_FCCF_V = (-2.5, 0.0, 0.25, 0.0)
+FCCF_TORSIONS = {
+    "gromacs": "GROMACS' 1,2-difluoride term (ffbonded.itp line 1756: V1 -2.5, V3 0 kcal/mol), as the validated "
+               "pilots ran (default)",
+    "wj2001": "Watkins & Jorgensen 2001 Table 5 (V1 -2.500, V3 0.250 kcal/mol; CL&P il.ff line 463 has the same)",
+}
+WJ2001_FCCF_SOURCE = ("Watkins & Jorgensen 2001 Table 5, F-CT-CT-F V1 -2.500, V3 0.250 kcal/mol [watkins2001] (= CL&P "
+                      "il.ff line 463); option fccf_torsion=wj2001 (GROMACS' 1,2-difluoride, ffbonded.itp line 1756, "
+                      "has V3 = 0)")
+
+
+def check_fccf(fccf: str) -> str:
+    if fccf not in FCCF_TORSIONS:
+        raise ValueError(f"F-C-C-F torsion {fccf!r}: choose {' or '.join(FCCF_TORSIONS)}")
+    return fccf
+
 
 #: ffbonded.itp line 2485: "#define dih_perfluoroalkane_CT_CT_CT_CT" (RB, kJ/mol), Watkins & Jorgensen 2001
 PERFLUORO_CCCC_RB = (14.91596, -22.56431, -39.41328, 11.61479, 35.44685, 0.0)
@@ -242,7 +288,10 @@ def _carbon_type(atom: Chem.Atom) -> str:
         if subst[0] == "H":
             return "opls_145"
         if subst[0] == "F":
-            return "opls_718"
+            # GROMACS' ring C-F types by the number of fluorinated ring neighbours (as md.oplsaa_pf; FF-1b): none ->
+            # fluorobenzene's 718, one -> the difluorobenzenes' 727, two -> hexafluorobenzene's 720
+            n_cf = sum(1 for n in ring_nbrs if any(x.GetSymbol() == "F" for x in n.GetNeighbors()))
+            return {0: "opls_718", 1: "opls_727", 2: "opls_720"}[n_cf]
         raise _refuse(atom, f"is an aromatic carbon bonded to {subst[0]}")
     if atom.GetHybridization() != Chem.HybridizationType.SP3 or atom.GetDegree() != 4:
         raise _refuse(atom, "is not an sp3 or benzene carbon")
@@ -286,7 +335,7 @@ def assign_types(mol: Chem.Mol) -> list[str]:
         if sym == "H":
             types[atom.GetIdx()] = "opls_146" if host == "opls_145" else "opls_140"
         else:
-            types[atom.GetIdx()] = "opls_719" if host == "opls_718" else "opls_965"
+            types[atom.GetIdx()] = RING_F.get(host, "opls_965")
     return types
 
 
@@ -306,14 +355,23 @@ def angle_key(a: str, b: str, c: str) -> tuple[str, str, str]:
     raise OplsTypingError(f"no OPLS-AA angle parameters for {'-'.join(k)}")
 
 
-def dihedral_parameters(a: str, b: str, c: str, d: str) -> tuple[str, tuple[float, float, float, float], str]:
+def wj2001_fccf() -> tuple[str, tuple[float, float, float, float], str]:
+    """(label, V1..V4 kcal/mol, source) of Watkins & Jorgensen's own F-C-C-F torsion (the ``wj2001`` option)."""
+    return "F-CT-CT-F W&J 2001", tuple(x + 0.0 for x in WJ2001_FCCF_V), WJ2001_FCCF_SOURCE   # type: ignore[return-value]
+
+
+def dihedral_parameters(a: str, b: str, c: str, d: str, fccf: str = FCCF_DEFAULT
+                        ) -> tuple[str, tuple[float, float, float, float], str]:
     """(label, V1..V4 kcal/mol, source) of the proper dihedral a-b-c-d (type names). Perfluoroalkyl C-C-C-C
-    takes Watkins & Jorgensen's torsion; otherwise the bond-type lookup GROMACS makes (exact, then X-b-c-X)."""
+    takes Watkins & Jorgensen's torsion; F-C-C-F GROMACS' 1,2-difluoride term, or with ``fccf="wj2001"`` Watkins &
+    Jorgensen's; otherwise the bond-type lookup GROMACS makes (exact, then X-b-c-X)."""
     if {a, b, c, d} <= PERFLUORO_CARBONS:
         return ("perfluoro CT-CT-CT-CT", rb_to_opls(PERFLUORO_CCCC_RB),
                 f"GROMACS oplsaa.ff/ffbonded.itp line {PERFLUORO_CCCC_LINE} (dih_perfluoroalkane_CT_CT_CT_CT); "
                 "Watkins & Jorgensen 2001 [watkins2001]")
     k = tuple(ATOM_TYPES[t].bond_type for t in (a, b, c, d))
+    if check_fccf(fccf) == "wj2001" and k == ("F", "CT", "CT", "F"):
+        return wj2001_fccf()
     for cand in (k, k[::-1], ("X", k[1], k[2], "X"), ("X", k[2], k[1], "X")):
         if cand in DIHEDRALS_RB:
             rb, line, comment = DIHEDRALS_RB[cand]

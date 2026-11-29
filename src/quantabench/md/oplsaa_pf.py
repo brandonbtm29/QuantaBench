@@ -3,7 +3,8 @@
 ``md.oplsaa`` types alkanes, perfluoroalkanes and (fluoro)benzenes. This module types a wider set of fluorinated
 molecules with the same force field family (OPLS-AA: geometric mixing, 1-4 scaling 0.5/0.5, the Watkins & Jorgensen
 2001 perfluoroalkyl types), adding only groups for which a published, OPLS-AA-compatible parameter set exists. It is
-the backend ``oplsaa-pf`` of ``md.forcefield`` (``--ff oplsaa-pf``); ``oplsaa`` stays the default.
+the backend ``oplsaa-pf`` of ``md.forcefield`` (``--ff oplsaa-pf``); ``oplsaa`` stays the default, which switches to
+``oplsaa-pf`` for a molecule it refuses (FF-1b).
 
 What it covers (the design note, docs/FORCEFIELDS.md, has the reasons and the validation of each)
 ---------------------------------------------------------------------------------------------------
@@ -63,10 +64,8 @@ PFE_COMMIT = "f8fa0aff6cfb6b23d659c4b2937eadfb54fbc34e"
 PFE_URL = f"https://github.com/mosdef-hub/forcefield_perfluoroethers/blob/{PFE_COMMIT}/perfluoroethers/xml/PFE.xml"
 
 REFERENCES = {
-    **{k: v for k, v in O.REFERENCES.items() if k in ("jorgensen1996", "watkins2001", "jorgensen2004", "gromacs")},
-    "caleman2012": "Caleman, van Maaren, Hong, Hub, Costa, van der Spoel. Force field benchmark of organic liquids. "
-                   "J. Chem. Theory Comput. 2012, 8, 61-74. doi:10.1021/ct200731v (the aromatic F/CF3/Br types "
-                   "opls_720-730, as foyer's oplsaa.xml cites them)",
+    **{k: v for k, v in O.REFERENCES.items() if k in ("jorgensen1996", "watkins2001", "jorgensen2004", "gromacs",
+                                                      "caleman2012")},
     "padua2002": "Pádua. Torsion energy profiles and force fields derived from ab initio calculations for simulations "
                  "of hydrocarbon-fluorocarbon diblocks and perfluorinated n-alkanes. J. Phys. Chem. A 2002, 106, "
                  "10116-10123. doi:10.1021/jp025732n (the junction torsions, as CL&P il.ff carries them)",
@@ -143,32 +142,26 @@ def _p(name, el, mass, q, sig_nm, eps_kj, bt, cls, desc, line) -> PFType:
 
 
 TYPES: dict[str, PFType] = {t.name: t for t in (
-    # alkanes, perfluoroalkanes, benzene, fluorobenzene: the md.oplsaa table (same lines)
+    # alkanes, perfluoroalkanes, benzene, the ring C-F types (fluoro-, difluoro-, hexafluorobenzene): the md.oplsaa
+    # table (same lines)
     *(_g(t.name, t.element, t.mass, t.charge, t.sigma_nm, t.epsilon_kj, t.bond_type,
-         {"opls_140": "HC", "opls_145": "CA", "opls_146": "HA", "opls_718": "CA", "opls_719": "F",
-          "opls_965": "F"}.get(t.name, "CF" if t.name in O.PERFLUORO_CARBONS else "CT"),
+         {"opls_140": "HC", "opls_145": "CA", "opls_146": "HA", **{c: "CA" for c in O.RING_F},
+          **{f: "F" for f in O.RING_F.values()}, "opls_965": "F"}.get(
+             t.name, "CF" if t.name in O.PERFLUORO_CARBONS else "CT"),
          "perfluoroalkane" if t.name in O.PERFLUORO_CARBONS or t.name == "opls_965" else
-         ("aromatic" if t.name in ("opls_145", "opls_146", "opls_718", "opls_719") else "alkane"),
+         ("aromatic" if t.name in {"opls_145", "opls_146", *O.RING_F, *O.RING_F.values()} else "alkane"),
          t.description, t.line, t.reference) for t in O.ATOM_TYPES.values()),
     # aromatic substituents
     _g("opls_148", "C", 12.011, -0.065, 0.350, 0.276144, "CT", "CT", "aromatic", "CH3 on a benzene ring (toluene)",
        159, "jorgensen1996"),
     _g("opls_149", "C", 12.011, -0.005, 0.350, 0.276144, "CT", "CT", "aromatic", "CH2 on a benzene ring "
        "(ethylbenzene)", 160, "jorgensen1996"),
-    _g("opls_720", "C", 12.011, 0.130, 0.355, 0.292880, "CA", "CA", "aromatic", "ring C(F) between two C(F) "
-       "(hexafluorobenzene)", 702, "caleman2012"),
-    _g("opls_721", "F", 18.9984, -0.130, 0.285, 0.255224, "F", "F", "aromatic", "F on opls_720 (hexafluorobenzene)",
-       703, "caleman2012"),
     _g("opls_724", "C", 12.011, 0.150, 0.355, 0.292880, "CA", "CA", "aromatic", "ring C bonded to CF3 "
        "(trifluoromethylbenzene)", 705, "caleman2012"),
     _g("opls_725", "C", 12.011, 0.450, 0.325, 0.259408, "CT", "CF", "aromatic", "CF3 on a benzene ring "
        "(trifluoromethylbenzene)", 706, "caleman2012"),
     _g("opls_726", "F", 18.9984, -0.200, 0.294, 0.255224, "F", "F", "aromatic", "F of a ring CF3 "
        "(trifluoromethylbenzene)", 707, "caleman2012"),
-    _g("opls_727", "C", 12.011, 0.200, 0.355, 0.292880, "CA", "CA", "aromatic", "ring C(F) next to one C(F) "
-       "(difluorobenzenes)", 708, "caleman2012"),
-    _g("opls_728", "F", 18.9984, -0.200, 0.285, 0.255224, "F", "F", "aromatic", "F on opls_727 (difluorobenzenes)",
-       709, "caleman2012"),
     _g("opls_729", "C", 12.011, 0.200, 0.355, 0.292880, "CA", "CA", "aromatic", "ring C(Br) (bromobenzene)", 710,
        "caleman2012"),
     _g("opls_730", "Br", 79.904, -0.200, 0.347, 1.96648, "Br", "", "aromatic", "Br on a benzene ring "
@@ -1019,8 +1012,10 @@ def _opls(v_kj: tuple[float, ...]) -> tuple[float, float, float, float]:
     return tuple(x / KJ_PER_KCAL + 0.0 for x in v_kj)   # type: ignore[return-value]
 
 
-def dihedral_parameters(a: str, b: str, c: str, d: str) -> Term:
-    """The proper dihedral a-b-c-d (type names), looked up in this order:
+def dihedral_parameters(a: str, b: str, c: str, d: str, fccf: str = O.FCCF_DEFAULT) -> Term:
+    """The proper dihedral a-b-c-d (type names), looked up in this order (``fccf``: the F-C-C-F torsion option,
+    ``md.oplsaa.FCCF_TORSIONS``; with "wj2001" step 5's GROMACS F-CT-CT-F becomes Watkins & Jorgensen's own term,
+    which steps 0 and 1 already give):
 
     0. a term touching a perfluoroether atom (pfpe_*): Black et al.'s PFE.xml by class;
     1. a term touching a CL&P anion head: CL&P by class;
@@ -1056,6 +1051,9 @@ def dihedral_parameters(a: str, b: str, c: str, d: str) -> Term:
             v, line = CLP_DIHEDRALS[k]
             return Term("opls", _opls(v), "padua " + "-".join(k),
                         f"CL&P il.ff line {line} (fluoroalkyl/hydrocarbon junction, Pádua 2002)")
+    if O.check_fccf(fccf) == "wj2001" and bts == ("F", "CT", "CT", "F"):
+        label, v, src = O.wj2001_fccf()
+        return Term("opls", v, label, src)
     k = _lookup(GMX_DIHEDRALS, bts, wildcards=True)
     if k:
         rb, line, cm = GMX_DIHEDRALS[k]

@@ -69,7 +69,8 @@ The recommendation
 and accuracies with a one-line reason and a speed from the pilots (``PILOT_TABLE``). A choice the user makes always
 wins; ``differences(...)`` says where it departs from the recommendation, and ``check_settings(...)`` warns about a
 choice the pilots showed to be biased. The table was provisional until A-fine had run; since 2026-11-24 it holds
-A-fine's measured σ (12.62 ± 0.40 mN/m for C6F14, on Freire 2006's 12.33) and B's and C's Coulomb-corrected values,
+A-fine's measured σ (12.62 ± 0.40 mN/m for C6F14, on Freire 2006's 12.23 within its error bar) and B's and C's
+Coulomb-corrected values,
 and ``PROVISIONAL`` is False.
 
 The GPU σ screen (GPU-SCREEN-2, Brandon 2026-11-27): on the OpenMM engine with a GPU that has FP64 (``MachineInfo.fp64``,
@@ -194,10 +195,13 @@ PILOT_TABLE: dict[str, PilotRow] = {
                             source="A-fine's log.bulk: 1 ns NPT, density over its last 0.5 ns ± 0.0022 (as the "
                                    "analysis reports it); the workstation was shared with test runs at the time"),
 }
-#: published and measured σ of C6F14 at 298 K the table is read against (mN/m)
+#: published and measured σ of C6F14 at 298 K the table is read against (mN/m). The target is Freire et al. 2006's
+#: measured point at 298.15 K as NIST TRC's ThermoML archive holds it (doi:10.1021/je060199g; 0.01223 ± 0.00014 N/m,
+#: 95 % expanded uncertainty; Brandon, 2026-11-28, FF-1b); the project compared against 12.33 until then.
+FREIRE_C6F14 = 12.23
+FREIRE_C6F14_ERR = 0.14
 REFERENCES = {"Tsige & Grest 2008 (OPLS-AA W&J, 16 Å + tail)": 11.25,
-              "Freire et al. 2006 (experiment; the target)": 12.33,
-              "Freire et al. 2006 (the measured point at 298.15 K, ± 0.14)": 12.23}
+              "Freire et al. 2006 (experiment, ThermoML: 298.15 K, ± 0.14; the target)": FREIRE_C6F14}
 
 
 def pilot_gap(row_id: str, ref_id: str = "A-fine") -> float:
@@ -718,7 +722,7 @@ def recommend_long_range(geometry: str = "slab", box: Sequence[float] | None = N
         rec = ewald("a reference value needs converged full long-range dispersion: no tail approximation, the slab "
                     "stays within 0.5 % of the bulk density (A-fine: −0.44 %; 16 Å + tail: −2.0 %), and these "
                     "settings are converged to ~0.03 mN/m (mesh check; A-fine gave C6F14 12.62 ± 0.40 mN/m, on "
-                    "Freire 2006's 12.33)", "A-fine-bulk" if geo == "bulk" else "A-fine")
+                    "Freire 2006's 12.23 within its error bar)", "A-fine-bulk" if geo == "bulk" else "A-fine")
         return rec
     if geo == "bulk":
         rc = 12.0 if max_rc >= 12.0 else max(CUTOFF_RANGE[0], math.floor(max_rc))

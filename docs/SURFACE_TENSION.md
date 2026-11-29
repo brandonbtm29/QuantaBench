@@ -360,8 +360,9 @@ Tsige/Grest work: OPLS-AA with Watkins & Jorgensen's perfluoroalkane parameters 
 144711), because truncating the Lennard-Jones terms at 12 Å lowers σ by up to 20 % (Ismail et al., Mol. Phys.
 2007, 105, 3155). GAFF2 and OpenFF Sage (both with AM1-BCC charges) are the cross-checks for molecules OPLS-AA
 typing does not cover. First targets: perfluorohexane, hexafluorobenzene and n-hexane as the control (BACKLOG
-MD-2). Two measured values for perfluorohexane at 25 °C differ by 0.9 mN/m (12.33, Freire et al., J. Chem. Eng.
-Data 2006, 51, 1820; 11.44, Stiles & Cady 1952 via Jasper), which is about the accuracy MD can hope to test.
+MD-2). Two measured values for perfluorohexane at 25 °C differ by 0.8 mN/m (12.23 ± 0.14, Freire et al., J. Chem.
+Eng. Data 2006, 51, 1820, as NIST TRC's ThermoML archive holds it; the project used 12.33 until 2026-11-28; 11.44,
+Stiles & Cady 1952 via Jasper), which is about the accuracy MD can hope to test.
 
 ## Open questions
 - Which temperature: 25 °C (TEST, CRC, most PFAS work) or 20 °C (much of Jasper and HSDB)? Recommended: 25 °C,
