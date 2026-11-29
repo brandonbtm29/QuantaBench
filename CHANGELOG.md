@@ -2,6 +2,14 @@
 
 ## Unreleased (after 0.3.0)
 
+### Docs: a methods-guide chapter on surface tension from MD (DOCS-ST-1, 2026-11-29)
+- Help > Methods guide... has a new chapter, "Surface tension from MD" (9 entries; `quantabench-cli methods
+  st-overview`, docs/METHODS.md): how a liquid slab is built, its size and shape (with a drawing of the box), σ from
+  the pressure tensor and the frame check, long-range dispersion, why a slab and not a droplet, the pressure tensor
+  against steered pulls and the test-area method, the error bar and the report's checks, and comparing with
+  experiment (what a reviewer asks). The Simulate dock links to it; a guide search also matches family names
+  ("surface tension" lists the chapter); an entry can carry a plain-text figure.
+
 ### Docs: Silva et al. 2020's MD surface tensions (2026-11-29)
 - FORCEFIELDS.md said Silva et al. took σ from soft-SAFT; their OPLS-AA slabs did compute σ, 1-2.5 mN/m above the
   measured values for the six fluorotelomer alcohols (read in the full text).
