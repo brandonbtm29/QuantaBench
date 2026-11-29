@@ -158,6 +158,27 @@ def _keep_the_test_process_priority(monkeypatch):
     yield
 
 
+#: The available memory the memory guard's auto budget sees in tests (``_memory_guard_sees_a_fixed_machine``), GB
+TEST_AVAILABLE_GB = 64.0
+
+
+@pytest.fixture(autouse=True)
+def _memory_guard_sees_a_fixed_machine(monkeypatch):
+    """The memory guard's auto budget (``chem.memory_guard.resolve_budget_gb``) is the machine's available memory when a
+    step starts, divided by the lanes, and its check adds this process's resident memory. Late in a full run on a busy
+    workstation the pytest process holds 3-4 GB while 1.5-3.3 GB are available, so tests that only use a dxtb step (the
+    frequencies, the GFN1 pipeline, the solvated properties) were stopped by the guard; alone they pass (TEST-WIN-1).
+    Here the auto budget always sees ``TEST_AVAILABLE_GB``: the guard's logic still runs, but whether a test passes no
+    longer depends on what else the machine is doing. The guard's own tests set a budget, ``available=`` or
+    ``current_mb=`` (tests/test_memory_guard.py); a test that wants another reading patches ``available_gb`` itself.
+    Lanes take the share their parent (this process) resolved; a CLI run in a subprocess reads the real memory, but
+    starts with a small footprint."""
+    from quantabench.chem import memory_guard
+
+    monkeypatch.setattr(memory_guard, "available_gb", lambda: TEST_AVAILABLE_GB)
+    yield
+
+
 PFOA = "OC(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F"
 K_PFOS = "[K+].[O-]S(=O)(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F"
 FBSA = "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)S(=O)(=O)N"
