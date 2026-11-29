@@ -435,6 +435,10 @@ Done in the branch:
   placeholder that is not a path, or the group box whose one unnamed field it is. `tests/test_gui_help_search.py`
   fails on a field none of these names (`SettingsIndex.unlabeled`). Settings > Controls' table and key field got
   accessible names. `MainWindow.open_settings(tab, field=..., key=...)` reveals a field or a key.
+- **A hook for other indexes:** `help_search.register(provider)`; `provider(win)` returns `Item`s with an `opener`
+  (what Enter does), kind `"user_guide"` labelled "User guide". For USER-GUIDE-1 (not merged), one call where its
+  window is installed, e.g. `register(lambda win: [Item("user_guide", c.title, "", keywords=c.keywords,
+  target=c.key, opener=lambda c=c: <show c>) for c in user_guide.list_chapters()])`; nothing in UI-10 imports it.
 - Tests: `tests/test_gui_help_search.py`. Screenshots: `docs/dev/screenshots/UI-10/`.
 Left for later:
 - The docks' own fields (the Pipeline dock's stages, Appearance's Style / Labels / Color, the Model Kit) and

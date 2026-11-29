@@ -1547,11 +1547,16 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   results match otherwise (they had put "Strip these counter-ions" under "theme"), synonyms for a few words.
 - Main window: `help_search` is one more panel of `_install_panels`; `open_settings(tab, field=, key=)` reveals a
   field or a key. `keymap.SPECS` has `help.search`; docs/CONTROLS.md lists it and why Ctrl+Shift+P.
-- **Tests:** `tests/test_gui_help_search.py` (15). On the workstation (offscreen, below-normal priority): it with
+- **Tests:** `tests/test_gui_help_search.py` (16). On the workstation (offscreen, below-normal priority): it with
   `test_gui_controls`, `test_gui_method_guide`, `test_gui_settings_compute`, `test_gui_settings_display`,
-  `test_gui_declutter` and `test_gui_clipboard`: 81 passed, 1 skipped (no 3D view offscreen); ruff clean. Not the
+  `test_gui_declutter` and `test_gui_clipboard`: 82 passed, 1 skipped (no 3D view offscreen); ruff clean. Not the
   full suite.
 - Screenshots: `docs/dev/screenshots/UI-10/` (offscreen, Fusion style: the Help menu's field, searches, a disabled
   command, a typo, Settings opened at a field and at a key, a dark palette).
+- **CI on the first push:** ubuntu and windows green; macOS failed one test: the stand-in Help field's popup (macOS's
+  real menu has no field) was closed by the time the Settings index arrived, so its results were not refreshed. Now
+  the results refresh whether or not the window is still open, and the test checks visibility only off macOS.
+- **The User guide's hook** (the coordinator, after a server restart): `help_search.register(provider)`, items with an
+  `opener`, kind "user_guide"; USER-GUIDE-1 registers its chapters with one call, UI-10 does not import it.
 - Open: the hand checks on Windows (the real menu's focus and hand-over), macOS and a Linux global menu bar; the
   key (Ctrl+Shift+P); whether the docks' own fields (Pipeline, Appearance) should be indexed too.

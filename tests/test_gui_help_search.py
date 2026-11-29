@@ -297,6 +297,8 @@ def test_typing_in_the_help_field_opens_the_search_window(window):
     assert sw.edit.text() == "thre" and hs.field.text() == ""     # the field handed over what was typed
     assert _wait(app, lambda: sw.settings_loaded)
     assert "CPU threads" in _titles(sw.results[:6])
+    if sys.platform != "darwin":       # where the field is real; macOS CI closes this stand-in's popup meanwhile
+        assert sw.isVisible()
     QTest.keyClick(sw.edit, Qt.Key.Key_Escape)
     assert not sw.isVisible() and not sw.from_field
     hs.action.trigger()                                          # Ctrl+Shift+P: the same window, empty
@@ -466,3 +468,37 @@ def test_enter_on_a_guide_entry_opens_the_methods_guide_there(window):
     assert _wait(app, lambda: getattr(w, "methods_guide", None) is not None
                  and w.methods_guide.current_key == top.target)
     assert w.methods_guide.isVisible()
+
+
+@needs_display
+def test_other_modules_add_items_with_what_enter_does(window):
+    """The hook for the User guide (USER-GUIDE-1): a provider's items are searched like the rest; Enter calls their
+    opener; a provider that fails is left out."""
+    from quantabench.gui import help_search as hs
+
+    app = _app()
+    opened = []
+
+    def chapters(win):
+        return [hs.Item("user_guide", "Your computers", "", "Workers, lanes and the Machines dock",
+                        keywords=("machines", "workers"), target="40-your-computers",
+                        opener=lambda: opened.append(("40-your-computers", win)))]
+
+    def broken(win):
+        raise RuntimeError("no guide here")
+
+    hs.register(chapters)
+    hs.register(broken)
+    try:
+        sw = window.help_search.open("your computers")
+        assert _wait(app, lambda: sw.settings_loaded)
+        top = sw.current()
+        assert (top.kind, top.title, top.line2()) == ("user_guide", "Your computers", "User guide")
+        assert sw.activate()
+        assert _wait(app, lambda: opened == [("40-your-computers", window)])
+        assert "user_guide" in {it.kind for it in window.help_search.items(settings=False)}
+    finally:
+        hs.unregister(chapters)
+        hs.unregister(broken)
+    assert chapters not in hs.PROVIDERS
+    assert "user_guide" not in {it.kind for it in window.help_search.items(settings=False)}

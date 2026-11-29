@@ -20,7 +20,9 @@ Esc closes, a click opens a row. What it finds, an :class:`Item` each:
 - every **Settings page, section and field** (label, tooltip, choices): Enter opens Settings at that page with the
   field focused and highlighted for a moment (:func:`reveal`);
 - every **Methods guide entry** (name, aliases, family, summary): Enter opens the guide at that entry;
-- every **key binding**: Enter opens Settings > Controls at that action.
+- every **key binding**: Enter opens Settings > Controls at that action;
+- what other modules add with :func:`register` (the hook for the User guide: its chapters, each with what Enter
+  does).
 
 Ranking (:func:`search`): the exact label first, then labels that start with the text, then labels with every word
 (a word may be the start of one: "thr pri"), then the item's place, choices or keywords, then its tooltip, and only
@@ -43,6 +45,7 @@ import re
 import sys
 import time
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import shiboken6
@@ -88,9 +91,10 @@ TIP = "Search the menus, Settings, the key bindings and the Methods guide"
 
 #: what each kind of result is called on its second line
 KIND_LABELS = {"menu": "Menu", "page": "Settings page", "section": "Settings section", "setting": "Setting",
-               "key": "Key binding", "guide": "Methods guide"}
-#: within one rank: menu commands first, then Settings pages, sections and fields, key bindings, the guide
-KIND_ORDER = {"menu": 6, "page": 5, "section": 4, "setting": 3, "key": 2, "guide": 1}
+               "user_guide": "User guide", "key": "Key binding", "guide": "Methods guide"}
+#: within one rank: menu commands first, then Settings pages, sections and fields, the User guide, key bindings, the
+#: Methods guide (a provider's own kind: with the guides)
+KIND_ORDER = {"menu": 7, "page": 6, "section": 5, "setting": 4, "user_guide": 3, "key": 2, "guide": 1}
 
 EXACT, PREFIX, WORD, PLACE, FUZZY = 5, 4, 3, 2, 1
 
@@ -226,6 +230,7 @@ class Item:
     target: str = ""                # a Settings index id, an action name or a guide key
     action: QAction | None = None   # a menu item's action
     parents: tuple = ()             # a menu item's menus (their actions): disabled menus disable it
+    opener: Callable[[], object] | None = None    # what Enter does, for a provider's item (``register``)
     _title: str = field(default="", init=False, repr=False)
     _names: tuple[str, ...] = field(default=(), init=False, repr=False)
     _title_words: frozenset = field(default=frozenset(), init=False, repr=False)
@@ -465,6 +470,40 @@ def guide_items() -> list[Item]:
             _GUIDE.append(Item("guide", e.name, e.family, guide.plain(e.summary), keywords=("methods", "guide"),
                                aliases=tuple(dict.fromkeys((e.key, *e.aliases))), target=e.key))
     return list(_GUIDE)
+
+
+# ====================================================================== the index: other modules' items
+
+#: functions ``provider(win) -> list[Item]`` whose items the search adds (``register``)
+PROVIDERS: list[Callable[[object], list[Item]]] = []
+
+
+def register(provider: Callable[[object], list[Item]]) -> Callable[[object], list[Item]]:
+    """Add ``provider``'s items to every search: it is called with the main window each time the search window
+    opens and returns :class:`Item` s with an ``opener`` (what Enter does). The hook for the User guide
+    (USER-GUIDE-1), whose chapters and sections would be ``Item("user_guide", title, path, detail,
+    keywords=chapter.keywords, target=chapter.key, opener=lambda: <show the chapter>)``. Usable as a decorator."""
+    if provider not in PROVIDERS:
+        PROVIDERS.append(provider)
+    return provider
+
+
+def unregister(provider) -> None:
+    if provider in PROVIDERS:
+        PROVIDERS.remove(provider)
+
+
+def provided_items(win) -> list[Item]:
+    """The registered providers' items; a provider that fails is left out (and logged)."""
+    out: list[Item] = []
+    for provider in list(PROVIDERS):
+        try:
+            out += [it for it in provider(win) if isinstance(it, Item)]
+        except Exception as exc:  # noqa: BLE001 - one broken provider must not break the search
+            log = getattr(win, "log", None)
+            if callable(log):
+                log(f"Help > Search: {getattr(provider, '__name__', provider)} failed: {type(exc).__name__}: {exc}")
+    return out
 
 
 # ====================================================================== the index: Settings
@@ -988,8 +1027,7 @@ class SearchWindow(QFrame):
         menus = [i for i in self.items if i.kind == "menu"]
         rest = [i for i in self.items if i.kind != "menu"]
         self.items = menus + self.hs.settings_items() + rest
-        if self.isVisible():
-            self.refresh()
+        self.refresh()                   # also when the window has closed meanwhile: its results stay current
 
     def set_query(self, text: str) -> None:
         self.edit.setText(text)
@@ -1216,7 +1254,7 @@ class HelpSearch(QObject):
             self._indexing = False
         if settings:
             out += self.settings_items()
-        return out + key_items(self.win) + guide_items()
+        return out + provided_items(self.win) + key_items(self.win) + guide_items()
 
     def search(self, text: str, limit: int = 60) -> list[Item]:
         return search(self.items(), text, limit)
@@ -1233,7 +1271,9 @@ class HelpSearch(QObject):
     def run(self, item: Item) -> None:
         """What Enter on ``item`` does."""
         win = self.win
-        if item.kind == "menu":
+        if item.opener is not None:              # a provider's item (register)
+            item.opener()
+        elif item.kind == "menu":
             if item.enabled():
                 item.action.trigger()
         elif item.kind in ("page", "section", "setting"):

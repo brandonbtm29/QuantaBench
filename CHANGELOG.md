@@ -16,6 +16,8 @@
 - The Settings index is read from the Settings dialog itself (form labels, check box and button texts, accessible
   names, captions, group boxes), so new settings are found without updating a list; `tests/test_gui_help_search.py`
   fails on a field with no label. Settings > Controls' table and key field got accessible names for it.
+- `gui.help_search.register(provider)` lets another module add its own results with what Enter does (the hook for the
+  User guide's chapters).
 
 ### Docs: Silva et al. 2020's MD surface tensions (2026-11-29)
 - FORCEFIELDS.md said Silva et al. took σ from soft-SAFT; their OPLS-AA slabs did compute σ, 1-2.5 mN/m above the
