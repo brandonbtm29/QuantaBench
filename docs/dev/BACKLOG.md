@@ -8,7 +8,7 @@ Design reference: `docs/UI_PLAN.md`. Keep QuantaBench its own app: borrow featur
 
 ---
 
-## CREST-RUN-1: CREST rebuild of the flexible neutral molecules · started 2026-11-17; gas phase done 2026-11-22; water phase running on the workstation since 2026-11-25 (needs-Brandon)
+## CREST-RUN-1: CREST rebuild of the flexible neutral molecules · started 2026-11-17; gas phase done 2026-11-22; water phase on the workstation since 2026-11-25, paused 2026-11-28 for the FF-1 σ slabs (resumes when Brandon says)
 Brandon (2026-11-17): run CREST for the flexible neutral molecules, gas then water, without the 173 with 20 or more
 rotatable bonds. 1,501 molecules with 9 to 19 rotatable bonds, `--conformers crest --crest-method gfnff
 --crest-fallback rdkit --molecule-timeout 5400`, refine top 20, `--freq`, `--rank auto`, background priority; the
@@ -1037,7 +1037,7 @@ after-the-fact checks, into `progress.json`) and by the Simulate panel's review 
   (styles in the build, GPU switches), disk space and run time against the time window.
 - Acceptance: a test per check with a deliberately broken setup; the C6F14 pilots' folders pass.
 
-## BUILD-CLEAN: "Clean up" for a molecule's 2D layout and 3D structure · in-PR 2026-11-28 (PR #66, branch `feat/build-clean`)
+## BUILD-CLEAN: "Clean up" for a molecule's 2D layout and 3D structure · done 2026-11-28 (PR #66)
 Brandon (2026-11-22): "When a molecule is built, do we currently have an option where we can 'clean up' the structure
 like ChemDraw?"
 - Before:
@@ -1077,7 +1077,7 @@ like ChemDraw?"
   - For Brandon (PR body): default keys; Clean up 3D from the list through the Model Kit, or in place; the 2D view's
     CoordGen fallback; the two-step undo in the sketcher.
 
-## SCHED-3: A scheduler that gives each job its fastest device assignment, and runs jobs side by side when that helps · in-PR (PR 1: the planner, `jobs plan`, the job dialog's Devices note; PR 2: the ledger in the queue; design: SIMULATE_DESIGN.md §7)
+## SCHED-3: A scheduler that gives each job its fastest device assignment, and runs jobs side by side when that helps · PR 1 done 2026-11-28 (PR #67: the planner, `jobs plan`, the job dialog's Devices note; PR 2, next: the ledger in the queue; design: SIMULATE_DESIGN.md §7)
 Brandon (2026-11-22): "Maybe we can include a job queue or scheduler? If one type of job is better suited for the CPU
 and another for a GPU, then we can tell the user that both jobs can run efficiently at the same time."
 Brandon (2026-11-23): "The point of the scheduler is to compare what each job needs, then optimize and make one job go
@@ -1237,7 +1237,7 @@ Brandon approved this follow-up of MD-LR (relayed 2026-11-24). Reports: `Runs\md
   - The recommendation for GPU screens stays 16 Å + tail (Brandon's 2026-11-22 default); it reads 9.6 % low for
     C6F14. Whether screens should say so in the GUI or move to another default is Brandon's call.
 
-## FF-1: A force field for PFAS in MD (OPLS-AA/PF, `--ff oplsaa-pf`) · in-PR 2026-11-28 (branch `feat/ff-1-pfas-forcefield`)
+## FF-1: A force field for PFAS in MD (OPLS-AA/PF, `--ff oplsaa-pf`) · done 2026-11-28 (PR #68); follow-ups decided (FF-1b, below)
 Brandon (2026-11-27): "building a force field for PFAS in MD". Design note: docs/FORCEFIELDS.md; how to pick it:
 docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, `md/forcefield.py` (`oplsaa-pf`,
 `type_oplsaa_pf`); data and runs: `Runs\ff-1-2026-11-27\`.
@@ -1262,21 +1262,72 @@ docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, 
     -1.2 % / +0.4, 1-fluoroheptane -2.5 % / +0.5; C6F6 with 718/719 +7.6 % / +21. Method checks (plain OPLS-AA):
     toluene -0.3 % / +1.4, n-hexane -1.0 % / +0.9.
   - Tests: `tests/test_md_oplsaa_pf.py` (61, incl. three LAMMPS smoke runs).
-- Open (Brandon):
-  - σ slabs for the covered liquids with a measured σ (proposal in the PR): which, and on which machine.
-  - W&J's own F-C-C-F torsion has V3 = 0.25 kcal/mol; GROMACS' (used by the pilots and kept here) has V3 = 0.
-    Switch (and recheck C6F14), or keep?
-  - Hexafluorobenzene: the validation favours its own opls_720/721 (`oplsaa-pf`) over fluorobenzene's 718/719
-    (`oplsaa` and the written C6F6 pilot folder). Give `oplsaa` the 720/721 types for C6F6 too, and rewrite that
-    folder?
-  - The default `--ff` for fluorinated molecules: keep `oplsaa`, or pick `oplsaa-pf` automatically when `oplsaa`
-    refuses?
+- Decided (Brandon, 2026-11-28); FF-1b builds the code parts:
+  - σ slabs: C8F18, C6F6 (opls_720/721) and perfluoromethylcyclohexane (C7F14) with `oplsaa-pf` on the workstation's
+    GPU (OpenMM LJ-PME with FP64 σ samples, 2 + 10 ns, then the LAMMPS frame rerun), one after another from 2026-11-28
+    with the CREST water phase paused; `Runs\ff1-slabs-2026-11-28\`. C8F18: σ 15.98 ± 0.86 mN/m against Freire et
+    al. 2006's 14.50 (+10 %); on the fly − rerun +0.014 ± 0.001; slab plateau 1.754 g/cm³ (bulk NPT 1.755).
+  - F-C-C-F torsion: keep GROMACS' V3 = 0 (the pilots') as the default; W&J's V3 = 0.25 kcal/mol as an option, with
+    C6F14's density rechecked under it.
+  - Hexafluorobenzene: `oplsaa` gets opls_720/721 as well, and the never-run C6F6 pilot folder is rewritten.
+  - The default `--ff`: when `oplsaa` refuses a fluorinated molecule, `oplsaa-pf` is picked, with a visible note and
+    the choice recorded in `run.json`.
+  - FORCEFIELDS.md notes the fluorotelomer alcohol's ΔHvap excess (+5.6 kJ/mol; Silva et al.'s own MD: +4.9).
+  - Reference σ values from ThermoML (Brandon, 2026-11-28): C6F14 12.23 ± 0.14 mN/m at 298.15 K (Freire et al. 2006 as
+    archived there; the project used 12.33), and the other Freire references from ThermoML where it has them.
+  - The charge method for groups no paper covers is FF-2's (below).
 - Next (FF-2 and later):
   - A charge route for groups without published charges, with OPLS-AA LJ and bonded terms by bond type, gated by the
     bulk density of the σ set's esters and ethers before any slab.
+    Charges (Brandon, 2026-11-28, after the literature review): 1.14·CM1A-LBCC through LigParGen (its web server
+    receives the structure; allowed), with a local 1.2·CM5 as the fallback. Both are validated with OPLS-AA LJ on neat
+    liquids but not yet on fluorinated ones, so FF-2's charges are first checked on C6F14, C6F6, 3:1 FTOH and
+    perfluorodiglyme against FF-1's published-charge results. No extra charge sites on F.
   - CHF2 / HFC / HFE groups from class-specific force fields where they fit OPLS-AA's forms; the H-F cross term
     for semifluorinated molecules (`pair_coeff i j` in the writers and OpenMM).
   - Aqueous PFAS: a water model matched to the ions; PFCA anion heads beyond TFA.
+
+## FF-3: Our own fluorine force field, tuned to measured liquid properties · planned (Brandon, 2026-11-28)
+Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked for a literature review first (started
+2026-11-28: published fluorinated force fields and how well they do, charge models, fitting methods).
+- Goal: OPLS-AA/PF's fluorinated atom types refit so that density, ΔHvap and surface tension of many fluorinated
+  liquids come out right together, starting with the covered σ liquids (29 of 93) and growing with FF-2.
+- Parameters: mainly the LJ σ and ε of the fluorinated types, perhaps the junction torsions and the F-C-C-F term;
+  charges fixed by FF-2's method; each parameter with its published value as a prior, and bounds.
+- Targets: measured density and ΔHvap (bulk NPT and gas runs) and σ (slabs, on the GPU σ screen), with ThermoML as the
+  first source; alkane + perfluoroalkane mixtures as well (Brandon, 2026-11-28); QM torsion scans and dimers where the
+  liquid data cannot fix a term. Training and held-out sets split by class and chain length. One fit with σ as a
+  target and one without (σ is correlated with ΔHvap).
+- Method (the review's recommendation): CombiFF-style family fitting (sensitivity matrix, trust region, calibration
+  and validation split by size) with a Gaussian-process surrogate for the slabs; full long-range dispersion in every
+  run. LJ of the fluorinated types first, testing whether F needs more than one type; perfluoroalkyl torsions second,
+  only if the chain-length σ trend remains (C8F18 with LJ-PME: +10 %). The cost on the machines estimated first.
+- Review: `Literature Reviews/2026-11-28 Fluorinated force fields for MD/` in Brandon's files (not in the repository).
+- Output: a new, versioned force field with its training data, objective history and validation table, next to
+  `oplsaa-pf` (never replacing it silently).
+- Depends on FF-1b; FF-2 for the classes beyond the 29; SCHED-3 PR 2 for many runs across machines.
+
+## FF-PIPE: Force-field development as a feature: a pipeline in the app, in its own Force Fields workspace · planned 2026-11-28
+Brandon (2026-11-28): "As part of the development plan for QuantaBench, I think developing custom force fields
+should be a feature that has pipeline. Do you think that should go on the MD/Simulate tab or somewhere else?"
+- What FF-3 does by hand becomes a pipeline for any class of molecules:
+  1. Training set: molecules (from the Molecules dock or a list) with target data per molecule and condition
+     (density, ΔHvap, σ; more later), imported from a table with their sources, and a held-out set.
+  2. Starting point: a force field's typing (coverage first, Simulate's rule), charges by FF-2's method, the
+     parameters to fit with priors and bounds.
+  3. QM targets (optional): torsion scans and dimer energies as Calculate jobs.
+  4. Runs: each iteration's bulk, gas and slab runs as MD jobs (SIM-1's supervisor, SCHED-3's planner, every machine).
+  5. Objective and optimizer: weighted residuals; reweighting or a surrogate between full runs; every iteration's
+     parameters, objective and residuals by molecule kept.
+  6. Validation and output: the held-out set, then a versioned force field with its provenance that Simulate's
+     parameterization builder (SIMULATE_DESIGN.md §9.1) offers like the shipped ones.
+- Its own workspace (Brandon, 2026-11-28: "let's give Force Fields its own workspace") on the activity bar, beside Build, Calculate, Simulate,
+  Analyze and Library. Simulate works on one system and its runs; a fit works on a force field across tens of
+  molecules and hundreds of runs, with its own views (training-set table, parameter table, objective plot, residuals,
+  held-out check). It reuses Simulate's engines, protocols and jobs, Calculate's QM jobs and Analyze's table and
+  plots. Simulate keeps the per-molecule step (type one molecule, give it FF-2 charges) as a node of the
+  parameterization builder, with a link that opens a fit.
+- Order: after FF-3 has been done once from the CLI, so the pipeline follows a protocol that worked.
 
 ## MD-BENCH-1: An MD benchmark of each machine (ns/day) · done 2026-11-20 (PR #35); the workstation run needs-Brandon (see MD-BENCH-2)
 Brandon (2026-11-20): "Maybe the worker benchmarking could include a short MD run?" Docs: docs/WORKERS.md, "The MD
@@ -1451,7 +1502,7 @@ not try to match Spartan exactly.
 
 ## ENG-3: Engine follow-ups · ready (the robustness part done 2026-11-22: PR #41, and ENG-3b PR #49)
 - `vibrations.from_hessian(...)`: make the second half of `analyze()` public so `qm.vibrations_from_hessian`
-  stops duplicating it (see the QM builder's suggested signature in DEVLOG 2026-11-01).
+  stops duplicating it (see the QM builder's suggested signature in DEVLOG 2026-11-01) · done 2026-11-28 (PR #69).
 - QM charges (MBIS/Löwdin) as an option for the exported conformer charges (extxyz, LAMMPS data).
 - Surfaces: a color bar in the 3D view; split A₊/A₋ at the V = 0 line instead of per vertex.
 - `doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4.
@@ -2771,7 +2822,7 @@ GPU σ-screen default if it reproduces A-fine (12.62 ± 0.40 mN/m) and the frame
 - Decided (Brandon, 2026-11-27): option 2, σ samples in double precision on GPUs with FP64, and OpenMM LJ-PME the GPU
   σ screen there; done in GPU-SCREEN-2 (below).
 
-### GPU-SCREEN-2: double-precision σ samples on FP64 GPUs; OpenMM LJ-PME the GPU σ screen there · in-PR 2026-11-28 (branch `feat/gpu-screen-2-fp64-sigma-samples`)
+### GPU-SCREEN-2: double-precision σ samples on FP64 GPUs; OpenMM LJ-PME the GPU σ screen there · done 2026-11-28 (PR #70)
 Brandon's choice of GPU-SCREEN-1's option 2 (2026-11-27). Report: `Runs\md-pilot-2026-11-20\pilot_openmm_ljpme_fp64_report.md`;
 the run: `c6f14_oplsaa_openmm_ljpme_fp64\`.
 - **Design** (measured on the RX 9060 XT, A-fine's slab with LJ-PME, the run's own loop): the dynamics stay in mixed

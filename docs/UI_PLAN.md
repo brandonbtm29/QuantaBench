@@ -37,6 +37,10 @@ molecule/system navigator, the playback bar and the job monitor.
    experimental overlay; clicking a peak animates the mode); surfaces (ESP-colored SAS first, orbitals
    later); trajectory analysis (RDF, MSD, density profiles, work/PMF); overlay/align.
 5. **Library:** project database of results, substructure search, previous runs and resumable batches.
+6. **Force Fields** (planned, BACKLOG FF-PIPE; Brandon, 2026-11-28): develop and tune force fields as a pipeline:
+   training set with target data, starting parameters and charges, QM targets, the MD runs of each iteration,
+   objective and optimizer, held-out validation, then a versioned force field that Simulate offers like the shipped
+   ones. Simulate keeps the per-molecule step (typing and charges for one molecule).
 
 **The molecule navigator holds any number of molecules** (SCALE-1, done 2026-11-05). Spartan keeps every
 molecule of a document rendered in memory, which cut the 14,000-molecule PFAS QSAR set into 200-molecule
