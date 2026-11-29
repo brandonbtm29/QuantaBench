@@ -52,6 +52,13 @@ segment's start (``# sigma_precision ...``), and the log says it too. A resumed 
 interval (``Runner.kb_interval``), so a run that moves between a GPU with FP64 and one without stays one evenly spaced
 series (its precision changes there, which ``md surface-tension`` notes).
 
+The blow-up guard (2026-11-29, after a 40,352-atom C8F18 bulk jumped to 2.8e14 K and 4.8e20 kcal/mol in one ps of
+its NPT, with finite energies, and ran on for 6.5 GPU-hours): every thermo row stops the run with ``QB_ERROR`` when its
+temperature is outside ``T_BAND`` times the thermostat's (the cool's ramp included) or its potential energy moved by
+more than ``PE_JUMP_KT`` kT per atom since the row before (``thermo_problem``), and the bulk's end refuses to write
+``bulk_final.data`` for the slab when its temperature or density is far off (``bulk_end_problem``: ``BULK_END_T``
+times the run's temperature, ``BULK_END_RHO`` times the packing density).
+
 Only ``numpy``, ``openmm`` and QuantaBench's pure-Python ``md.sim`` / ``md.openmm_engine`` / ``md.dcd`` are imported:
 it runs in the OpenMM environment (``envs/openmm.yml``) with QuantaBench's source on PYTHONPATH.
 """
@@ -82,8 +89,48 @@ STATE_XML = ("{part}.state.a.xml", "{part}.state.b.xml")
 FINAL_XML = "{part}_final.xml"
 
 
+#: the blow-up guard (the module docstring): a thermo row's temperature must lie within these factors of the
+#: thermostat's, and its potential energy may move by at most this many kT per atom from the row before
+T_BAND = (0.5, 2.0)
+PE_JUMP_KT = 100.0
+#: the bulk's end hands the slab a bulk within these factors of the run's temperature and of the packing density
+BULK_END_T = (0.8, 1.2)
+BULK_END_RHO = (0.75, 1.25)
+
+
 class RunFailed(RuntimeError):
     pass
+
+
+def thermo_problem(temp: float, pe: float, target_T: float | None, prev_pe: float | None, n_atoms: int) -> str | None:
+    """Why a thermo row says the run blew up (None: it does not): a temperature outside ``T_BAND`` x ``target_T``,
+    or a potential-energy change since ``prev_pe`` of more than ``PE_JUMP_KT`` kT per atom (kcal/mol, K)."""
+    if not (math.isfinite(temp) and math.isfinite(pe)):
+        return "the energy is not finite"
+    lo, hi = T_BAND
+    if target_T and target_T > 0 and not (lo * target_T <= temp <= hi * target_T):
+        return f"temperature {temp:.4g} K, outside {lo:g}-{hi:g} x the thermostat's {target_T:g} K"
+    if prev_pe is not None and target_T and n_atoms:
+        limit = PE_JUMP_KT * int(n_atoms) * OE.BOLTZ_KCAL * float(target_T)
+        if abs(pe - prev_pe) > limit:
+            return (f"potential energy {prev_pe:.6g} -> {pe:.6g} kcal/mol within one thermo interval (more than "
+                    f"{PE_JUMP_KT:g} kT per atom)")
+    return None
+
+
+def bulk_end_problem(temp: float, density: float, T: float, rho_ref: float | None) -> str | None:
+    """Why the bulk's end must not go to the slab (None: it may): a temperature outside ``BULK_END_T`` x the run's
+    ``T``, or a density outside ``BULK_END_RHO`` x the packing density ``rho_ref`` (g/cm³; None: not checked)."""
+    if not (math.isfinite(temp) and math.isfinite(density)):
+        return "its temperature or density is not finite"
+    lo, hi = BULK_END_T
+    if not (lo * T <= temp <= hi * T):
+        return f"its temperature is {temp:.4g} K, outside {lo:g}-{hi:g} x {T:g} K"
+    if rho_ref:
+        lo, hi = BULK_END_RHO
+        if not (lo * rho_ref <= density <= hi * rho_ref):
+            return f"its density is {density:.4g} g/cm3, outside {lo:g}-{hi:g} x the packing density {rho_ref:.4g}"
+    return None
 
 
 def pause_file(part: str) -> str:
@@ -398,6 +445,7 @@ class Runner:
         self.restart_every = int(self.run.protocol.restart_every or 100_000)
         self.restart_toggle = 0
         self.t_wall0 = time.time()
+        self.prev_pe: float | None = None        # the blow-up guard's last thermo row
 
     # ------------------------------------------------------------------ helpers
     def stop_requested(self) -> bool:
@@ -464,7 +512,20 @@ class Runner:
         b = th["box"]
         base = (f"{step} {t_ps * 1000:.1f} {th['temp']:.4f} {th['pe']:.4f} {th['ke']:.4f} {th['pe'] + th['ke']:.4f}")
         self.log.line(base + (f" {th['density']:.6f}" if not slab else "") + f" {b[0]:.5f} {b[1]:.5f} {b[2]:.5f}")
+        why = thermo_problem(th["temp"], th["pe"], self.thermostat_T(eng), self.prev_pe, eng.n)
+        self.prev_pe = th["pe"]
+        if why:
+            raise RunFailed(f"{why} at step {step}: the run blew up (blow-up guard)")
         return th
+
+    @staticmethod
+    def thermostat_T(eng: Engine) -> float | None:
+        """The integrator's temperature now (K): the stage's, or the cool's ramp."""
+        try:
+            t = eng.integrator.getTemperature()
+        except Exception:  # noqa: BLE001 - an integrator without a temperature: no band
+            return None
+        return float(getattr(t, "_value", t))
 
     def performance(self, steps: int, wall: float, dt_fs: float) -> None:
         if steps <= 0 or wall <= 0:
@@ -596,6 +657,11 @@ class Runner:
             if stage.kind == "npt":
                 eng.barostat.setFrequency(0)
                 eng.context.reinitialize(preserveState=True)
+        th = eng.thermo(eng.state(energy=True))
+        why = bulk_end_problem(th["temp"], th["density"], float(cfg.get("temperature", 298.15)),
+                               self.meta.get("density_pack_g_cm3"))
+        if why:
+            raise RunFailed(f"the bulk's end: {why}; not handed to the slab (no bulk_final.data)")
         st = eng.state(positions=True, velocities=True)
         box = eng.box_A(st)
         x = wrap_molecules(eng.pos_A(st), box, model.masses, model.molecules())

@@ -22,6 +22,11 @@
   combined, a `warn` line), with the rerun's own σ as a secondary line; the rerun's σ stays the headline only when the
   offset is not measured well. `surface_tension.json` names the estimator (`sigma_estimator`). Example: C6F6's
   headline would be 23.85 ± 1.06 mN/m (on the fly 23.97 minus +0.117 ± 0.001) instead of the rerun's 25.63 ± 4.18.
+- **A blow-up guard for OpenMM runs** (`md.openmm_run`): a thermo row whose temperature leaves 0.5-2 x the thermostat's,
+  or whose potential energy moved by more than 100 kT per atom since the row before, stops the run with a `QB_ERROR`;
+  the bulk's end refuses to hand a bulk at a far-off temperature (outside 0.8-1.2 x T) or density (0.75-1.25 x the
+  packing density) to the slab. A C8F18 control bulk had run 6.5 GPU-hours at 2.8e14 K because only a non-finite energy
+  stopped a run.
 
 ### Docs: Silva et al. 2020's MD surface tensions (2026-11-29)
 - FORCEFIELDS.md said Silva et al. took σ from soft-SAFT; their OPLS-AA slabs did compute σ, 1-2.5 mN/m above the

@@ -1393,7 +1393,7 @@ conformers and their molecules, the start's S; the protocol's stages) and README
 
 | option | what | default |
 |---|---|---|
-| `--orientation random\|aligned` | lattice start: `random` turns every molecule by its own rotation, uniform over SO(3), in cubic cells of the molecule's diameter (twice its largest atom distance from its centre) + the 2 Å tolerance, so no turn can bring two molecules closer than 2 Å; the start is isotropic but less dense (C8F18: 0.31 g/cm³ against 1.33 aligned, before the same 50 ps compression to 1.74). `aligned`: every molecule on its principal axes, as every build before SLAB-START-1 (the same positions and box, number for number). Packmol starts (where Packmol is found) are random anyway and unchanged | `random` |
+| `--orientation random\|aligned` | lattice start: `random` turns every molecule by its own rotation, uniform over SO(3), in cubic cells of the molecule's diameter (twice its largest atom distance from its centre) + the 2 Å tolerance, so no turn can bring two molecules closer than 2 Å; the start is isotropic but less dense (C8F18: 0.34 g/cm³ against 1.33 aligned, before the same 50 ps compression to 1.74). `aligned`: every molecule on its principal axes, as every build before SLAB-START-1 (the same positions and box, number for number). Packmol starts (where Packmol is found) are random anyway and unchanged | `random` |
 | `--conformers N`, `--conformer-window KCAL` | up to N distinct low-energy conformers within the window (QuantaBench's own search, `chem.conformers`: the same 30 ETKDGv3 embeddings and seed as the single-conformer start, MMFF94s, RMSD 0.5 Å), Boltzmann-weighted at the run's temperature, the molecules per conformer rounded from the weights and assigned at random (`md.liquid.conformer_ensemble`). MMFF94s ranks them, not the liquid's force field: for perfluoroalkanes it favours gauche-rich chains, which OPLS-AA relaxes to ~6 % gauche within the bulk NPT (the C8F18 controls, 2026-11-29), so the ensemble diversifies the start (C8F18: helices of both hands, different gauche patterns) rather than fixing a population. A rigid molecule (C6F6) has one conformer | 1 (the lowest everywhere), 3 kcal/mol |
 | `--conformers-from RUN_FOLDER` | the conformers and relative energies of a QuantaBench run folder's molecule with the same structure (`<id>_summary.json` + `<id>_conformers.sdf`, `QB_RelEnergy_kcal`, refined by that run's method, e.g. GFN2-xTB), matched to the typed molecule's atoms by their bonds (equivalent atoms may come back relabelled: the same geometry) | none |
 | `--anneal-temperature K`, `--anneal-ps`, `--cool-ps` | melt-and-cool: after the warm-up (and a lattice start's compression), NVT at K at the liquid density for `--anneal-ps`, then a linear cool to the run's temperature over `--cool-ps`, then the bulk NPT as before. In both engines: `in.bulk`'s `fix nvt temp ${T_anneal} ${T}` with `run ... upto start ${anneal_end} stop ${cool_end}` (a resumed segment continues the ramp), and `md.openmm_run`'s `Cool` (the Langevin thermostat's temperature from the step); `run.json` has the stages `anneal` and `cool` (kind `nvt`), so pauses, resumes and the ETA know them | off; 200 ps + 200 ps |
@@ -1788,6 +1788,17 @@ at the checkpoint's step before a resume, the frames (`slab.dcd`, kind "dcd") in
 evaluates the geometric-mixing table (a `CustomNonbondedForce`) without SIMD and ran a 3,000-atom C6F14 box at
 0.3 ns/day on one thread where LAMMPS ran 8.4 (the cloud test machine; the MD benchmark's `openmm-cpu-*` variants
 measure it). Its CPU platform is still the fallback for the σ rerun where LAMMPS is missing.
+
+**The blow-up guard** (2026-11-29). A 40,352-atom C8F18 bulk (the `l4x` control) jumped from 298 K and 6,394 kcal/mol
+to 2.8e14 K and 4.8e20 kcal/mol within one ps of its NPT; the energies stayed finite, so the run went on for 6.5
+GPU-hours, wrote a `bulk_final.data` at 1.98 g/cm³ and started the slab from it. Now every thermo row (every 1000
+steps) stops the run with `QB_ERROR: RunFailed: ... (blow-up guard)` when its temperature is outside 0.5-2 times the
+thermostat's (the anneal's and the cool's ramp included; `T_BAND`) or its potential energy moved by more than 100 kT per
+atom since the row before (`PE_JUMP_KT`: 6e5 kcal/mol for 10,000 atoms at 298 K, far above anything a compression or a
+melt does), after writing the row to the log (`md.openmm_run.thermo_problem`). And the bulk's end writes
+`bulk_final.data` only when its temperature is within 0.8-1.2 times the run's and its density within 0.75-1.25 times the
+packing density (`bulk_end_problem`); otherwise the bulk part fails and the slab never starts. LAMMPS runs have no such
+guard yet.
 
 **σ in double precision.** The pressure tensor σ comes from is not taken from a single-precision GPU (one sample's σ
 was 19 mN/m off there: Runs/mac-gpu-2026-11-23). Two series are written instead:

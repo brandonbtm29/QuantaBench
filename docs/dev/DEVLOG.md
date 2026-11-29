@@ -1535,7 +1535,7 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   ThermoML (C6F14 +2 %, C7F16 +5 %, C8F18 +10 %, C7F14 +13.5 %, C6F6 +16 %).
 - **Random orientations** (`--orientation random`, the new default; `aligned` = the old start, checked number for
   number against main's `pack_lattice`): uniform rotations (quaternions from normal deviates) in cubic cells of the
-  molecule's diameter + 2 Å. C8F18 (388 molecules) starts at 0.31 g/cm³ instead of 1.33 and is compressed in the same
+  molecule's diameter + 2 Å. C8F18 (388 molecules) starts at 0.34 g/cm³ instead of 1.33 and is compressed in the same
   50 ps; a 60-molecule C8F18 box on OpenMM's CPU platform went through warm-up, compression (0.26 → 1.73 g/cm³), a
   10 ps anneal at 400 K, a 10 ps cool and the NPT without trouble. The tiny test protocol (0.5 ps compression) blew up
   with random orientations and keeps `aligned`.
@@ -1555,4 +1555,7 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - **σ corrected by a well-measured frame-check offset** (the coordinator's add-on): C6F6 23.85 ± 1.06 mN/m (on the fly
   23.97 − 0.117 ± 0.001; was the rerun's 25.63 ± 4.18), +8.3 % on ThermoML's 22.02 instead of +16 %; C9F20 15.52 ± 0.97
   (15.81 − 0.29 ± 0.08; was 15.73 ± 2.71), +0.9 %. C8F18, C7F16 and C7F14 passed their checks and are unchanged.
+- **Blow-up guard** (the coordinator's second add-on, after the `l4x` control's bulk ran 6.5 GPU-hours at 2.8e14 K):
+  `md.openmm_run` stops on a thermo row outside 0.5-2 x the thermostat's temperature or with a potential-energy jump of
+  more than 100 kT per atom, and the bulk's end refuses a bulk outside 0.8-1.2 x T or 0.75-1.25 x the packing density.
 - Reruns: `Runs/slab-start-2026-11-29/` (README.md there), queued after the C8F18 controls on both machines.

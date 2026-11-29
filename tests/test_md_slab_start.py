@@ -287,6 +287,57 @@ def test_melt_and_cool_in_the_openmm_runner():
     assert OR.Runner.stage_temperature(r, sim.Stage("anneal", "nvt", 0, 10)) == 298.15
 
 
+def test_openmm_blow_up_guard(tmp_path):
+    """md.openmm_run stops a run whose thermo row leaves a sane band (l4x, 2026-11-29: T 2.8e14 K and PE 4.8e20
+    kcal/mol in one ps, with finite energies, ran 6.5 GPU-hours), after logging the row, and refuses to hand a bulk
+    with a far-off temperature or density to the slab."""
+    from quantabench.md import openmm_run as OR
+
+    n = 10_000
+    assert OR.thermo_problem(301.0, -5000.0, 298.15, -5100.0, n) is None
+    assert OR.thermo_problem(2.78e14, 4.8e20, 298.15, 6394.0, n).startswith("temperature 2.78e+14 K")
+    assert "outside 0.5-2" in OR.thermo_problem(120.0, -5000.0, 298.15, None, n)
+    assert OR.thermo_problem(390.0, 0.0, 400.0, None, n) is None             # the anneal's thermostat: 400 K
+    jump = OR.thermo_problem(300.0, 1.0e7, 298.15, 6394.0, n)
+    assert jump and "kT per atom" in jump
+    assert OR.thermo_problem(300.0, 6394.0 + 0.9 * OR.PE_JUMP_KT * n * 0.0019872043 * 298.15, 298.15, 6394.0, n) is None
+    assert "not finite" in OR.thermo_problem(float("nan"), 0.0, 298.15, None, n)
+    assert OR.thermo_problem(1e6, 0.0, None, None, n) is None               # no thermostat temperature: no band
+    assert OR.bulk_end_problem(297.0, 1.76, 298.15, 1.739) is None
+    assert "temperature" in OR.bulk_end_problem(2.6e14, 1.98, 298.15, 1.739)
+    assert "density" in OR.bulk_end_problem(300.0, 2.5, 298.15, 1.739)
+    assert OR.bulk_end_problem(300.0, 2.5, 298.15, None) is None
+
+    class Log:
+        def __init__(self):
+            self.lines = []
+
+        def line(self, text=""):
+            self.lines.append(text)
+
+    class Eng:
+        n = 1000
+
+        def __init__(self, rows):
+            self.rows = list(rows)
+            self.integrator = SimpleNamespace(getTemperature=lambda: SimpleNamespace(_value=298.15))
+
+        def state(self, **_kw):
+            return None
+
+        def thermo(self, _state):
+            t, pe = self.rows.pop(0)
+            return {"temp": t, "pe": pe, "ke": 1.0, "box": np.array([40.0, 40.0, 100.0]), "density": 1.7}
+
+    r = SimpleNamespace(log=Log(), prev_pe=None, thermostat_T=OR.Runner.thermostat_T)
+    eng = Eng([(299.0, -900.0), (301.0, -905.0), (2.8e14, 4.8e20)])
+    for k in range(2):
+        OR.Runner.thermo_row(r, eng, 1000 * k, float(k), False)
+    with pytest.raises(OR.RunFailed, match="blow-up guard"):
+        OR.Runner.thermo_row(r, eng, 2000, 2.0, False)
+    assert r.log.lines[-1].startswith("2000 2000.0 280000000000000")         # the bad row is in the log first
+
+
 def test_cli_start_options(tmp_path, capsys):
     base = ["md", "liquid-slab", "--smiles", C4F10, "--name", "c4f10", "--lateral", "30", "--molecules", "40",
             "--packing", "lattice", "--engine", "lammps", "--long-range", "ewald", "--gpu", "no"]
