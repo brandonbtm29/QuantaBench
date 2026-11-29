@@ -449,41 +449,25 @@ def compare_series(kb: np.ndarray, rerun_sigma: dict[int, float], skip_steps: in
 
 
 def test_area_sigma(folder: str | Path, T: float, skip_steps: int, block: int) -> dict | None:
-    """σ from ``test_area.txt`` (Gloor et al. 2005): σ± = −kT ln⟨exp(−ΔU±/kT)⟩ / (±ε·2A), the mean of the two,
-    with block errors over ``block`` samples (at least 4 blocks)."""
-    p = Path(folder) / "test_area.txt"
-    if not p.is_file():
+    """σ from the on-the-fly test-area samples ``test_area.txt`` (Gloor et al. 2005): σ± = −kT ln⟨exp(−ΔU±/kT)⟩ /
+    (±ε·2A), the mean of the two, with block errors over ``block`` samples (at least 4 blocks). The estimator is
+    ``md.test_area.estimate``, the one the test area of the saved frames uses (``quantabench-cli md test-area``,
+    SIGMA-TA), so the two are the same number on the same samples."""
+    from . import test_area as TA
+
+    got = TA.read_on_the_fly(folder)
+    if got is None:
         return None
-    eps = None
-    for line in p.read_text(encoding="utf-8", errors="replace").splitlines()[:3]:
-        if "eps = +-" in line:
-            with contextlib.suppress(ValueError):
-                eps = float(line.split("eps = +-")[1].split(";")[0])
-    a = np.loadtxt(p, comments="#", ndmin=2)
-    if eps is None or a.size == 0:
-        return None
+    eps, a = got
     a = a[a[:, 0] >= skip_steps]
     if len(a) < 8:
         return None
-    kT = BOLTZ_KCAL * T
-    from .surface_tension import KCAL_MOL_A2_TO_MN_M
-
-    def est(rows: np.ndarray) -> float:
-        out = []
-        for col, sgn in ((1, 1.0), (2, -1.0)):
-            du = rows[:, col]
-            shift = du.min()
-            lnav = -shift / kT + math.log(np.mean(np.exp(-(du - shift) / kT)))
-            out.append(-kT * lnav / (sgn * eps * 2.0 * rows[:, 3].mean()) * KCAL_MOL_A2_TO_MN_M)
-        return 0.5 * (out[0] + out[1])
-
-    nb = max(4, len(a) // max(1, block))
-    nb = min(nb, len(a))
-    blocks = np.array_split(a, nb)
-    vals = np.array([est(b) for b in blocks])
-    return {"mean_mN_m": est(a), "sem_mN_m": float(vals.std(ddof=1) / math.sqrt(len(vals))), "n_blocks": len(vals),
-            "n_samples": int(len(a)), "strain": eps,
-            "method": "test-area (Gloor et al. 2005), molecules moved as wholes, nonbonded energy"}
+    est = TA.estimate(a, eps, T, 1.0, n_blocks=min(max(4, len(a) // max(1, block)), len(a)))
+    return {"mean_mN_m": est["mean_mN_m"], "sem_mN_m": est["sem_mN_m"], "n_blocks": est["n_blocks"],
+            "n_samples": est["n_frames"], "strain": eps, "sigma_plus_mN_m": est["sigma_plus_mN_m"],
+            "sigma_minus_mN_m": est["sigma_minus_mN_m"], "diff_mN_m": est["diff_mN_m"],
+            "diff_sem_mN_m": est["diff_sem_mN_m"],
+            "method": "test-area (Gloor et al. 2005), molecules moved as wholes, nonbonded energy (on the fly)"}
 
 
 def thinning_table(steps: np.ndarray, sigma: np.ndarray, dt_fs: float, factors: Sequence[int] = (1, 2, 5, 10, 20,

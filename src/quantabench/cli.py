@@ -20,6 +20,7 @@
     quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)..." --name c6f14 -o DIR [--ff oplsaa|oplsaa-pf|openff|gaff2]
                          [--dispersion ewald|cutoff12|cutoff16] [--size pilot|full] [--molecules N] [--run]
     quantabench-cli md surface-tension DIR                                      # sigma +- error, densities, checks
+    quantabench-cli md test-area DIR [--epsilon 2e-4] [--engine lammps|openmm]  # sigma by the test-area method
     quantabench-cli md estimate DIR | --atoms N --ns NS                         # hours per machine (MD-BENCH-1)
     quantabench-cli md run DIR [--variant auto|cpu|gpu] [--detach]               # an MD folder as a job (SIM-1)
     quantabench-cli md status DIR | md pause DIR [--now] | md resume DIR
@@ -1337,6 +1338,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_md import register as register_md
 
     register_md(msub)           # md liquid-slab, surface-tension, estimate, run, status, pause, resume (cli_md)
+    from .cli_test_area import register as register_test_area
+
+    register_test_area(msub)    # md test-area: sigma by the test-area method on the saved frames (SIGMA-TA)
 
     up = sub.add_parser("update", help="update this QuantaBench checkout (git pull --ff-only, reinstall if "
                                        "dependencies changed; --upgrade-packages also upgrades the packages)")
