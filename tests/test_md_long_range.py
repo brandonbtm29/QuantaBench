@@ -165,8 +165,8 @@ def test_pilot_table_is_documented():
         LR.pilot_gap("B-cpu")
     assert not LR.PROVISIONAL and "12.62" in LR.PROVISIONAL_NOTE
     assert LR.REFERENCES["Tsige & Grest 2008 (OPLS-AA W&J, 16 Å + tail)"] == 11.25
-    freire = LR.REFERENCES["Freire et al. 2006 (experiment; the target)"]
-    assert freire == 12.33 and abs(a.sigma_raw - freire) < a.sigma_err                # on the target within 1 σ
+    freire = LR.REFERENCES["Freire et al. 2006 (experiment, ThermoML: 298.15 K, ± 0.14; the target)"]
+    assert freire == LR.FREIRE_C6F14 == 12.23 and abs(a.sigma_raw - freire) < a.sigma_err  # on the target within 1 σ
 
 
 C6F14_Q2 = 489 * (14 * 0.12 ** 2 + 2 * 0.36 ** 2 + 4 * 0.24 ** 2)       # Σq² of the pilots' 489 OPLS-AA C6F14 (e²)

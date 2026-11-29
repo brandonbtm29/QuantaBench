@@ -21,6 +21,16 @@ Backends (``BACKENDS``, chosen with ``type_molecule(..., ff=)``):
     GAFF2 with AM1-BCC charges: antechamber, parmchk2 and tleap from AmberTools, read back with ParmEd.
     Lorentz-Berthelot mixing, 1-4 scaling 0.5 (LJ, scnb 2.0) / 0.8333 (Coulomb, scee 1.2).
 
+The default (``ff=None``; the CLI without ``--ff``) is ``oplsaa``; when ``oplsaa`` refuses a molecule that
+``oplsaa-pf`` types, ``oplsaa-pf`` is used instead, with a note, and the choice (requested, used, why) is recorded in
+``TypedMolecule.ff_choice`` (README.txt, liquid_setup.json, run.json). An explicit ``ff="oplsaa"`` still refuses
+(FF-1b, Brandon 2026-11-28). For every molecule ``oplsaa`` types, ``oplsaa-pf`` gives the same model, so the switch
+never changes a molecule ``oplsaa`` covers.
+
+Option of the two OPLS-AA backends: ``fccf_torsion`` (``--fccf-torsion``), the F-C-C-F torsion of fluoroalkyl chains:
+``gromacs`` (the default, GROMACS' 1,2-difluoride term with V3 = 0, as the validated pilots ran) or ``wj2001`` (Watkins
+& Jorgensen 2001's own term, V3 = 0.25 kcal/mol); recorded in ``TypedMolecule.options`` and in ff.params.
+
 The last two are the cross-check route and cover any organic molecule their force field covers. OpenFF and
 AmberTools are conda-forge packages (no PyPI wheels), so they run in their own environment through
 ``md/ff_driver.py``, the way Psi4 does (``chem.qm``): QuantaBench finds that environment's Python next to its
@@ -55,6 +65,12 @@ from . import oplsaa_pf as PF
 AVOGADRO = 6.02214076e23
 DRIVER = Path(__file__).with_name("ff_driver.py")
 DEFAULT_OPENFF = "openff-2.3.0.offxml"
+#: the default force field, and the one used when it refuses a molecule (FF-1b)
+DEFAULT_FF = "oplsaa"
+FALLBACK_FF = "oplsaa-pf"
+OPLS_BACKENDS = ("oplsaa", "oplsaa-pf")
+FCCF_TORSIONS = O.FCCF_TORSIONS
+STRICT_NOTE = "--ff oplsaa keeps the strict behaviour (it refuses this molecule)"
 
 
 class ForceFieldError(ValueError):
@@ -110,6 +126,11 @@ class TypedMolecule:
     overrides: dict[str, dict] = field(default_factory=dict)
     recipe: str = ""                      # oplsaa-pf: the published recipe the molecule follows (or "composed ...")
     tier: str = ""                        # oplsaa-pf: "published" | "composed" | "transferred"
+    #: how the force field was chosen (FF-1b): {"requested": "default" | key, "default": .., "used": key,
+    #: "automatic": bool, "reason": ..}; empty for molecules typed before FF-1b
+    ff_choice: dict = field(default_factory=dict)
+    #: force-field options (FF-1b): {"fccf_torsion": "gromacs" | "wj2001", "fccf_dihedrals": n} for the OPLS backends
+    options: dict = field(default_factory=dict)
 
     @property
     def n_atoms(self) -> int:
@@ -213,7 +234,18 @@ def _topology(mol: Chem.Mol) -> tuple[list[tuple[int, int]], list[tuple[int, int
 
 
 # ----------------------------------------------------------------------------------------------- OPLS-AA
-def _type_oplsaa(mol: Chem.Mol, name: str, smiles: str) -> TypedMolecule:
+def _fccf_record(tm: TypedMolecule, fccf: str) -> None:
+    """Record the F-C-C-F torsion option and say what it changed (FF-1b)."""
+    n = sum(1 for d in tm.dihedrals if d[4].startswith("F-CT-CT-F"))     # the term the option switches
+    tm.options["fccf_torsion"] = fccf
+    tm.options["fccf_dihedrals"] = n
+    if fccf != O.FCCF_DEFAULT:
+        tm.label += f"; F-C-C-F torsion: {fccf} ({O.FCCF_TORSIONS[fccf]})"
+        tm.notes.append(f"F-C-C-F torsion option {fccf}: {O.FCCF_TORSIONS[fccf]}; {n} F-C-C-F dihedrals per molecule"
+                        + ("" if n else " (none here: the option changes nothing)"))
+
+
+def _type_oplsaa(mol: Chem.Mol, name: str, smiles: str, fccf: str = O.FCCF_DEFAULT) -> TypedMolecule:
     try:
         types = O.assign_types(mol)
     except O.OplsTypingError as exc:
@@ -249,12 +281,12 @@ def _type_oplsaa(mol: Chem.Mol, name: str, smiles: str) -> TypedMolecule:
                                              f"GROMACS oplsaa.ff/ffbonded.itp line {line} ({comment}) = foyer oplsaa.xml")
         tm.angles.append((i, j, k, label))
     for i, j, k, m in dihedrals:
-        label, v, source = O.dihedral_parameters(types[i], types[j], types[k], types[m])
+        label, v, source = O.dihedral_parameters(types[i], types[j], types[k], types[m], fccf=fccf)
         if label not in tm.dihedral_types:
             tm.dihedral_types[label] = TermType("opls", list(v), source)
         tm.dihedrals.append((i, j, k, m, label))
     for a in mol.GetAtoms():
-        if types[a.GetIdx()] in ("opls_145", "opls_718"):
+        if types[a.GetIdx()] in O.AROMATIC_C:
             n1, n2, n3 = sorted(n.GetIdx() for n in a.GetNeighbors())
             if "Z-CA-X-Y" not in tm.improper_types:
                 tm.improper_types["Z-CA-X-Y"] = TermType(
@@ -266,12 +298,17 @@ def _type_oplsaa(mol: Chem.Mol, name: str, smiles: str) -> TypedMolecule:
                         "dih_perfluoroalkane_CT_CT_CT_CT), not the hydrocarbon one a bond-type lookup would give")
     if mol.GetRingInfo().NumRings() and any(t in O.PERFLUORO_CARBONS for t in types):
         tm.notes.append("a ring of perfluoro carbons: Watkins & Jorgensen fitted linear chains")
+    if any(t in ("opls_720", "opls_727") for t in types):
+        tm.references.append(O.REFERENCES["caleman2012"])
+    _fccf_record(tm, fccf)
     return tm
 
 
 # ------------------------------------------------------------------------------------------- OPLS-AA/PF
-def type_oplsaa_pf(mol: Chem.Mol, name: str = "", smiles: str = "") -> TypedMolecule:
-    """OPLS-AA/PF typing of ``mol`` (explicit H, one conformer; an ion is allowed here, a liquid slab refuses it)."""
+def type_oplsaa_pf(mol: Chem.Mol, name: str = "", smiles: str = "", fccf: str = O.FCCF_DEFAULT) -> TypedMolecule:
+    """OPLS-AA/PF typing of ``mol`` (explicit H, one conformer; an ion is allowed here, a liquid slab refuses it).
+    ``fccf``: the F-C-C-F torsion option (``md.oplsaa.FCCF_TORSIONS``)."""
+    O.check_fccf(fccf)
     try:
         asg = PF.assign(mol)
         tier, recipe = PF.recipe_of(asg)
@@ -306,7 +343,7 @@ def type_oplsaa_pf(mol: Chem.Mol, name: str = "", smiles: str = "") -> TypedMole
             tm.angle_types.setdefault(t.label, TermType(t.style, list(t.coeffs), t.source))
             tm.angles.append((i, j, k, t.label))
         for i, j, k, m in dihedrals:
-            t = PF.dihedral_parameters(types[i], types[j], types[k], types[m])
+            t = PF.dihedral_parameters(types[i], types[j], types[k], types[m], fccf=fccf)
             if t.label not in tm.dihedral_types:
                 tm.dihedral_types[t.label] = TermType(t.style, list(t.coeffs), t.source + (
                     f"; TRANSFER: {t.transfer}" if t.transfer else ""))
@@ -360,6 +397,7 @@ def type_oplsaa_pf(mol: Chem.Mol, name: str = "", smiles: str = "") -> TypedMole
     if any(lbl.startswith("padua") for lbl in tm.dihedral_types):
         keys += ["padua2002", "clp"]
     tm.references = [PF.REFERENCES[k] for k in dict.fromkeys(keys) if k in PF.REFERENCES]
+    _fccf_record(tm, fccf)
     return tm
 
 
@@ -448,11 +486,26 @@ def backend_available(key: str) -> tuple[bool, str]:
     return (py is not None), (py or "AmberTools not found (see quantabench.md.forcefield)")
 
 
-def type_molecule(smiles: str, name: str = "", ff: str = "oplsaa", *, mol: Chem.Mol | None = None, seed: int = 42,
-                  offxml: str = DEFAULT_OPENFF, overrides: dict | None = None) -> TypedMolecule:
-    """Type ``smiles`` (or ``mol``: explicit H and one conformer, atom order kept) with force field ``ff``."""
-    if ff not in BACKENDS:
+def _refusal_reason(exc: Exception) -> str:
+    """``oplsaa``'s refusal without its "Try --ff ..." advice (the switch is the advice taken)."""
+    return str(exc).split(" Try --ff", 1)[0].rstrip(".") + "."
+
+
+def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Chem.Mol | None = None, seed: int = 42,
+                  offxml: str = DEFAULT_OPENFF, overrides: dict | None = None,
+                  fccf_torsion: str = O.FCCF_DEFAULT) -> TypedMolecule:
+    """Type ``smiles`` (or ``mol``: explicit H and one conformer, atom order kept) with force field ``ff``.
+
+    ``ff=None`` is the default, ``oplsaa``, and switches to ``oplsaa-pf`` when ``oplsaa`` refuses a molecule
+    ``oplsaa-pf`` types (with a note; ``TypedMolecule.ff_choice`` records it). An explicit ``ff="oplsaa"`` refuses.
+    ``fccf_torsion``: the F-C-C-F torsion of the OPLS backends, ``gromacs`` (default) or ``wj2001``."""
+    if ff is not None and ff not in BACKENDS:
         raise ForceFieldError(f"unknown force field {ff!r} (choose from {', '.join(BACKENDS)})")
+    if fccf_torsion not in FCCF_TORSIONS:
+        raise ForceFieldError(f"F-C-C-F torsion {fccf_torsion!r}: choose {' or '.join(FCCF_TORSIONS)}")
+    if ff is not None and ff not in OPLS_BACKENDS and fccf_torsion != O.FCCF_DEFAULT:
+        raise ForceFieldError(f"the F-C-C-F torsion option is for the OPLS-AA force fields ({', '.join(OPLS_BACKENDS)}), "
+                              f"not {ff}")
     if mol is None:
         mol = prepare_molecule(smiles, seed=seed)
     elif mol.GetNumConformers() == 0:
@@ -461,16 +514,56 @@ def type_molecule(smiles: str, name: str = "", ff: str = "oplsaa", *, mol: Chem.
         raise ForceFieldError("a pure liquid of ions is not set up here (net charge must be 0)")
     smiles = smiles or Chem.MolToSmiles(Chem.RemoveHs(mol))
     name = name or smiles
-    if ff == "oplsaa":
-        tm = _type_oplsaa(mol, name, smiles)
+    if ff is None:
+        try:
+            tm = _type_oplsaa(mol, name, smiles, fccf_torsion)
+            choice = {"requested": "default", "default": DEFAULT_FF, "used": DEFAULT_FF, "automatic": False,
+                      "reason": f"the default force field ({DEFAULT_FF}) types this molecule"}
+        except ForceFieldError as exc1:
+            why = _refusal_reason(exc1)
+            try:
+                tm = type_oplsaa_pf(mol, name, smiles, fccf_torsion)
+            except ForceFieldError as exc2:
+                raise ForceFieldError(f"the default force field refuses this molecule. {DEFAULT_FF}: {why} "
+                                      f"{FALLBACK_FF}, tried next: {str(exc2).removeprefix('OPLS-AA/PF: ')}. Try --ff "
+                                      "openff or --ff gaff2 (cross-checks)") from exc2
+            choice = {"requested": "default", "default": DEFAULT_FF, "used": FALLBACK_FF, "automatic": True,
+                      "reason": f"{DEFAULT_FF} refused it: {why}", "strict": STRICT_NOTE}
+            tm.notes.insert(0, f"force field: {FALLBACK_FF} chosen automatically because the default {DEFAULT_FF} "
+                               f"refused this molecule ({why}); {STRICT_NOTE}")
+    elif ff == "oplsaa":
+        tm = _type_oplsaa(mol, name, smiles, fccf_torsion)
+        choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
     elif ff == "oplsaa-pf":
-        tm = type_oplsaa_pf(mol, name, smiles)
+        tm = type_oplsaa_pf(mol, name, smiles, fccf_torsion)
+        choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
     else:
         tm = _type_external(mol, name, smiles, ff, offxml)
+        choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
+    tm.ff_choice = choice
     if overrides:
         tm.apply_overrides(overrides)
     tm.check()
     return tm
+
+
+def choice_lines(tm: TypedMolecule) -> list[str]:
+    """Plain-text lines on how the force field was chosen and its options (README.txt, the CLI); empty for a
+    molecule typed before FF-1b."""
+    c, out = tm.ff_choice, []
+    if c:
+        if c.get("automatic"):
+            out.append(f"Force field: {c['used']}, chosen automatically. Requested: the default "
+                       f"({c.get('default', DEFAULT_FF)}). Why: {c['reason']} {c.get('strict', STRICT_NOTE)}.")
+        elif c.get("requested") == "default":
+            out.append(f"Force field: {c.get('used', tm.forcefield)} (the default).")
+        else:
+            out.append(f"Force field: {c.get('used', tm.forcefield)} (chosen explicitly).")
+    f, n = tm.options.get("fccf_torsion"), tm.options.get("fccf_dihedrals", 0)
+    if f and (n or f != O.FCCF_DEFAULT):          # said where it matters; always recorded in options and ff.params
+        out.append(f"F-C-C-F torsion: {f}, {FCCF_TORSIONS.get(f, '')}; {n} F-C-C-F dihedrals per molecule "
+                   "(--fccf-torsion gromacs|wj2001).")
+    return out
 
 
 def molar_volume_A3(tm: TypedMolecule, density_g_cm3: float) -> float:
@@ -496,3 +589,6 @@ def describe_backends(file=sys.stdout) -> None:
     for key, b in BACKENDS.items():
         ok, why = backend_available(key)
         print(f"{key:9s} {'yes' if ok else 'no ':3s} {b.description}" + ("" if ok else f" [{why}]"), file=file)
+    print(f"Default (no --ff): {DEFAULT_FF}; a molecule it refuses but {FALLBACK_FF} types gets {FALLBACK_FF}, with a "
+          f"note and the choice recorded in run.json; --ff {DEFAULT_FF} refuses it. Option of the OPLS-AA force "
+          "fields: --fccf-torsion gromacs (default) | wj2001.", file=file)
