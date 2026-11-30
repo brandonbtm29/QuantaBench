@@ -574,6 +574,8 @@ def _refine_in_gpu_env(result: MoleculeResult, cs: confs.ConformerSet, cfg: Buil
         return None
     busy = gpu_env.md_on_gpu()
     if busy:
+        # and a helper left from earlier molecules ends now, so its GPU context and memory go back to the MD run
+        gpu_worker.close_all()
         result.notes.append(f"{result.method} refinement on the CPU here, not in the GPU environment ({env.name}): an "
                             f"MD run ({busy}) is using the GPU")
         log(f"  {result.notes[-1]}")

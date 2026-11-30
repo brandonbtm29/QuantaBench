@@ -154,7 +154,8 @@ Three ways in, all ending in the same `chem.inputs.MoleculeInput` so the CLI and
   - **Tasks:** conformer distribution, optimize, single point, frequencies + thermochemistry; scan later.
   - **Queue and Jobs dock** (`gui.job_queue`, `gui.job_monitor`): every build is a job, one at a time in order.
     The dock shows each job's status, progress and log; it can cancel, reorder and open a job's folder, and shows
-    what the running job uses next to this computer's live load.
+    what the running job uses next to this computer's live load. Every job submitted (Run, the job dialog, Resume
+    run folder, Run MD folder) brings the dock into view in any workspace, and it stays open (2026-11-30).
   - **Run on** (2026-11-16, UI-5b / DIST-3): this computer, Auto (the fastest machine for the method per job it already
     has), or a reachable worker. A job on a worker is sent there at once as one share and followed in the Jobs dock
     (machine, state, molecule, log; Cancel goes there). Its results come back through the synced output folder,

@@ -79,7 +79,9 @@ that is already running follows it instead of starting it again.
 The window's builds run **one at a time, in the order you submit them**. A job for a worker does not wait in this
 queue: it is sent at once and followed from here. MD jobs run beside the builds (one at a time).
 
-The **Jobs** dock (View > Jobs; in the Calculate workspace it sits next to Results) lists every job of this window:
+The **Jobs** dock (View > Jobs; in the Calculate workspace it sits next to Results) lists every job of this window.
+Every job you submit (Run, the job dialog, Resume run folder, Run MD folder...) brings it into view, in any workspace,
+and it stays open after the job ends:
 
 | Column | What it shows |
 |---|---|
