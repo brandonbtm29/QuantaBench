@@ -38,7 +38,10 @@ def _config(**kw):
     base = dict(lateral=18.0, slab_thickness=18.0, packing="lattice", dispersion="cutoff8", thermo_every=100,
                 warmup_ps=0.5, compress_ps=1.0, bulk_ns=0.003, settle_ns=0.001, production_ns=0.009,
                 pressure_every=10, profile_every=10, profile_repeat=10, profile_freq=100, restart_every=1000,
-                dump_every=500, vacuum=20.0)
+                dump_every=500, vacuum=20.0,
+                # aligned (SLAB-START-1): a random-orientation lattice of this tiny box, compressed in 1 ps, comes out
+                # of its 3 ps NPT at 0.44 g/cm3, which the blow-up guard's bulk-end check rightly refuses
+                orientation="aligned")
     base.update(kw)
     return L.LiquidSlabConfig(**base)
 

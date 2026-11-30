@@ -611,6 +611,21 @@ class Supervisor:
                                  + ("; continue with: quantabench-cli md resume " + str(folder)
                                     if run.state in sim.RESUMABLE else ""))
                         return run
+                    if run.template == "liquid-slab" and part.name == "bulk":
+                        self._bulk_isotropy()
+
+    def _bulk_isotropy(self) -> None:
+        """SLAB-START-1: the molecules' order after the bulk NPT (``md.isotropy``) into isotropy.json and the log. A
+        check: it never stops the run."""
+        try:
+            from . import isotropy as ISO
+
+            r = ISO.write_bulk_isotropy(self.folder)
+            if r is not None:
+                c = ISO.bulk_check(r)
+                self.log(f"Bulk isotropy ({ISO.ISOTROPY_FILE}): {'ok' if c['ok'] else 'warn'}: {c['detail']}")
+        except Exception as exc:  # noqa: BLE001 - a check never stops a run
+            self.log(f"Bulk isotropy: not computed ({type(exc).__name__}: {exc})")
 
     def _default_threads(self) -> int:
         from . import bench
