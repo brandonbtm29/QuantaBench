@@ -877,7 +877,7 @@ class MainWindow(QMainWindow):
         self.a_methods_guide = act("help.methods_guide", "Methods guide...",
                                    lambda _checked=False: self.show_methods_guide(),
                                    "What each method, basis set, solvent model and conformer search is, what it is "
-                                   "good and bad at, and what it costs")
+                                   "good and bad at, and what it costs; and how surface tension from MD works")
         h.addAction(self.a_methods_guide)
         h.addSeparator()
         h.addAction(act("help.about", "About QuantaBench", self.about))
@@ -1000,10 +1000,19 @@ class MainWindow(QMainWindow):
             "the Surface builder as a job: one LAMMPS segment at a time in a process of its own, with its progress in "
             "ns, ns/day and the ETA in the Jobs dock, Pause (a checkpoint) and Resume. Closing the window leaves it "
             "running; <code>quantabench-cli md status</code> follows it too.<br><br>"
+            "<b>Surface tension from MD:</b> how a liquid slab is built, how its σ is computed and how to read the "
+            'result, in the <a href="guide:st-overview">Methods guide</a>.<br><br>'
+            "<b>MD force fields and basics:</b> which force field a run uses and why, ensembles, thermostats, the "
+            "time step, long-range interactions, GPU precision and error bars, in the "
+            '<a href="guide:mdff-overview">Methods guide</a>.<br><br>'
             "Next: the Simulate workspace proper (system, force field, protocol, engine, live telemetry), designed "
             "in docs/SIMULATE_DESIGN.md (SIM-1).")
         text.setWordWrap(True)
         text.setTextFormat(Qt.TextFormat.RichText)
+        text.setOpenExternalLinks(False)
+        text.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
+        text.linkActivated.connect(self._on_guide_link)          # the methods guide's MD chapters
+        self.simulate_info = text
         lay.addWidget(text)
         btn = QPushButton("Surface builder...")
         btn.clicked.connect(self.open_surface_builder)

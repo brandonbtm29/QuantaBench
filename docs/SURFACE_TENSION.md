@@ -350,6 +350,12 @@ recorded. Neither the tiers nor the parachor models above apply to it.
 
 ## Surface tension by molecular dynamics (MD-2)
 
+**For users:** how the slab is built, its size and shape, how σ is computed, why a slab and not a droplet, the other
+routes to σ (test-area, steered pulls), the error bar and the checks, and comparing with experiment are explained in
+the methods guide's chapter "Surface tension from MD" (Help > Methods guide...,
+[METHODS.md](METHODS.md#st-overview), `quantabench-cli methods st-overview`). This section is the project's plan and
+record.
+
 Where no measurement exists, and to test the force fields that later MD work on PFAS will rely on, σ can be
 computed: `quantabench-cli md liquid-slab` writes a LAMMPS liquid-vapour slab of the pure liquid (bulk NPT,
 then an NVT slab with 5 nm of vacuum on each side) and `md surface-tension` turns its pressure tensor into
@@ -390,3 +396,167 @@ headline, and `surface_tension.json`'s `sigma_estimator` says which.
 - For PFAS in water (air-water interfaces, foam fractionation, sorption), is γ(c)/γ_CMC the real target, and the
   pure-liquid σ model a stepping stone that validates the descriptors?
 - Is there a university license for DIPPR 801 or TRC Web Thermo Tables (validation only)?
+
+## Surface tension by the test-area method (SIGMA-TA)
+
+A third estimator of σ, beside the Kirkwood-Buff pressure tensor sampled on the fly and its double-precision rerun of the
+saved frames: σ as the free energy of a small change of the interface area at constant N, V and T (Gloor, Jackson, Blas
+& de Miguel, J. Chem. Phys. 2005, 123, 134703, the "test-area" method):
+
+    σ(±) = −(kT / ΔA(±)) ln⟨exp(−ΔU(±)/kT)⟩,   σ = (σ(+) + σ(−)) / 2
+
+with ΔU(±) the energy change of a configuration when the area grows (+) or shrinks (−). The mean of the two is Gloor et
+al.'s central difference (their Eq. 64): the terms of first order in ε cancel. It is an independent route to σ (no
+virial, no pressure tensor), the one reviewers ask for, and a check that the pressure-tensor numbers are not an artefact
+of the virial (atomic or molecular, long-range terms).
+
+```
+quantabench-cli md test-area RUN_DIR [--epsilon 2e-4 [E ...]] [--engine lammps|openmm] [--platform Reference|CPU]
+                                     [--threads 6] [--stride K] [--max-frames N] [--skip-ns X] [--block-ns 1]
+                                     [--analyze-only] [--json]
+```
+
+It evaluates the frames the run saved (an OpenMM run's `slab.dcd`, a LAMMPS run's `slab.lammpstrj`); no new MD. In the
+run folder it writes `test_area_frames_<engine>.txt` (per frame and ε: step, ε, A, ΔU(+), ΔU(−); the computation
+resumes from it, and other ε values add to it), `test_area.json` and `test_area.md`. Several `--epsilon` values are the
+ε test (σ for each on the same frames; the first is the one reported). It is kept apart from `md surface-tension` for
+now; its report gets the line later (BACKLOG SIGMA-TA).
+
+**How it is computed** (`md.test_area`):
+
+- **The deformation** is the one OpenMM runs already use when they sample the test area on the fly (`--ta-every N`, off
+  by default; `md.openmm_run.TestArea` writes `test_area.txt`, and `md surface-tension` reports it as "σ by test-area"):
+  each interface's area A = Lx·Ly grows or shrinks by the factor (1 ± ε) at constant volume (x and y by √(1 ± ε), z by
+  1/(1 ± ε)), so ΔA(±) = ±2εA for the slab's two interfaces (Gloor et al. call ε ΔA*). **Molecules move as rigid
+  bodies**: each molecule's centre of mass is scaled with the box and its atoms are translated with it (Gloor et al. keep
+  the atoms' reduced coordinates; here the centres'). Bonded energies and intramolecular pairs do not change, so ΔU is
+  the change of the nonbonded energy (LAMMPS `compute pe pair kspace`, OpenMM's nonbonded force groups). The map
+  preserves volume (Jacobian 1), so there is no ideal-gas term. Molecules are made whole across the box first.
+- **The energies** are in double precision with the run's own model: by default a LAMMPS `rerun` of the strained copies
+  of each frame, with the styles, cutoff and k-space of the run's `in.slab` (a LAMMPS run; also where its
+  `liquid_setup.json` was edited by hand, as A-fine's was) or the LAMMPS form of an OpenMM run's model (LJ-PME as
+  `lj/long/coul/long` + `pppm/disp` at the same G and mesh rule, as the pressure-tensor rerun), the Coulomb k-space at
+  least as accurate as 1e-6. A rerun keeps the k-space splitting and meshes it set up at the first snapshot (it sets up
+  each new box, it does not re-estimate G): the same configuration gives the same energy wherever it is in a rerun, so
+  the reference and strained energies come from one Hamiltonian (letting LAMMPS estimate G again at a strained box would
+  change ΔU by 7e-5 of itself). A plain LJ cutoff gets `pair_modify shift yes`, so a pair that crosses rc under the
+  strain adds no jump: the dynamics, and so the ensemble and the pressure tensor, are those of the shifted potential.
+  `--engine openmm` evaluates the same ΔU in the OpenMM environment, on the Reference platform (double precision) or the
+  CPU platform (single precision with double accumulation, recorded as such).
+- **Errors** come from 1-ns blocks of frames (at least four blocks, as the pressure-tensor report): each block gives its
+  own σ(+), σ(−) and mean; the value is the estimate over all production frames.
+- **The checks**: σ(+) and σ(−) agree within twice σ's error; the spread of ΔU(+) is below kT; σ does not depend on ε
+  (each other ε computed on the same frames within twice its paired error, + 0.05 mN/m); and the test area against the
+  pressure-tensor σ of `surface_tension.json`. Where the run also sampled the test area on the fly at the same ε, both are
+  compared on the frames they share.
+
+**On the fly and afterwards.** Both use the same deformation (`md.openmm_run.strained`, `molecule_com`), the same meaning
+of ε and the same estimator (`md.test_area.estimate`, which `md.openmm_sigma.test_area_sigma` now calls). The on-the-fly
+samples are cheap and frequent (every 200 fs in GPU-SCREEN-1's run) but at the run's precision unless the run takes its
+σ samples in double precision (GPU-SCREEN-2); the post-hoc ones are in double precision with LAMMPS, for any run, but
+only at the saved frames (every 1 ps in an OpenMM run, every 10 ps once `md surface-tension` has thinned them, every
+100 ps in the LAMMPS pilots).
+
+**Choice of ε.** ε must be small enough that the spread of ΔU stays below kT, so that the exponential average does not
+rest on a few frames and σ(+) and σ(−) agree, and large enough that ΔU stands out of the numerical noise of the
+energies. In double precision that noise is far below any ε tried; what sets the lower end is the real-space terms
+that are not shifted at rc (the Coulomb erfc term, and with `lj/long/coul/long` 1.8 % of r⁻⁶ at G·rc = 2.77): a pair
+that crosses rc under the strain adds a jump, and with few crossings (a small box, a tiny ε) those jumps are noise. On a
+940-atom C6F14 box an atom-strained ΔU at ε = 1e-5 missed LAMMPS' own virial σ by 10 %; at 1e-3 it agreed within
+0.2 % (12 Å cutoff, LJ shifted) and 0.7 % (pppm/disp). The test on one slab, A-fine's model run by OpenMM with
+double-precision σ samples (`Runs/md-pilot-2026-11-20/c6f14_oplsaa_openmm_ljpme_fp64`, C6F14, 489 molecules, 40.4 ×
+40.4 Å), every 5th production frame (2,001 frames every 5 ps), all ε on the same frames:
+
+| ε (ΔA/A) | spread of ΔU(+) (kT) | σ(+ΔA) | σ(−ΔA) | σ (mN/m) | σ − σ(2e-4), same frames | σ(+) − σ(−) | first order (molecular virial) |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1e-4 | 0.05 | 11.80 | 11.79 | 11.79 ± 1.45 | −0.012 ± 0.016 | +0.01 ± 0.11 | 11.79 |
+| **2e-4** | 0.11 | 11.85 | 11.77 | 11.81 ± 1.46 | 0 | +0.08 ± 0.17 | 11.79 |
+| 5e-4 | 0.27 | 11.98 | 11.86 | 11.92 ± 1.45 | +0.113 ± 0.024 | +0.12 ± 0.40 | 11.80 |
+| 1e-3 | 0.54 | 12.44 | 12.21 | 12.32 ± 1.45 | +0.518 ± 0.101 | +0.23 ± 0.77 | 11.83 |
+| 2e-3 | 1.08 | 14.02 | 13.85 | 13.93 ± 1.57 | +2.13 ± 0.46 | +0.17 ± 1.50 | 11.96 |
+| 4e-3 | 2.19 | 20.03 | 18.45 | 19.24 ± 2.79 | +7.4 ± 2.0 | +1.6 ± 3.5 | 12.51 |
+
+- σ is the same at ε = 1e-4 and 2e-4 (−0.012 ± 0.016 mN/m on the same frames), and both equal the first-order estimate
+  ⟨ΔU(+) − ΔU(−)⟩ / (ΔA(+) − ΔA(−)), which is the molecular-virial Kirkwood-Buff σ of the same frames: the test area
+  tends to it as ε → 0.
+- Above 2e-4, σ moves as ε²: +0.11 at 5e-4, +0.52 at 1e-3, +2.1 at 2e-3, while the first-order estimate barely moves.
+  It comes from the exponential average of a skewed ΔU distribution over a finite number of frames (the third and
+  higher cumulants), and its size and even its sign depend on the frames: on A-fine's 101 frames the same test gives
+  −0.13 ± 0.12 at 5e-4, −0.71 ± 0.36 at 1e-3 and −3.0 ± 1.2 at 2e-3 against 2e-4. At ε ≤ 2e-4 it is below 0.02 mN/m in
+  both (1e-4 against 2e-4: −0.012 ± 0.016 here, −0.019 ± 0.066 on A-fine). σ(+) and σ(−) agree within their errors at
+  every ε, so the ± check alone does not find a too-large ε; the window does.
+- So **the default is ε = 2e-4**, the largest value inside the window (ΔU spread 0.11 kT). The on-the-fly sampler's
+  default, `ta_strain`, is 2e-4 too since 2026-11-30 (Brandon). It was 5e-4 (Gloor et al.'s ΔA* = 5e-4 for their
+  1,372-atom Lennard-Jones fluid), which read 0.11 mN/m (1 %) high on this slab: below the error bars, but a bias. This
+  changes new OpenMM folders with `--ta-every`, nothing else; a folder written before keeps its 5e-4.
+- Gloor et al. read: the CORE copy of the paper (core.ac.uk/download/60664099.pdf): ΔA* = ±5e-4 for Lennard-Jones and
+  ±1e-4 for square wells, chosen "small enough so that Eq. (60) is an accurate representation of the interfacial
+  tension, but large enough to provide reasonable statistics for the Boltzmann factor"; errors from ten subaverages.
+  It does not treat molecular systems (it names Gay-Berne as preliminary work). Errington & Kofke (J. Chem. Phys. 2007,
+  arXiv:0710.1259) showed that the forward-reverse cancellation is not guaranteed in general (it works for Lennard-Jones
+  at small ΔA, fails for square wells). Vega & de Miguel's test area of rigid water models (J. Chem. Phys. 2007, 126,
+  154707) and Ghoufi & Malfreyt's molecular variants could not be read here (their open copies are behind a bot check).
+
+**Validation on C6F14** (OPLS-AA with Watkins & Jorgensen's types, 489 molecules, 40.4 × 40.4 Å, 12 Å, full long-range
+dispersion; `Runs/md-pilot-2026-11-20/<run>/test_area.md`; ε = 2e-4, the LAMMPS rerun in double precision):
+
+| run | frames used | σ by test area (mN/m) | σ from the pressure tensor | test area − pressure tensor |
+|---|---|---:|---:|---:|
+| A-fine (LAMMPS, `pppm/disp`; `c6f14_oplsaa_ewald_finemesh`) | 101, every 100 ps | 12.29 ± 9.36 | 12.62 ± 0.40 (every 10 fs) | −0.3 ± 9.4 |
+| OpenMM LJ-PME, σ samples in double precision (`c6f14_oplsaa_openmm_ljpme_fp64`) | 10,001, every 1 ps | **12.27 ± 0.87** | 12.52 ± 0.39 (on the fly, every 40 fs) | −0.25 ± 0.95 |
+| OpenMM LJ-PME, mixed precision (GPU-SCREEN-1, `c6f14_oplsaa_openmm_ljpme`) | 5,001, every 2 ps | **13.24 ± 1.05** | 13.02 ± 0.63 (on the fly − its frame offset, +0.30) | +0.22 ± 1.22 |
+| the two OpenMM runs pooled (weighted) | | 12.67 ± 0.67 | 12.46 ± 0.23 (the project's four-run pooled value) | +0.21 ± 0.71 |
+
+- The test area agrees with the pressure tensor within its error in every run. Its error is that of the frames: a
+  frame's molecular-virial σ scatters by 67-71 mN/m (C6F14), against ~290 mN/m for the atomic virial, whose noise is
+  the bond vibrations. On the same 10,001 frames of the double-precision run, the pressure tensor's rerun gives 18.67 ±
+  2.14; the test area 12.27 ± 0.87, 2.5 times more precise. Neither comes near the on-the-fly samples (every 20-40 fs).
+  A-fine saved a frame every 100 ps, too few for a test.
+- **On the fly and afterwards, same frames.** GPU-SCREEN-1's run sampled the test area on the fly (every 200 fs,
+  ε = 5e-4, OpenCL mixed precision: 13.05 ± 0.62 over its 50,001 samples). On the 5,001 frames both have, the on-the-fly
+  ΔU differ from the double-precision rerun's by 0.0018 kcal/mol rms, and σ by **+0.029 ± 0.009 mN/m** (on the fly −
+  post hoc): the two implementations are the same, and mixed precision biases the test area far less than the
+  Kirkwood-Buff samples of the same run (+0.30 ± 0.08). In that run ε = 5e-4 and 2e-4 differ by +0.010 ± 0.021 (in the
+  double-precision run by +0.113 ± 0.024: the ε² term depends on the frames, above).
+- **OpenMM against LAMMPS.** On a small C6F14 box (940 atoms, `tests/test_md_test_area.py`) OpenMM's Reference
+  platform gives the same ΔU as the LAMMPS rerun within 6e-4 kcal/mol (ΔU up to 0.035; OpenMM's PME at 1e-5, its
+  LJ-PME shifted at rc, LAMMPS' not); an atom-strained ΔU at ε = 1e-3 is LAMMPS' own virial σ within 0.2 % (12 Å
+  cutoff) and 0.7 % (`pppm/disp`), so the strained boxes, the units and ΔA are right.
+
+**The FF-1 and chain-length slabs** (OPLS-AA/PF, OpenMM LJ-PME; `Runs/ff-chain-2026-11-29/test_area_summary.md`;
+ε = 2e-4). The pressure-tensor σ is each run's own; for the runs whose on-the-fly samples failed the old frame test
+(before SLAB-START-1 made the on-the-fly σ the headline and the frame check a separate term), it is the on-the-fly
+series corrected by the measured frame offset (as the chain report's `sigma_summary.csv`):
+
+| liquid | frames used | σ by test area (mN/m) | σ from the pressure tensor | test area − pressure tensor | measured |
+|---|---|---:|---:|---:|---:|
+| C7F14 | 1,001, every 10 ps (thinned) | 17.99 ± 2.61 | 17.14 ± 0.78 | +0.85 ± 2.72 | 15.10 |
+| C8F18 | 1,001, every 10 ps (thinned) | 16.04 ± 2.74 | 15.98 ± 0.86 | +0.06 ± 2.88 | 14.47 |
+| C6F6 | 5,001, every 2 ps | 21.20 ± 1.79 | 23.85 ± 1.06 (offset-corrected) | −2.65 ± 2.08 | 22.02 |
+| C7F16 | 1,001, every 10 ps (thinned) | 14.48 ± 2.13 | 14.17 ± 0.38 | +0.31 ± 2.16 | 13.55 |
+| C9F20 | 5,001, every 2 ps | 13.55 ± 1.10 | 15.52 ± 0.97 (offset-corrected, single precision) | −1.97 ± 1.47 | 15.39 |
+
+Every slab agrees with its pressure tensor within the combined error (at most 1.3 SE: C6F6 and C9F20, both against an
+offset-corrected on-the-fly series), and σ(+ΔA) and σ(−ΔA) agree in every run. So far the test area confirms the
+pressure-tensor σ; it is not precise enough on thinned frames to rank the chain lengths (2-3 mN/m there).
+
+**What sets the error bar, and what to do about it.** A frame's molecular-virial σ scatters by 67-84 mN/m on these
+slabs, so the error is about 70/√(independent frames) mN/m, a little more with 1-ns blocks (slow fluctuations): 0.9
+with 10,001 frames every 1 ps, 2-3 with 1,001 every 10 ps. **For a precise test area, sample it on the fly in double
+precision on a GPU with FP64** (`md liquid-slab --engine openmm --ta-every 200`; Brandon, 2026-11-30): with
+`--sigma-precision auto` the samples are evaluated in the double-precision context, every 200 fs is 5 times more often
+than frames every 1 ps, and nothing has to be stored. Keeping every frame instead (`--frame-keep-every 0`, or
+`md surface-tension --keep-frames`) works on any machine but costs about 1.2 GB per 10 ns for 10,000 atoms and gives
+fewer samples. Once `md test-area` has written `test_area.json`, `md surface-tension`'s report shows its σ beside the
+headline, with the difference.
+
+**Caveats.**
+- A plain LJ cutoff: the test area is the raw σ of the truncated, shifted potential, like the pressure tensor's raw σ;
+  the LJ tail is added in `md surface-tension`'s report, not here.
+- The real-space terms that LAMMPS does not shift at rc (Coulomb's erfc term, `lj/long`'s 1.8 % of r⁻⁶) add an
+  impulsive part that the pressure tensor does not have; OpenMM's geometric-minus-LB table, a comparable 0.9 % jump in
+  r⁻⁶, moves σ by −0.011 ± 0.003 mN/m (GPU-SCREEN-1), so the effect is expected at the 0.01-0.02 mN/m level, far below
+  the error bars; it was not measured on a slab.
+- The rerun costs about 85 ms per configuration on 6 threads for a 10,000-atom slab (three per frame at one ε): 10,001
+  frames take about 40 minutes. LAMMPS needs about 12 s to start, so configurations go in chunks of 1,500.
+

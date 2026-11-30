@@ -1359,6 +1359,9 @@ only implausible values.
 
 ## Liquid-slab MD and surface tension (`md liquid-slab`, `md surface-tension`; MD-2)
 
+What the run does and how to read its result, for users: the "Surface tension from MD" chapter of the methods guide
+(Help > Methods guide..., [METHODS.md](METHODS.md#st-overview)). This section is the reference for every option.
+
 A pure liquid's surface tension σ from a liquid-vapour slab in LAMMPS, starting from a SMILES:
 
 ```
@@ -1567,7 +1570,8 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
 `recommend_long_range(...)`, `settings(...)` / `config_kwargs(...)` (to `LiquidSlabConfig`), `check_settings(...)`,
 `notes_for(...)`, `differences(...)` and `detect_machine()`. The module is pure Python.
 
-**Force fields** (`--ff`, `md.forcefield`):
+**Force fields** (`--ff`, `md.forcefield`; for users: the methods guide's chapter
+[MD force fields](METHODS.md#mdff-overview), and [MD basics](METHODS.md#md-ensembles) for the settings every run makes):
 
 | key | what | charges | mixing, 1-4 LJ / Coulomb | covers | runs |
 |---|---|---|---|---|---|
@@ -1865,8 +1869,12 @@ cannot be continued with more frames. The frames are not synced: `*.dcd` is in t
 QuantaBench's SyncThing folder, so each stays on the computer that ran it.
 
 With `ta_every` the run also samples the test-area method (Gloor et al.
-2005; ΔU(±ε) of the nonbonded energy with molecules moved as wholes), a second estimate in the report. The LJ tail
-for a cutoff is added afterwards as for LAMMPS runs.
+2005; ΔU(±ε) of the nonbonded energy with molecules moved as wholes; ε = `ta_strain`, 2e-4 since 2026-11-30, 5e-4
+before), a second estimate in the report. For a precise test area this is the recommended way on a GPU with FP64
+(`--ta-every 200`, evaluated in double precision there), rather than keeping every frame. The LJ tail
+for a cutoff is added afterwards as for LAMMPS runs. The same estimator on the saved frames, in double precision and
+for any run (no `ta_every` needed): `quantabench-cli md test-area DIR` (SIGMA-TA; docs/SURFACE_TENSION.md, "Surface
+tension by the test-area method").
 
 **σ samples in double precision on a GPU with FP64** (GPU-SCREEN-2; Decided (Brandon, 2026-11-27): GPU-SCREEN-1's
 option 2). With LJ-PME, mixed precision reads σ ~0.3 mN/m high (GPU-SCREEN-1, below). `sigma_precision` (in

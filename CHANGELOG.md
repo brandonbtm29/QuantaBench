@@ -22,6 +22,44 @@
   their page; they are never focused or pressed from the search.
 - **macOS: the Methods guide is ⌥⌘/ (and F1) instead of ⌘?**, so ⌘? reaches the system's own Help search again.
 
+### σ by the test-area method on the saved frames, a third estimator (SIGMA-TA, 2026-11-29)
+- **`quantabench-cli md test-area DIR`** (`md.test_area`): σ = −(kT/ΔA) ln⟨exp(−ΔU/kT)⟩ for a small increase and a small
+  decrease of the interface area at constant volume (Gloor et al. 2005), their mean, on the frames a liquid-slab run
+  saved (OpenMM `slab.dcd`, LAMMPS `slab.lammpstrj`); no new MD. Molecules move as rigid bodies (centres of mass scaled)
+  and ΔU is the nonbonded energy in double precision with the run's own model and long-range treatment: a LAMMPS rerun
+  (`in.slab` for a LAMMPS run, the LAMMPS form of an OpenMM run's model; plain LJ cutoffs shifted at rc), or OpenMM's
+  Reference platform (`--engine openmm`). Writes `test_area_frames_<engine>.txt` (resumable; more ε values add to it),
+  `test_area.json` and `test_area.md`: σ(+ΔA), σ(−ΔA), their mean with 1-ns block errors, the ε table, the checks, the
+  pressure-tensor σ beside it.
+- **The same convention and estimator as the on-the-fly sampler** OpenMM runs already had (`--ta-every`): the deformation
+  is `md.openmm_run.strained` (each interface's area × (1 ± ε)), and `md.openmm_sigma.test_area_sigma` now calls
+  `md.test_area.estimate` (same numbers as before on its samples). Where a run has both, the report compares them on the
+  frames they share.
+- **ε = 2e-4 by default**, from the ε test on C6F14's slab: σ the same at 1e-4 and 2e-4 (and equal to the first-order,
+  molecular-virial value), +0.11 mN/m at 5e-4 (the on-the-fly default until now), +0.52 at 1e-3.
+- **The on-the-fly sampler's `ta_strain` default is 2e-4** (was 5e-4; Brandon, 2026-11-30): new OpenMM folders with
+  `--ta-every`; folders written before keep theirs. For a precise test area, sample it on the fly in double precision on
+  a GPU with FP64 (`--ta-every 200`) rather than keeping every frame (docs/SURFACE_TENSION.md).
+- **`md surface-tension` reports `md test-area`'s σ** (from `test_area.json`) beside its headline, with the difference
+  and the ± check (`sigma_test_area_frames` in `surface_tension.json`).
+- C6F14 (A-fine's model, OpenMM with double-precision σ samples, 10,001 frames): 12.27 ± 0.87 mN/m by test area against
+  12.52 ± 0.39 from the pressure tensor. The other slabs: docs/SURFACE_TENSION.md.
+
+### Docs: methods-guide chapters on MD force fields and MD basics (DOCS-MD-1, 2026-11-29)
+- Help > Methods guide... has two new families (14 entries; `quantabench-cli methods mdff-overview`,
+  docs/METHODS.md): **MD force fields** (choosing one and the per-system rules, OPLS-AA, OPLS-AA/PF with its
+  coverage, refusals, default fallback and `--fccf-torsion`, OpenFF Sage, GAFF2, the steered pull's rigid UFF,
+  water and ion models) and **MD basics** (ensembles, thermostats and barostats, time step and constraints,
+  equilibration, long-range interactions, precision on GPUs, block averaging). The Simulate dock links to them.
+
+### Docs: a methods-guide chapter on surface tension from MD (DOCS-ST-1, 2026-11-29)
+- Help > Methods guide... has a new chapter, "Surface tension from MD" (9 entries; `quantabench-cli methods
+  st-overview`, docs/METHODS.md): how a liquid slab is built, its size and shape (with a drawing of the box), σ from
+  the pressure tensor and the frame check, long-range dispersion, why a slab and not a droplet, the pressure tensor
+  against steered pulls and the test-area method, the error bar and the report's checks, and comparing with
+  experiment (what a reviewer asks). The Simulate dock links to it; a guide search also matches family names
+  ("surface tension" lists the chapter); an entry can carry a plain-text figure.
+
 ### The liquid slab's start and its isotropy; σ corrected by a well-measured frame-check offset (SLAB-START-1, 2026-11-29)
 - **Random orientations on the lattice** (`md liquid-slab --orientation random|aligned`, default `random`): every
   molecule turned by its own uniform rotation, in cells that clear any turn, then the same compression. `aligned` gives
