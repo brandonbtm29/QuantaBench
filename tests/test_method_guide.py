@@ -270,6 +270,18 @@ def test_surface_tension_chapter_matches_the_defaults():
         (50.0, 10.0, 50.0, 1.0, 2.0, 10.0)
     assert (cfg.temperature, cfg.pressure_atm, cfg.timestep, cfg.packmol_density_factor) == (298.15, 1.0, 1.0, 0.95)
     assert (cfg.pressure_every, cfg.kb_every, cfg.kb_every_double, cfg.frame_every, cfg.ta_every) == (10, 20, 40, 1000, 0)
+    # the start and the guard (SLAB-START-1), and the frame check's rule (md.surface_tension)
+    assert (cfg.orientation, cfg.conformers, cfg.conformer_window) == ("random", 1, 3.0)
+    assert (cfg.anneal_temperature, cfg.anneal_ps, cfg.cool_ps) == (None, 200.0, 200.0)
+    assert (cfg.guard, cfg.guard_t_band, cfg.guard_pe_kt, cfg.guard_bulk_t_band, cfg.guard_bulk_rho_band) == \
+        (True, (0.5, 2.0), 100.0, (0.8, 1.2), (0.75, 1.25))
+    from quantabench.md import surface_tension as ST
+
+    assert (ST.FRAME_CHECK_STAT, ST.FRAME_CHECK_REL, ST.ESTIMATORS[0]) == (0.5, 0.01, "on-the-fly")
+    text = " ".join(guide.text_entry(guide.get(k)) for k in ("st-slab-build", "st-pressure-tensor"))
+    for word in ("--orientation", "--conformers", "--anneal-temperature", "--no-guard", "--sigma-estimator"):
+        assert word in text, word
+    assert "2026-11-29" not in " ".join(guide.text_entry(guide.get(k)) for k in ST_KEYS)   # numbers wait for reruns
 
 
 def test_entry_figures_render_everywhere():
