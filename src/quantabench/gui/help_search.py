@@ -18,7 +18,9 @@ Esc closes, a click opens a row. What it finds, an :class:`Item` each:
 - every **menu action** of the menu bar: its label, menu path and key; a disabled one is shown greyed and Enter on it
   only says it is not available now; Enter runs it otherwise (as clicking it in the menu);
 - every **Settings page, section and field** (label, tooltip, choices): Enter opens Settings at that page with the
-  field focused and highlighted for a moment (:func:`reveal`);
+  field focused and highlighted for a moment (:func:`reveal`); a button that resets, removes or clears settings
+  ("Reset all", "Remove", "Use default": :func:`is_destructive`) is found too, but Enter only opens its page: it is
+  never focused or pressed from the search (Brandon, 2026-11-30);
 - every **Methods guide entry** (name, aliases, family, summary): Enter opens the guide at that entry;
 - every **key binding**: Enter opens Settings > Controls at that action;
 - what other modules add with :func:`register` (the hook for the User guide: its chapters, each with what Enter
@@ -525,6 +527,19 @@ def is_field(w: QWidget) -> bool:
     return not (isinstance(w, (QPlainTextEdit, QTextEdit)) and w.isReadOnly())
 
 
+#: buttons that reset, remove or clear settings at a click: a search result for one only opens its page, never focuses
+#: or presses it (Brandon, 2026-11-30: "Settings buttons stay in results but destructive ones only open their page")
+DESTRUCTIVE = re.compile(r"^\s*(reset|remove|clear|delete|forget|discard|restore|use default)\b", re.IGNORECASE)
+
+
+def is_destructive(w: QWidget, label: str = "") -> bool:
+    """``w`` is a push button whose click resets, removes or clears something ("Reset all", "Reset to QuantaBench
+    defaults", "Remove", "Clear", "Use default"): ``label`` or its own text says so (a check box is not one)."""
+    if not isinstance(w, QAbstractButton) or w.isCheckable():
+        return False
+    return bool(DESTRUCTIVE.search(label or qt_text(w.text())))
+
+
 def _container_title(w: QWidget) -> str:
     from .collapsible import Section
 
@@ -706,7 +721,8 @@ def settings_index(dialog) -> SettingsIndex:
                 continue
             key = unique(f"{tab}::{'>'.join(c)}::{label}")
             widgets[key] = w
-            items.append(Item("setting", label, where, rich_text(w.toolTip()), keywords=_keywords(w), target=key))
+            target = tab if is_destructive(w, label) else key     # a destructive button: Enter opens its page only
+            items.append(Item("setting", label, where, rich_text(w.toolTip()), keywords=_keywords(w), target=target))
     return SettingsIndex(items, unlabeled, widgets, all_fields)
 
 
@@ -830,7 +846,7 @@ def reveal(dialog, field: str = "", key: str = "") -> QWidget | None:
             Flash(target.toggle.parentWidget())
             return
         if isinstance(target, QGroupBox):
-            inside = [w for w in target.findChildren(QWidget) if is_field(w)]
+            inside = [w for w in target.findChildren(QWidget) if is_field(w) and not is_destructive(w)]
             if inside:
                 inside[0].setFocus(Qt.FocusReason.OtherFocusReason)
         else:

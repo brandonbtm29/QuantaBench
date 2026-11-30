@@ -440,9 +440,14 @@ Done in the branch:
   window is installed, e.g. `register(lambda win: [Item("user_guide", c.title, "", keywords=c.keywords,
   target=c.key, opener=lambda c=c: <show c>) for c in user_guide.list_chapters()])`; nothing in UI-10 imports it.
 - Tests: `tests/test_gui_help_search.py`. Screenshots: `docs/dev/screenshots/UI-10/`.
+- Brandon's answers (2026-11-30): keep Ctrl+Shift+P; the docks' own fields later (below); Settings buttons stay in
+  the results, but destructive ones (`help_search.is_destructive`: Reset..., Remove, Clear, Use default) only open their
+  page, never focused or pressed from the search; on macOS the Methods guide moved off ⌘? (the system's Help search)
+  to ⌥⌘/, with F1 kept.
 Left for later:
 - The docks' own fields (the Pipeline dock's stages, Appearance's Style / Labels / Color, the Model Kit) and
-  right-click or toolbar-only commands are not indexed: only the menu bar, Settings, keys and the guide.
+  right-click or toolbar-only commands are not indexed: only the menu bar, Settings, keys and the guide. Brandon
+  (2026-11-30): later. Enter on one would show its dock and focus the field.
 - A screen reader hears the search field; the highlighted row is its accessible description, not checked with
   Narrator, VoiceOver or Orca.
 - No recent searches or "most used" ordering.

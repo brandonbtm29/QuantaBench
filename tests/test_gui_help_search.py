@@ -184,6 +184,36 @@ def test_every_settings_field_has_a_label_the_search_finds():
         d.deleteLater()
 
 
+def test_destructive_settings_buttons_only_open_their_page():
+    """Brandon (2026-11-30): Settings buttons stay in the results, but one that resets, removes or clears settings
+    only opens its page; it is never focused or pressed from the search. Other buttons are revealed as fields."""
+    _app()
+    from quantabench import settings as sm
+    from quantabench.gui import help_search as hs
+    from quantabench.gui.settings_dialog import SettingsDialog
+
+    d = SettingsDialog(sm.Settings(), None)
+    try:
+        idx = hs.settings_index(d)
+        fields = {it.title: it for it in idx.items if it.kind == "setting"}
+        for title in ("Reset all", "Reset selected", "Reset to defaults", "Remove", "Use default",
+                      "Reset to QuantaBench defaults", "Reset this action", "Clear"):
+            it = fields[title]
+            assert it.target == it.path.split(" > ")[0], title            # its page, not the button
+            assert hs.is_destructive(_button(d, title)), title
+        for title in ("Detect now", "Export..."):
+            assert "::" in fields[title].target and not hs.is_destructive(_button(d, title)), title
+        assert hs.reveal(d, field=fields["Reset all"].target) is d.tabs.currentWidget()     # the page itself
+    finally:
+        d.deleteLater()
+
+
+def _button(d, text):
+    from PySide6.QtWidgets import QPushButton
+
+    return next(b for b in d.findChildren(QPushButton) if b.text() == text)
+
+
 def test_a_field_without_a_label_is_reported():
     _app()
     from PySide6.QtWidgets import (

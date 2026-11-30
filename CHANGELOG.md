@@ -18,6 +18,9 @@
   fails on a field with no label. Settings > Controls' table and key field got accessible names for it.
 - `gui.help_search.register(provider)` lets another module add its own results with what Enter does (the hook for the
   User guide's chapters).
+- Buttons that reset, remove or clear settings (Reset all, Remove, Use default...) are found, but Enter only opens
+  their page; they are never focused or pressed from the search.
+- **macOS: the Methods guide is ⌥⌘/ (and F1) instead of ⌘?**, so ⌘? reaches the system's own Help search again.
 
 ### The liquid slab's start and its isotropy; σ corrected by a well-measured frame-check offset (SLAB-START-1, 2026-11-29)
 - **Random orientations on the lattice** (`md liquid-slab --orientation random|aligned`, default `random`): every
