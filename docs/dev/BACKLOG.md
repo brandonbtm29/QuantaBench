@@ -1305,6 +1305,29 @@ docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, 
     for semifluorinated molecules (`pair_coeff i j` in the writers and OpenMM).
   - Aqueous PFAS: a water model matched to the ions; PFCA anion heads beyond TFA.
 
+## SLAB-START-1: The liquid slab's start: random orientations, a conformer ensemble, melt-and-cool, isotropy checks · in-PR (2026-11-29)
+Brandon (2026-11-29): "Let's make those improvements and do a few reruns to see how the answer compares." Why: every
+lattice start copied one conformer (the lowest MMFF94s of ≤ 30) onto aligned sites (no Packmol on the workstation or
+the MacBook), and OPLS-AA/PF slabs read σ high against ThermoML (C6F14 +2 %, C7F16 +5 %, C8F18 +10 %, C7F14 +13.5 %,
+C6F6 +16 % with a large block scatter; C8F18's running σ climbed after ~6 ns). Leftover alignment was a suspect.
+- In the PR (branch `feat/slab-start-1`): `--orientation random|aligned` (random by default for new builds; aligned
+  reproduces earlier builds exactly; the MD benchmark's box stays aligned), `--conformers N` / `--conformer-window` /
+  `--conformers-from RUN_FOLDER` (`md.liquid.conformer_ensemble`), `--anneal-temperature K` / `--anneal-ps` /
+  `--cool-ps` (both engines; stages `anneal` and `cool` in run.json), `md.isotropy` (S after the bulk NPT in
+  `isotropy.json`, written by the supervisor; S per production block in the slab's centre and interfacial layers in
+  `md surface-tension`, against the isotropic baseline for that N corrected for the liquid's neighbour alignment).
+  Also (the coordinator, 2026-11-29; revised after Brandon's review): the frame check's offset is reported beside the
+  on-the-fly σ as a systematic term, never added unless asked (`--sigma-estimator on-the-fly|corrected|rerun`,
+  `sigma_estimator`); and a blow-up guard in both engines, on by default, with `--no-guard` and `--guard-*` thresholds
+  (thermo rows outside 0.5-2 x T or a PE beyond 100 kT per atom stop the run; the bulk's end refuses a far-off bulk).
+  Docs: ENGINES.md ("The start", "Isotropy checks", "The frame check is reported beside σ", "The blow-up guard"),
+  SURFACE_TENSION.md.
+- Reruns with the branch's code (`Runs/slab-start-2026-11-29/`, README there): C8F18 random + melt-and-cool and C6F6
+  random + melt-and-cool (workstation), C8F18 random + conformer ensemble and C9F20 random + melt-and-cool (MacBook),
+  otherwise as the originals, queued after the C8F18 controls.
+- Next: compare with the originals (σ, block means, S per block, gauche fraction); if the start explains none of the
+  excess, the force field does (FF-3).
+
 ## FF-3: Our own fluorine force field, tuned to measured liquid properties · planned (Brandon, 2026-11-28)
 Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked for a literature review first (started
 2026-11-28: published fluorinated force fields and how well they do, charge models, fitting methods).

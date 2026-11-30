@@ -90,7 +90,8 @@ class Stage:
     the stage runs from ``start`` to ``end`` (``run end upto``). A minimization or the slab's box opening has no
     steps (start == end)."""
 
-    name: str                       # "minimize", "warmup", "compress", "npt", "open-box", "nvt", "soft", "equil", "pull"
+    name: str                       # "minimize", "warmup", "compress", "anneal", "cool", "npt", "open-box", "nvt",
+                                    # "soft", "equil", "pull" (anneal/cool: md.liquid's melt-and-cool, SLAB-START-1)
     kind: str                       # minimize | nvt | npt | open-box | smd | production
     start: int
     end: int
@@ -199,6 +200,7 @@ class Protocol:
     dispersion: str = ""            # md.liquid: "ewald" | "cutoffN"
     restart_every: int = 0          # steps between periodic binary restarts
     pause_every: int = 0            # steps between the checks of the STOP file (pauses land on these steps)
+    guard: dict = field(default_factory=dict)   # md.liquid's blow-up guard ({"on": ..., the thresholds}); {} = none
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
 
     def part(self, name: str) -> Part:

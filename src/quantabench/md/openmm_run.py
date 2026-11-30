@@ -9,9 +9,10 @@ the model ``md.openmm_engine`` builds from the folder's own LAMMPS files, and wr
 the Jobs dock and ``md surface-tension`` read an OpenMM run like a LAMMPS one:
 
 * **bulk**: minimize, NVT warm-up at half the time step, [a lattice start's NVT compression to the target box,
-  molecules moved as wholes], NPT (Monte Carlo barostat, isotropic) -> ``bulk_density.txt`` (1-ps averages of 10
-  samples: step, density, volume, lx, ly, lz, pe), ``bulk_final.data`` (LAMMPS data with velocities) and
-  ``bulk_final.xml``.
+  molecules moved as wholes], [the melt-and-cool (SLAB-START-1): NVT at ``anneal_temperature``, then the thermostat's
+  temperature moved linearly to T, ``Cool``], NPT (Monte Carlo barostat, isotropic) -> ``bulk_density.txt`` (1-ps
+  averages of 10 samples: step, density, volume, lx, ly, lz, pe), ``bulk_final.data`` (LAMMPS data with velocities)
+  and ``bulk_final.xml``.
 * **slab**: the bulk box opened along z with ``vacuum`` Å on each side (molecules whole, the slab in the middle of the
   new box, which starts at 0), ``slab_start.data`` (the opened box, for the σ rerun), ``slab_box.txt``, then NVT:
   ``density_profile.txt`` (fix ave/chunk's layout), ``slab.dcd`` (frames every ``frame_every`` steps, molecules
@@ -51,6 +52,15 @@ segment's start (``# sigma_precision ...``), and the log says it too. A resumed 
 interval (``Runner.kb_interval``), so a run that moves between a GPU with FP64 and one without stays one evenly spaced
 series (its precision changes there, which ``md surface-tension`` notes).
 
+The blow-up guard (2026-11-29, after a 40,352-atom C8F18 bulk jumped to 2.8e14 K and 4.8e20 kcal/mol in one ps of
+its NPT, with finite energies, and ran on for 6.5 GPU-hours): every thermo row stops the run with ``QB_ERROR`` when its
+temperature is outside ``guard_t_band`` times the thermostat's (the cool's ramp included) or its potential energy moved
+by more than ``guard_pe_kt`` kT per atom since the row before (``thermo_problem``), and the bulk's end refuses to write
+``bulk_final.data`` for the slab when its temperature or density is far off (``bulk_end_problem``:
+``guard_bulk_t_band`` times the run's temperature, ``guard_bulk_rho_band`` times the packing density). The thresholds
+are the folder's (``liquid_setup.json``'s config; ``md liquid-slab --guard-*``), these module values by default;
+``guard`` false (``--no-guard``) turns it off.
+
 Only ``numpy``, ``openmm`` and QuantaBench's pure-Python ``md.sim`` / ``md.openmm_engine`` / ``md.dcd`` are imported:
 it runs in the OpenMM environment (``envs/openmm.yml``) with QuantaBench's source on PYTHONPATH.
 """
@@ -81,8 +91,65 @@ STATE_XML = ("{part}.state.a.xml", "{part}.state.b.xml")
 FINAL_XML = "{part}_final.xml"
 
 
+#: the blow-up guard (the module docstring): a thermo row's temperature must lie within these factors of the
+#: thermostat's, and its potential energy may move by at most this many kT per atom from the row before
+T_BAND = (0.5, 2.0)
+PE_JUMP_KT = 100.0
+#: the bulk's end hands the slab a bulk within these factors of the run's temperature and of the packing density
+BULK_END_T = (0.8, 1.2)
+BULK_END_RHO = (0.75, 1.25)
+
+
 class RunFailed(RuntimeError):
     pass
+
+
+def guard_settings(cfg: dict) -> dict | None:
+    """The blow-up guard's thresholds from a folder's config (None: ``guard`` is off); folders from before it get the
+    defaults above."""
+    if not cfg.get("guard", True):
+        return None
+
+    def band(key, default):
+        v = cfg.get(key)
+        return (float(v[0]), float(v[1])) if v and len(v) == 2 else default
+
+    return {"t_band": band("guard_t_band", T_BAND), "pe_kt": float(cfg.get("guard_pe_kt") or PE_JUMP_KT),
+            "bulk_t_band": band("guard_bulk_t_band", BULK_END_T),
+            "bulk_rho_band": band("guard_bulk_rho_band", BULK_END_RHO)}
+
+
+def thermo_problem(temp: float, pe: float, target_T: float | None, prev_pe: float | None, n_atoms: int,
+                   t_band: Sequence[float] = T_BAND, pe_kt: float = PE_JUMP_KT) -> str | None:
+    """Why a thermo row says the run blew up (None: it does not): a temperature outside ``t_band`` x ``target_T``,
+    or a potential-energy change since ``prev_pe`` of more than ``pe_kt`` kT per atom (kcal/mol, K)."""
+    if not (math.isfinite(temp) and math.isfinite(pe)):
+        return "the energy is not finite"
+    lo, hi = (float(x) for x in t_band)
+    if target_T and target_T > 0 and not (lo * target_T <= temp <= hi * target_T):
+        return f"temperature {temp:.4g} K, outside {lo:g}-{hi:g} x the thermostat's {target_T:g} K"
+    if prev_pe is not None and target_T and n_atoms:
+        limit = float(pe_kt) * int(n_atoms) * OE.BOLTZ_KCAL * float(target_T)
+        if abs(pe - prev_pe) > limit:
+            return (f"potential energy {prev_pe:.6g} -> {pe:.6g} kcal/mol within one thermo interval (more than "
+                    f"{float(pe_kt):g} kT per atom)")
+    return None
+
+
+def bulk_end_problem(temp: float, density: float, T: float, rho_ref: float | None,
+                     t_band: Sequence[float] = BULK_END_T, rho_band: Sequence[float] = BULK_END_RHO) -> str | None:
+    """Why the bulk's end must not go to the slab (None: it may): a temperature outside ``t_band`` x the run's ``T``,
+    or a density outside ``rho_band`` x the packing density ``rho_ref`` (g/cm³; None: not checked)."""
+    if not (math.isfinite(temp) and math.isfinite(density)):
+        return "its temperature or density is not finite"
+    lo, hi = (float(x) for x in t_band)
+    if not (lo * T <= temp <= hi * T):
+        return f"its temperature is {temp:.4g} K, outside {lo:g}-{hi:g} x {T:g} K"
+    if rho_ref:
+        lo, hi = (float(x) for x in rho_band)
+        if not (lo * rho_ref <= density <= hi * rho_ref):
+            return f"its density is {density:.4g} g/cm3, outside {lo:g}-{hi:g} x the packing density {rho_ref:.4g}"
+    return None
 
 
 def pause_file(part: str) -> str:
@@ -397,6 +464,8 @@ class Runner:
         self.restart_every = int(self.run.protocol.restart_every or 100_000)
         self.restart_toggle = 0
         self.t_wall0 = time.time()
+        self.prev_pe: float | None = None        # the blow-up guard's last thermo row
+        self.guard = guard_settings(self.cfg)    # None: off
 
     # ------------------------------------------------------------------ helpers
     def stop_requested(self) -> bool:
@@ -463,7 +532,25 @@ class Runner:
         b = th["box"]
         base = (f"{step} {t_ps * 1000:.1f} {th['temp']:.4f} {th['pe']:.4f} {th['ke']:.4f} {th['pe'] + th['ke']:.4f}")
         self.log.line(base + (f" {th['density']:.6f}" if not slab else "") + f" {b[0]:.5f} {b[1]:.5f} {b[2]:.5f}")
+        if self.guard:
+            lo, hi = self.guard["t_band"]
+            if getattr(self, "stage_name", "") == "warmup":   # a minimized box takes up kinetic energy: no low bound
+                lo = 0.0
+            why = thermo_problem(th["temp"], th["pe"], self.thermostat_T(eng), self.prev_pe, eng.n,
+                                 t_band=(lo, hi), pe_kt=self.guard["pe_kt"])
+            self.prev_pe = th["pe"]
+            if why:
+                raise RunFailed(f"{why} at step {step}: the run blew up (blow-up guard)")
         return th
+
+    @staticmethod
+    def thermostat_T(eng: Engine) -> float | None:
+        """The integrator's temperature now (K): the stage's, or the cool's ramp."""
+        try:
+            t = eng.integrator.getTemperature()
+        except Exception:  # noqa: BLE001 - an integrator without a temperature: no band
+            return None
+        return float(getattr(t, "_value", t))
 
     def performance(self, steps: int, wall: float, dt_fs: float) -> None:
         if steps <= 0 or wall <= 0:
@@ -473,6 +560,15 @@ class Runner:
         self.log.line(f"Loop time of {wall:.4f} on 1 procs for {steps} steps with {self.model_atoms} atoms")
         self.log.line(f"Performance: {nsday:.3f} ns/day, {24.0 / nsday if nsday else 0.0:.3f} hours/ns, "
                       f"{sps:.3f} timesteps/s")
+
+    def stage_temperature(self, stage: sim.Stage) -> float:
+        """The thermostat's temperature at the start of ``stage`` (K): ``anneal_temperature`` in the melt-and-cool's
+        anneal, else the run's (the cool's ramp then moves it; ``Cool``)."""
+        t = float(self.cfg.get("temperature", 298.15))
+        ta = self.cfg.get("anneal_temperature")
+        if stage.name == "anneal" and ta is not None:
+            return float(ta)
+        return t
 
     def periodic_restart(self, eng: Engine, step: int) -> None:
         name = state_files(self.part.name)[self.restart_toggle]
@@ -499,8 +595,12 @@ class Runner:
         eng.timestep(dt)
         # the warm-up and a lattice start's compression are thermostatted tightly (LAMMPS: Tdamp 50 fs), as the
         # minimized lattice turns kinetic energy into potential; the NPT and production use ``friction``
+        self.stage_name = stage.name
         warm = stage.name in ("warmup", "compress")
         eng.integrator.setFriction(WARMUP_FRICTION if warm else float(self.cfg.get("friction") or 1.0))
+        # the thermostat's temperature: the run's, except in the melt-and-cool (SLAB-START-1), where the anneal holds
+        # anneal_temperature and the cool's ramp (``Cool``, among the outputs) sets it from the step
+        eng.integrator.setTemperature(self.stage_temperature(stage))
         periods = [self.pause_every, int(self.cfg.get("thermo_every") or 1000)]
         periods += [o.every for o in outputs if o.every]
         if stage.kind == "nvt" and stage.name == "compress":
@@ -573,6 +673,8 @@ class Runner:
             if stage.name == "compress":
                 outputs.append(Compress(eng, model, np.array(self.meta.get("box_target_A") or box0, dtype=float),
                                         stage))
+            if stage.name == "cool" and cfg.get("anneal_temperature") is not None:
+                outputs.append(Cool(float(cfg["anneal_temperature"]), float(cfg.get("temperature", 298.15)), stage))
             self.log.line(f"QB_STAGE bulk {stage.name} steps {max(step, stage.start)}-{stage.end} "
                           f"dt {stage.timestep_fs:g} fs")
             step, paused = self.run_stage(eng, stage, max(step, stage.start), outputs, slab=False)
@@ -581,6 +683,13 @@ class Runner:
             if stage.kind == "npt":
                 eng.barostat.setFrequency(0)
                 eng.context.reinitialize(preserveState=True)
+        if self.guard:
+            th = eng.thermo(eng.state(energy=True))
+            why = bulk_end_problem(th["temp"], th["density"], float(cfg.get("temperature", 298.15)),
+                                   self.meta.get("density_pack_g_cm3"), t_band=self.guard["bulk_t_band"],
+                                   rho_band=self.guard["bulk_rho_band"])
+            if why:
+                raise RunFailed(f"the bulk's end: {why}; not handed to the slab (no bulk_final.data; blow-up guard)")
         st = eng.state(positions=True, velocities=True)
         box = eng.box_A(st)
         x = wrap_molecules(eng.pos_A(st), box, model.masses, model.molecules())
@@ -749,6 +858,29 @@ class Compress(Output):
         com = molecule_com(x, self.masses, self.mols)
         eng.set_box(new)
         eng.set_positions(x + com * (new / old - 1.0))
+
+
+class Cool(Output):
+    """The melt-and-cool's linear cool (SLAB-START-1; LAMMPS: ``fix nvt temp T_anneal T`` with ``run ... start stop``):
+    every 100 steps the thermostat's temperature moves linearly from ``t_from`` at the stage's start to ``t_to`` at its
+    end. It is set from the step itself, so a segment resumed inside the cool continues the ramp where it stopped."""
+
+    every = 100
+
+    def __init__(self, t_from: float, t_to: float, stage: sim.Stage):
+        self.t_from, self.t_to, self.stage = float(t_from), float(t_to), stage
+
+    def temperature(self, step: int) -> float:
+        span = max(1, int(self.stage.end) - int(self.stage.start))
+        frac = min(1.0, max(0.0, (int(step) - int(self.stage.start)) / span))
+        return self.t_from + (self.t_to - self.t_from) * frac
+
+    def start(self, eng: Engine, step: int) -> None:
+        eng.integrator.setTemperature(self.temperature(step))
+
+    def after(self, eng: Engine, step: int) -> None:
+        if step % 100 == 0 or step == self.stage.end:
+            eng.integrator.setTemperature(self.temperature(step))
 
 
 class Profile(Output):
