@@ -1359,6 +1359,9 @@ only implausible values.
 
 ## Liquid-slab MD and surface tension (`md liquid-slab`, `md surface-tension`; MD-2)
 
+What the run does and how to read its result, for users: the "Surface tension from MD" chapter of the methods guide
+(Help > Methods guide..., [METHODS.md](METHODS.md#st-overview)). This section is the reference for every option.
+
 A pure liquid's surface tension σ from a liquid-vapour slab in LAMMPS, starting from a SMILES:
 
 ```
@@ -1567,7 +1570,8 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
 `recommend_long_range(...)`, `settings(...)` / `config_kwargs(...)` (to `LiquidSlabConfig`), `check_settings(...)`,
 `notes_for(...)`, `differences(...)` and `detect_machine()`. The module is pure Python.
 
-**Force fields** (`--ff`, `md.forcefield`):
+**Force fields** (`--ff`, `md.forcefield`; for users: the methods guide's chapter
+[MD force fields](METHODS.md#mdff-overview), and [MD basics](METHODS.md#md-ensembles) for the settings every run makes):
 
 | key | what | charges | mixing, 1-4 LJ / Coulomb | covers | runs |
 |---|---|---|---|---|---|

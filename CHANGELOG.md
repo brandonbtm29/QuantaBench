@@ -25,6 +25,21 @@
 - C6F14 (A-fine's model, OpenMM with double-precision σ samples, 10,001 frames): 12.27 ± 0.87 mN/m by test area against
   12.52 ± 0.39 from the pressure tensor. The other slabs: docs/SURFACE_TENSION.md.
 
+### Docs: methods-guide chapters on MD force fields and MD basics (DOCS-MD-1, 2026-11-29)
+- Help > Methods guide... has two new families (14 entries; `quantabench-cli methods mdff-overview`,
+  docs/METHODS.md): **MD force fields** (choosing one and the per-system rules, OPLS-AA, OPLS-AA/PF with its
+  coverage, refusals, default fallback and `--fccf-torsion`, OpenFF Sage, GAFF2, the steered pull's rigid UFF,
+  water and ion models) and **MD basics** (ensembles, thermostats and barostats, time step and constraints,
+  equilibration, long-range interactions, precision on GPUs, block averaging). The Simulate dock links to them.
+
+### Docs: a methods-guide chapter on surface tension from MD (DOCS-ST-1, 2026-11-29)
+- Help > Methods guide... has a new chapter, "Surface tension from MD" (9 entries; `quantabench-cli methods
+  st-overview`, docs/METHODS.md): how a liquid slab is built, its size and shape (with a drawing of the box), σ from
+  the pressure tensor and the frame check, long-range dispersion, why a slab and not a droplet, the pressure tensor
+  against steered pulls and the test-area method, the error bar and the report's checks, and comparing with
+  experiment (what a reviewer asks). The Simulate dock links to it; a guide search also matches family names
+  ("surface tension" lists the chapter); an entry can carry a plain-text figure.
+
 ### The liquid slab's start and its isotropy; σ corrected by a well-measured frame-check offset (SLAB-START-1, 2026-11-29)
 - **Random orientations on the lattice** (`md liquid-slab --orientation random|aligned`, default `random`): every
   molecule turned by its own uniform rotation, in cells that clear any turn, then the same compression. `aligned` gives

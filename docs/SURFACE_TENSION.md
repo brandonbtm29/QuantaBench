@@ -350,6 +350,12 @@ recorded. Neither the tiers nor the parachor models above apply to it.
 
 ## Surface tension by molecular dynamics (MD-2)
 
+**For users:** how the slab is built, its size and shape, how σ is computed, why a slab and not a droplet, the other
+routes to σ (test-area, steered pulls), the error bar and the checks, and comparing with experiment are explained in
+the methods guide's chapter "Surface tension from MD" (Help > Methods guide...,
+[METHODS.md](METHODS.md#st-overview), `quantabench-cli methods st-overview`). This section is the project's plan and
+record.
+
 Where no measurement exists, and to test the force fields that later MD work on PFAS will rely on, σ can be
 computed: `quantabench-cli md liquid-slab` writes a LAMMPS liquid-vapour slab of the pure liquid (bulk NPT,
 then an NVT slab with 5 nm of vacuum on each side) and `md surface-tension` turns its pressure tensor into
