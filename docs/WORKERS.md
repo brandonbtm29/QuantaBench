@@ -151,7 +151,10 @@ quantabench-cli batch status RUN_DIR
 ## Batches: phases, a deadline and resume (BATCH-1)
 
 `batch run` runs one molecule list as phases (`--phases gas,water`) on the machines that answer, into one run folder,
-and stops at a deadline. Running the same command again resumes it: only molecules without a result run. It is what
+and stops at a deadline. Running the same command again resumes it: only molecules without a result run. Without
+`--run-dir` the run folder is `<output folder>/<date>_<label>`; on a later day the same command finds the newest
+unfinished `<date>_<label>` folder of the same molecules, phases and method and goes on there (it prints `Run folder:
+... (resuming the unfinished batch in ...)`), so a batch stopped at its deadline continues the next night. It is what
 the QSAR tranches and the CREST rebuild ran through scripts on the workstation until 2026-11-18
 (`src/quantabench/dist/batch.py` has the details).
 
@@ -469,9 +472,9 @@ Every request needs `Authorization: Bearer <settings.dist.worker_token>`.
 |---|---|
 | `GET /v1/info` | name, URL, QuantaBench version and commit, machine profile, queue (`running`, `queued`, `paused`), since MON-1 the latest sensor sample (`sensors`, without the per-CPU lists; null before the first), and since MD-BENCH-3 `md_bench` (`version`, `stored`, `outdated`, `note`, `running`, `last`) |
 | `GET /v1/sensors` | since MON-1: live machine metrics `{sensors: a sensors.Sample dict or null, why, interval_s, machine}` (CPU and GPU load, effective clock, temperatures, power, VRAM, RAM; docs/ENGINES.md, Live machine metrics). The worker samples while requests keep coming and stops after 2 minutes without one; older workers answer 404 |
-| `GET /v1/jobs` | every job, newest first |
+| `GET /v1/jobs` | every job, newest first (each as `GET /v1/jobs/<id>` without the log tail; the app's Jobs dock lists them under "Runs started outside this window") |
 | `POST /v1/jobs` | body `{inputs: [jobs.input_to_json(...)], config: {BuildConfig fields}, label, chunk?, lanes?, client?, allow_version_mismatch?}`; header `X-QuantaBench-Version`. 201 `{id, job}` |
-| `GET /v1/jobs/<id>?tail=20[&follow=1]` | state (`queued`, `running`, `paused`, `done`, `failed`, `cancelled`, `interrupted`), counts from the run folder's job table, `run_dir`, `run_folder`, progress, log tail; since DIST-7 `machine_paused` and `rejoin` (the job holds after a wake until its grid client syncs). `follow=1`: a grid client that follows the job (the worker then notices when its polls stop) |
+| `GET /v1/jobs/<id>?tail=20[&follow=1]` | state (`queued`, `running`, `paused`, `done`, `failed`, `cancelled`, `interrupted`), counts from the run folder's job table, `run_dir`, `run_folder`, progress, log tail; since DIST-7 `machine_paused` and `rejoin` (the job holds after a wake until its grid client syncs). `follow=1`: a grid client that follows the job (the worker then notices when its polls stop); since JOBS-PROGRESS-1 `progress_record` (a running job's rate, ETA and molecules in progress from its run folder's `progress.json`, else null) |
 | `POST /v1/jobs/<id>/cancel` | a queued job is dropped; a running one stops after the current molecule (its run folder stays resumable); a paused one (DIST-7: its batch stopped with molecules left) ends cancelled at once, so the machine's next resume does not run it (FIX-8) |
 | `POST /v1/jobs/<id>/release` `{"max": N, "to": "machine"}` | work sharing: up to N molecules the job has not started, from the end of its queue, become `moved` there; 200 `{ids, job}` (`ids` empty when it has none left). A running batch answers between molecules: within 0.1 s with lanes, after the current molecule in one process (the request gives up after 30 s and then moves nothing); a paused or queued job (DIST-7) is changed at once, and a paused job left with nothing is finished |
 | `GET /v1/jobs/<id>/archive` | zip stream of the run folder (finished jobs; 409 while running); its last member, `<run folder>/.qb-archive.json`, lists every other member and its size |

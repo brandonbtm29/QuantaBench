@@ -137,7 +137,12 @@ def isolated_settings(tmp_path, monkeypatch):
     # the scratch root (chem.external.scratch_root): every run sweeps what ended processes left there, which must
     # never be the real one (Psi4 integrals and kept logs of the user's own runs)
     monkeypatch.setenv("QUANTABENCH_SCRATCH_DIR", str(tmp_path / "scratch_root"))
+    # the app's log folder (quantabench.app_log: the job log file), never the real one
+    monkeypatch.setenv("QUANTABENCH_LOG_DIR", str(tmp_path / "logs"))
     yield tmp_path
+    app_log = sys.modules.get("quantabench.app_log")
+    if app_log is not None:
+        app_log.close()
 
 
 @pytest.fixture(autouse=True)

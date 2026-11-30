@@ -141,13 +141,30 @@ def rerun(folder: str | Path, method: str = "auto", *, threads: int | None = Non
         info, _why = bench.find_lammps() if lammps is None else (lammps, "")
         method = "lammps" if info else "openmm"
     t0 = time.time()
-    if method == "lammps":
-        _rerun_lammps(folder, todo, threads=threads, echo=echo, lammps=lammps, kspace_accuracy=kspace_accuracy)
-    else:
-        _rerun_openmm_process(folder, "Reference" if method == "openmm-reference" else "CPU", threads=threads,
-                              echo=echo)
+    from .. import job_progress as JP
+
+    # the progress record (JOBS-PROGRESS-1): progress.rerun.json beside the MD run's own progress.json. An OpenMM
+    # rerun runs in a process of its own, which writes the record itself while it runs (no heartbeat from here)
+    child = method != "lammps"
+    writer = JP.Writer(JP.path_for(folder, "rerun"), "rerun", name=folder.name, unit="frames", total=len(steps),
+                       done=len(have), rate_unit="frames/min", stage=f"double-precision rerun ({method})",
+                       heartbeat_s=0 if child else JP.HEARTBEAT_S).start()
+    counter = JP.CountProgress(writer, len(steps), len(have))
+    try:
+        if method == "lammps":
+            _rerun_lammps(folder, todo, threads=threads, echo=echo, lammps=lammps, kspace_accuracy=kspace_accuracy,
+                          on_frames=lambda n: counter.step(len(have) + n))
+        else:
+            _rerun_openmm_process(folder, "Reference" if method == "openmm-reference" else "CPU", threads=threads,
+                                  echo=echo)
+    except BaseException as exc:
+        writer.finish("stopped" if isinstance(exc, KeyboardInterrupt) else "failed",
+                      error=f"{type(exc).__name__}: {exc}", done=len(done_steps(folder)))
+        raise
     _sort_rows(folder)
-    return {"method": method, "frames": len(todo), "done": len(done_steps(folder)), "seconds": time.time() - t0}
+    n_done = len(done_steps(folder))
+    writer.finish("done", done=n_done, message=f"{len(todo)} frames in {time.time() - t0:.0f} s")
+    return {"method": method, "frames": len(todo), "done": n_done, "seconds": time.time() - t0}
 
 
 def thinned(folder: str | Path) -> dict:
@@ -268,7 +285,7 @@ def _thermo_rows(log: Path) -> list[list[float]]:
 
 
 def _rerun_lammps(folder: Path, todo: list[int], *, threads: int | None, echo, lammps: str | None,
-                  kspace_accuracy: float | None = None) -> None:
+                  kspace_accuracy: float | None = None, on_frames: Callable[[int], None] | None = None) -> None:
     from ..chem import external
     from . import bench
     from . import openmm_engine as OE
@@ -316,6 +333,8 @@ def _rerun_lammps(folder: Path, todo: list[int], *, threads: int | None, echo, l
                     pk = _kinetic_atm(model.n_atoms, T, boxes[s])
                     fh.write(f"{s} {r[1] + pk:.10g} {r[2] + pk:.10g} {r[3] + pk:.10g}\n")
             echo(f"  rerun: {min(k + CHUNK, len(frames))} / {len(frames)} frames (LAMMPS, {n} threads)")
+            if on_frames is not None:
+                on_frames(min(k + CHUNK, len(frames)))
     finally:
         for p in sorted(work.glob("*")):
             with contextlib.suppress(OSError):
@@ -361,7 +380,13 @@ def rerun_openmm(folder: str | Path, platform: str = "CPU", threads: int = 2, st
     have = set(done_steps(folder))
     _header(folder, f"OpenMM {platform} platform, central differences")
     n = 0
-    with open(folder / PT_FILE, "a", encoding="utf-8") as fh:
+    from .. import job_progress as JP
+
+    all_steps = dcd.frame_steps(folder / FRAMES)
+    writer = JP.Writer(JP.path_for(folder, "rerun"), "rerun", name=folder.name, unit="frames", total=len(all_steps),
+                       done=len(have), rate_unit="frames/min", stage=f"double-precision rerun (OpenMM {platform})")
+    counter = JP.CountProgress(writer, len(all_steps), len(have))
+    with writer, open(folder / PT_FILE, "a", encoding="utf-8") as fh:
         for step, x, box in dcd.read_frames(folder / FRAMES):
             if step in have:
                 continue
@@ -381,6 +406,7 @@ def rerun_openmm(folder: str | Path, platform: str = "CPU", threads: int = 2, st
             pk = _kinetic_atm(model.n_atoms, T, box)
             fh.write(f"{step} {p[0] + pk:.10g} {p[1] + pk:.10g} {p[2] + pk:.10g}\n")
             n += 1
+            counter.step(len(have) + n)
             if n % 200 == 0:
                 fh.flush()
                 echo(f"  rerun: {n} frames (OpenMM {platform})")
@@ -449,41 +475,25 @@ def compare_series(kb: np.ndarray, rerun_sigma: dict[int, float], skip_steps: in
 
 
 def test_area_sigma(folder: str | Path, T: float, skip_steps: int, block: int) -> dict | None:
-    """σ from ``test_area.txt`` (Gloor et al. 2005): σ± = −kT ln⟨exp(−ΔU±/kT)⟩ / (±ε·2A), the mean of the two,
-    with block errors over ``block`` samples (at least 4 blocks)."""
-    p = Path(folder) / "test_area.txt"
-    if not p.is_file():
+    """σ from the on-the-fly test-area samples ``test_area.txt`` (Gloor et al. 2005): σ± = −kT ln⟨exp(−ΔU±/kT)⟩ /
+    (±ε·2A), the mean of the two, with block errors over ``block`` samples (at least 4 blocks). The estimator is
+    ``md.test_area.estimate``, the one the test area of the saved frames uses (``quantabench-cli md test-area``,
+    SIGMA-TA), so the two are the same number on the same samples."""
+    from . import test_area as TA
+
+    got = TA.read_on_the_fly(folder)
+    if got is None:
         return None
-    eps = None
-    for line in p.read_text(encoding="utf-8", errors="replace").splitlines()[:3]:
-        if "eps = +-" in line:
-            with contextlib.suppress(ValueError):
-                eps = float(line.split("eps = +-")[1].split(";")[0])
-    a = np.loadtxt(p, comments="#", ndmin=2)
-    if eps is None or a.size == 0:
-        return None
+    eps, a = got
     a = a[a[:, 0] >= skip_steps]
     if len(a) < 8:
         return None
-    kT = BOLTZ_KCAL * T
-    from .surface_tension import KCAL_MOL_A2_TO_MN_M
-
-    def est(rows: np.ndarray) -> float:
-        out = []
-        for col, sgn in ((1, 1.0), (2, -1.0)):
-            du = rows[:, col]
-            shift = du.min()
-            lnav = -shift / kT + math.log(np.mean(np.exp(-(du - shift) / kT)))
-            out.append(-kT * lnav / (sgn * eps * 2.0 * rows[:, 3].mean()) * KCAL_MOL_A2_TO_MN_M)
-        return 0.5 * (out[0] + out[1])
-
-    nb = max(4, len(a) // max(1, block))
-    nb = min(nb, len(a))
-    blocks = np.array_split(a, nb)
-    vals = np.array([est(b) for b in blocks])
-    return {"mean_mN_m": est(a), "sem_mN_m": float(vals.std(ddof=1) / math.sqrt(len(vals))), "n_blocks": len(vals),
-            "n_samples": int(len(a)), "strain": eps,
-            "method": "test-area (Gloor et al. 2005), molecules moved as wholes, nonbonded energy"}
+    est = TA.estimate(a, eps, T, 1.0, n_blocks=min(max(4, len(a) // max(1, block)), len(a)))
+    return {"mean_mN_m": est["mean_mN_m"], "sem_mN_m": est["sem_mN_m"], "n_blocks": est["n_blocks"],
+            "n_samples": est["n_frames"], "strain": eps, "sigma_plus_mN_m": est["sigma_plus_mN_m"],
+            "sigma_minus_mN_m": est["sigma_minus_mN_m"], "diff_mN_m": est["diff_mN_m"],
+            "diff_sem_mN_m": est["diff_sem_mN_m"],
+            "method": "test-area (Gloor et al. 2005), molecules moved as wholes, nonbonded energy (on the fly)"}
 
 
 def thinning_table(steps: np.ndarray, sigma: np.ndarray, dt_fs: float, factors: Sequence[int] = (1, 2, 5, 10, 20,

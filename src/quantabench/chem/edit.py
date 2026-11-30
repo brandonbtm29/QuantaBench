@@ -1526,6 +1526,8 @@ class EditableMolecule:
                                 "the distance between two separate molecules")
             side_j = self._component(j)
         u = _unit(self._pos(j) - self._pos(i))
+        if not u.any():       # the two atoms are on top of each other (two molecules embedded at one spot): any way
+            u = np.array([1.0, 0.0, 0.0])
         delta = value - self.distance(i, j)
         move, vec = (side_j, u * delta) if len(side_j) <= len(side_i) else (side_i, -u * delta)
         for a in move:

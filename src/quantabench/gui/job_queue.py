@@ -7,7 +7,8 @@ window still runs a job as before (``MainWindow._start_worker``: one ``BuildWork
 run folder is like any other.
 
 Per job the queue keeps its status, progress, molecule counts, its own log and its times; the job monitor dock
-(``gui.job_monitor``) shows them. A queued job can be cancelled (it never starts) or moved; cancelling the running job
+(``gui.job_monitor``) shows them. The log keeps the last ``LOG_LINES`` lines for the dock (``JobLog``), and every line
+also goes to ``jobs.log`` in the app's log folder, with the time and the job (``app_log``), so it outlasts the window. A queued job can be cancelled (it never starts) or moved; cancelling the running job
 is the window's Cancel (the build stops after the current step and the next job starts).
 
 **Jobs on a worker** (``Job.run_on``: a worker's name or "auto"; DIST-3) do not wait in this queue: ``make_follower``
@@ -35,12 +36,28 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from .. import app_log
+
 #: job states; "cancelling": the running job was told to stop and has not ended yet (an MD job: pausing);
 #: "paused": an MD job that ended at a pause point, resumable
 STATES = ("queued", "running", "cancelling", "done", "failed", "cancelled", "paused")
 FINISHED = ("done", "failed", "cancelled", "paused")
 LOG_LINES = 2000            # per job (the window's Log keeps its own 5,000)
 MD_POLL_MS = 2000           # how often an MD job's run folder is read
+
+
+class JobLog(deque):
+    """A job's log: the last ``LOG_LINES`` lines for the Jobs dock, every line also written to the app's job log file
+    (``app_log.job_line``: ``jobs.log`` in the app's log folder, with the time and "#number name")."""
+
+    def __init__(self, iterable=(), maxlen: int | None = LOG_LINES, job=None):
+        super().__init__(iterable, maxlen)
+        self.job = job
+
+    def append(self, line) -> None:
+        super().append(line)
+        job = self.job
+        app_log.job_line(f"#{job.number} {job.name}" if job is not None else "job", line)
 
 
 @dataclass
@@ -65,7 +82,7 @@ class Job:
     submitted: float = field(default_factory=time.time)
     started: float = 0.0
     finished: float = 0.0
-    log: deque = field(default_factory=lambda: deque(maxlen=LOG_LINES))
+    log: deque = field(default_factory=JobLog)    # the last LOG_LINES lines; each also goes to the app's jobs.log
     current: str = ""                             # molecule and stage running now
     machine: str = ""                             # a job on a worker: the worker ("auto" until it is chosen)
     remote_id: str = ""                           # the worker's job id
@@ -78,6 +95,15 @@ class Job:
     md_threads: int | None = None
     md_proc: object = None                        # the supervisor's Popen, when this window started it
     md_segments_before: int = 0                   # an MD job: the run's segments when it started
+    # JOBS-PROGRESS-1: the molecules running now ({id: {"stage", "since"}}), the molecules' rate meter (the ETA of a
+    # job on a worker, or of a build before its run folder's progress.json says more) and that progress record
+    items: dict = field(default_factory=dict)
+    meter: object = None                          # job_progress.RateEta over the molecules done
+    record: dict = field(default_factory=dict)    # the run folder's progress.json (job_progress.read), builds only
+
+    def __post_init__(self):
+        if isinstance(self.log, JobLog):
+            self.log.job = self
 
     @property
     def is_remote(self) -> bool:
@@ -101,6 +127,36 @@ class Job:
         if not self.started:
             return 0.0
         return (self.finished or (now if now is not None else time.time())) - self.started
+
+    def fraction(self) -> float | None:
+        """How far the job is, 0-1, or None when not known (a queued job, an MD run before its first numbers)."""
+        if self.is_md:
+            total = (self.md or {}).get("ns_total") or 0.0
+            return max(0.0, min(1.0, float((self.md or {}).get("ns_done") or 0.0) / total)) if total else None
+        n = self.total or len(self.ids)
+        if self.status == "queued" or not n:
+            return None
+        return max(0.0, min(1.0, (self.done_before + self.done) / n))
+
+    def eta(self, now: float | None = None) -> tuple[str, str]:
+        """(ETA text, how it was made) while the job runs: an MD run's from its supervisor, a build's from its run
+        folder's progress record (weighted by the CREST cost model) or else from the molecules done so far.
+        ("", "estimating...") while there is too little data; ("", "") when it does not run."""
+        from .. import job_progress as JP
+
+        if not self.active:
+            return "", ""
+        if self.is_md:
+            prog = (self.md or {}).get("progress") or {}
+            return str(prog.get("eta_text") or ""), "" if prog.get("eta_text") else JP.ESTIMATING
+        rec = self.record or {}
+        if rec.get("state") in JP.RUNNING and (rec.get("eta_text") or rec.get("eta_note")):
+            return str(rec.get("eta_text") or ""), str(rec.get("eta_note") or "")
+        n = self.total or len(self.ids)
+        if self.meter is None or not n:
+            return "", JP.ESTIMATING
+        eta_s, note, rough = self.meter.eta(self.done_before + self.done, n, now)
+        return JP.format_eta(eta_s, rough), note
 
     def progress_text(self) -> str:
         if self.is_md:
@@ -245,6 +301,8 @@ class JobQueue(QObject):
         if state in ("queued", "running", "cancelling") and job.status not in FINISHED:
             if state == "running" and not job.started:
                 job.started = time.time()
+            if state in ("running", "cancelling"):
+                _meter_add(job)
             if not (job.status == "cancelling" and state in ("queued", "running")):
                 job.status = state
         elif state in FINISHED and job.status not in FINISHED:
@@ -291,6 +349,7 @@ class JobQueue(QObject):
                 return self.start_next()
         job.status = "running"
         job.started = time.time()
+        _meter_add(job)
         self.running = job
         self.changed.emit(job.number)
         try:
@@ -322,6 +381,10 @@ class JobQueue(QObject):
             job.total = int(n)
         if stage not in ("ok", "failed", "cancelled"):
             job.current = f"{ident}: {stage}"
+        if stage in ("ok", "failed", "cancelled", "queued"):
+            job.items.pop(ident, None)
+        elif (job.items.get(ident) or {}).get("stage") != stage:
+            job.items[ident] = {"stage": stage, "since": time.time()}
         self.changed.emit(job.number)
 
     def on_molecule(self, res) -> None:
@@ -332,6 +395,7 @@ class JobQueue(QObject):
         job.done += 1
         job.ok += status == "ok"
         job.failed += status == "failed"
+        _meter_add(job)
         self.changed.emit(job.number)
 
     def cancel_requested(self) -> None:
@@ -361,6 +425,7 @@ class JobQueue(QObject):
         job.error = error.splitlines()[0] if error else ""
         job.finished = time.time()
         job.current = ""
+        job.items = {}
         if error:
             job.log.append(error)
         self.changed.emit(job.number)
@@ -519,6 +584,17 @@ class JobQueue(QObject):
         """Follow an MD run that a supervisor already runs (started from the command line, or before the window
         was closed)."""
         return self.submit(md_job(folder, resume=True))
+
+
+def _meter_add(job: Job) -> None:
+    """The job's molecules done so far into its rate meter (``job_progress.RateEta``; made at its first call)."""
+    from .. import job_progress as JP
+
+    done = job.done_before + job.done
+    if job.meter is None:
+        job.meter = JP.RateEta(min_s=30.0, min_done=2, sure_done=10, start=done)
+    else:
+        job.meter.add(done)
 
 
 def md_job(folder, *, name: str = "", resume: bool | None = None, variant: str | None = None,

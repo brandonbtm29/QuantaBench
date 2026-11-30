@@ -490,10 +490,67 @@ def test_analyze_takes_the_checked_on_the_fly_samples(tmp_path):
     assert s["n_samples"] == 40_000 and s["sample_every_fs"] == 20 and abs(s["mean_mN_m"] - 12.0) < 5 * s["sem_mN_m"]
     assert r["sigma_rerun"]["n_samples"] == 800 and r["sigma_rerun"]["sem_mN_m"] > 2 * s["sem_mN_m"]
     assert "on the fly − rerun" in S.format_report(r)
+    assert r["sigma_estimator"] == "on-the-fly"
+
+
+def test_the_frame_check_offset_is_reported_beside_sigma(tmp_path, capsys):
+    """Brandon (2026-11-29): "I don't want to be flippantly adding a constant to the surface tension." σ is the
+    on-the-fly mean with its statistical error; the frame check's offset (on the fly − rerun on the same frames) is a
+    systematic term beside it, ok when small next to the statistical error (or 1 % of σ), warn otherwise. The
+    corrected value is stored, and leads only with --sigma-estimator corrected; the rerun's σ with rerun."""
+    from quantabench import cli
+    from quantabench.md import surface_tension as S
+
     _openmm_like_folder(tmp_path / "biased", kb_bias=1.0)
     r = S.analyze(tmp_path / "biased", skip_ns=0.0, block_ns=0.1)
-    assert r["sigma"]["source"].startswith("rerun") and r["sigma_on_the_fly"]["check"]["ok"] is False
-    assert any(not c["ok"] and "on-the-fly" in c["check"] for c in r["checks"])
+    s, fc = r["sigma"], r["sigma_frame_check"]
+    assert r["sigma_estimator"] == s["estimator"] == "on-the-fly" and "offset_mN_m" not in s
+    assert fc["offset_mN_m"] == pytest.approx(1.0, abs=0.01) and fc["n"] == 800 and not fc["strict_ok"]
+    assert fc["relative"] == pytest.approx(fc["offset_mN_m"] / s["mean_mN_m"])
+    assert fc["of_stat_error"] == pytest.approx(fc["offset_mN_m"] / s["sem_mN_m"])
+    assert not fc["ok"] and "not recorded" in fc["meaning"]                  # a sigma_kb.txt without its tag
+    line = next(c for c in r["checks"] if "on-the-fly" in c["check"])
+    assert not line["ok"] and line["warn"] and "--sigma-estimator corrected" in line["detail"]
+    corr = r["sigma_corrected"]
+    assert corr["mean_mN_m"] == pytest.approx(s["mean_mN_m"] - fc["offset_mN_m"])
+    assert corr["sem_mN_m"] == pytest.approx(math.hypot(s["sem_mN_m"], fc["offset_sem_mN_m"]))
+    assert r["sigma_rerun"]["n_samples"] == 800 and s["n_samples"] == 40_000 and "sigma_on_the_fly" not in r
+    md = S.format_report(r)
+    assert f"- σ = {s['mean_mN_m']:.2f} ± {s['sem_mN_m']:.2f} mN/m (stat; on-the-fly); frame check: on the fly − rerun = +1.0" in md
+    assert "frame check, a systematic term (not in σ)" in md and "σ corrected by the frame check (not the headline" in md
+    assert "**warn**: on-the-fly sigma vs the double-precision rerun" in md
+    # the corrected value, or the rerun, lead only when asked for
+    rc = S.analyze(tmp_path / "biased", skip_ns=0.0, block_ns=0.1, estimator="corrected")
+    assert rc["sigma_estimator"] == "corrected" and rc["sigma"]["mean_mN_m"] == pytest.approx(corr["mean_mN_m"])
+    assert rc["sigma_on_the_fly"]["mean_mN_m"] == pytest.approx(s["mean_mN_m"]) and "σ on the fly before" in \
+        S.format_report(rc)
+    rr = S.analyze(tmp_path / "biased", skip_ns=0.0, block_ns=0.1, estimator="rerun")
+    assert rr["sigma_estimator"] == "rerun" and rr["sigma"]["n_samples"] == 800 and "sigma_rerun" not in rr
+    with pytest.raises(ValueError, match="estimator"):
+        S.analyze(tmp_path / "biased", estimator="best")
+    assert cli.main(["md", "surface-tension", str(tmp_path / "biased"), "--skip-ns", "0", "--block-ns", "0.1",
+                     "--rerun", "none", "--sigma-estimator", "corrected", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["sigma_estimator"] == "corrected" and out["sigma_frame_check"]["offset_mN_m"] == pytest.approx(1.0, abs=0.01)
+    js = json.loads((tmp_path / "biased" / "surface_tension.json").read_text(encoding="utf-8"))
+    assert js["sigma_estimator"] == "corrected" and "sigma_corrected" in js
+    # a small offset (C6F6's +0.117 against 1.06, C9F20's +0.29 against 0.97) is ok beside σ
+    _openmm_like_folder(tmp_path / "small", kb_bias=0.3)
+    r = S.analyze(tmp_path / "small", skip_ns=0.0, block_ns=0.1)
+    fc = r["sigma_frame_check"]
+    assert fc["ok"] and fc["of_stat_error"] < S.FRAME_CHECK_STAT and not fc["strict_ok"]
+    assert r["sigma_estimator"] == "on-the-fly" and next(c for c in r["checks"] if "on-the-fly" in c["check"])["ok"]
+    kb = tmp_path / "small" / "sigma_kb.txt"
+    body = kb.read_text(encoding="utf-8").splitlines()
+    kb.write_text("\n".join([body[0], "# sigma_precision double (double precision, a second OpenCL context on the "
+                              "run's device); every 20 steps", *body[1:]]) + "\n", encoding="utf-8")
+    fc = S.analyze(tmp_path / "small", skip_ns=0.0, block_ns=0.1)["sigma_frame_check"]
+    assert fc["precision"] == "double" and "OpenMM-vs-LAMMPS" in fc["meaning"]
+    # an offset under 1 % of σ is ok whatever the statistical error
+    assert S.frame_check({"mean_diff_mN_m": 0.05, "sem_diff_mN_m": 0.001, "n": 500, "ok": False},
+                         {"mean_mN_m": 12.0, "sem_mN_m": 0.01})["ok"]
+    assert not S.frame_check({"mean_diff_mN_m": 0.3, "sem_diff_mN_m": 0.01, "n": 500, "ok": False},
+                             {"mean_mN_m": 12.0, "sem_mN_m": 0.2})["ok"]
 
 
 def _with_frames(folder: Path, frame_every: int = 1000, n_frames: int = 800, keep: int | None = None) -> None:
@@ -581,7 +638,10 @@ def _tiny(**kw):
     base = dict(lateral=18.0, slab_thickness=18.0, packing="lattice", dispersion="cutoff8", thermo_every=100,
                 warmup_ps=0.2, compress_ps=0.5, bulk_ns=0.0013, settle_ns=0.0005, production_ns=0.0025,
                 pressure_every=10, profile_every=10, profile_repeat=10, profile_freq=100, restart_every=1000,
-                dump_every=0, vacuum=20.0, engine="openmm", frame_every=100, kb_every=20, ta_every=50)
+                dump_every=0, vacuum=20.0, engine="openmm", frame_every=100, kb_every=20, ta_every=50,
+                # aligned (SLAB-START-1): a random-orientation lattice starts at about a fifth of the density, and a
+                # 0.5 ps compression of it to the liquid's is too violent for this tiny protocol (50 ps is fine)
+                orientation="aligned")
     base.update(kw)
     return L.LiquidSlabConfig(**base)
 

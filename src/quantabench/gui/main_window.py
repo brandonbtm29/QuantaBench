@@ -253,6 +253,7 @@ class MainWindow(QMainWindow):
         from . import (
             clean_up,
             clipboard,
+            help_search,
             import_action,
             job_monitor,
             machine_monitor,
@@ -268,11 +269,12 @@ class MainWindow(QMainWindow):
             surface_panel,
             table_panel,
             update_action,
+            user_guide_window,
         )
 
         for panel in (spectra_panel, surface_panel, table_panel, plot_panel, project_actions, import_action,
-                      machines_panel, machine_monitor, job_monitor, update_action, clipboard, sketcher_dock,
-                      model_kit, clean_up, review_panel, results_fold, popout):
+                      machines_panel, machine_monitor, job_monitor, update_action, help_search, user_guide_window,
+                      clipboard, sketcher_dock, model_kit, clean_up, review_panel, results_fold, popout):
             try:
                 panel.install(self)
             except Exception as exc:  # a broken panel must not stop the app from starting
@@ -873,10 +875,14 @@ class MainWindow(QMainWindow):
         t.addAction(self.a_controls)
         t.addAction(act("tools.hardware_report", "Hardware report", self.show_hardware_report))
         h = m.addMenu("&Help")
+        self.a_user_guide = act("help.user_guide", "User guide...", lambda _checked=False: self.show_user_guide(),
+                                "How to do things in QuantaBench: getting started, the workspaces, running jobs, your "
+                                "computers, settings, troubleshooting, files")
+        h.addAction(self.a_user_guide)
         self.a_methods_guide = act("help.methods_guide", "Methods guide...",
                                    lambda _checked=False: self.show_methods_guide(),
                                    "What each method, basis set, solvent model and conformer search is, what it is "
-                                   "good and bad at, and what it costs")
+                                   "good and bad at, and what it costs; and how surface tension from MD works")
         h.addAction(self.a_methods_guide)
         h.addSeparator()
         h.addAction(act("help.about", "About QuantaBench", self.about))
@@ -999,10 +1005,19 @@ class MainWindow(QMainWindow):
             "the Surface builder as a job: one LAMMPS segment at a time in a process of its own, with its progress in "
             "ns, ns/day and the ETA in the Jobs dock, Pause (a checkpoint) and Resume. Closing the window leaves it "
             "running; <code>quantabench-cli md status</code> follows it too.<br><br>"
+            "<b>Surface tension from MD:</b> how a liquid slab is built, how its σ is computed and how to read the "
+            'result, in the <a href="guide:st-overview">Methods guide</a>.<br><br>'
+            "<b>MD force fields and basics:</b> which force field a run uses and why, ensembles, thermostats, the "
+            "time step, long-range interactions, GPU precision and error bars, in the "
+            '<a href="guide:mdff-overview">Methods guide</a>.<br><br>'
             "Next: the Simulate workspace proper (system, force field, protocol, engine, live telemetry), designed "
             "in docs/SIMULATE_DESIGN.md (SIM-1).")
         text.setWordWrap(True)
         text.setTextFormat(Qt.TextFormat.RichText)
+        text.setOpenExternalLinks(False)
+        text.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
+        text.linkActivated.connect(self._on_guide_link)          # the methods guide's MD chapters
+        self.simulate_info = text
         lay.addWidget(text)
         btn = QPushButton("Surface builder...")
         btn.clicked.connect(self.open_surface_builder)
@@ -1295,6 +1310,13 @@ class MainWindow(QMainWindow):
 
         return method_guide_window.show(self, key)
 
+    def show_user_guide(self, chapter: str = "", anchor: str = ""):
+        """Help > User guide... at ``chapter`` (a key, slug, number or title: ``user_guide.get``; "" = the one shown,
+        else the first) and its section ``anchor``."""
+        from . import user_guide_window
+
+        return user_guide_window.show(self, chapter, anchor)
+
     @staticmethod
     def _guide_tooltips(combo: QComboBox, table: dict[str, str] | None = None) -> None:
         """Each item's tooltip: its guide entry's one-line summary (``table`` maps item data to entry keys;
@@ -1483,16 +1505,25 @@ class MainWindow(QMainWindow):
                 self._update_engine_info()
         self._on_hardware(rep)
 
+    def gpu_uses(self, rep=None) -> list:
+        """What GPU each engine can use here (GPU-LABEL-1): PyTorch from ``rep`` (default: the window's report), the
+        MD engines from this machine's profile, read again each time (``machines --refresh`` may have rewritten it)."""
+        from .. import gpu_use
+
+        return gpu_use.local_uses(rep if rep is not None else self.report, gpu_setting=self.s.resources.gpu,
+                                  gpu_env=getattr(self.s.resources, "gpu_env", "auto"))
+
     def _on_hardware(self, rep) -> None:
+        from .. import gpu_use
+
         self.report = rep
-        gpu = rep.gpus[0] if rep.gpus else None
         threads = self.s.thread_budget_for()
-        gpu_text = f"{gpu.name} {gpu.total_memory_gb:.0f} GB ({gpu.backend.upper()})" if gpu else "no GPU (CPU only)"
-        if self.s.resources.gpu == "off":
-            gpu_text += " [disabled]"
+        uses = self.gpu_uses(rep)
+        gpu_text = gpu_use.status_text(uses, gpu_use.display_gpu())
         self._hw_text = f"CPU {threads}/{rep.logical_cores} threads | GPU: {gpu_text}"
         self.hw_label.setText(self._hw_text + self._gpu_memory_text())
-        self.hw_label.setToolTip(rep.summary() + ("\n" + "\n".join(rep.notes) if rep.notes else ""))
+        self.hw_label.setToolTip(gpu_use.tooltip(uses) + "\n\n" + rep.summary()
+                                 + ("\n" + "\n".join(rep.notes) if rep.notes else ""))
         self.log(f"Hardware: {rep.summary()}")
         for n in rep.notes:
             self.log(f"note: {n}")
@@ -1500,7 +1531,8 @@ class MainWindow(QMainWindow):
     def show_hardware_report(self) -> None:
         rep = self.report or resources.detect_light("GPU detection is still running.")
         lines = [rep.summary(), f"OS: {rep.os}{' (WSL2)' if rep.wsl else ''}, Python {rep.python}",
-                 f"PyTorch: {rep.torch_version or 'not installed'} ({rep.torch_backend})", "", "Engines:"]
+                 f"PyTorch: {rep.torch_version or 'not installed'} ({rep.torch_backend})", "", "GPU use:"]
+        lines += [f"  {u.line()}" for u in self.gpu_uses(rep)] + ["", "Engines:"]
         for key, info in engines.ENGINES.items():
             ok, why = engines.available(key, quick=True)
             lines.append(f"  {'✔' if ok else '✖'} {info.label} {why}")
@@ -2401,13 +2433,19 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.warning(self, "OVITO", f"Could not open the OVITO viewport:\n{exc}")
 
-    def open_settings(self, tab: str = "") -> None:
-        """Tools > Settings... (``tab``: the page to show first, e.g. "Controls")."""
+    def open_settings(self, tab: str = "", field: str = "", key: str = "") -> None:
+        """Tools > Settings... (``tab``: the page to show first, e.g. "Controls"). From Help > Search (UI-10):
+        ``field``, a field, section or page of its Settings index, shown focused and highlighted; ``key``, an action
+        selected on the Controls page."""
         before = settings_mod.settings_dir()
         self._store_stage_values()
         dlg = SettingsDialog(self.s, self.report, self)
         if tab:
             dlg.show_tab(tab)
+        if field or key:
+            from . import help_search
+
+            help_search.reveal(dlg, field=field, key=key)
         accepted = dlg.exec()
         dlg.deleteLater()
         if not accepted:
@@ -2429,6 +2467,9 @@ class MainWindow(QMainWindow):
         self._refresh_engine_lists()
         self._load_stage_values()
         self.apply_display()              # energy units (Settings > Display)
+        monitor = getattr(self, "job_monitor", None)
+        if monitor is not None:           # the Jobs dock's options (Settings > Jobs)
+            monitor.apply_settings()
         if self.report:
             self._on_hardware(self.report)
 

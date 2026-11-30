@@ -91,6 +91,16 @@ and QuantaBench's own logic (Ctrl+digit mouse modes, Alt+digit workspaces, plain
 arrows step conformers and molecules); the Avogadro 2, VMD and Spartan keymaps come from their public documentation.
 Keymaps are per computer (macOS and Windows modifiers differ), with export and import. docs/CONTROLS.md.
 
+**Help > Search (UI-10, 2026-11-29):** Brandon: "One thing I really like about Mac apps, is that on the Help tab, it's
+possible to search settings. Can we add something similar to the Windows/Linux versions?" On Windows and Linux the
+Help menu starts with a search field; on every system Help > Search menus and settings... (Ctrl+Shift+P, ⇧⌘P; a
+named action, so Settings > Controls rebinds it) opens a search window with the results as you type. It finds what
+macOS's own Help search finds (menu commands, with their path and key, greyed when disabled) and what it cannot:
+every Settings page, section and field (Enter opens Settings there, the field focused and highlighted for a moment),
+the key bindings (Enter opens Settings > Controls at the action) and the Methods guide's entries. The Settings index
+is read from the dialog itself, so a new setting is found without a list to keep; a test fails on a field with no
+label. macOS keeps its native Help search above the item. `gui/help_search.py`.
+
 **Shared chrome:**
 - A playback bar for conformers, molecules and trajectory frames.
 - A status bar with counts, point group, CPU threads, GPU and VRAM.
@@ -144,11 +154,31 @@ Three ways in, all ending in the same `chem.inputs.MoleculeInput` so the CLI and
   - **Tasks:** conformer distribution, optimize, single point, frequencies + thermochemistry; scan later.
   - **Queue and Jobs dock** (`gui.job_queue`, `gui.job_monitor`): every build is a job, one at a time in order.
     The dock shows each job's status, progress and log; it can cancel, reorder and open a job's folder, and shows
-    what the running job uses next to this computer's live load.
+    what the running job uses next to this computer's live load. Every job submitted (Run, the job dialog, Resume
+    run folder, Run MD folder) brings the dock into view in any workspace, and it stays open (2026-11-30).
   - **Run on** (2026-11-16, UI-5b / DIST-3): this computer, Auto (the fastest machine for the method per job it already
     has), or a reachable worker. A job on a worker is sent there at once as one share and followed in the Jobs dock
     (machine, state, molecule, log; Cancel goes there). Its results come back through the synced output folder,
     else the worker's archive, into the Molecules list.
+- **Progress bars and ETAs for every kind of job (JOBS-PROGRESS-1, 2026-11-30).** Brandon (2026-11-30) approved:
+  real bars in the Jobs dock for every job kind, ETAs from data already recorded, runs started outside the app shown
+  read-only, one shared progress file, and optional notifications and per-machine bars.
+  - **One record** (`job_progress`): `progress.json` in a run folder (MD, batches, `batch run`), `progress.<kind>.json`
+    beside another job's (the frame rerun, `md test-area`), and this computer's log folder for benchmarks. Fields:
+    state, stage, done/total/unit, rate, ETA (text and how it was made), started/updated/heartbeat, pid/host, stages,
+    the molecules running now. Atomic writes, at most every 2 s, a heartbeat every minute.
+  - **ETAs:** MD: ns/day over the last minutes (the supervisor's); batches: the molecules finished in this call,
+    weighted by the CREST cost model (SCHED-2) when every molecule runs CREST, with the run folder's earlier throughput
+    (TELEM's `telemetry_runs`) as a rough prior; frames and benchmark variants: the rate over the last minutes.
+    "estimating..." until there is enough data; a rough one is marked "~" and rounded coarser.
+  - **The Jobs dock:** a bar per job with its rate and ETA; an MD job's stages (bulk, the slab's settle time and
+    production) and a build's running molecules (with the CREST time the cost model expects) as rows under it; a
+    compact bar in the status bar. **Runs started outside the window** (read-only; Open folder only): CLI chains,
+    WMI-started runs and the other machine's worker jobs, found in the output folder and through `GET /v1/jobs`, with
+    running / stalled (no heartbeat for 5 min) / stopped (its process is gone) / done / failed and the reason.
+  - **Options** (the dock's Options menu and Tools > Settings > Jobs, `Settings.jobs`): desktop notification when a job
+    ends or fails, or an outside run stalls (JOBS-PROGRESS-2; on where the system has a tray), the outside runs (on;
+    an ended one listed 24 h, set on the Settings page), a progress bar per machine in the Machines dock (off).
 - **Resources per job:** CPU threads, GPU on/off/device, memory cap, and the machine: this one, a
   worker such as the Windows workstation or the MacBook, or auto (DIST-3 in the backlog, PLATFORMS.md). Jobs run in a queue shown in the
   job monitor and can be resumed.

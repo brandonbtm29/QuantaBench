@@ -38,6 +38,9 @@ class ResourceSettings:
     parallel_molecules: int = 0      # batch jobs: molecules in flight at once (0 = auto)
     linalg: str = "auto"             # dxtb dense linear algebra a GPU lacks: "auto" | "cpu" | "device" (torch_compat)
     dxtb_gpu: str = "auto"           # dxtb on a GPU: "auto" (only where faster) | "on" | "off" (torch_compat)
+    # ENV-1 (quantabench.gpu_env): "auto" = when this environment's PyTorch has no GPU, ML refinements run in a helper
+    # process with the checkout's GPU environment (.venv-rocm, .venv-cuda); "off" = only this environment's PyTorch
+    gpu_env: str = "auto"
     speed_aware_lanes: bool = True   # lanes: slower lanes leave the last molecules to faster ones (dist.speed)
     dynamic_threads: bool = True     # lanes: a CREST search may also use idle lanes' threads (dist.threads)
     # memory budget per process for the dxtb steps (chem.memory_guard), GB: 0 = available memory / lanes
@@ -214,6 +217,16 @@ class SensorSettings:
     machine: dict[str, dict] = field(default_factory=dict)   # machine name -> {enabled, interval_s, lhm_url}
 
 
+@dataclass
+class JobsSettings:
+    """The Jobs dock's progress view (JOBS-PROGRESS-1, ``gui.job_monitor``): its Options menu and Tools > Settings >
+    Jobs (JOBS-PROGRESS-2) set them. Display only: not science settings, never sent to workers."""
+    notify: bool = True               # a desktop notification when a job ends, fails or stalls (where there is a tray)
+    outside_runs: bool = True         # list runs started outside the app: command chains, other machines' workers
+    outside_hours: float = 24.0       # an outside run that has ended stays listed this long after its last update
+    machine_bars: bool = False        # a progress bar per machine in the Machines dock
+
+
 #: The web lookups a new settings file has (Settings > Lookups; ``quantabench.lookups`` expands the placeholders)
 DEFAULT_LOOKUP_URLS: tuple[dict[str, str], ...] = (
     {"name": "PubChem", "url": "https://pubchem.ncbi.nlm.nih.gov/#query=%inchikey"},
@@ -257,6 +270,7 @@ class Settings:
     import_: ImportSettings = field(default_factory=ImportSettings)     # "import" is a Python keyword
     sensors: SensorSettings = field(default_factory=SensorSettings)
     lookups: LookupSettings = field(default_factory=LookupSettings)
+    jobs: JobsSettings = field(default_factory=JobsSettings)
     recent_files: list[str] = field(default_factory=list)
     # the job dialog's own recipes (UI-5, chem.recipes): {"name", "description", "task", "changes": {BuildConfig field:
     # value}}; entries that are not recipes are skipped when read

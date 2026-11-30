@@ -60,11 +60,25 @@ QM_FUNCTIONALS = ("wb97x-d", "b3lyp-d3bj", "pbe0-d3bj", "r2scan", "m06-2x", "hf"
 QM_BASES = ("def2-svp", "def2-svpd", "def2-tzvp", "6-31g*", "6-31+g*", "6-311+g**", "aug-cc-pvdz")
 CREST_METHODS = (("gfnff", "GFN-FF (fast; the Nov 14 test's choice)"), ("gfn2", "GFN2-xTB"),
                  ("gfn2//gfnff", "GFN2-xTB // GFN-FF (needs xtb)"), ("gfn1", "GFN1-xTB"))
-PRIORITIES = (("normal", "Normal"), ("low", "Low"), ("background", "Background (Brandon's runs: half capacity)"))
+#: the run priority's choices; each item's tooltip is ``priority.DESCRIPTIONS``' line (``_priority_tip``)
+PRIORITIES = (("normal", "Normal"), ("low", "Low"),
+              ("background", "Background (idle; a quarter of the threads stay free)"))
+#: the PyTorch engines' GPU (ML potentials, dxtb); ``gpu_note`` says what this environment's PyTorch can use
 GPU_CHOICES = (("auto", "Auto (when PyTorch sees one)"), ("on", "On (require it)"), ("off", "Off (CPU only)"))
 FROM_STRUCTURE = "From the structure"
 ID_ROLE = Qt.ItemDataRole.UserRole
 REVIEW_TAB = 3
+
+
+def _priority_tip(level: str) -> str:
+    """What a run priority does (``priority.py``), for its item in the job dialog."""
+    from .. import priority
+
+    tip = priority.DESCRIPTIONS[level][0].upper() + priority.DESCRIPTIONS[level][1:] + "."
+    if level == "background":
+        tip += (f" With automatic CPU threads, at least {priority.BACKGROUND_FREE_FRACTION:.0%} of the logical threads "
+                f"(at least {priority.BACKGROUND_FREE_MIN}) stay free; an explicit thread count is used as given.")
+    return tip
 
 
 def _set(combo: QComboBox, value) -> bool:
@@ -397,6 +411,7 @@ class JobDialog(QDialog):
         self.w_priority = QComboBox()
         for k, label in PRIORITIES:
             self.w_priority.addItem(label, k)
+            self.w_priority.setItemData(self.w_priority.count() - 1, _priority_tip(k), Qt.ItemDataRole.ToolTipRole)
         self.w_priority.setToolTip("CPU and I/O priority of the work (never the window's)")
         form.addRow("Priority", self.w_priority)
         self.w_gpu = QComboBox()
@@ -405,10 +420,15 @@ class JobDialog(QDialog):
         self.w_gpu_index = QSpinBox()
         self.w_gpu_index.setRange(0, 15)
         self.w_gpu_index.setPrefix("device ")
+        self.w_gpu.setToolTip("The GPU of the engines that run on PyTorch (ML potentials, dxtb). The MD engines find "
+                              "the GPU on their own.")
         gpu = QHBoxLayout()
         gpu.addWidget(self.w_gpu, 1)
         gpu.addWidget(self.w_gpu_index)
         form.addRow("GPU", gpu)
+        self.gpu_note = _note(self._gpu_note_text())       # GPU-LABEL-1: what this environment's PyTorch can use
+        self.gpu_note.setObjectName("job_gpu_note")
+        form.addRow("", self.gpu_note)
         self.w_qm_mem = QDoubleSpinBox()
         self.w_qm_mem.setRange(0, 1024)
         self.w_qm_mem.setDecimals(1)
@@ -472,6 +492,39 @@ class JobDialog(QDialog):
             self._update()
         except RuntimeError:          # the dialog was closed meanwhile
             pass
+
+    def _gpu_note_text(self) -> str:
+        """'ML potentials (PyTorch) here: CPU in this environment (...); the "QuantaBench (AMD GPU)" launcher can use
+        the AMD Radeon RX 9060 XT', from the window's hardware report (no GPU probe); "" when it cannot be said."""
+        from .. import gpu_use
+
+        try:
+            report = getattr(self.win, "report", None)
+            res = getattr(getattr(self.win, "s", None), "resources", None)
+            setting = getattr(res, "gpu", "auto")
+            use = gpu_use.ml_use_report(report, gpu_use.torch_environments(), adapter=gpu_use.display_gpu(),
+                                        gpu_setting=setting, gpu_env=getattr(res, "gpu_env", "auto"))
+        except Exception:  # noqa: BLE001 - only a note
+            return ""
+        self._gpu_note_tip = use.tip
+        return f"{use.title} here: {use.text}"
+
+    def gpu_problem(self) -> str:
+        """Why the GPU's "On (require it)" cannot run (GPU-LABEL-1's follow-up, Brandon 2026-11-30): the job runs on
+        this computer and the window's hardware report says this environment's PyTorch sees no GPU, so the run would
+        stop at its start (``resources.select_device``). "" for Auto and Off, a job for a worker (its own GPU decides),
+        or while the report is not known yet."""
+        if self.w_gpu.currentData() != "on" or (self.w_run_on.currentData() or recipes.LOCAL) != recipes.LOCAL:
+            return ""
+        from .. import gpu_use
+
+        try:
+            res = getattr(getattr(self.win, "s", None), "resources", None)
+            return gpu_use.require_gpu_problem(getattr(self.win, "report", None), gpu_use.torch_environments(),
+                                               adapter=gpu_use.display_gpu(),
+                                               gpu_env=getattr(res, "gpu_env", "auto"))
+        except Exception:  # noqa: BLE001 - the run's own check still stops it
+            return ""
 
     def _run_on_note(self) -> str:
         run_on = self.w_run_on.currentData() or recipes.LOCAL
@@ -681,6 +734,8 @@ class JobDialog(QDialog):
         local = (self.w_run_on.currentData() or recipes.LOCAL) == recipes.LOCAL
         for w in (self.w_threads, self.w_priority, self.w_gpu, self.w_gpu_index):
             w.setEnabled(local)
+        self.gpu_note.setVisible(local and bool(self.gpu_note.text()))
+        self.gpu_note.setToolTip(getattr(self, "_gpu_note_tip", ""))
         self.run_on_info.setText(self._run_on_note())
         self.run_on_info.setVisible(not local)
         spec = self.spec()
@@ -689,6 +744,9 @@ class JobDialog(QDialog):
         problems = spec.problems()
         if not spec.cfg.qm_method and self.w_qm_on.isChecked():
             problems.append("DFT: give a functional")
+        gpu_problem = self.gpu_problem()
+        if gpu_problem:
+            problems.append(gpu_problem)
         self.summary.setText(spec.summary() if not problems else spec.name)
         self.problems.setText("; ".join(problems))
         self.problems.setVisible(bool(problems))
@@ -904,7 +962,7 @@ class JobDialog(QDialog):
 
     def submit(self):
         spec = self.spec()
-        problems = spec.problems()
+        problems = spec.problems() + [p for p in (self.gpu_problem(),) if p]
         if problems:
             QMessageBox.warning(self, "New job", "; ".join(problems))
             return None

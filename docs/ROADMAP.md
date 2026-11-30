@@ -16,7 +16,8 @@ drag-and-drop (UI-4) and the model kit's build mode (UI-7). What comes next, in 
    liquid-liquid interface) and pre-flight checks for MD setups (SIM-3).
 3. **Force fields for PFAS in MD:** OPLS-AA/PF (FF-1, done 2026-11-28: 29 of the 93 fluorinated σ liquids) and its
    follow-ups (FF-1b, done 2026-11-28), a charge route for the groups no paper covers (FF-2), then our own fluorine force field tuned
-   to measured density, ΔHvap and σ (FF-3), and force-field development as a pipeline in the app, in its own Force Fields workspace (FF-PIPE).
+   to measured density, ΔHvap and σ (FF-3), and force-field development as a pipeline in the app, in its own Force Fields workspace (FF-PIPE); σ from a third
+   estimator, the test-area method, beside the pressure tensor and its frame rerun (SIGMA-TA).
 4. **Clean up** for a molecule's 2D layout and 3D structure (BUILD-CLEAN, done 2026-11-28).
 5. Then the rest of Spartan parity for properties (0.3's open items below: VAL-2, orbitals, scans and transition
    states, NMR, more ML potentials).
@@ -262,7 +263,10 @@ work best: they build on the MD engines, the job system and the force fields.
 2. **Free energies.** Alchemical solvation and partition free energies (hydration, water-octanol, air-water) with MBAR
    analysis, and potentials of mean force (umbrella sampling or metadynamics) for a PFAS molecule across the air-water
    interface or off a sorbent surface. A family of Simulate protocols with its own analysis view; today's steered pull (a
-   gas-phase lower bound) becomes one of its inputs.
+   gas-phase lower bound) becomes one of its inputs. Brandon's idea (2026-11-29): pull several molecules at once from both
+   surfaces of a slab, spaced farther apart than the interaction range (one per face in a 4 nm box, about four in an 8 nm
+   box), so one run gives several walkers for the umbrella windows or the Jarzynski average. First target: a PFAS
+   molecule from water to the air-water interface.
 3. **Sorbent binding screens.** PFAS x functional-group binding energies: xTB for every pair, dispersion-corrected DFT
    with counterpoise for the best, then MD uptake in a hydrated gel model. A Calculate task on the batch machinery the
    PFAS QSAR set uses.

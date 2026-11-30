@@ -422,6 +422,24 @@ def test_analyze_synthetic_slab(tmp_path):
     assert r2["sigma"]["n_blocks"] == 4 and any("rough error bar" in n for n in r2["notes"])
 
 
+def test_the_report_carries_md_test_areas_sigma(tmp_path):
+    """SIGMA-TA: once md test-area has written test_area.json, md surface-tension reports its σ beside the headline."""
+    _synthetic_run(tmp_path, sigma=12.0)
+    assert "sigma_test_area_frames" not in S.analyze(tmp_path)
+    ta = {"sigma": {"mean_mN_m": 12.4, "sem_mN_m": 0.9, "n_frames": 6001}, "epsilon": 2e-4, "engine": "lammps",
+          "checks": [{"check": "the +dA and -dA estimates agree", "ok": True}]}
+    (tmp_path / "test_area.json").write_text(json.dumps(ta), encoding="utf-8")
+    r = S.analyze(tmp_path)
+    t = r["sigma_test_area_frames"]
+    assert (t["mean_mN_m"], t["n_frames"], t["epsilon"], t["plus_minus_ok"]) == (12.4, 6001, 2e-4, True)
+    assert t["vs_sigma"]["diff_mN_m"] == pytest.approx(12.4 - r["sigma"]["mean_mN_m"])
+    md = S.format_report(r)
+    assert "σ by test-area on the saved frames (md test-area, ε 0.0002, lammps) | 12.40 ± 0.90 (6001 frames; ± agree)" in md
+    assert json.loads(S.write_report(tmp_path, r)[0].read_text(encoding="utf-8"))["sigma_test_area_frames"]["n_frames"] == 6001
+    (tmp_path / "test_area.json").write_text("not json", encoding="utf-8")
+    assert "sigma_test_area_frames" not in S.analyze(tmp_path)              # an unreadable file is left out
+
+
 def test_tail_integral_limits_and_quadrature():
     rc = 12.0
     assert S.tail_integral(rc, 0.0) == pytest.approx(1.0 / (8.0 * rc * rc))
@@ -590,8 +608,11 @@ def test_lammps_smoke_run(hexane, tmp_path, dispersion):
     """A few hundred steps of every stage on a tiny box: the inputs parse and run, the slab opens with whole
     molecules, and the analysis gives a finite σ (not a result: far too short)."""
     pytest.importorskip("lammps")
+    # aligned (SLAB-START-1): a random-orientation lattice starts at about a fifth of the density, and the 0.2 ps
+    # compression below is too violent for it (the blow-up guard stops it; with the LAMMPS Python module its
+    # "quit 3" ends this process)
     cfg = L.LiquidSlabConfig(lateral=25.5, slab_thickness=18.0, packing="lattice", dispersion=dispersion,
-                             thermo_every=100, dump_every=0)
+                             thermo_every=100, dump_every=0, orientation="aligned")
     s = L.write_liquid_slab(hexane, tmp_path, cfg, density_estimate=0.66)
     L.run_liquid_slab(tmp_path, variables=dict(warmup_ps=0.1, compress_ps=0.2, bulk_ns=0.0003, settle_ns=0.0001,
                                                production_ns=0.0003, prof_every=10, prof_repeat=10, prof_freq=100))

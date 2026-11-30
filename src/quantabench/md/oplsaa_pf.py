@@ -67,7 +67,7 @@ REFERENCES = {
     **{k: v for k, v in O.REFERENCES.items() if k in ("jorgensen1996", "watkins2001", "jorgensen2004", "gromacs",
                                                       "caleman2012")},
     "padua2002": "Pádua. Torsion energy profiles and force fields derived from ab initio calculations for simulations "
-                 "of hydrocarbon-fluorocarbon diblocks and perfluorinated n-alkanes. J. Phys. Chem. A 2002, 106, "
+                 "of hydrocarbon-fluorocarbon diblocks and perfluoroalkylbromides. J. Phys. Chem. A 2002, 106, "
                  "10116-10123. doi:10.1021/jp025732n (the junction torsions, as CL&P il.ff carries them)",
     "clp2004": "Canongia Lopes, Pádua. Molecular force field for ionic liquids composed of triflate or "
                "bistriflylimide anions. J. Phys. Chem. B 2004, 108, 16893-16898. doi:10.1021/jp0476545",

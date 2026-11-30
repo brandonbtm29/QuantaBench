@@ -20,6 +20,7 @@
     quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)..." --name c6f14 -o DIR [--ff oplsaa|oplsaa-pf|openff|gaff2]
                          [--dispersion ewald|cutoff12|cutoff16] [--size pilot|full] [--molecules N] [--run]
     quantabench-cli md surface-tension DIR                                      # sigma +- error, densities, checks
+    quantabench-cli md test-area DIR [--epsilon 2e-4] [--engine lammps|openmm]  # sigma by the test-area method
     quantabench-cli md estimate DIR | --atoms N --ns NS                         # hours per machine (MD-BENCH-1)
     quantabench-cli md run DIR [--variant auto|cpu|gpu] [--detach]               # an MD folder as a job (SIM-1)
     quantabench-cli md status DIR | md pause DIR [--now] | md resume DIR
@@ -29,6 +30,7 @@
     quantabench-cli sketcher [--install [--from-zip ZIP]] [--use DIR]            # the Sketch dock's editor files
     quantabench-cli monitor [--interval 2] [--count N] [--worker NAME]         # live load, clocks, temperatures
     quantabench-cli review --file cohort.csv --phase water [--json]             # the review before a run
+    quantabench-cli guide [CHAPTER] [--search TEXT]                             # the User guide (Help > User guide)
 
 Splitting work (``quantabench.dist``):
 
@@ -54,7 +56,7 @@ import contextlib
 import json
 import socket
 import sys
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from . import __version__, resources
@@ -78,6 +80,12 @@ def _doctor(args) -> int:
         from .md import openmm_engine as OE
 
         out["openmm"] = OE.probe_platforms()
+        uses = doctor_gpu_uses(rep)
+        from . import gpu_use
+
+        out["gpu_use"] = {"summary": gpu_use.status_text(uses, gpu_use.display_gpu()),
+                          "engines": [asdict(u) for u in uses]}
+        out["gpu_env"] = doctor_gpu_env(rep)          # ENV-1
         from .cli_md import default_engine
 
         out["md_engine"] = dict(zip(("engine", "why"), default_engine(with_reason=True)))
@@ -94,6 +102,13 @@ def _doctor(args) -> int:
     print(f"  PyTorch       {rep.torch_version or 'not installed'} (backend: {rep.torch_backend})")
     for g in rep.gpus:
         print(f"  GPU {g.index}         {g.name} [{g.arch}] {g.total_memory_gb:.1f} GB via {g.backend.upper()}")
+    from . import gpu_use
+
+    uses = doctor_gpu_uses(rep)                 # GPU-LABEL-1: PyTorch's GPU is not the MD engines' GPU
+    print(f"  GPU use       {gpu_use.status_text(uses, gpu_use.display_gpu())}")
+    for u in uses:
+        print(f"    {u.title + ':':25s} {u.text}")
+    print(f"  GPU env       {_doctor_gpu_env_line(doctor_gpu_env(rep))}")     # ENV-1
     print("  Libraries")
     broken = []
     for label, mod, ok, msg in resources.import_checks():
@@ -157,6 +172,9 @@ def _doctor(args) -> int:
     print(f"  Sketch dock   {sketcher_assets.status_text().split(': ', 1)[-1]}; Qt WebEngine "
           f"{'installed' if sketcher_web.webengine_installed() else 'not installed (pip install quantabench[editor])'}")
     print(f"  Settings      {settings_mod.settings_dir() / settings_mod.SETTINGS_FILE}")
+    from . import app_log
+
+    print(f"  Logs          {app_log.log_dir()} (the app's job log: {app_log.JOB_LOG})")
     from .dist import profile
 
     print(f"  Machine       {profile.machine_name()} (registry {profile.registry_dir()}: `quantabench-cli machines`)")
@@ -176,6 +194,74 @@ def _doctor(args) -> int:
         else:
             _bench(rep)
     return 1 if broken else 0
+
+
+def doctor_gpu_uses(rep) -> list:
+    """What GPU each engine can use here (GPU-LABEL-1): PyTorch as ``rep`` saw it in this environment (and the
+    checkout's other environments), OpenMM as ``doctor`` probes it, LAMMPS as this machine's MD benchmark recorded
+    ``lmp -h`` (``machines --bench md``)."""
+    from . import gpu_use
+    from .md import openmm_engine as OE
+
+    try:
+        res = settings_mod.load().resources
+        setting, env_mode = res.gpu, getattr(res, "gpu_env", "auto")
+    except Exception:  # noqa: BLE001 - doctor reports, never fails on settings
+        setting, env_mode = "auto", "auto"
+    adapter = gpu_use.display_gpu()
+    ml = gpu_use.ml_use_report(rep, gpu_use.torch_environments(), adapter=adapter, gpu_setting=setting,
+                               gpu_env=env_mode)
+    omm = gpu_use.openmm_use(OE.probe_platforms(), adapter=adapter)
+    prof = gpu_use.this_profile()
+    lmp = gpu_use.lammps_use(getattr(prof, "md_throughput", None) or {},
+                             gpu_name=adapter or (omm.gpu if omm.state == "gpu" and omm.gpu != "a GPU" else ""))
+    return [ml, omm, lmp]
+
+
+def doctor_gpu_env(rep) -> dict:
+    """The GPU environment (ENV-1) as ``doctor`` checks it: found, and its helper started for a moment where this
+    environment's PyTorch has no GPU, the setting is Auto and no MD run is on the GPU."""
+    from . import gpu_env
+
+    env = gpu_env.find()
+    if env is None:
+        return {"found": False}
+    out = {"found": True, "name": env.name, "torch": env.torch, "build": env.build}
+    try:
+        res = settings_mod.load().resources
+        out["setting"] = gpu_env.mode(res)
+        policy = res.gpu
+    except Exception:  # noqa: BLE001
+        out["setting"], policy = "auto", "auto"
+    if rep.gpus:
+        out["used"] = False
+        out["why"] = "this environment's PyTorch has a GPU"
+    elif out["setting"] != "auto" or policy == "off":
+        out["used"] = False
+        out["why"] = "GPU environment off in Settings" if out["setting"] != "auto" else "GPU off in Settings"
+    else:
+        out["used"] = True
+        busy = gpu_env.md_on_gpu()
+        if busy:
+            out["check"] = {"ok": None, "error": f"not started: an MD run ({busy}) is on the GPU"}
+        else:
+            from .chem import gpu_worker
+
+            out["check"] = gpu_worker.probe(env)
+    return out
+
+
+def _doctor_gpu_env_line(info: dict) -> str:
+    if not info.get("found"):
+        return "none (no .venv-rocm or .venv-cuda in this checkout)"
+    head = info["name"] + (f" (PyTorch {info['torch']})" if info.get("torch") else "")
+    if not info.get("used"):
+        return f"{head}: not used ({info.get('why')})"
+    chk = info.get("check") or {}
+    if chk.get("ok"):
+        return (f"{head}: ML refinements run there on {chk.get('device')}"
+                + (f" ({chk['gpu']})" if chk.get("gpu") else "") + f"; its helper started in {chk.get('start_s')} s")
+    return f"{head}: {chk.get('error') or 'not checked'}"
 
 
 def _doctor_gpu_engines(dev: str) -> None:
@@ -276,6 +362,7 @@ def _config(args, base=None, **extra):
         "refine_top": getattr(args, "refine_top", None), "energy_window_kcal": getattr(args, "window", None),
         "rank_method": getattr(args, "rank_method", None), "rank_window_kj": getattr(args, "rank_window", None),
         "threads": getattr(args, "threads", None), "gpu": getattr(args, "gpu", None),
+        "gpu_env": getattr(args, "gpu_env", None),
         "fmax": getattr(args, "fmax", None), "output_dir": getattr(args, "out", None),
         "protonation_method": getattr(args, "protonation", None), "batched": getattr(args, "batched", None),
         "freq_hessian": getattr(args, "freq_hessian", None), "symmetry_number": getattr(args, "symmetry_number", None),
@@ -978,6 +1065,9 @@ def add_engine_args(q: argparse.ArgumentParser, *, method_help: str | None = Non
     q.add_argument("--threads", type=int, help=threads_help or "CPU threads (0 = all but the free threads, "
                                                                "--free-threads; default from settings)")
     q.add_argument("--gpu", choices=["auto", "on", "off"], help=gpu_help)
+    q.add_argument("--gpu-env", choices=["auto", "off"], dest="gpu_env",
+                   help="ML refinements in the checkout's GPU environment (.venv-rocm, .venv-cuda) when this "
+                        "environment's PyTorch has no GPU: auto (default from settings) or off (ENV-1)")
     q.add_argument("--out", help=out_help or "output folder (default from settings)")
 
 
@@ -1337,6 +1427,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_md import register as register_md
 
     register_md(msub)           # md liquid-slab, surface-tension, estimate, run, status, pause, resume (cli_md)
+    from .cli_test_area import register as register_test_area
+
+    register_test_area(msub)    # md test-area: sigma by the test-area method on the saved frames (SIGMA-TA)
 
     up = sub.add_parser("update", help="update this QuantaBench checkout (git pull --ff-only, reinstall if "
                                        "dependencies changed; --upgrade-packages also upgrades the packages)")
@@ -1383,6 +1476,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_methods import register as register_methods
 
     register_methods(sub)       # methods [NAME]: the methods guide (quantabench.chem.method_guide)
+    from .cli_guide import register as register_guide
+
+    register_guide(sub)         # guide [CHAPTER]: the User guide (quantabench.user_guide)
     from .cli_monitor import register as register_monitor
 
     register_monitor(sub)       # monitor: live CPU/GPU load, clocks, temperatures, power (quantabench.sensors)

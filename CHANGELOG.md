@@ -2,6 +2,218 @@
 
 ## Unreleased (after 0.3.0)
 
+### The Jobs dock opens for every job you submit (2026-11-30)
+- Run (F5), Run selected, Resume run folder and Run MD folder now bring the Jobs dock into view, in any workspace, as
+  the job dialog's Submit already did; it stays open after the job ends.
+- A GPU-environment helper (ENV-1) left from earlier molecules now ends as soon as an MD run is found on this
+  computer's GPU, instead of keeping its GPU memory until the run ends or it has been idle for 15 minutes.
+
+### ML refinements run in the GPU environment by themselves (ENV-1 PR 1, 2026-11-30)
+- **One launcher is enough on the AMD workstation:** started from "QuantaBench" (`.venv`, PyPI's CPU build of
+  PyTorch), a refinement with AIMNet2 now runs on the Radeon in a helper process with `.venv-rocm`'s PyTorch, kept for
+  the run's molecules; the rest of the molecule stays on the CPU, where the CPU build is faster. Its notes say where
+  the refinement ran, and `device` in the results is the GPU's.
+- Not while an MD run is on this computer's GPU, and not when the helper cannot start (another RDKit or QuantaBench
+  version there, no GPU): the refinement then runs on the CPU with a note ("On (require it)": the molecule fails).
+- **Settings > Compute > GPU environment** (Auto / Off) and `build --gpu-env auto|off`; the ML line and the status bar
+  name the GPU environment; `doctor` has a "GPU env" line that starts the helper for a moment.
+- The job dialog accepts "On (require it)" when the GPU environment will run the job's ML refinements.
+- Not yet: GPU lanes in a lane spec, the rank step and frequencies there (ENV-1 PR 2).
+
+### Tools > Settings > Jobs, a notification when a run stalls, and the User guide's Running jobs (JOBS-PROGRESS-2, 2026-11-30)
+- **Tools > Settings > Jobs**: the Jobs dock's options (notifications, the runs started outside, the per-machine bars
+  in the Machines dock), worded as in its Options menu, and how long a run started outside stays listed after it ends
+  or stalls (24 h by default). The dock shows a change as soon as the dialog closes.
+- **A notification when a run stalls:** a run started outside the window that stops updating while it runs (no update
+  for 5 minutes) now gives a desktop notification, as its end already did, and its end after a stall gives one too.
+- **The job dialog refuses "On (require it)" without a GPU:** for a job on this computer, when this environment's
+  PyTorch sees no GPU (the "QuantaBench" launcher's CPU build), the dialog says so and names the launcher that can use
+  the GPU, instead of letting the job fail at its start. Jobs for a worker are not affected.
+- **User guide, chapter 30 (Running jobs):** Run and the review before it, the job dialog, MD runs, the queue and the
+  Jobs dock, what the progress bars and ETAs say ("~", "estimating..."), cancelling and resuming, the runs started
+  outside and their states (stalled, stopped), the options, and the same from the command line.
+
+### Progress bars and ETAs for every kind of job, and the runs started outside the app (JOBS-PROGRESS-1, 2026-11-30)
+- **One progress file for every job** (`quantabench.job_progress`): `progress.json` in the run folder of a batch (GUI,
+  `build`, a worker's job, a grid share), of `batch run` (its phases as stages) and of an MD run (the supervisor's
+  record keeps all its fields and adds the shared ones, with the stages bulk, the slab's settle time and production);
+  `progress.rerun.json` and `progress.test-area.json` beside them for the double-precision frame rerun of
+  `md surface-tension` and for `md test-area`; benchmarks (`machines --bench`, the MD benchmark) in this computer's
+  log folder. Written atomically, at most every 2 s, with a heartbeat every minute. `python -m
+  quantabench.job_progress DIR` lists what a folder holds.
+- **ETAs from what is already recorded:** an MD run's ns/day; a batch's molecules, weighted by the CREST cost model
+  (atoms and rotatable bonds, `timings --fit`) when every molecule runs CREST, and before it has its own numbers the
+  throughput of the run folder's earlier calls (its telemetry); frames and benchmark variants by their rate over the
+  last minutes. "estimating..." until there is enough data, "~" for a rough one, rounded to what it can say.
+- **The Jobs dock** draws a bar per job with its rate and ETA; an MD job lists its stages under it, a build the
+  molecules it runs now (with the CREST time the cost model expects, where this computer has a fitted model). A
+  compact bar in the status bar sums up the running jobs (click: the Jobs dock).
+- **Runs started outside the app**, read-only: command chains (`run_status.txt`), MD runs, reruns, test-area runs and
+  benchmarks started from a terminal or a script, found in the output folder, and every reachable worker's jobs (`GET
+  /v1/jobs`, which now carries the job's rate and ETA as `progress_record`). Each shows its machine, state (running,
+  stalled: no update for 5 minutes, stopped: its process is gone, done, failed with the reason), progress and ETA,
+  and Open folder.
+- **Options** (the Jobs dock's Options menu): a desktop notification when a job ends or fails (on, where the system
+  has a tray), the outside runs (on), a progress bar per machine in the Machines dock (off).
+
+### What GPU each engine can use (GPU-LABEL-1, 2026-11-30)
+- **Settings and the status bar no longer say "no GPU" while MD runs on it.** They reported only PyTorch's device, and
+  the "QuantaBench" launcher's environment has PyPI's CPU build of PyTorch. Now each engine gets its own line:
+  **ML potentials (PyTorch)** (the GPU this environment's PyTorch sees, or "CPU in this environment (PyTorch 2.15.0+cpu,
+  a CPU build); the "QuantaBench (AMD GPU)" launcher can use the AMD Radeon RX 9060 XT"), **MD (OpenMM)** and **MD
+  (LAMMPS)** (the GPU, the platform and the precision: "AMD Radeon RX 9060 XT (gfx1200) via OpenCL, FP64 yes", "... via
+  the GPU package (OpenCL, mixed precision)"). The MD lines come from this computer's machine profile (`machines
+  --refresh`, `machines --bench md`); nothing opens a GPU context to label it.
+- Where: Settings > Compute > GPU (the three lines, then "PyTorch GPU" and "PyTorch device", whose empty list says why:
+  "None: this environment's PyTorch is a CPU build"), the status bar ("GPU: AMD Radeon RX 9060 XT for MD · ML
+  potentials on the CPU", every line in its tooltip), Tools > Hardware report, the job dialog (a note under its GPU
+  choice, which is PyTorch's), the Machines dock's Hardware column, `quantabench-cli doctor` (a "GPU use" block;
+  `doctor --json`'s `gpu_use`) and `quantabench-cli machines`. The ML line's tooltip points to backlog ENV-1 (one
+  launcher).
+- The note on a CPU build of PyTorch no longer says to install AMD's ROCm wheels over `.venv`: it says the MD engines
+  use the GPU anyway and names the GPU launcher when the checkout has one (else `install_windows.ps1 -Gpu rocm`).
+  The hardware summary says "PyTorch GPU" instead of "GPU: none usable".
+- The machine profile records the checkout's Python environments with their PyTorch (`torch_environments`) and the
+  GPU's name from the OS (`gpu_adapter`), so the Machines dock can say the same for another computer; profiles from
+  before load as they are.
+
+### Small fixes: the job dialog's Background label, a resumable `batch run` default, the job log file, Help search finds the User guide (2026-11-30)
+- **The job dialog's run priority "Background"** read "Background (Brandon's runs: half capacity)": a name in the
+  public UI, and wrong (`priority.py` leaves at least a quarter of the threads free, at least 2). It now reads
+  "Background (idle; a quarter of the threads stay free)", and each priority's item has `priority.py`'s description as
+  its tooltip. A test keeps personal names out of the app's text (labels, messages, CLI help, User guide chapters).
+- **`batch run` without `--run-dir` resumes on another day.** The default folder `<output folder>/<date>_<label>`
+  carried the day's date, so the same command the next day started over. Now it continues the newest unfinished
+  `<date>_<label>` folder of the same molecules (a fingerprint in `batch.json`; older folders: the same number of
+  molecules), phases and method, and says so (`Run folder: ... (resuming the unfinished batch in ...)`); a finished
+  batch is never reopened on another day, and `--run-dir` still chooses any folder.
+- **The app's job log is written to a file.** Every line of a job's log in the Jobs dock (which keeps the last 2,000)
+  also goes to `jobs.log` in the app's log folder (`%LOCALAPPDATA%\QuantaBench\Logs` on Windows,
+  `~/Library/Logs/QuantaBench` on macOS, `~/.local/state/QuantaBench/log` on Linux; `QUANTABENCH_LOG_DIR` overrides
+  it), with the time and the job's number and name, rotating at 5 MB (three old files kept). `quantabench-cli doctor`
+  prints the folder; the User guide's Troubleshooting chapter points to it.
+- **Help > Search finds the User guide**: every chapter and every `##` section is a result ("User guide", with the
+  chapter as its place), and Enter opens the guide there (UI-10's hook, USER-GUIDE-1's `show_user_guide`).
+- Docs: Pádua 2002's title (FORCEFIELDS.md ref. 8 and the reference every OPLS-AA/PF run's README.txt carries) is
+  Crossref's, "... Hydrocarbon-Fluorocarbon Diblocks and Perfluoroalkylbromides"; FORCEFIELDS.md no longer says
+  `oplsaa-pf` covers no ethers (it covers the open-chain perfluoroethers); INSTALL.md says `.venv` holds PyPI's CPU
+  PyTorch and the optional `.venv-rocm` AMD's ROCm build (PERF-1); SIMULATE_DESIGN.md, ENGINES.md and
+  `md.forcefield` no longer say Träg & Zahn's GAFF2 refit goes through `--overrides` (it is a torsion refit; the hook
+  replaces only Lennard-Jones terms).
+
+### User guide: "Your computers" (USER-GUIDE-1, 2026-11-29)
+- A chapter on using several computers: adding a worker (Tailscale, the shared Settings folder and its token), the
+  Machines dock, the throughput and MD benchmarks, budgets (run priority, free threads, Max CPU, lanes), time windows
+  and pausing on battery, pausing by hand (drain or now) and what happens to the work, Run on, grid runs with work
+  sharing, `batch run` with a deadline, a laptop that closes its lid, the device planner (`jobs plan`), recipes, and
+  which features are command line only.
+
+### User guide: the Troubleshooting chapter (USER-GUIDE-1, 2026-11-29)
+- A Troubleshooting chapter (`60-troubleshooting.md`): `quantabench-cli doctor` and how to read it, where the logs are
+  and what to send with a report, and problems by symptom (engines not found, CREST through WSL, Psi4, the GPU, MD runs,
+  memory, cancel, slow runs, the 3D view, updates), each with its cause and fix. Its MD part follows SLAB-START-1 (the
+  blow-up guard in both engines and its options; the on-the-fly σ with the frame check beside it, `--sigma-estimator`;
+  the isotropy checks) and SIGMA-TA (`md test-area`).
+
+### Help > User guide... and its first chapter (USER-GUIDE-1, 2026-11-29)
+- **A User guide beside the Methods guide:** how to do things in the app, chapter by chapter. Help > User guide...
+  shows a table of contents with each chapter's sections, a search over titles, keywords and text, links between
+  chapters and to the Methods guide and the docs, and Find in page (Ctrl+F, every match highlighted).
+  `quantabench-cli guide [CHAPTER] [--search TEXT]` prints a chapter or searches them. Settings > Controls can give
+  it a key (`help.user_guide`).
+- **First chapters:** "About this guide" and "Getting started": installing, the launchers and Python environments
+  (CPU, AMD GPU, NVIDIA, Apple), a first molecule from SMILES to files, the five workspaces, updating, where files live.
+- The chapters are Markdown files in `src/quantabench/user_guide/` with a short header; `quantabench.user_guide`
+  reads, searches and checks them (`tests/test_user_guide.py` fails on a broken header or link).
+
+### Help > Search: menus, Settings, keys and the Methods guide from one field (UI-10, 2026-11-29)
+- **A search field at the top of the Help menu** on Windows and Linux, and **Help > Search menus and settings...**
+  (Ctrl+Shift+P, ⇧⌘P on macOS; rebindable on Settings > Controls) on every system: a search window with the results
+  as you type (Up/Down, Enter, Esc). macOS keeps its own Help search over the menu items.
+- It finds every **menu command** (its menu path and key; a disabled one is greyed and Enter only says it is not
+  available now), every **Settings page, section and field** (label, tooltip, choices: Enter opens Settings at that
+  page, opens the section, focuses the field and highlights it for a moment), every **key binding** (Enter opens
+  Settings > Controls at that action) and every **Methods guide** entry (Enter opens the guide there).
+- Ranking: exact label, then prefix, then every word, then the item's place or choices, then its tooltip; typos
+  ("setings") and letters in order ("opnprj") only when nothing better matches; synonyms such as "theme" → Appearance,
+  "shortcut" → keys, "preferences" → Settings.
+- The Settings index is read from the Settings dialog itself (form labels, check box and button texts, accessible
+  names, captions, group boxes), so new settings are found without updating a list; `tests/test_gui_help_search.py`
+  fails on a field with no label. Settings > Controls' table and key field got accessible names for it.
+- `gui.help_search.register(provider)` lets another module add its own results with what Enter does (the hook for the
+  User guide's chapters).
+- Buttons that reset, remove or clear settings (Reset all, Remove, Use default...) are found, but Enter only opens
+  their page; they are never focused or pressed from the search.
+- **macOS: the Methods guide is ⌥⌘/ (and F1) instead of ⌘?**, so ⌘? reaches the system's own Help search again.
+
+### σ by the test-area method on the saved frames, a third estimator (SIGMA-TA, 2026-11-29)
+- **`quantabench-cli md test-area DIR`** (`md.test_area`): σ = −(kT/ΔA) ln⟨exp(−ΔU/kT)⟩ for a small increase and a small
+  decrease of the interface area at constant volume (Gloor et al. 2005), their mean, on the frames a liquid-slab run
+  saved (OpenMM `slab.dcd`, LAMMPS `slab.lammpstrj`); no new MD. Molecules move as rigid bodies (centres of mass scaled)
+  and ΔU is the nonbonded energy in double precision with the run's own model and long-range treatment: a LAMMPS rerun
+  (`in.slab` for a LAMMPS run, the LAMMPS form of an OpenMM run's model; plain LJ cutoffs shifted at rc), or OpenMM's
+  Reference platform (`--engine openmm`). Writes `test_area_frames_<engine>.txt` (resumable; more ε values add to it),
+  `test_area.json` and `test_area.md`: σ(+ΔA), σ(−ΔA), their mean with 1-ns block errors, the ε table, the checks, the
+  pressure-tensor σ beside it.
+- **The same convention and estimator as the on-the-fly sampler** OpenMM runs already had (`--ta-every`): the deformation
+  is `md.openmm_run.strained` (each interface's area × (1 ± ε)), and `md.openmm_sigma.test_area_sigma` now calls
+  `md.test_area.estimate` (same numbers as before on its samples). Where a run has both, the report compares them on the
+  frames they share.
+- **ε = 2e-4 by default**, from the ε test on C6F14's slab: σ the same at 1e-4 and 2e-4 (and equal to the first-order,
+  molecular-virial value), +0.11 mN/m at 5e-4 (the on-the-fly default until now), +0.52 at 1e-3.
+- **The on-the-fly sampler's `ta_strain` default is 2e-4** (was 5e-4; Brandon, 2026-11-30): new OpenMM folders with
+  `--ta-every`; folders written before keep theirs. For a precise test area, sample it on the fly in double precision on
+  a GPU with FP64 (`--ta-every 200`) rather than keeping every frame (docs/SURFACE_TENSION.md).
+- **`md surface-tension` reports `md test-area`'s σ** (from `test_area.json`) beside its headline, with the difference
+  and the ± check (`sigma_test_area_frames` in `surface_tension.json`).
+- C6F14 (A-fine's model, OpenMM with double-precision σ samples, 10,001 frames): 12.27 ± 0.87 mN/m by test area against
+  12.52 ± 0.39 from the pressure tensor. The other slabs: docs/SURFACE_TENSION.md.
+
+### Docs: methods-guide chapters on MD force fields and MD basics (DOCS-MD-1, 2026-11-29)
+- Help > Methods guide... has two new families (14 entries; `quantabench-cli methods mdff-overview`,
+  docs/METHODS.md): **MD force fields** (choosing one and the per-system rules, OPLS-AA, OPLS-AA/PF with its
+  coverage, refusals, default fallback and `--fccf-torsion`, OpenFF Sage, GAFF2, the steered pull's rigid UFF,
+  water and ion models) and **MD basics** (ensembles, thermostats and barostats, time step and constraints,
+  equilibration, long-range interactions, precision on GPUs, block averaging). The Simulate dock links to them.
+
+### Docs: a methods-guide chapter on surface tension from MD (DOCS-ST-1, 2026-11-29)
+- Help > Methods guide... has a new chapter, "Surface tension from MD" (9 entries; `quantabench-cli methods
+  st-overview`, docs/METHODS.md): how a liquid slab is built, its size and shape (with a drawing of the box), σ from
+  the pressure tensor and the frame check, long-range dispersion, why a slab and not a droplet, the pressure tensor
+  against steered pulls and the test-area method, the error bar and the report's checks, and comparing with
+  experiment (what a reviewer asks). The Simulate dock links to it; a guide search also matches family names
+  ("surface tension" lists the chapter); an entry can carry a plain-text figure.
+
+### The liquid slab's start and its isotropy; σ corrected by a well-measured frame-check offset (SLAB-START-1, 2026-11-29)
+- **Random orientations on the lattice** (`md liquid-slab --orientation random|aligned`, default `random`): every
+  molecule turned by its own uniform rotation, in cells that clear any turn, then the same compression. `aligned` gives
+  the earlier builds exactly; Packmol starts are unchanged; the MD benchmark's box stays aligned.
+- **A conformer ensemble** (`--conformers N`, `--conformer-window KCAL`, default 1 and 3): up to N distinct low-energy
+  conformers of QuantaBench's own search, Boltzmann-weighted at the run's temperature and assigned at random; or a
+  QuantaBench run folder's refined conformers (`--conformers-from RUN_FOLDER`).
+- **Melt-and-cool** (`--anneal-temperature K`, `--anneal-ps 200`, `--cool-ps 200`; off by default): NVT at K after the
+  warm-up/compression, a linear cool to T, then the bulk NPT, in LAMMPS' inputs and the OpenMM runner alike, with
+  pauses and resumes inside it. About 0.8 T_c is recommended (400 K for C8F18 and C6F6).
+- The start is recorded in `liquid_setup.json` (`start`), `run.json` (`system.packing`, the stages) and README.txt.
+- **Isotropy checks** (`md.isotropy`): the molecules' nematic order S after the bulk NPT (`isotropy.json`, written by the
+  run supervisor) and per production block in the slab's centre and its interfacial layers, next to each block's σ, in
+  `md surface-tension`'s report (`ok`/`warn` lines and a table; `--no-isotropy` skips it), each against the isotropic
+  baseline for its number of molecules (random unit vectors, corrected for the liquid's neighbour alignment).
+- **`md surface-tension`: the frame check beside σ, not in it.** An OpenMM run's σ is the on-the-fly mean with its
+  statistical error; the frame check's offset (on the fly − double-precision rerun, same frames) is reported beside it
+  as a systematic term with its error and meaning (precision bias, or an OpenMM-vs-LAMMPS difference when both are
+  double precision), ok below half the statistical error or 1 % of σ, warn above. The corrected value and the rerun's σ
+  are stored and shown as secondary lines; `--sigma-estimator on-the-fly|corrected|rerun` (default on-the-fly) picks the
+  headline, recorded as `sigma_estimator`. Before, a check that failed its 0.1 mN/m + 2 SE test made the rerun's σ
+  (25-50x fewer samples) the headline: C6F6 now reads 23.97 ± 1.06 mN/m (stat) with a +0.117 ± 0.001 frame check, not
+  25.63 ± 4.18.
+- **A blow-up guard in both engines** (on by default; `md liquid-slab --no-guard`, `--guard-temperature LO HI` 0.5 2,
+  `--guard-energy KT` 100, `--guard-bulk-temperature` 0.8 1.2, `--guard-bulk-density` 0.75 1.25): a thermo row whose
+  temperature leaves the band around the thermostat's, or whose potential energy jumps (OpenMM) or grows (LAMMPS) beyond
+  the bound, stops the run with a `QB_ERROR` (LAMMPS: `fix halt`, exit code 3), and the bulk's end refuses to hand a
+  far-off bulk to the slab. Recorded in liquid_setup.json, run.json (`protocol.guard`) and README.txt. A C8F18 control
+  bulk had run 6.5 GPU-hours at 2.8e14 K because only a non-finite energy stopped a run.
+
 ### Docs: Silva et al. 2020's MD surface tensions (2026-11-29)
 - FORCEFIELDS.md said Silva et al. took σ from soft-SAFT; their OPLS-AA slabs did compute σ, 1-2.5 mN/m above the
   measured values for the six fluorotelomer alcohols (read in the full text).

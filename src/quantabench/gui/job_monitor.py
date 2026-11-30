@@ -18,43 +18,86 @@ An MD job (SIM-1: a run folder run by its own supervisor process) shows its prog
 Cancel pauses it at its next pause point (a checkpoint is written), and Resume queues the folder again to continue.
 Simulate > Run MD folder... (``run_md_folder``) submits one, or follows a run that is already going.
 
+**Progress (JOBS-PROGRESS-1).** The Progress column draws a bar for every job whose fraction is known, with the
+rate and an ETA that says "estimating..." until there is enough data (``job_progress``: an MD run's ns/day, a build's
+molecules weighted by the CREST cost model, a worker job's molecules over the last minutes). An MD job lists its
+stages under it (bulk, the slab's settle time and production), a build the molecules running now with their stage
+(a CREST search with the time the cost model expects, where this computer has a fitted one). A compact bar in the
+status bar sums up the running jobs; clicking it shows this dock.
+
+**Runs started outside this window** (read-only): every few seconds a background scan of the output folder (and this
+computer's benchmark records) finds the progress records (``progress.json``, ``progress.<kind>.json``) of MD runs,
+batches, frame reruns, test-area runs and benchmarks, a command chain's ``run_status.txt``, and, while the dock is
+shown, the jobs of every reachable worker (``GET /v1/jobs``). They are listed under the queue with their machine,
+state (running; stalled: no update for a while; stopped: its process is gone; done; failed with the reason), progress
+and ETA, and Open folder; nothing here pauses, cancels or resumes them.
+
+The **Options** menu (``Settings.jobs``; also Tools > Settings > Jobs, JOBS-PROGRESS-2): a desktop notification when a
+job ends or fails, or a run started outside turns stalled (on by default, where the system has a tray), the runs
+started outside and how long an ended one stays listed, and a progress bar per machine in the Machines dock (off by
+default). ``apply_settings`` shows a change the Settings dialog made.
+
 ``install(win)`` makes the queue (``win.job_queue``, with ``make_follower`` for jobs on workers), the dock (object
-name "jobs", in the Calculate workspace next to Results), Build > New job... (Ctrl+J) and a New job... button next to
-the Pipeline dock's Run buttons.
+name "jobs", in the Calculate workspace next to Results; every job added to the queue brings it into view, in any
+workspace: ``JobMonitor.show_dock``), Build > New job... (Ctrl+J), a New job... button next to
+the Pipeline dock's Run buttons and the status bar's jobs bar.
 """
 
 from __future__ import annotations
 
 import html
+import os
 import time
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QDockWidget,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMenu,
     QPlainTextEdit,
+    QProgressBar,
     QPushButton,
     QSplitter,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionProgressBar,
+    QToolButton,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from .. import job_progress as JP
 from . import keymap
 from .job_queue import FINISHED, JobQueue
 
 COLUMNS = ("#", "Job", "Machine", "Status", "Progress", "Time")
 C_NAME, C_MACHINE, C_STATUS, C_PROGRESS, C_TIME = 1, 2, 3, 4, 5
+OUTSIDE_COLUMNS = ("Run", "Machine", "Kind", "State", "Progress", "Updated")
+O_NAME, O_MACHINE, O_KIND, O_STATE, O_PROGRESS, O_UPDATED = range(6)
 HERE = "this computer"
 NUMBER_ROLE = Qt.ItemDataRole.UserRole
+FRACTION_ROLE = Qt.ItemDataRole.UserRole + 1      # 0-1: the Progress cell draws a bar; None: text only
+KEY_ROLE = Qt.ItemDataRole.UserRole + 2           # an outside run's key (job_progress.Found.key)
 STATUS_COLORS = {"running": "#2471a3", "cancelling": "#d35400", "done": "#1e8449", "failed": "#c0392b",
-                 "cancelled": "gray", "queued": "", "paused": "#b7950b", "pausing": "#d35400"}
+                 "cancelled": "gray", "queued": "", "paused": "#b7950b", "pausing": "#d35400",
+                 "stalled": "#d35400", "stopped": "#c0392b", "interrupted": "#c0392b", "ended": "gray",
+                 "unknown": "gray"}
+SCAN_MS = 15000             # outside runs: a folder scan this often while the dock is shown (every 4th when hidden)
+WORKERS_EVERY = 2           # ... and the workers' job lists every 2nd scan, only while the dock is shown
+#: the Options menu's items, worded the same on Tools > Settings > Jobs (JOBS-PROGRESS-2)
+NOTIFY_LABEL = "Notify me when a job ends or fails, or a run stalls"
+OUTSIDE_LABEL = "Show runs started outside this window"
+MACHINE_BARS_LABEL = "Progress bar per machine in the Machines dock"
+#: outside states that end a run (a notification when a run that was running or stalled reaches one)
+ENDED_STATES = ("done", "failed", "stopped", "ended", "cancelled", "interrupted")
 
 
 def _duration(s: float) -> str:
@@ -80,12 +123,15 @@ class JobMonitor(QWidget):
         self.tree = QTreeWidget()
         self.tree.setObjectName("jobs_tree")
         self.tree.setHeaderLabels(list(COLUMNS))
-        self.tree.setRootIsDecorated(False)
+        self.tree.setRootIsDecorated(True)          # an MD job's stages, a build's running molecules under it
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.tree.setItemDelegateForColumn(C_PROGRESS, ProgressDelegate(self.tree))
         hdr = self.tree.header()
         hdr.setSectionResizeMode(C_NAME, QHeaderView.ResizeMode.Stretch)
-        for c in (0, C_MACHINE, C_STATUS, C_PROGRESS, C_TIME):
+        for c in (0, C_MACHINE, C_STATUS, C_TIME):
             hdr.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(C_PROGRESS, QHeaderView.ResizeMode.Interactive)   # the bars: a fixed width,
+        self.tree.setColumnWidth(C_PROGRESS, 360)                                  # the whole text in the tooltip
         self.tree.currentItemChanged.connect(lambda *_a: self._show_selected())
         self.empty = QLabel("No jobs yet. Run all, Run selected or Build > New job... (Ctrl+J) put one here.")
         self.empty.setStyleSheet("color: gray;")
@@ -109,10 +155,12 @@ class JobMonitor(QWidget):
         self.open_btn.clicked.connect(lambda _c=False: self.open_selected())
         self.clear_btn = QPushButton("Clear finished")
         self.clear_btn.clicked.connect(lambda _c=False: self.queue.clear_finished())
+        self.options_btn = self._options_button()
         buttons = QHBoxLayout()
         for b in (self.new_btn, self.cancel_btn, self.resume_btn, self.up_btn, self.down_btn, self.open_btn):
             buttons.addWidget(b)
         buttons.addStretch(1)
+        buttons.addWidget(self.options_btn)
         buttons.addWidget(self.clear_btn)
 
         self.detail = QLabel()
@@ -128,11 +176,15 @@ class JobMonitor(QWidget):
         rl.setContentsMargins(0, 0, 0, 0)
         rl.addWidget(self.detail)
         rl.addWidget(self.log, 1)
-        left = QWidget()
-        ll = QVBoxLayout(left)
+        jobs = QWidget()
+        ll = QVBoxLayout(jobs)
         ll.setContentsMargins(0, 0, 0, 0)
         ll.addWidget(self.tree, 1)
         ll.addWidget(self.empty)
+        left = QSplitter(Qt.Orientation.Vertical)
+        left.addWidget(jobs)
+        left.addWidget(self._outside_box())
+        left.setSizes([300, 160])
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(left)
         split.addWidget(right)
@@ -155,8 +207,24 @@ class JobMonitor(QWidget):
         self.timer = QTimer(self)               # elapsed times and the machine line, while visible
         self.timer.setInterval(2000)
         self.timer.timeout.connect(self.tick)
+        # JOBS-PROGRESS-1: job states seen (a notification when one ends), the runs found outside, the status bar
+        self._states: dict[int, str] = {}
+        self.found: list = []                  # job_progress.Found of the last scan (workers' jobs merged in)
+        self._worker_found: list = []          # the workers' jobs of the last poll (kept between polls)
+        self._worker_errors: dict[str, str] = {}
+        self._outside_states: dict[str, str] = {}
+        self._scanning = False
+        self._scans = 0
+        self._scanned_at = 0.0
+        self.notifier = Notifier(win)
+        self.notify_fn = self.notifier.notify  # (title, text, failed) -> bool; replaceable in tests
+        self.status_bar: JobsStatus | None = None
+        self.scan_timer = QTimer(self)
+        self.scan_timer.setInterval(SCAN_MS)
+        self.scan_timer.timeout.connect(self._scan_due)
         self._update_buttons()
         self._update_usage()
+        self._apply_options()
 
     # ------------------------------------------------------------------ the list
     def _on_added(self, number: int) -> None:
@@ -166,26 +234,45 @@ class JobMonitor(QWidget):
         it = QTreeWidgetItem([str(job.number), job.name, "", "", "", ""])
         it.setData(0, NUMBER_ROLE, job.number)
         self.items[number] = it
+        self._states[number] = job.status
         self.tree.addTopLevelItem(it)
         self._fill(it, job)
         self._reorder()
         if self.tree.currentItem() is None or job.status == "running":
             self.tree.setCurrentItem(it)
         self.empty.setVisible(False)
+        self.show_dock()
+
+    def show_dock(self) -> None:
+        """Bring the Jobs dock into view, in front of the docks that share its area, in any workspace: every job added
+        to the queue calls it (Run, Run selected, Resume run folder, the job dialog, Run MD folder...). Brandon,
+        2026-11-30: "if someone submits a job, have the jobs page stay open". It stays open after the job ends; only
+        the user (or a workspace without it) closes it."""
+        dock = getattr(self.win, "jobs_dock", None)
+        if dock is None or getattr(self.win, "_closing", False):
+            return
+        dock.show()
+        dock.raise_()
 
     def _on_changed(self, number: int) -> None:
         job = self.queue.job(number)
         it = self.items.get(number)
         if job is None or it is None:
             return
+        before = self._states.get(number)
+        self._states[number] = job.status
+        if before in ("running", "cancelling") and job.status in FINISHED:
+            self._job_ended(job)
         self._fill(it, job)
         self._reorder()
         if self.selected() is job:
             self._show_selected()
         self._update_buttons()
         self._update_usage()
+        self.update_overall()
 
     def _on_removed(self, number: int) -> None:
+        self._states.pop(number, None)
         it = self.items.pop(number, None)
         if it is not None:
             self.tree.takeTopLevelItem(self.tree.indexOfTopLevelItem(it))
@@ -223,11 +310,20 @@ class JobMonitor(QWidget):
         it.setToolTip(C_STATUS, status + (f"\n{job.error}" if job.error else ""))
         color = STATUS_COLORS.get(shown, "")
         it.setForeground(C_STATUS, self.palette().text() if not color else _brush(color))
-        it.setText(C_PROGRESS, job.progress_text() + (f"  ({job.current})" if live and job.current else ""))
+        it.setText(C_PROGRESS, job_progress_text(job) + (f"  ({job.current})" if live and job.current else ""))
+        it.setToolTip(C_PROGRESS, it.text(C_PROGRESS) + (f"\nETA: {job.eta()[1]}" if job.active and job.eta()[1]
+                                                          else ""))
+        it.setData(C_PROGRESS, FRACTION_ROLE, job.fraction() if job.status != "queued" else None)
         it.setText(C_TIME, _duration(job.elapsed()))
+        _fill_stages(it, job_stages(job), C_NAME, C_STATUS, C_PROGRESS)
+        if job.active and it.childCount() and not it.data(0, Qt.ItemDataRole.UserRole + 3):
+            it.setData(0, Qt.ItemDataRole.UserRole + 3, True)       # expanded once; the user's choice after that
+            it.setExpanded(True)
 
     def selected(self):
         it = self.tree.currentItem()
+        while it is not None and it.parent() is not None:          # a stage row: its job
+            it = it.parent()
         return self.queue.job(it.data(0, NUMBER_ROLE)) if it is not None else None
 
     def select(self, number: int) -> None:
@@ -326,11 +422,18 @@ class JobMonitor(QWidget):
 
     # ------------------------------------------------------------------ live
     def tick(self) -> None:
+        now = time.time()
         for n, it in self.items.items():
             job = self.queue.job(n)
             if job is not None and job.active:
-                it.setText(C_TIME, _duration(job.elapsed(time.time())))
+                if not job.is_md and not job.is_remote and job.output_dir is not None:
+                    rec = JP.read(JP.path_for(job.output_dir, "batch"))
+                    if rec is not None and rec.get("pid") == os.getpid():
+                        job.record = rec            # this window's own build (an older record is not)
+                self._fill(it, job)
+                it.setText(C_TIME, _duration(job.elapsed(now)))
         self._update_usage()
+        self.update_overall()
 
     def _update_usage(self) -> None:
         remote = [j.machine for j in self.queue.jobs if j.is_remote and j.status not in FINISHED]
@@ -340,10 +443,381 @@ class JobMonitor(QWidget):
         super().showEvent(event)
         self.timer.start()
         self.tick()
+        if self._outside_on() and time.time() - self._scanned_at > SCAN_MS / 1000.0:
+            self.scan_outside(workers=True)
 
     def hideEvent(self, event) -> None:
         super().hideEvent(event)
         self.timer.stop()
+
+    # ------------------------------------------------------------------ options (Settings.jobs)
+    def _jobs_settings(self):
+        s = getattr(self.win, "s", None)
+        jobs = getattr(s, "jobs", None)
+        if jobs is None:
+            from ..settings import JobsSettings
+
+            jobs = JobsSettings()
+        return jobs
+
+    def _options_button(self) -> QToolButton:
+        btn = QToolButton()
+        btn.setObjectName("jobs_options_btn")
+        btn.setText("Options")
+        btn.setToolTip("Notifications, runs started outside this window, a progress bar per machine (also in Tools > "
+                       "Settings > Jobs)")
+        btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(btn)
+        self.a_notify = QAction(NOTIFY_LABEL, menu, checkable=True)
+        self.a_outside = QAction(OUTSIDE_LABEL, menu, checkable=True)
+        self.a_machine_bars = QAction(MACHINE_BARS_LABEL, menu, checkable=True)
+        self.a_notify.toggled.connect(lambda on: self.set_option("notify", on))
+        self.a_outside.toggled.connect(lambda on: self.set_option("outside_runs", on))
+        self.a_machine_bars.toggled.connect(lambda on: self.set_option("machine_bars", on))
+        for a in (self.a_notify, self.a_outside, self.a_machine_bars):
+            menu.addAction(a)
+        btn.setMenu(menu)
+        return btn
+
+    def _apply_options(self) -> None:
+        """The Options menu and the views from ``Settings.jobs`` (without saving)."""
+        js = self._jobs_settings()
+        supported = self.notifier.supported()
+        for a, on in ((self.a_notify, js.notify and supported), (self.a_outside, js.outside_runs),
+                      (self.a_machine_bars, js.machine_bars)):
+            a.blockSignals(True)
+            a.setChecked(bool(on))
+            a.blockSignals(False)
+        self.a_notify.setEnabled(supported)
+        self.a_notify.setToolTip("" if supported else "This system shows no notifications from the app (no system "
+                                 "tray); the setting is kept for when it does")
+        self.outside_box.setVisible(bool(js.outside_runs))
+        self.update_machine_bars()
+
+    def set_option(self, name: str, on: bool) -> None:
+        """Set one ``Settings.jobs`` option (the Options menu) and save the settings."""
+        s = getattr(self.win, "s", None)
+        if s is not None:
+            setattr(s.jobs, name, bool(on))
+            try:
+                from .. import settings as settings_mod
+
+                settings_mod.save(s)
+            except OSError:
+                pass
+        self.apply_settings(rescan=name == "outside_runs")
+
+    def apply_settings(self, rescan: bool = True) -> None:
+        """Show ``Settings.jobs`` as it is now (the Options menu's ticks, the runs started outside, the Machines dock's
+        bars), without saving. ``rescan``: scan the runs started outside again when they are on (so a new listing time
+        shows at once), clear them when they are off. Tools > Settings > Jobs calls it after OK."""
+        self._apply_options()
+        if not rescan:
+            return
+        if self._outside_on():
+            self.scan_outside(workers=self.isVisible())
+        else:
+            self.found = []
+            self._fill_outside()
+            self.update_overall()
+
+    def _outside_on(self) -> bool:
+        return bool(self._jobs_settings().outside_runs)
+
+    # ------------------------------------------------------------------ notifications
+    def _job_ended(self, job) -> None:
+        if job.status == "cancelled" and not job.started:
+            return
+        failed = job.status == "failed"
+        text = f"{job.name}: {job.status}" + (f" ({job.error})" if job.error else "")
+        if not job.is_md:
+            text += f", {job.progress_text()}"
+        self._notify(f"QuantaBench: job {job.number} {'failed' if failed else job.status}", text, failed)
+
+    def _notify(self, title: str, text: str, failed: bool = False) -> bool:
+        if not self._jobs_settings().notify:
+            return False
+        try:
+            return bool(self.notify_fn(title, text, failed))
+        except Exception:  # noqa: BLE001 - a notification is never worth an error
+            return False
+
+    def _notify_change(self, f, before: str | None) -> bool:
+        """A notification for a run started outside whose state changed since the last scan (``before``): it turned
+        stalled while running (JOBS-PROGRESS-2), or it ended (done, failed, stopped, ...) while running or stalled. A
+        run first seen in some state (``before`` None: at the app's start) gives none. Returns whether one was shown."""
+        if before is None or before == f.state:
+            return False
+        where = f" on {f.machine}" if f.machine else ""
+        label = f"{JP.KIND_LABELS.get(f.kind, f.kind)}{where}"
+        if f.state == "stalled" and before in JP.RUNNING:
+            return self._notify(f"QuantaBench: {f.name} stalled",
+                                f"{label}: {f.reason or 'no update for a while'}. It may still be running (a computer "
+                                "asleep or offline, a busy disk) or it may have hung; nothing was stopped.")
+        if f.state in ENDED_STATES and (before in JP.RUNNING or before == "stalled"):
+            return self._notify(f"QuantaBench: {f.name} {f.state}",
+                                f"{label}: {f.text}" + (f" ({f.reason})" if f.reason else ""),
+                                f.state in ("failed", "stopped"))
+        return False
+
+    # ------------------------------------------------------------------ runs started outside this window
+    def _outside_box(self) -> QWidget:
+        box = QWidget()
+        box.setObjectName("outside_runs")
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        head = QHBoxLayout()
+        title = QLabel("<b>Runs started outside this window</b> (read-only)")
+        title.setToolTip("Command chains, MD runs, reruns, test-area runs and benchmarks started from a terminal or "
+                         "a script, and the jobs of the other machines' workers: found in the output folder and "
+                         "through the workers. Shown, never paused or cancelled from here.")
+        head.addWidget(title)
+        head.addStretch(1)
+        self.outside_open_btn = QPushButton("Open folder")
+        self.outside_open_btn.setObjectName("outside_open_btn")
+        self.outside_open_btn.clicked.connect(lambda _c=False: self.open_outside())
+        self.outside_refresh_btn = QPushButton("Refresh")
+        self.outside_refresh_btn.setObjectName("outside_refresh_btn")
+        self.outside_refresh_btn.setToolTip("Scan the output folder and ask the workers now")
+        self.outside_refresh_btn.clicked.connect(lambda _c=False: self.scan_outside(workers=True))
+        head.addWidget(self.outside_open_btn)
+        head.addWidget(self.outside_refresh_btn)
+        lay.addLayout(head)
+        self.outside_tree = QTreeWidget()
+        self.outside_tree.setObjectName("outside_tree")
+        self.outside_tree.setHeaderLabels(list(OUTSIDE_COLUMNS))
+        self.outside_tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.outside_tree.setItemDelegateForColumn(O_PROGRESS, ProgressDelegate(self.outside_tree))
+        hdr = self.outside_tree.header()
+        hdr.setSectionResizeMode(O_NAME, QHeaderView.ResizeMode.Stretch)
+        for c in (O_MACHINE, O_KIND, O_STATE, O_UPDATED):
+            hdr.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
+        hdr.setSectionResizeMode(O_PROGRESS, QHeaderView.ResizeMode.Interactive)
+        self.outside_tree.setColumnWidth(O_PROGRESS, 360)
+        self.outside_tree.currentItemChanged.connect(lambda *_a: self._outside_selected())
+        lay.addWidget(self.outside_tree, 1)
+        self.outside_note = QLabel("Not scanned yet")
+        self.outside_note.setObjectName("outside_note")
+        self.outside_note.setWordWrap(True)
+        self.outside_note.setStyleSheet("color: gray;")
+        self.outside_note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        lay.addWidget(self.outside_note)
+        self.outside_box = box
+        return box
+
+    def _roots(self) -> list[Path]:
+        s = getattr(self.win, "s", None)
+        try:
+            out = s.output_path() if s is not None else None
+        except Exception:  # noqa: BLE001
+            out = None
+        return [out] if out is not None else []
+
+    def _own_folders(self) -> list[str]:
+        return [str(j.output_dir) for j in self.queue.jobs if j.output_dir is not None]
+
+    def _scan_due(self) -> None:
+        """The scan timer: folders every tick while the dock is shown (every 4th while hidden), the workers every
+        ``WORKERS_EVERY``th tick while it is shown."""
+        if not self._outside_on() or getattr(self.win, "_closing", False):
+            return
+        self._scans += 1
+        visible = self.isVisible()
+        if visible or self._scans % 4 == 0:
+            self.scan_outside(workers=visible and self._scans % WORKERS_EVERY == 0)
+
+    def scan_outside(self, workers: bool = False, wait: bool = False):
+        """Scan for runs started outside this window, off the GUI thread (``job_progress.scan``; with ``workers``,
+        also the workers' jobs: network). ``wait``: run here instead (tests). Returns the thread, or None."""
+        if self._scanning or not self._outside_on() or getattr(self.win, "_closing", False):
+            return None
+        roots = self._roots()
+        skip = self._own_folders()
+        recent = max(0.0, float(self._jobs_settings().outside_hours or 0.0)) * 3600.0
+        token = getattr(getattr(getattr(self.win, "s", None), "dist", None), "worker_token", None)
+        own_remote = {j.remote_id for j in self.queue.jobs if j.remote_id}
+
+        def run():
+            found = JP.scan(roots, skip=skip, recent_s=recent)
+            polled, errors = None, {}
+            if workers:
+                try:
+                    polled, errors = JP.poll_workers(token=token, recent_s=recent)
+                    polled = [w for w in polled if w.remote_id not in own_remote]
+                except Exception as exc:  # noqa: BLE001 - shown in the note
+                    errors = {"workers": str(exc).splitlines()[0] if str(exc) else type(exc).__name__}
+            return found, polled, errors
+
+        if wait:
+            self._on_scanned(run())
+            return None
+        from . import workers as workers_mod
+
+        self._scanning = True
+        self.outside_refresh_btn.setEnabled(False)
+
+        def failed(msg: str) -> None:
+            self._scanning = False
+            self.outside_refresh_btn.setEnabled(True)
+            self.outside_note.setText(f"Scan failed: {msg.splitlines()[0] if msg else '?'}")
+
+        return workers_mod.start(workers_mod.FunctionWorker(run), self.win, self._on_scanned, failed)
+
+    def _on_scanned(self, result) -> None:
+        self._scanning = False
+        self.outside_refresh_btn.setEnabled(True)
+        if not self._outside_on():
+            return
+        found, polled, errors = result
+        if polled is not None:
+            self._worker_found, self._worker_errors = list(polled), dict(errors)
+        self._scanned_at = time.time()
+        skip = {os.path.normcase(os.path.abspath(p)) for p in self._own_folders()}
+        merged = JP.merge_found(found, self._worker_found)
+        self.found = [f for f in merged
+                      if not (f.folder and os.path.normcase(os.path.abspath(f.folder)) in skip)]
+        for f in self.found:
+            self._notify_change(f, self._outside_states.get(f.key))
+            self._outside_states[f.key] = f.state
+        self._fill_outside()
+        self.update_overall()
+        self.update_machine_bars()
+
+    def _fill_outside(self) -> None:
+        tree = self.outside_tree
+        current = tree.currentItem()
+        cur_key = current.data(0, KEY_ROLE) if current is not None else None
+        tree.blockSignals(True)
+        tree.clear()
+        now = time.time()
+        here = _here_name()
+        select = None
+        for f in self.found:
+            machine = f.machine or ""
+            if machine and machine == here:
+                machine = HERE
+            it = QTreeWidgetItem(["", "", "", "", "", ""])
+            name = f.name or Path(f.folder).name or f.key
+            if f.pid == os.getpid() and f.machine == here:
+                name += " (in this window)"
+            it.setText(O_NAME, name)
+            it.setText(O_MACHINE, machine)
+            it.setText(O_KIND, JP.KIND_LABELS.get(f.kind, f.kind))
+            it.setText(O_STATE, f.state)
+            color = STATUS_COLORS.get(f.state, "")
+            if color:
+                it.setForeground(O_STATE, _brush(color))
+            text = f.text + (f"  ({f.stage})" if f.stage and f.live else "")
+            it.setText(O_PROGRESS, text)
+            it.setData(O_PROGRESS, FRACTION_ROLE, f.fraction if f.state != "queued" else None)
+            it.setText(O_UPDATED, _ago(now - f.updated) if f.updated else "")
+            it.setData(0, KEY_ROLE, f.key)
+            tips = [f"{name} ({JP.KIND_LABELS.get(f.kind, f.kind)})", f"state: {f.state}"
+                    + (f": {f.reason}" if f.reason else "")]
+            if f.folder:
+                tips.append(f"folder: {f.folder}")
+            if f.stage:
+                tips.append(f"now: {f.stage}")
+            note = (f.record or {}).get("eta_note")
+            if f.eta_text or note:
+                tips.append(f"ETA: {f.eta_text or ''}" + (f" ({note})" if note else ""))
+            if f.source == "worker":
+                tips.append(f"worker job {f.remote_id} (GET /v1/jobs)")
+            tip = "\n".join(tips)
+            for c in range(len(OUTSIDE_COLUMNS)):
+                it.setToolTip(c, tip)
+            _fill_stages(it, _found_stages(f), O_NAME, O_STATE, O_PROGRESS)
+            tree.addTopLevelItem(it)
+            if f.live and it.childCount():
+                it.setExpanded(True)
+            if f.key == cur_key:
+                select = it
+        tree.blockSignals(False)
+        if select is not None:
+            tree.setCurrentItem(select)
+        live = sum(1 for f in self.found if f.live)
+        bits = [f"Scanned {time.strftime('%H:%M:%S', time.localtime(self._scanned_at))}" if self._scanned_at
+                else "Not scanned yet",
+                f"{live} running" if live else "nothing running",
+                f"{len(self.found) - live} ended recently" if len(self.found) > live else ""]
+        if self._worker_errors:
+            bits.append("no answer from " + ", ".join(sorted(self._worker_errors)))
+        self.outside_note.setText(" · ".join(b for b in bits if b))
+        self._outside_selected()
+
+    def selected_outside(self):
+        it = self.outside_tree.currentItem()
+        while it is not None and it.parent() is not None:
+            it = it.parent()
+        key = it.data(0, KEY_ROLE) if it is not None else None
+        return next((f for f in self.found if f.key == key), None)
+
+    def _outside_folder(self, f) -> Path | None:
+        if f is None or not f.folder:
+            return None
+        p = Path(f.folder)
+        if not p.is_absolute():                 # a worker's run folder, by name: synced into the output folder?
+            for root in self._roots():
+                if (root / p).is_dir():
+                    return root / p
+            return None
+        return p if p.is_dir() else None
+
+    def _outside_selected(self) -> None:
+        self.outside_open_btn.setEnabled(self._outside_folder(self.selected_outside()) is not None)
+
+    def open_outside(self) -> bool:
+        folder = self._outside_folder(self.selected_outside())
+        if folder is None:
+            return False
+        return QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+
+    # ------------------------------------------------------------------ the status bar and the Machines dock
+    def overall(self) -> list[tuple[str, float | None, str]]:
+        """(name, fraction, text) of every running job: this window's, and the runs found outside."""
+        out = []
+        for j in self.queue.jobs:
+            if j.active:
+                out.append((f"{j.number} {j.name}", j.fraction(), job_progress_text(j)))
+        if self._outside_on():
+            for f in self.found:
+                if f.state in JP.RUNNING:
+                    where = f" on {f.machine}" if f.machine and f.machine != _here_name() else ""
+                    out.append((f"{f.name}{where}", f.fraction, f.text))
+        return out
+
+    def update_overall(self) -> None:
+        if self.status_bar is not None:
+            self.status_bar.show_jobs(self.overall())
+
+    def machine_progress(self) -> dict[str, tuple[float | None, str]]:
+        """Machine key (``dist.plan.norm_name``) -> (mean fraction of its running jobs, text)."""
+        from ..dist import plan
+
+        here = plan.norm_name(_here_name())
+        per: dict[str, list[tuple[float | None, str]]] = {}
+        for j in self.queue.jobs:
+            if j.active:
+                key = plan.norm_name(j.machine) if j.is_remote and j.machine not in ("", "auto") else here
+                per.setdefault(key, []).append((j.fraction(), j.name))
+        for f in self.found:
+            if f.state in JP.RUNNING and f.machine:
+                per.setdefault(plan.norm_name(f.machine), []).append((f.fraction, f.name))
+        out = {}
+        for key, rows in per.items():
+            known = [x for x, _ in rows if x is not None]
+            frac = sum(known) / len(known) if known else None
+            text = (f"{len(rows)} jobs" if len(rows) > 1 else rows[0][1]) + (f": {100 * frac:.0f} %"
+                                                                               if frac is not None else ": running")
+            out[key] = (frac, text)
+        return out
+
+    def update_machine_bars(self) -> None:
+        panel = getattr(self.win, "machines_panel", None)
+        if panel is None or not hasattr(panel, "set_progress"):
+            return
+        on = bool(self._jobs_settings().machine_bars)
+        panel.set_progress(self.machine_progress() if on else {}, on)
 
 
 def md_detail_lines(job) -> list[str]:
@@ -582,6 +1056,13 @@ def install(win) -> None:
     win.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, dock)
     dock.hide()                               # the workspaces show it (Calculate: next to Results)
     win.jobs_dock = dock
+    # JOBS-PROGRESS-1: the status bar's jobs bar, and the scans for runs started outside this window
+    status = JobsStatus(win)
+    win.statusBar().addPermanentWidget(status)
+    win.jobs_status = status
+    monitor.status_bar = status
+    monitor.scan_timer.start()
+    QTimer.singleShot(5000, monitor, lambda: monitor.scan_outside(workers=False))   # a first look after the start
     a = QAction("New job...", win)
     job_tip = "Submit molecules as a job: a level of theory, a task and resources"
     keymap.bind(win, a, "build.new_job", job_tip)
@@ -624,3 +1105,268 @@ def _run_row(win):
         if sub is not None and sub.indexOf(btn) >= 0:
             return sub
     return None
+
+
+# ============================================================================================ progress drawing
+class ProgressDelegate(QStyledItemDelegate):
+    """Draws a progress bar with the cell's text in a cell whose ``FRACTION_ROLE`` is a number (0-1); other cells
+    as usual (a queued job, a job whose total is not known)."""
+
+    def paint(self, painter, option, index) -> None:
+        frac = index.data(FRACTION_ROLE)
+        if frac is None:
+            super().paint(painter, option, index)
+            return
+        widget = option.widget
+        style = widget.style() if widget is not None else QApplication.style()
+        if option.state & QStyle.StateFlag.State_Selected:
+            painter.fillRect(option.rect, option.palette.highlight())
+        bar = QStyleOptionProgressBar()
+        bar.rect = option.rect.adjusted(2, 2, -2, -2)
+        bar.minimum, bar.maximum = 0, 1000
+        bar.progress = int(round(max(0.0, min(1.0, float(frac))) * 1000))
+        text = str(index.data(Qt.ItemDataRole.DisplayRole) or "")      # one line, elided: the tooltip has it all
+        bar.text = option.fontMetrics.elidedText(text, Qt.TextElideMode.ElideRight, max(10, bar.rect.width() - 10))
+        bar.textVisible = True
+        bar.textAlignment = Qt.AlignmentFlag.AlignCenter
+        bar.state = QStyle.StateFlag.State_Enabled | QStyle.StateFlag.State_Horizontal
+        bar.palette = option.palette
+        bar.fontMetrics = option.fontMetrics
+        style.drawControl(QStyle.ControlElement.CE_ProgressBar, bar, painter, widget)
+
+    def sizeHint(self, option, index):
+        size = super().sizeHint(option, index)
+        if index.data(FRACTION_ROLE) is not None:
+            size.setWidth(size.width() + 24)
+            size.setHeight(max(size.height(), option.fontMetrics.height() + 8))
+        return size
+
+
+def job_progress_text(job) -> str:
+    """The Progress cell of a job: its progress and, while it runs, the ETA or "estimating..."."""
+    text = job.progress_text()
+    if not job.active:
+        return text
+    eta, note = job.eta()
+    if job.is_md:
+        return text if eta or not (job.md or {}).get("ns_total") else text + f" · {note or JP.ESTIMATING}"
+    rate = ""
+    if not job.is_md and job.record.get("state") in JP.RUNNING:
+        rate = JP.format_rate(job.record.get("rate"), job.record.get("rate_unit") or "")
+    return text + (f" · {rate}" if rate else "") + (f" · ETA {eta}" if eta else (f" · {note}" if note else ""))
+
+
+def _item_rows(items: dict, now: float) -> list[dict]:
+    """A batch's running molecules (``items``: {id: {"stage", "since", "expected_s"?}}) as stage rows."""
+    out = []
+    for mol, item in list((items or {}).items())[:16]:
+        if not isinstance(item, dict):
+            continue
+        since = item.get("since")
+        text = f"{item.get('stage')}" + (f" for {_duration(now - float(since)) or '< 1 s'}" if since else "")
+        exp = item.get("expected_s")
+        if exp:
+            text += f" (CREST {JP.format_eta(float(exp), True)} expected by the cost model)"
+        out.append({"name": str(mol), "state": str(item.get("stage") or ""), "text": text, "fraction": None})
+    return out
+
+
+def _md_part_rows(st: dict) -> list[dict]:
+    """An MD run's parts from ``md.supervisor.read_status`` when its progress record has no stages (older)."""
+    parts = st.get("parts") or []
+    left = float(st.get("ns_done") or 0.0) - sum(float(p.get("ns") or 0.0) for p in parts if p.get("done"))
+    out = []
+    for p in parts:
+        ns = float(p.get("ns") or 0.0)
+        if p.get("done"):
+            out.append({"name": p.get("name"), "done": ns, "total": ns, "unit": "ns", "state": "done"})
+        else:
+            here = max(0.0, min(ns, left))
+            left -= here
+            out.append({"name": p.get("name"), "done": here, "total": ns, "unit": "ns",
+                        "state": "running" if 0 < here < ns else ("to do" if here == 0 else "done")})
+    return out
+
+
+def job_stages(job) -> list[dict]:
+    """The rows under a job: an MD run's stages, a running build's molecules with their stage."""
+    if job.is_md:
+        st = job.md or {}
+        stages = (st.get("progress") or {}).get("stages")
+        return [dict(x) for x in stages] if stages else _md_part_rows(st)
+    if job.is_remote or not job.active:
+        return []
+    items = job.record.get("items") if job.record.get("state") in JP.RUNNING else None
+    return _item_rows(items if items is not None else job.items, time.time())
+
+
+def _found_stages(f) -> list[dict]:
+    if f.stages:
+        return [dict(x) for x in f.stages]
+    items = (f.record or {}).get("items")
+    return _item_rows(items, time.time()) if items and f.state in JP.RUNNING else []
+
+
+def _stage_text(st: dict) -> str:
+    total = st.get("total")
+    if not total:
+        return str(st.get("state") or "")
+    return f"{JP.format_amount(st.get('done') or 0)} / {JP.format_amount(total)} {st.get('unit') or ''}".strip()
+
+
+def _fill_stages(it: QTreeWidgetItem, stages: list[dict], c_name: int, c_state: int, c_progress: int) -> None:
+    """Child rows of ``it`` for ``stages`` (reused, so an expanded job stays expanded)."""
+    while it.childCount() > len(stages):
+        it.removeChild(it.child(it.childCount() - 1))
+    for k, st in enumerate(stages):
+        ch = it.child(k) if k < it.childCount() else None
+        if ch is None:
+            ch = QTreeWidgetItem()
+            it.addChild(ch)
+        ch.setText(c_name, str(st.get("name") or ""))
+        state = str(st.get("state") or "")
+        ch.setText(c_state, state)
+        color = STATUS_COLORS.get(state, "")
+        ch.setForeground(c_state, _brush(color) if color else ch.foreground(c_name))
+        ch.setText(c_progress, str(st.get("text") or _stage_text(st)))
+        ch.setToolTip(c_progress, ch.text(c_progress))
+        ch.setToolTip(c_name, ch.text(c_name))
+        frac = st["fraction"] if "fraction" in st else JP.fraction(st)
+        ch.setData(c_progress, FRACTION_ROLE, frac)
+
+
+_HERE: list[str] = []
+
+
+def _here_name() -> str:
+    if not _HERE:
+        _HERE.append(JP.machine_name())
+    return _HERE[0]
+
+
+def _ago(seconds: float) -> str:
+    if seconds < 60:
+        return "just now"
+    if seconds < 3600:
+        return f"{seconds / 60:.0f} min ago"
+    if seconds < 2 * 86400:
+        return f"{seconds / 3600:.0f} h ago"
+    return f"{seconds / 86400:.0f} days ago"
+
+
+# ============================================================================================ notifications
+class Notifier:
+    """Desktop notifications (JOBS-PROGRESS-1) through a system tray icon that is shown only for the message:
+    Windows' notification centre, macOS' Notification Centre, a Linux desktop's tray. ``supported()`` is False where
+    the system has no tray (or Qt cannot show messages there); then nothing is shown."""
+
+    SHOW_MS = 10000
+    HIDE_MS = 15000
+
+    def __init__(self, win):
+        self.win = win
+        self.tray = None
+        self._pending = 0
+        self.sent: list[tuple[str, str]] = []
+
+    @staticmethod
+    def supported() -> bool:
+        try:
+            from PySide6.QtWidgets import QSystemTrayIcon
+
+            return bool(QSystemTrayIcon.isSystemTrayAvailable() and QSystemTrayIcon.supportsMessages())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def notify(self, title: str, text: str, failed: bool = False) -> bool:
+        if not self.supported():
+            return False
+        from PySide6.QtWidgets import QSystemTrayIcon
+
+        if self.tray is None:
+            icon = self.win.windowIcon() if hasattr(self.win, "windowIcon") else None
+            if icon is None or icon.isNull():
+                icon = QApplication.windowIcon()
+            if icon.isNull():
+                icon = QApplication.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
+            self.tray = QSystemTrayIcon(icon, self.win)
+            self.tray.setToolTip("QuantaBench")
+            self.tray.messageClicked.connect(self._show_jobs)
+        self.tray.show()
+        kind = QSystemTrayIcon.MessageIcon.Critical if failed else QSystemTrayIcon.MessageIcon.Information
+        self.tray.showMessage(title, text, kind, self.SHOW_MS)
+        self.sent.append((title, text))
+        self._pending += 1
+        QTimer.singleShot(self.HIDE_MS, self._done)
+        return True
+
+    def _done(self) -> None:
+        self._pending = max(0, self._pending - 1)
+        if self._pending == 0 and self.tray is not None:
+            self.tray.hide()
+
+    def _show_jobs(self) -> None:
+        dock = getattr(self.win, "jobs_dock", None)
+        if dock is not None:
+            dock.show()
+            dock.raise_()
+        if hasattr(self.win, "raise_"):
+            self.win.raise_()
+            self.win.activateWindow()
+
+
+# ============================================================================================ the status bar
+class JobsStatus(QWidget):
+    """The status bar's compact bar of the running jobs (this window's and the runs found outside): their mean
+    progress, the ETA when one job runs, the list in the tooltip. Hidden while nothing runs; a click shows the Jobs
+    dock."""
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        self.setObjectName("jobs_status")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.bar = QProgressBar()
+        self.bar.setObjectName("jobs_overall")
+        self.bar.setMaximumWidth(280)
+        self.bar.setMinimumWidth(150)
+        self.bar.setMaximumHeight(18)
+        self.bar.setTextVisible(True)
+        lay.addWidget(self.bar)
+        self.bar.installEventFilter(self)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.rows: list = []
+        self.setVisible(False)
+
+    def show_jobs(self, rows: list[tuple[str, float | None, str]]) -> None:
+        self.rows = list(rows)
+        if not rows:
+            self.setVisible(False)
+            return
+        known = [f for _, f, _ in rows if f is not None]
+        n = len(rows)
+        head = f"{n} job{'s' if n != 1 else ''}"
+        if known:
+            mean = sum(known) / len(known)
+            self.bar.setRange(0, 1000)
+            self.bar.setValue(int(round(mean * 1000)))
+            fmt = f"{head} · {100 * mean:.0f} %"
+            if n == 1 and " · ETA " in rows[0][2]:
+                fmt += " · ETA " + rows[0][2].split(" · ETA ", 1)[1].split(" · ")[0]
+        else:
+            self.bar.setRange(0, 0)                # busy: no fraction known yet
+            fmt = f"{head} running"
+        self.bar.setFormat(fmt)                 # "%p", "%v", "%m" are its only placeholders
+        self.bar.setToolTip("Running jobs (click: the Jobs dock):\n" + "\n".join(
+            f"{name}: {text}" for name, _f, text in rows[:12]) + (f"\n... and {n - 12} more" if n > 12 else ""))
+        self.setVisible(True)
+
+    def eventFilter(self, obj, event) -> bool:
+        if event.type() == QEvent.Type.MouseButtonRelease:
+            dock = getattr(self.win, "jobs_dock", None)
+            if dock is not None:
+                dock.show()
+                dock.raise_()
+            return True
+        return False

@@ -364,6 +364,20 @@ def test_set_angle_and_distance():
         ring.set_angle(0, 1, 2, 100.0)
 
 
+def test_set_distance_moves_two_molecules_on_one_spot_apart():
+    """macOS CI (2026-11-30): RDKit there can embed both molecules of "C.C" at one spot, and the distance between two
+    atoms on top of each other had no direction, so nothing moved. Now they move apart along x."""
+    pair = EditableMolecule.from_smiles("C.C")
+    pos = pair.positions.copy()
+    second = sorted(pair._component(1))
+    first = sorted(pair._component(0))
+    pos[second] = pos[first]                                     # the two methanes on top of each other
+    pair.set_positions(pos)
+    assert pair.distance(0, 1) < 1e-9
+    pair.set_distance(0, 1, 6.0)
+    assert abs(pair.distance(0, 1) - 6.0) < 1e-9
+
+
 def test_domain_directions():
     tet = edit.domain_directions([], 4)
     for n in range(4):

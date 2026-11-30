@@ -1359,6 +1359,9 @@ only implausible values.
 
 ## Liquid-slab MD and surface tension (`md liquid-slab`, `md surface-tension`; MD-2)
 
+What the run does and how to read its result, for users: the "Surface tension from MD" chapter of the methods guide
+(Help > Methods guide..., [METHODS.md](METHODS.md#st-overview)). This section is the reference for every option.
+
 A pure liquid's surface tension σ from a liquid-vapour slab in LAMMPS, starting from a SMILES:
 
 ```
@@ -1384,6 +1387,58 @@ warm-up at 0.5 fs, 1 ns NPT at 298.15 K and 1 atm (Nosé-Hoover thermostat and b
 the bulk box), 5 nm of vacuum added on each side (still periodic in z), then NVT at 298.15 K, 2 ns to settle
 plus 10 ns of production; the pressure tensor every 10 fs (`fix ave/time`), the mass density in 0.5 Å bins along z
 averaged over 10 ps blocks (`compute chunk/atom bin/1d` + `fix ave/chunk`), `fix momentum` against drift.
+
+**The start** (SLAB-START-1, Brandon 2026-11-29). Until then every lattice start copied one conformer (the lowest
+MMFF94s of ≤ 30 ETKDG conformers) onto every site, all aligned on their principal axes, and OPLS-AA/PF slabs read σ
+high against ThermoML (C6F14 +2 %, C7F16 +5 %, C8F18 +10 %, C7F14 +13.5 %, C6F6 +16 %), so the start was a suspect.
+Three options, recorded in `liquid_setup.json` (`config` and `start`), `run.json` (`system.packing`: orientation,
+conformers and their molecules, the start's S; the protocol's stages) and README.txt ("THE START"):
+
+| option | what | default |
+|---|---|---|
+| `--orientation random\|aligned` | lattice start: `random` turns every molecule by its own rotation, uniform over SO(3), in cubic cells of the molecule's diameter (twice its largest atom distance from its centre) + the 2 Å tolerance, so no turn can bring two molecules closer than 2 Å; the start is isotropic but less dense (C8F18: 0.34 g/cm³ against 1.33 aligned, before the same 50 ps compression to 1.74). `aligned`: every molecule on its principal axes, as every build before SLAB-START-1 (the same positions and box, number for number). Packmol starts (where Packmol is found) are random anyway and unchanged | `random` |
+| `--conformers N`, `--conformer-window KCAL` | up to N distinct low-energy conformers within the window (QuantaBench's own search, `chem.conformers`: the same 30 ETKDGv3 embeddings and seed as the single-conformer start, MMFF94s, RMSD 0.5 Å), Boltzmann-weighted at the run's temperature, the molecules per conformer rounded from the weights and assigned at random (`md.liquid.conformer_ensemble`). MMFF94s ranks them, not the liquid's force field: for perfluoroalkanes it favours gauche-rich chains, which OPLS-AA relaxes to ~6 % gauche within the bulk NPT (the C8F18 controls, 2026-11-29), so the ensemble diversifies the start (C8F18: helices of both hands, different gauche patterns) rather than fixing a population. A rigid molecule (C6F6) has one conformer | 1 (the lowest everywhere), 3 kcal/mol |
+| `--conformers-from RUN_FOLDER` | the conformers and relative energies of a QuantaBench run folder's molecule with the same structure (`<id>_summary.json` + `<id>_conformers.sdf`, `QB_RelEnergy_kcal`, refined by that run's method, e.g. GFN2-xTB), matched to the typed molecule's atoms by their bonds (equivalent atoms may come back relabelled: the same geometry) | none |
+| `--anneal-temperature K`, `--anneal-ps`, `--cool-ps` | melt-and-cool: after the warm-up (and a lattice start's compression), NVT at K at the liquid density for `--anneal-ps`, then a linear cool to the run's temperature over `--cool-ps`, then the bulk NPT as before. In both engines: `in.bulk`'s `fix nvt temp ${T_anneal} ${T}` with `run ... upto start ${anneal_end} stop ${cool_end}` (a resumed segment continues the ramp), and `md.openmm_run`'s `Cool` (the Langevin thermostat's temperature from the step); `run.json` has the stages `anneal` and `cool` (kind `nvt`), so pauses, resumes and the ETA know them | off; 200 ps + 200 ps |
+
+**Which anneal temperature.** High enough that the liquid forgets its start in 200 ps, well below its critical
+temperature so that the NVT box at liquid density stays one liquid phase (it is a compressed liquid there, at a
+high pressure, which NVT allows). About 0.8 T_c: 400 K for C8F18 (T_c 502 K), C9F20 (higher still) and C6F6 (517 K),
+about 360 K for C6F14 (448 K). A model that overbinds has a higher T_c than the measured one, so the margin errs on the
+safe side. It costs 0.4 ns of NVT, about 3 % of a 13 ns run.
+
+**Isotropy checks** (`md.isotropy`). The molecules' axes (the longest axis of a rod-like molecule, the normal of a
+disc-like one such as C6F6's ring, from the mass-weighted gyration tensor; none for a near-spherical one) and the
+nematic order parameter S, the largest eigenvalue of Q = ⟨(3 u⊗u − I)/2⟩:
+
+- **after the bulk NPT**: the run supervisor writes `isotropy.json` once the bulk part is done (and logs an `ok`/`warn`
+  line); `md surface-tension` reads it, or computes it from `system.data` and `bulk_final.data`. It reports S, the
+  alignment with the lattice axes (⟨P2(u·x)⟩, ⟨P2(u·y)⟩, ⟨P2(u·z)⟩; an aligned start has +1, −0.5, −0.5) and the start's
+  S for comparison;
+- **per production block of the slab** (the σ blocks, from the saved frames: `slab.dcd` of an OpenMM run, at most 50
+  per block, or LAMMPS' `slab.lammpstrj`): S and ⟨P2(cos θ)⟩ to the surface normal in the slab's centre (|z − zc| <
+  z0 − 2d, md surface-tension's plateau) and in the two interfacial layers (z0 − 2d to z0 + 2d), next to each block's σ,
+  in `surface_tension.md`'s "Isotropy" table and `surface_tension.json` (`isotropy_bulk`, `isotropy_slab`).
+
+S is never compared with a fixed number: N randomly oriented molecules have S ≈ 0.8/√N (0.041 for 388, p99 0.080), so
+each check computes the **isotropic baseline for that N** from 4000 sets of N random unit vectors (mean, standard
+deviation, 99th percentile; seeded). A liquid is a little more ordered than random vectors because neighbours align
+(G2 = 1 + ⟨Σ_{neighbours} P2(u_i·u_j)⟩ ≈ 1.3-1.5 within 1.5 times the cube root of the volume per molecule), which
+raises an isotropic sample's S as N/G2 independent molecules would; G2 is measured in the same frame and the verdict
+uses the baseline of N/G2 molecules (both baselines are reported). The original C8F18 slab: centre S 0.055-0.087 per
+block against 0.060 ± 0.021 (p99 0.117; G2 1.49, 182 of 271 molecules independent), bulk S 0.058 against 0.049 (p99
+0.096); C6F6 centre 0.034-0.041 against 0.037 (p99 0.073); interfacial layers ~0.13-0.15 (C8F18), with ⟨P2⟩ to the
+normal near 0 (the coordinator's ordering analysis of the same runs, gauche 6-7 %, found no ordering either). The
+checks:
+
+| check | `warn` when |
+|---|---|
+| bulk isotropy after the NPT | S above the liquid baseline's 99th percentile, or a lattice-axis ⟨P2⟩ beyond ±3 √(G2/5N) |
+| slab centre isotropic in every block | a block's mean S above the centre's liquid baseline 99th percentile |
+| slab centre S has no trend | the slope of S over the blocks beyond 3 standard errors and its change over the production run larger than the baseline's standard deviation |
+
+The interfacial layers are reported, never judged: a liquid-vapour interface may order molecules for real.
+`md surface-tension --no-isotropy` skips the frames.
 
 **Long-range interactions** (`md.long_range`, MD-LR). Two methods, a cutoff, and the k-space accuracies, each a
 command-line option; without a choice the folder gets the recommendation for its setup (below), and the
@@ -1515,7 +1570,8 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
 `recommend_long_range(...)`, `settings(...)` / `config_kwargs(...)` (to `LiquidSlabConfig`), `check_settings(...)`,
 `notes_for(...)`, `differences(...)` and `detect_machine()`. The module is pure Python.
 
-**Force fields** (`--ff`, `md.forcefield`):
+**Force fields** (`--ff`, `md.forcefield`; for users: the methods guide's chapter
+[MD force fields](METHODS.md#mdff-overview), and [MD basics](METHODS.md#md-ensembles) for the settings every run makes):
 
 | key | what | charges | mixing, 1-4 LJ / Coulomb | covers | runs |
 |---|---|---|---|---|---|
@@ -1574,8 +1630,9 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   from a multi-conformer (ELF10) charge set. Rounded antechamber charges (±0.002 e on C6F14) are spread evenly
   so the molecule is exactly neutral, with a note.
 - **Hook for refits.** `--overrides FILE.json` (`{"lj": {"f": {"epsilon": .., "sigma": ..}}, "source": ".."}`)
-  replaces Lennard-Jones parameters by atom type and records the source, e.g. for Träg & Zahn's GAFF2
-  fluorocarbon refit (J. Mol. Model. 2019, 25, 39) once its numbers are taken from the paper.
+  replaces Lennard-Jones parameters by atom type and records the source. It carries Lennard-Jones refits only:
+  Träg & Zahn's GAFF2 fluorocarbon refit (J. Mol. Model. 2019, 25, 39) is a refit of the torsions, which needs
+  torsion overrides first (BACKLOG FF-1c).
 
 **Analysis** (`md.surface_tension`): σ = (Lz/2)·⟨Pzz − (Pxx + Pyy)/2⟩ over the production samples (Lz the whole
 box; 1 atm·Å = 0.0101325 mN/m), its standard error from 1 ns blocks (at least 4; shorter runs get 4 equal blocks
@@ -1737,6 +1794,30 @@ evaluates the geometric-mixing table (a `CustomNonbondedForce`) without SIMD and
 0.3 ns/day on one thread where LAMMPS ran 8.4 (the cloud test machine; the MD benchmark's `openmm-cpu-*` variants
 measure it). Its CPU platform is still the fallback for the σ rerun where LAMMPS is missing.
 
+**The blow-up guard** (2026-11-29; both engines, on by default). A 40,352-atom C8F18 bulk (the `l4x` control) jumped
+from 298 K and 6,394 kcal/mol to 2.8e14 K and 4.8e20 kcal/mol within one ps of its NPT; the energies stayed finite, so
+the run went on for 6.5 GPU-hours, wrote a `bulk_final.data` at 1.98 g/cm³ and started the slab from it. Now:
+
+| option (`md liquid-slab`) | what | default |
+|---|---|---|
+| `--guard-temperature LO HI` | every thermo row (every 1000 steps): the temperature within LO-HI times the thermostat's target (the anneal's and the cool's ramp included; no lower bound in the warm-up, where a minimized box takes up kinetic energy) | 0.5 2 |
+| `--guard-energy KT` | the potential energy within KT kT per atom: OpenMM of the row before (a jump), LAMMPS in size (an input cannot keep the previous row; a blow-up is orders of magnitude beyond both; 6e5 kcal/mol for 10,000 atoms at 298 K) | 100 |
+| `--guard-bulk-temperature LO HI`, `--guard-bulk-density LO HI` | the bulk's end: the temperature within LO-HI times T and the density within LO-HI times the packing density, or no `bulk_final.data` and no slab | 0.8 1.2, 0.75 1.25 |
+| `--no-guard` | none of it | |
+
+OpenMM (`md.openmm_run.thermo_problem`, `bulk_end_problem`) writes the row to the log and stops with `QB_ERROR:
+RunFailed: ... (blow-up guard)`. LAMMPS (`md.liquid.guard_lines`): `fix halt ${thermo_every} v_qb_bad > 0.5 error soft`
+on an equal-style variable of `temp` against the stage's `v_qb_target` and of `pe`, defined after the minimization;
+after each `run` a check prints `QB_ERROR: blow-up guard: T ... K against a thermostat target of ... K, pe ...` and
+quits with exit code 3 before the pause check (which would take the early end for a pause); the bulk's end is an `if`
+before `write_data bulk_final.data`. The supervisor reports the QB_ERROR line as the segment's error. The settings are
+in `liquid_setup.json` (`guard`, `guard_t_band`, `guard_pe_kt`, `guard_bulk_t_band`, `guard_bulk_rho_band`), in
+run.json (`protocol.guard`) and README.txt; folders written before the guard get the defaults in OpenMM and none in
+their LAMMPS inputs. MD run defaults do not live in Settings (only the MD engine does), so there is no Settings entry.
+With the LAMMPS Python module (`md.liquid.run_liquid_slab`, for short checks) the guard's `quit 3`, like the pair-energy
+guard's, ends or hangs the calling Python process (seen on Windows); `lmp` and the run supervisor are not affected.
+Use `guard=False` for deliberately violent test protocols (the smoke tests' 0.2 ps compression heats a box to ~670 K).
+
 **σ in double precision.** The pressure tensor σ comes from is not taken from a single-precision GPU (one sample's σ
 was 19 mN/m off there: Runs/mac-gpu-2026-11-23). Two series are written instead:
 
@@ -1761,9 +1842,22 @@ number of samples, and frames are big (117 KB each for 9,780 atoms). Pilot B's o
 gives a block error of 0.30 mN/m every 10 fs, 0.30 every 20 fs, 0.38 every 50 fs, 0.81 every 100 fs, 2.9 every 1 ps
 over 10 ns: 1-ps frames alone are ten times less precise than pilot B. So `md surface-tension` compares the on-the-fly
 samples with the rerun at the frames both have; when the mean difference is within 0.1 mN/m plus twice its standard
-error, σ is the on-the-fly series (its error bar), and the rerun's own value is reported beside it; otherwise σ is the
-rerun's and the check fails in the report. Decided (Brandon, 2026-11-24): σ is reported from the run's own 20-fs
-samples when they pass this check, as above.
+error, σ is the on-the-fly series (its error bar), and the rerun's own value is reported beside it. Decided (Brandon,
+2026-11-24): σ is reported from the run's own 20-fs samples when they pass this check, as above.
+
+**The frame check is reported beside σ, never added to it** (SLAB-START-1; Brandon, 2026-11-29: "I don't want to be
+flippantly adding a constant to the surface tension"). The headline σ of an OpenMM run is the on-the-fly mean with its
+statistical error, as measured. The check's offset (on the fly − double-precision rerun, on the same frames) is a
+separate systematic term with its own error and its meaning: the precision bias of single- or mixed-precision samples,
+or an OpenMM-vs-LAMMPS implementation difference when both evaluations are double precision (C6F6's +0.117 ± 0.001,
+like C6F14's +0.006). The report says `σ = 23.97 ± 1.06 mN/m (stat; on-the-fly); frame check: on the fly − rerun =
++0.117 ± 0.001 (+0.5 %)`; the check line is `ok` when the offset is below half the statistical error or 1 % of σ
+(`FRAME_CHECK_STAT`, `FRAME_CHECK_REL`), else `warn`, with the advice to compare σ with the rerun's. The rerun's own σ
+(25-50 times fewer samples: C6F6 25.63 ± 4.18) stays a secondary line, and the corrected value (on the fly − offset,
+the errors combined: 23.85 ± 1.06) is computed and stored in `surface_tension.json` (`sigma_frame_check`,
+`sigma_corrected`). `md surface-tension --sigma-estimator on-the-fly|corrected|rerun` (default `on-the-fly`) picks
+which one leads the report; `sigma_estimator` records it. Before 2026-11-29 a check that failed its 0.1 mN/m + 2 SE
+test put the rerun's σ in the headline; the frames are still thinned only when that stricter test passes.
 
 **The frames after the check.** Decided (Brandon, 2026-11-24): once the slab part has finished, every frame is in
 `pressure_tensor.txt` and the check has passed, `md surface-tension` keeps every `frame_keep_every`-th frame of
@@ -1776,8 +1870,12 @@ cannot be continued with more frames. The frames are not synced: `*.dcd` is in t
 QuantaBench's SyncThing folder, so each stays on the computer that ran it.
 
 With `ta_every` the run also samples the test-area method (Gloor et al.
-2005; ΔU(±ε) of the nonbonded energy with molecules moved as wholes), a second estimate in the report. The LJ tail
-for a cutoff is added afterwards as for LAMMPS runs.
+2005; ΔU(±ε) of the nonbonded energy with molecules moved as wholes; ε = `ta_strain`, 2e-4 since 2026-11-30, 5e-4
+before), a second estimate in the report. For a precise test area this is the recommended way on a GPU with FP64
+(`--ta-every 200`, evaluated in double precision there), rather than keeping every frame. The LJ tail
+for a cutoff is added afterwards as for LAMMPS runs. The same estimator on the saved frames, in double precision and
+for any run (no `ta_every` needed): `quantabench-cli md test-area DIR` (SIGMA-TA; docs/SURFACE_TENSION.md, "Surface
+tension by the test-area method").
 
 **σ samples in double precision on a GPU with FP64** (GPU-SCREEN-2; Decided (Brandon, 2026-11-27): GPU-SCREEN-1's
 option 2). With LJ-PME, mixed precision reads σ ~0.3 mN/m high (GPU-SCREEN-1, below). `sigma_precision` (in

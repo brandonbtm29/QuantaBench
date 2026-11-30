@@ -78,6 +78,7 @@ class ControlsPage(QWidget):
         lay.addWidget(self.search)
         self.table = QTableWidget(0, len(self.COLUMNS))
         self.table.setObjectName("controls_table")
+        self.table.setAccessibleName("Actions and their keys")      # its name for screen readers and Help > Search
         self.table.setHorizontalHeaderLabels(self.COLUMNS)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -96,6 +97,7 @@ class ControlsPage(QWidget):
         edit_row.addWidget(self.selected_label, 1)
         self.capture = QKeySequenceEdit()
         self.capture.setObjectName("key_capture")
+        self.capture.setAccessibleName("New key for the selected action")
         self.capture.setMaximumSequenceLength(1)
         self.capture.setClearButtonEnabled(False)
         self.capture.setToolTip("Click here and press the new key for the selected action")

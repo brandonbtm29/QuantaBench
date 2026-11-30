@@ -1529,7 +1529,7 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - Tests: ruff clean; on the workstation `test_md_oplsaa_pf`, `test_md_liquid`, `test_md_long_range`, `test_md_openmm`,
   `test_md_bench`, `test_md_bench_slab`, `test_md_sim`: 188 passed, 4 skipped (the full suite is CI's, TEST-WIN-1).
 
-## 2026-11-29: TEST-WIN-1, the memory guard in a full run on the workstation (branch `nightly/2026-11-29-test-win-1-memory-guard`)
+## 2026-11-29: TEST-WIN-1, the memory guard in a full run on the workstation (branch `nightly/2026-11-29-test-win-1-memory-guard`, PR #76)
 - **Why:** the workstation's full runs (2026-11-22, -24, -27) lost 6-8 tests to the memory guard that pass alone:
   `test_vibrations.py` (3), `test_properties_solvent.py` (2), `test_pipeline.py::test_gfn1_xtb_real`,
   `test_spectra_panel.py::test_pipeline_frequencies_and_qm_trace`. The auto budget is the machine's available memory
@@ -1546,3 +1546,310 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   `test_pipeline`, `test_spectra_panel`, `test_libcint_compat`, `test_conformers`, `test_lanes`: see the PR (the full
   suite is CI's).
 - Also found (not fixed, BACKLOG OPENMM-2): an OpenMM run that blows up with finite energies runs on until NaN.
+
+## 2026-11-29: SLAB-START-1, the liquid slab's start and its isotropy (branch `feat/slab-start-1`)
+- **Why:** Brandon (2026-11-29): "Let's make those improvements and do a few reruns to see how the answer compares."
+  Every lattice start so far copied one conformer onto aligned sites, and the OPLS-AA/PF slabs read σ high against
+  ThermoML (C6F14 +2 %, C7F16 +5 %, C8F18 +10 %, C7F14 +13.5 %, C6F6 +16 %).
+- **Random orientations** (`--orientation random`, the new default; `aligned` = the old start, checked number for
+  number against main's `pack_lattice`): uniform rotations (quaternions from normal deviates) in cubic cells of the
+  molecule's diameter + 2 Å. C8F18 (388 molecules) starts at 0.34 g/cm³ instead of 1.33 and is compressed in the same
+  50 ps; a 60-molecule C8F18 box on OpenMM's CPU platform went through warm-up, compression (0.26 → 1.73 g/cm³), a
+  10 ps anneal at 400 K, a 10 ps cool and the NPT without trouble. The tiny test protocol (0.5 ps compression) blew up
+  with random orientations and keeps `aligned`.
+- **Conformer ensemble** (`--conformers`, `--conformer-window`, `--conformers-from`): C8F18's own search gives 8
+  conformers within 1 kcal/mol (MMFF94s; 64/64/64/60/48/48/28/12 molecules of 388), the first the single-conformer
+  start's; C6F6 has one. A run folder's refined conformers are matched to the typed atoms by graph (equivalent atoms
+  may come back relabelled).
+- **Melt-and-cool** (`--anneal-temperature`): stages `anneal` and `cool` (kind `nvt`) between the compression and the
+  NPT in `in.bulk` (with `run ... start stop`, so a resumed segment keeps the ramp), the OpenMM runner (`Cool`) and
+  run.json.
+- **`md.isotropy`**: S of the molecules' axes against the baseline of N random unit vectors corrected for the liquid's
+  neighbour alignment (G2), after the bulk (`isotropy.json`, written by the supervisor) and per production block in the
+  slab's centre and interfacial layers, plus the backbone gauche fraction. On the original slabs (read-only): C8F18
+  centre S 0.055-0.087 per block (liquid baseline 0.060, p99 0.117; slope −0.002 ± 0.001 per block, no warn), bulk S
+  0.058 (p99 0.096); C6F6 centre 0.034-0.041 (0.037, p99 0.073). The coordinator's ordering analysis of the same runs
+  agrees (gauche 6-7 %, S ~0.07 vs ~0.05 for random vectors at N ≈ 400).
+- **The frame check beside σ** (the coordinator's add-on, revised after Brandon's review: "I don't want to be
+  flippantly adding a constant to the surface tension"): σ is the on-the-fly mean with its statistical error; the
+  offset is a systematic term beside it (ok below half the statistical error or 1 % of σ); corrected and rerun values are
+  stored and lead only with `--sigma-estimator`. C6F6: 23.97 ± 1.06 (stat), frame check +0.117 ± 0.001 (+0.5 %, an
+  OpenMM-vs-LAMMPS difference, both double), ok (was reported as the rerun's 25.63 ± 4.18); C9F20 15.81 ± 0.97, frame
+  check +0.29 ± 0.08 (+1.8 %, single-precision bias), ok (0.30 x the statistical error).
+- **Blow-up guard** (the coordinator's second add-on, after the `l4x` control's bulk ran 6.5 GPU-hours at 2.8e14 K; made
+  an option in both engines after Brandon's review): a thermo row outside 0.5-2 x the thermostat's temperature (no lower
+  bound in the warm-up) or with a potential energy beyond 100 kT per atom (OpenMM: a jump from the row before; LAMMPS:
+  in size, `fix halt`) stops the run with QB_ERROR; the bulk's end refuses a bulk outside 0.8-1.2 x T or 0.75-1.25 x the
+  packing density. `--no-guard` and `--guard-*` flags; in liquid_setup.json, run.json and README.txt. Checked with
+  lmp.exe on the workstation: a tiny hexane bulk with a melt-and-cool passes; a tight energy bound stops it at step 100
+  (exit 3, QB_ERROR), a tight density band at the bulk's end leaves no bulk_final.data.
+- Reruns: `Runs/slab-start-2026-11-29/` (README.md there), queued after the C8F18 controls on both machines.
+
+## 2026-11-29: SIGMA-TA, σ by the test-area method on the saved frames (branch `feat/sigma-ta`)
+- `md.test_area` and `quantabench-cli md test-area DIR` (registered from `cli_test_area.py`, so `md surface-tension`'s
+  code, which SLAB-START-1 (#77) edits, is untouched): σ(±) = −kT ln⟨exp(−ΔU(±)/kT)⟩ / ΔA(±) and their mean (Gloor et
+  al. 2005) on an OpenMM run's `slab.dcd` or a LAMMPS run's `slab.lammpstrj`, in double precision: a LAMMPS rerun of the
+  strained copies with the run's own model (`in.slab` for a LAMMPS run, since A-fine's `liquid_setup.json` does not
+  hold the settings it ran with; the LAMMPS form of an OpenMM run's model), or OpenMM's Reference platform.
+- OpenMM runs could already sample the test area on the fly (`--ta-every`, OPENMM-1; the item's text missed it). The
+  post-hoc version uses its deformation (`md.openmm_run.strained`, `molecule_com`: each interface's area × (1 ± ε),
+  molecules rigid) and the same estimator: `md.openmm_sigma.test_area_sigma` now calls `md.test_area.estimate` (same
+  numbers on its samples; `test_md_openmm.py` passes). On GPU-SCREEN-1's run (on the fly in OpenCL mixed precision,
+  ε 5e-4) the two agree on the 5,001 frames both have: +0.029 ± 0.009 mN/m (on the fly − post hoc).
+- The ε test on the double-precision C6F14 run, 2,001 frames: σ the same at 1e-4 and 2e-4 (−0.012 ± 0.016) and equal to
+  the first-order (molecular-virial) value; +0.11 at 5e-4, +0.52 at 1e-3, +2.1 at 2e-3 (on A-fine's 101 frames the same
+  terms have the other sign): the default is 2e-4. σ(+) and σ(−) agree at every ε, so the ± check is weak; the window
+  check (smaller ε give the same σ) is in the report.
+- Validation (ε 2e-4): C6F14 12.27 ± 0.87 (10,001 frames) and 13.24 ± 1.05 (GPU-SCREEN-1, 5,001) against 12.52 ± 0.39
+  and 13.02 ± 0.63 from the pressure tensor; A-fine's 101 frames give 12.29 ± 9.36. FF-1 / chain slabs: C7F14 17.99 ±
+  2.61 (PT 17.14), C8F18 16.04 ± 2.74 (15.98), C6F6 21.20 ± 1.79 (23.85), C7F16 14.48 ± 2.13 (14.17), C9F20 13.55 ± 1.10
+  (15.52); all within 1.3 SE. `Runs/ff-chain-2026-11-29/test_area_summary.md`.
+- Found on the way: the dump must carry positions to 1e-9 Å (rounding each configuration to 1e-7 Å put 6e-5 kcal/mol of
+  noise into an atom-strained ΔU at ε 1e-5); unshifted real-space terms make a tiny ε noisy on a small box (atom strain
+  at 1e-5 on 940 atoms: 10 % off LAMMPS' virial; at 1e-3: 0.2-0.7 %); a LAMMPS rerun keeps G and the meshes across
+  strained boxes (the same configuration gives the same energy anywhere in a rerun).
+- Tests: `tests/test_md_test_area.py` (11: 6 numpy-only, 4 with LAMMPS, 1 with LAMMPS and OpenMM) and
+  `tests/test_md_openmm.py` (19 passed, 2 skipped) on the workstation; ruff clean.
+- Next: the line in `md surface-tension`'s report after #77; whether to lower `ta_strain` to 2e-4 (Brandon).
+
+## 2026-11-29: UI-10, search from the Help menu on every OS (branch `feat/ui-10-help-search`, PR #80)
+- **Why:** Brandon (2026-11-29): "One thing I really like about Mac apps, is that on the Help tab, it's possible to
+  search settings. Can we add something similar to the Windows/Linux versions?" macOS's own Help search finds menu
+  items only; this also finds Settings fields and pages, the key bindings and the Methods guide.
+- **Built:** `gui/help_search.py`: a search field at the top of the Help menu on Windows and Linux (it hands over to
+  the search window at the first key, where the menu was); Help > Search menus and settings... (`help.search`,
+  Ctrl+Shift+P, ⇧⌘P; rebindable) on every system, a menu item on native menu bars, under macOS's own search. The
+  search window: results as you type, keyboard only, palette colours. Enter runs a menu command (a disabled one only
+  says so), opens Settings at a page, section or field (focused, outlined for 1.6 s), opens Settings > Controls at a
+  key binding, or the Methods guide at an entry.
+- **The Settings index** is read from a Settings dialog built once for it and never shown (0.16 s on the workstation
+  for the whole index: 79 menu commands, 9 pages, 22 sections, 89 fields, 94 key bindings, 62 guide entries). Labels
+  come from the dialog's form rows, own texts, accessible names, captions and group boxes; the test fails on a field
+  none of them names. Settings > Controls' table and key field got accessible names, the only fields without one.
+- **Ranking:** exact > prefix > words > place/choices > tooltip; typos and letters-in-order only when fewer than 3
+  results match otherwise (they had put "Strip these counter-ions" under "theme"), synonyms for a few words.
+- Main window: `help_search` is one more panel of `_install_panels`; `open_settings(tab, field=, key=)` reveals a
+  field or a key. `keymap.SPECS` has `help.search`; docs/CONTROLS.md lists it and why Ctrl+Shift+P.
+- **Tests:** `tests/test_gui_help_search.py` (16). On the workstation (offscreen, below-normal priority): it with
+  `test_gui_controls`, `test_gui_method_guide`, `test_gui_settings_compute`, `test_gui_settings_display`,
+  `test_gui_declutter` and `test_gui_clipboard`: 82 passed, 1 skipped (no 3D view offscreen); ruff clean. Not the
+  full suite.
+- Screenshots: `docs/dev/screenshots/UI-10/` (offscreen, Fusion style: the Help menu's field, searches, a disabled
+  command, a typo, Settings opened at a field and at a key, a dark palette).
+- **CI on the first push:** ubuntu and windows green; macOS failed one test: the stand-in Help field's popup (macOS's
+  real menu has no field) was closed by the time the Settings index arrived, so its results were not refreshed. Now
+  the results refresh whether or not the window is still open, and the test checks visibility only off macOS.
+- **The User guide's hook** (the coordinator, after a server restart): `help_search.register(provider)`, items with an
+  `opener`, kind "user_guide"; USER-GUIDE-1 registers its chapters with one call, UI-10 does not import it.
+- Open: the hand checks on Windows (the real menu's focus and hand-over), macOS and a Linux global menu bar; the
+  key (Ctrl+Shift+P); whether the docks' own fields (Pipeline, Appearance) should be indexed too.
+
+## 2026-11-29: USER-GUIDE-1, the User guide's format, viewer and first chapter (branch `feat/user-guide-1`, PR #84)
+- **Why:** Brandon agreed to a task-oriented User guide beside the Methods guide; two other workers write chapters in
+  parallel (40 your computers: PR #81; 60 troubleshooting), so the chapter format came first and is checked by tests.
+- **Format and loader:** `src/quantabench/user_guide/NN-slug.md` with a `title` / `order` / `keywords` header;
+  `quantabench.user_guide` reads them (`list_chapters`, `get`, `search`, `resolve`, `links`, `problems`, `text`).
+  Heading anchors follow GitHub's rule, so a link like `../../../docs/INSTALL.md#updating` works in the app (opened on
+  GitHub) and when the chapter is read on GitHub. A chapter whose body repeats its title as `# Title` (PR #81's) is
+  shown as it is. hatch's wheel takes every file under `src/quantabench`, so the chapters ship without a packaging
+  change.
+- **Viewer:** Help > User guide... (`gui/user_guide_window.py`), the keymap action `help.user_guide` (no default key),
+  Find in page on Ctrl+F through `help.guide_find`, which both guide windows now share (one action, so no key
+  conflict). `MainWindow.show_user_guide(chapter, anchor)` for Help search (UI-10). `quantabench-cli guide`.
+- **Chapters:** 00 (what the guide is, how it differs from the Methods guide) and 10 Getting started (what QuantaBench
+  is, installing in short with links to docs/INSTALL.md, the launchers and Python environments, a first molecule
+  with MMFF94s, the five workspaces, updating, where files live), each statement checked against the code and docs.
+  OpenMM runs in its own conda environment; LAMMPS is the user's `lmp` program, not a conda environment as the brief
+  had it: both run as separate processes whatever launcher started the app.
+- **Checked with PR #81's chapter:** it loads and passes every check except its link to `60-troubleshooting.md`,
+  which needs chapter 60 merged first.
+- Tests: `tests/test_user_guide.py` (12: headers and links of every chapter, the checks on a synthetic folder, get,
+  search ranking, the terminal text, the CLI, the window offscreen, the Help menu); with `test_gui_controls`,
+  `test_gui_method_guide` and `test_method_guide`: 88 passed on the workstation; ruff clean.
+
+## 2026-11-30: the merge train (#77, #78, #82, #85, #80, #84, #83, #81) and the small fixes (branch `fix/small-fixes-2026-11-30`)
+- Brandon (2026-11-29/30): "Merge them all. Please do the small fix PR." The eight PRs were merged in order, each
+  after `main` was merged into its branch (signed merge commits; CHANGELOG sections and DEVLOG/BACKLOG entries all
+  kept) and its questions' answers were made as small commits (the PRs' bodies list them), with CI green on ubuntu,
+  windows and macOS.
+- The small fixes (this branch, BACKLOG FIX-10): the job dialog's Background label (a name in the UI, and "half
+  capacity" where `priority.py` leaves a quarter of the threads free); a resumable `batch run` default folder
+  (`dist.batch.default_run_dir`, `inputs_key` in `batch.json`); the job log written to `jobs.log` in the app's log
+  folder (`quantabench.app_log`, `gui.job_queue.JobLog`; `doctor` prints the folder); Help > Search finds the User
+  guide's chapters and sections (`gui.user_guide_window.help_search_items`, installed as a panel); Pádua 2002's title;
+  FORCEFIELDS.md's ethers; INSTALL.md's `.venv`; the GAFF2 `--overrides` text; BACKLOG items FF-1c, MD-WATER-1,
+  GUARD-2, DOCTOR-1.
+- `batch run`: the default folder keeps its date (existing folders and `--list` batches are unchanged); only an
+  unfinished folder of an earlier day with the same molecules, phases and method is continued, and the command says
+  which folder it uses. Considered and not done: a date-free name (it would merge unrelated batches of the same file
+  run months apart).
+- The job log: `platformdirs.user_log_dir`, this computer's own (never the synced settings folder); the tests point
+  `QUANTABENCH_LOG_DIR` at their temporary folder (conftest), so no test writes the real one.
+
+## 2026-11-30: GPU-LABEL-1, what GPU each engine can use (branch `fix/gpu-label-1`, PR #87)
+- **Why:** Brandon asked why Settings > Compute ("No GPU visible to PyTorch") and the status bar ("no GPU (CPU only)")
+  said there was no GPU on the workstation while MD runs were using its Radeon. Both reported PyTorch's device only, and
+  the "QuantaBench" launcher's `.venv` has PyPI's CPU build; OpenMM and LAMMPS reach the GPU in their own processes.
+- **`quantabench.gpu_use`:** three `EngineUse` lines (ML potentials, OpenMM, LAMMPS) with a state (gpu, cpu, off, none,
+  unknown), the GPU's name, the platform, FP64 and a tooltip; `status_text` makes the one-line summary. Sources, none of
+  which opens a GPU context: the hardware report (the GUI's isolated probe), the checkout's environments
+  (`launchers.find_variants`) with their PyTorch read from `torch/version.py` (`torch.version.cuda` / `.hip` say the
+  build; PyPI's Windows wheel's metadata has no "+cpu"), this machine's profile (OpenMM's platforms, with
+  `fp64_check`'s verdict or, for an older record, "FP64 yes (not verified yet)"; LAMMPS's `lmp -h` packages and
+  accelerators from the MD benchmark), and the GPU's name from the Windows registry (`sensors.windows_gpu_registry`;
+  AMD's OpenCL names the device "gfx1200", shown as "AMD Radeon RX 9060 XT (gfx1200)", or "AMD GPU (gfx1200)" from
+  another computer's older profile).
+- **Where:** Settings > Compute > GPU (three lines; "GPU" and "Device" are now "PyTorch GPU" and "PyTorch device";
+  the folded summary is the status line), the status bar and its tooltip, Tools > Hardware report, the job dialog's
+  note under GPU (hidden when the job runs on a worker), the Machines dock's Hardware column (with the lines as its
+  tooltip), `doctor` and `doctor --json`, `machines`. The status bar change is only the GPU text (JOBS-PROGRESS-1 works
+  on the status bar's progress at the same time).
+- **Profiles:** `torch_environments` (name, launcher label, torch version, build, current) and `gpu_adapter`; folder
+  names only, no paths. A profile written before shows the ML line without the launcher hint and the GPU as "AMD GPU
+  (gfx1200)" until `machines --refresh` runs there.
+- **The CPU-build note** (`resources.cpu_build_note`) told Windows users to install AMD's ROCm wheels over `.venv`,
+  which would undo PERF-1; it now names the GPU launcher, else `install_windows.ps1 -Gpu rocm`.
+- What the workstation shows (its real profile and environments, read only): status bar "GPU: AMD Radeon RX 9060 XT
+  for MD · ML potentials on the CPU"; from "QuantaBench (AMD GPU)": "GPU: AMD Radeon RX 9060 XT for ML potentials and
+  MD". The MacBook: "GPU: Apple M3 Max for ML potentials and MD" (OpenMM: "Apple M3 Max via OpenCL, FP64 no"; LAMMPS:
+  "CPU only: this LAMMPS has no GPU package").
+- Tests: `tests/test_gpu_use.py` (five computers as stand-ins: CPU PyTorch with an OpenCL FP64 GPU, ROCm, CUDA, Apple
+  MPS with OpenCL without FP64, no GPU; unknown and missing states; `torch/version.py` parsing; the profile fields; the
+  CPU-build note; `doctor`; Settings, the status bar, the job dialog and the Machines dock offscreen): 25 tests. With
+  the affected files (`test_resources`, `test_gui_settings_compute`, `test_gui_machines`, `test_gui_run_on`,
+  `test_public_text`, `test_user_guide`, two job-dialog tests and the profile/MD-benchmark `describe` tests): 72 passed
+  on the workstation, offscreen at below-normal priority; ruff clean. CI then found `test_gui_declutter`'s check of the
+  old GPU summary (fixed; it, `test_gui_help_search` and `test_gui_settings_display` pass). `test_profile`'s
+  `local_profile` and `machines --refresh` tests were not run there: they run the real OpenMM probe. So does
+  `test_gui_engines`' Detect now, which was started by mistake: its OpenMM probe ran for about 20 s beside an MD run on
+  the GPU before it was stopped (the MD run went on; BACKLOG TEST-WIN-1 has the note).
+  Screenshot: `docs/dev/screenshots/GPU-LABEL-1/settings-compute-gpu.png`.
+
+## 2026-11-30: JOBS-PROGRESS-1, progress bars and ETAs for every job (PR #88, branch `feat/jobs-progress-1`)
+- Brandon (2026-11-30) approved the plan (progress bars, ETAs from recorded data, runs started outside the app, one
+  progress file, optional notifications and machine bars). Built as one PR.
+- **The record** (`quantabench.job_progress`, pure Python): schema 1 (kind, state, stage, done/total/unit,
+  rate/rate_unit, eta_s/eta_text/eta_note, started/updated/heartbeat/heartbeat_s, pid/host, message/error, stages,
+  items). `progress.<kind>.json` for a job that shares its folder (the rerun and test-area beside the MD run's
+  record): two writers never share a file. The OpenMM child processes of the rerun and of test-area write the record
+  themselves while the parent's writer has no heartbeat, so the two do not overwrite each other.
+- **ETAs:** `BatchEta` weighs by the CREST cost model only when every molecule of the call runs CREST (a mixed "auto"
+  batch counts molecules: CREST and RDKit costs are not in one unit); before 3 molecules and a minute it uses
+  `telemetry_runs`' throughput of the folder's earlier calls (rough), else "estimating...". The lanes start the
+  largest molecules first, so a count-based ETA errs long, never short.
+- **Outside runs:** `job_progress.scan` walks the output folder 3 levels down, stops at run folders (`run.json`,
+  `jobs.sqlite`), skips hidden and `_` folders, and gives up after 4,000 folders or 4 s; a held job table without a
+  record (an older QuantaBench) is read with `jobs.open_run` (read-only). Stalled: no heartbeat for 5 minutes (or 5
+  heartbeat intervals); stopped: the record is from this computer and its pid is gone; an MD record left "running"
+  by a dead supervisor takes `run.json`'s end state; a chain's `run_status.txt` exit code tells a dead run's end. The
+  GUI scans every 15 s while the dock is shown (every minute otherwise) on a worker thread, and asks the workers every
+  30 s while it is shown; its own jobs' folders and remote ids are left out.
+- Checked against the Runs folder's chains (read only): both `run_status.txt` formats ("start TIME / exit CODE TIME"
+  and "start NAME TIME ... / exit NAME TIME CODE", a UTF-8 BOM, an empty exit code) and an MD `progress.json` from
+  before the shared fields (a scrubbed copy is `tests/data/progress/md_running_old`). `python -m
+  quantabench.job_progress` over the workstation's whole Runs folder took 1.3 s and found the two MD runs going (one
+  there at 62 ns/day, one on the other machine through SyncThing), the ended chains of the last days, and an old chain
+  with a start line and no exit line, which is now hidden once its folder is older than the window (24 h).
+- Not touched: `gui/settings_dialog.py` and the status bar's GPU text in `gui/main_window.py` (GPU-LABEL-1 changes
+  them); the options live in the Jobs dock's Options menu. The User guide has no chapter 30 yet (BACKLOG).
+- Tests: `tests/test_progress.py` (20) and `tests/test_gui_job_progress.py` (5, offscreen), with the touched files'
+  tests (jobs, batch, md_sim, md_supervisor, md_test_area, md_openmm, md_bench*, profile, local_worker, gui_jobs,
+  gui_md_jobs, gui_machines, gui_run_on, gui_machine_monitor, settings, public_text); ruff clean.
+
+## 2026-11-30: JOBS-PROGRESS-2, the Settings page, stall notifications, User guide chapter 30 (branch `feat/jobs-progress-2`)
+- Brandon (2026-11-30) accepted the suggested answers to the questions of #87 and #88 and asked for the Tools >
+  Settings page and chapter 30. What that changed: #88 Q2 (a Settings page) and Q5 (notify when a run stalls), #87 Q3
+  (refuse "On (require it)" without a PyTorch GPU). Q1, Q3, Q4 and Q6 of #88 and Q1, Q2 of #87 keep the code as it is;
+  #87 Q4 (`machines --refresh` on the workstation after the MD runs) is an action, scheduled there for when the GPU
+  is free.
+- **Settings > Jobs** (`SettingsDialog._jobs_tab`, the second page): the three Options menu items with the dock's
+  own labels (`job_monitor.NOTIFY_LABEL`, `OUTSIDE_LABEL`, `MACHINE_BARS_LABEL`), and `outside_hours` (a spin box,
+  1-336 h, greyed out while the outside runs are off). `result_settings` writes `Settings.jobs`;
+  `MainWindow.open_settings` calls `JobMonitor.apply_settings` after OK (`set_option` uses it too), which rescans
+  the outside runs when they are on and clears them when off. Help > Search indexes the page (the label test passes).
+- **Stall notifications** (`JobMonitor._notify_change`): running -> stalled notifies ("... stalled", the reason, "it
+  may still be running ...; nothing was stopped", the information icon); running or stalled -> an ended state
+  notifies as before (an end after a stall used to give none). A run first seen in a state gives none, so opening the
+  app over old stalled runs is quiet. The Options item is now "Notify me when a job ends or fails, or a run stalls".
+- **"On (require it)"** (`gpu_use.require_gpu_problem`, `JobDialog.gpu_problem`): only for Run on = this computer,
+  from the window's hardware report (no probe); "unknown" or no report yet is not refused (the run's own
+  `select_device` still stops it). It is added to the dialog's problems, so Submit is disabled with the reason, as
+  for the other problems. The method is not looked at: `pipeline.run` calls `select_device` before any molecule.
+- **Chapter 30** (`user_guide/30-running-jobs.md`): written from the code (job dialog, queue, monitor, review,
+  `job_progress`), not from the plan; links checked by `test_user_guide`.
+- Tests: `test_gui_job_progress` (+2: stall notifications, the Settings page and `apply_settings`), `test_gpu_use`
+  (+2: the refusal's text and when the dialog refuses), `test_gui_engines`' tab list. On the workstation, offscreen
+  at below-normal priority: `test_gpu_use`, `test_gui_job_progress`, `test_progress`, `test_settings`,
+  `test_public_text`, `test_gui_help_search`, `test_gui_settings_*`, `test_gui_jobs`, `test_gui_controls`,
+  `test_gui_declutter`, `test_user_guide`: 142 passed, 1 skipped (no 3D view offscreen); ruff clean. `test_gui_engines` was not run there (its Detect now runs the real OpenMM probe while MD uses the GPU:
+  TEST-WIN-1); CI runs it. Screenshots checked by eye (scratch, not committed): the Settings page and the job
+  dialog's refusal in the CPU environment.
+
+## 2026-11-30: ENV-1 PR 1, ML refinements in the GPU environment by themselves (branch `feat/env-1-one-launcher`)
+- Brandon (2026-11-30) asked for ENV-1 (the backlog item of 2026-11-29). PR 1 does the helper and the runs that go
+  through one process (`pipeline.run`, `jobs.run_resumable`'s loop, the GUI's builds); GPU lanes are PR 2. Stacked on
+  JOBS-PROGRESS-2 (#89: `gpu_use.require_gpu_problem`).
+- **Where the device comes from** (`gpu_env.device_for`): `select_device` as before; when that is the CPU only because
+  this environment's PyTorch has no GPU (GPU auto or on, GPU environment auto) and the checkout has another `.venv-*`
+  with a ROCm or CUDA build, "gpuenv:cuda:N". `run_molecule` splits it at once (`gpu_env.split`): every step computes
+  with "cpu" as before, and only the refinement with an ML potential goes to the helper (`wants_helper`: AIMNet2;
+  dxtb only with dxtb GPU = on, since `torch_compat.dxtb_device` keeps dxtb on the CPU on cards that need routing).
+  The engine fallback order (auto) is kept: an engine error from the helper tries the next engine, as in-process.
+- **The helper** (`chem.gpu_worker`): `python -m quantabench.chem.gpu_worker THREADS PRIORITY DEVICE` with the GPU
+  environment's console Python, PYTHONPATH = this process's `src` first (so a worktree's code runs there too),
+  `proctree.start` (kill-on-close job on Windows), stderr to `gpu_worker.log` in the app's log folder. Length-prefixed
+  pickles; hello with Python, RDKit, QuantaBench versions (it is refused when one differs), device and GPU name.
+  `refine_here` is the in-process refinement (batched where `use_batched` says so) on its device; log lines stream
+  back. The caller polls `should_stop` while waiting (a cancel or time limit kills the helper and raises
+  `Cancelled`). One helper per process and (Python, device), closed at the end of `pipeline.run` /
+  `run_resumable`, after 15 idle minutes, at exit; `hard_exit_if_needed` at its end (ROCm's teardown can hang).
+  On Windows a venv's `python.exe` is a launcher that starts the real interpreter as its child: the helper's own pid is
+  the hello's, not `Popen.pid` (the job takes both).
+- **Fallbacks** (`pipeline._refine_in_gpu_env` returns None, the refinement runs here, a note says why): no GPU
+  environment; an MD engine running on this computer (`gpu_env.md_on_gpu`: an `openmm_run` process, or `lmp` with
+  `-sf gpu`/`kk`; checked at most every 30 s) — no GPU sharing until SCHED-3 PR 2's ledger; a helper that did not
+  start (cached for the run) or crashed. GPU "On (require it)" with no usable GPU environment: the molecule fails.
+- **Records:** `result.device` is the helper's device after a refinement there (the summary's `device` column and the
+  telemetry's GPU class are right for the step that used the GPU), with a note "aimnet2 refinement on cuda:0 (GPU) in
+  the GPU environment .venv-rocm (PyTorch ...) (ENV-1); the other steps on the CPU here"; the refine stage's engine
+  label names the helper's device.
+- **Settings and labels:** `ResourceSettings.gpu_env` / `BuildConfig.gpu_env` ("auto" | "off"; a resource field: in
+  `worker.RESOURCE_FIELDS`, so a worker uses its own; in telemetry's `COST_FIELDS`), Settings > Compute > GPU
+  environment, `build --gpu-env`. `gpu_use.ml_use(gpu_env=...)` (default "off", so other callers and the old tests
+  keep their lines): the ML line names the GPU environment and has state "gpu", so the status bar says "... for ML
+  potentials and MD". `doctor`'s "GPU env" line (`cli.doctor_gpu_env`, JSON `gpu_env`) starts the helper for a moment
+  unless an MD run is on the GPU. The job dialog no longer refuses "On (require it)" when the GPU environment will run
+  the ML refinements.
+- **Checked on the workstation without the GPU** (the C8F18 MD study is on it): the real `.venv-rocm` as the GPU
+  environment with its helper on device "cpu" (no GPU context): hello in 11.3 s (Python 3.12, RDKit 2026.09.1, torch
+  2.9.1+rocm7.2.1, aimnet 0.2.0 there vs 0.2.6 here); PFBA with AIMNet2, 3 conformers: energies equal to the
+  in-process ones within 2 µeV, the note, no helper left after the run. A refinement on the Radeon itself waits for
+  the GPU to be free (a hand check).
+- Tests: `test_gpu_env` (finding the environment from stand-in venvs, the override, `device_for`, `split`,
+  `wants_helper`, `md_on_gpu`, the ML line and the dialog's rule), `test_gpu_worker` (frames; a helper with this
+  interpreter on "cpu": start, ping, kept alive, cancel, an MMFF refinement both ways, the fallbacks, a run on
+  "gpuenv:cpu" without an ML method; with AIMNet2 installed, a refinement there equal to here), `test_gpu_use`
+  (Settings > Compute's GPU environment row, the status bar and `doctor` with Auto and Off). With `test_pipeline`,
+  `test_jobs`, `test_lanes`, `test_worker`, `test_cli` (not its full `doctor`: it opens OpenMM's GPU context),
+  `test_telemetry`, `test_settings`, `test_gui_settings_compute`, `test_gui_help_search`, `test_resources`,
+  `test_local_worker`: 411 passed, 3 skipped (POSIX-only) on the workstation, offscreen at below-normal priority; ruff
+  clean.
+
+## 2026-11-30: PRs #89 and #90 merged; the Jobs dock on every submit; the GPU helper ends beside MD
+- Brandon approved #89 (JOBS-PROGRESS-2) and #90 (ENV-1 PR 1); both merged (main 46ee5c8).
+- **The Jobs dock on every submit** (his answer to the Settings question: "if someone submits a job, have the jobs
+  page stay open"): `JobMonitor.show_dock` from `_on_added`, so Run (F5), Run selected, Resume run folder and Run MD
+  folder show it too, in any workspace; before, only the job dialog's Submit did. Test
+  `test_a_submitted_job_brings_the_jobs_dock_into_view` (Build workspace, a job ends, the dock closed by hand).
+- **ENV-1, beside MD:** `pipeline._refine_in_gpu_env` now also ends a helper left from earlier molecules when it finds
+  an MD run on the GPU (`gpu_worker.close_all`), so the helper does not keep its GPU context through the MD run.
+  `test_gpu_worker`'s fallback test checks it.
+- **ENV-1 decisions recorded:** one app as the goal (the second launcher goes in PR 2; `.venv-rocm` stays only as the
+  helper's environment); PR 2 order GPU lanes, then the rank step and frequencies.
+
+## 2026-11-30: PRs #91 and #92 merged; TEST-WIN-1 (PR #76) brought up to date with `main`
+- Brandon (2026-11-30): "You can merge those PRs now." #91 (the Jobs dock on every submit; the GPU helper ends
+  beside MD) and #92 (User guide chapter 70, files and formats) merged after CI passed on all three OSes.
+- #76 was 78 commits behind `main`, so `main` was merged into its branch. Conflicts only in BACKLOG and this file:
+  TEST-WIN-1's memory-guard bullet kept beside GPU-LABEL-1's OpenMM-probe bullet, and this branch's 2026-11-29 entry
+  kept before `main`'s. `main` has no memory-guard fixture of its own, so the change still applies; CI reruns it.

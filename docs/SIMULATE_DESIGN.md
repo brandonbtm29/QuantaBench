@@ -95,7 +95,7 @@ Pilot runs: `Runs/md-pilot-2026-11-20` in Brandon's output folder: C6F14 with OP
 | 4 | The dispersion treatment decides σ. Against Tsige & Grest's 11.25 mN/m ([46](#sources)):<br>• C, 12 Å cutoff: 7.96 raw, 11.12 with the tail; slab 4.7 % below the bulk density; 16.1 ns/day on the GPU.<br>• B, 16 Å (Tsige & Grest's setup): 9.60 raw, 11.71 ± 0.30 with the tail, which reproduces their number (+4 %); slab 2.0 % below; 21 ns/day on the GPU + CPU.<br>• A, Ewald dispersion: 10.70 ± 0.70 with no correction needed; slab at the bulk density; 7.6 ns/day on 8 CPU threads.<br>**2026-11-24 (MD-LR-2):** A read 1.36 low from its dispersion mesh, B and C 0.30 and 2.37 high from plain pppm's Coulomb mesh (corrected: B 9.30 / 11.41, C 5.60 / 8.76); A-fine (converged Ewald) measured 12.62 ± 0.40, on Freire 2006's 12.33, so 16 Å + tail reads 9.6 % low and 12 Å + tail 31 % (docs/ENGINES.md).<br>LAMMPS' own tail correction assumes a homogeneous bulk and must not be used for a slab ([40](#sources)). | Cutoff variants always report raw σ, σ with the tail, and the plateau-vs-bulk density check, and the template labels them that way. "16 Å + tail on the GPU" is the default (Brandon, 2026-11-22); "Ewald on the CPU" stays as the check. |
 | 5 | Long runs need restart, resume and appended outputs. Pilot B moved from CPU to GPU at 3 ns through a hand-written resume input (`read_restart`, outputs cut at the restart step and appended, `run ... upto`). The join was checked: one continuous pressure-tensor series with no duplicate or missing steps, the same energies and pressures to the fifth digit, and the header lines written again at the join (the reader skips them). The MacBook's GAFF2 slab stopped at its window's deadline. The analysis could not read pilot B's slab speed, because its log was split. | Segments are first-class (section 5). Resume is a button. Outputs append, and every reader skips repeated headers. Telemetry and speed are kept per segment. |
 | 6 | The MacBook runs conda-forge LAMMPS (22 Jul 2025) with OpenMP, with restart files every 100 ps, `caffeinate` and a deadline script. | Each machine finds its own engine build. The restart interval follows the machine's window. A Mac GPU build of LAMMPS is FORK-8. |
-| 7 | GAFF2 + AM1-BCC gave too high a density for C6F14: 1.836 ± 0.001 against about 1.67-1.68 g/cm³, 10 % high (MacBook bulk NPT, 2026-11-21). | Force-field choice per class, with a warning on fluorocarbons. Refits (Träg & Zahn ([47](#sources))) go through the existing LJ overrides. |
+| 7 | GAFF2 + AM1-BCC gave too high a density for C6F14: 1.836 ± 0.001 against about 1.67-1.68 g/cm³, 10 % high (MacBook bulk NPT, 2026-11-21). | Force-field choice per class, with a warning on fluorocarbons. Träg & Zahn's refit ([47](#sources)) is of GAFF2's torsions, which the existing overrides (Lennard-Jones only) cannot carry: torsion overrides first (BACKLOG FF-1c). |
 | 8 | OPLS-AA typing covers only alkanes, perfluoroalkanes and (fluoro)benzenes. | Coverage is checked before anything is written, with the alternatives offered. |
 | 9 | The pilots ran beside the paused CREST rebuild at below-normal priority on a thread budget. | MD jobs use the same priority and budget settings as builds. A GPU is a resource with its own lane (section 7). |
 | 10 | Pilot A's error bar (0.70) missed the 0.5 target, and its blocking curve kept rising. LAMMPS chose a 2 x 2 x 8 dispersion mesh for `force/disp/kspace 0.002`, which may not resolve the interface; a `rerun` of the saved frames with a finer mesh is the proposed check. | The σ result shows the blocking curve and says when it has not levelled off. The README and the review report the PPPM grids LAMMPS chose. Re-evaluating saved frames (`rerun`) becomes an analysis (v2). |
@@ -311,7 +311,9 @@ Run               one execution of a protocol on a system
 Telemetry         read from the engine's own files, never a copy of them
   per segment               thermo series (step, time, T, P, E, density, box), pressure tensor, ρ(z),
                             pull force, ns/day from "Performance:" lines, the last time each file grew
-  progress.json             written by the run supervisor every few seconds: step, ns done, ns/day, ETA, segment, pid
+  progress.json             written by the run supervisor every few seconds: step, ns done, ns/day, ETA, segment, pid;
+                            since JOBS-PROGRESS-1 also the shared fields of `job_progress` (kind, done/total/unit,
+                            rate, stages: bulk, the slab's settle time and production) that every job writes
 
 Trajectory        frames in the run folder
   files (LAMMPS dump; DCD/XTC from OpenMM), frame count and interval, the topology file they belong to
@@ -599,7 +601,7 @@ Notes:
 |---|---|---|---|---|
 | OPLS-AA + Watkins-Jorgensen (`oplsaa`; the default, which switches to `oplsaa-pf` for a molecule it refuses, FF-1b) | Alkanes, perfluoroalkanes, (fluoro)benzenes | OPLS-AA's own | In process, any OS | Tsige & Grest's route ([46](#sources)). C6F14 in the pilots: bulk density 1.664-1.672 g/cm³ (measured about 1.67-1.68); σ 10.7-11.7 mN/m, with 16 Å + tail reproducing Tsige & Grest's 11.25 within 4 % |
 | OpenFF Sage 2.3.0 (`openff`) | Organic molecules in Sage's coverage | AM1-BCC by AmberTools' sqm; **NAGL** in v2: graph-network charges, independent of the conformer, production model `openff-gnn-am1bcc-1.0.0` ([25](#sources), [26](#sources)) | The md conda env (Linux, macOS; WSL on Windows) through `md/ff_driver.py` | Exported with Interchange's LAMMPS writer. Interchange's LAMMPS input is a single point to be edited, and LAMMPS has no switching function, so energies differ from OpenMM/GROMACS ([24](#sources)). QuantaBench reads only the parameters and writes its own inputs. The C6F14 pilot folder is written, not run |
-| GAFF2 + AM1-BCC (`gaff2`) | Organic molecules | AM1-BCC by sqm | The md conda env | 1.836 against about 1.67-1.68 g/cm³ for C6F14 (lesson 7). For fluorocarbons, only with the Träg & Zahn refit ([47](#sources)) through `--overrides`, once its numbers are taken from the paper |
+| GAFF2 + AM1-BCC (`gaff2`) | Organic molecules | AM1-BCC by sqm | The md conda env | 1.836 against about 1.67-1.68 g/cm³ for C6F14 (lesson 7). For fluorocarbons, only with the Träg & Zahn refit ([47](#sources)), a torsion refit that `--overrides` (Lennard-Jones only) cannot carry yet (BACKLOG FF-1c) |
 | UFF, rigid (`md.lammps`) | Any molecule; no bonded terms | xTB or AIMNet2 charges from the pipeline | Any OS | Steered pull in vacuum; a gas-phase lower bound on the work |
 | Surfaces | Graphite (AMBER parm94, Steele 1973 in `md.params`), metal slabs | None (not polarizable) | Any | Sage is a small-molecule force field, so a surface always needs its own parameters and an explicit cross-term rule, recorded with sources. Ions: Joung-Cheatham (in `md.params`) |
 
@@ -830,8 +832,8 @@ editable inputs.
   table.
 - **Systems:** mixtures and solutions with Packmol, a molecule on graphite in water, counter-ions (MD-1's lessons).
 - **Steered MD:** flexible, on Colvars, with N repeated pulls and the Jarzynski PMF; annealing.
-- **Force fields:** the builder's multi-component version (section 9.1); NAGL charges; the Träg & Zahn GAFF2
-  overrides; more OPLS-AA types through LigParGen (allowed).
+- **Force fields:** the builder's multi-component version (section 9.1); NAGL charges; torsion overrides for the
+  Träg & Zahn GAFF2 refit (FF-1c); more OPLS-AA types through LigParGen (allowed).
 - **OpenMM:** classical MD with OpenFF through Interchange's `to_openmm` ([24](#sources)), on the same Run and
   Segment model.
 - **Analysis:** RDF, MSD and bulk-density analyses; re-evaluating saved frames with other settings (`rerun`, lesson

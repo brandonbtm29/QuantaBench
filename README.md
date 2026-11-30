@@ -253,6 +253,10 @@ angle or dihedral of the last 2, 3 or 4 picked atoms. "Show 2D" (Ctrl+D) hides t
 These are the default keys. **Settings > Controls** (Tools > Keyboard controls...) lists every key, rebinds them,
 and offers keymaps modelled on Avogadro 2, VMD and Spartan; see [docs/CONTROLS.md](docs/CONTROLS.md).
 
+**Help > Search menus and settings...** (Ctrl+Shift+P, ⇧⌘P on macOS; on Windows and Linux also the search field at
+the top of the Help menu) finds any menu command, Settings page or field, key binding or Methods guide entry as you
+type, and Enter opens it: a field is shown in Settings, focused and highlighted for a moment.
+
 Toolbar mouse modes: **Rotate** (Ctrl+1, the default), **Select** (Ctrl+2: drag a box) and **Move**
 (Ctrl+3: as in Avogadro's manipulate tool, pressing on an atom grabs its whole molecule, or the
 adsorbate on a surface; press on a selected atom to grab only the selection. Drag turns the grabbed
@@ -325,7 +329,12 @@ for versions, pins and pitfalls.
 functional, basis set and solvent model: what it is, what it is good and bad at, what it costs, whether it has a
 dispersion correction, and what Spartan's B3LYP, ωB97X-D and PM6 numbers are. The same text is under each
 pipeline choice in the app (with a "More…" link), in Help > Methods guide... (F1), and on the command line:
-`quantabench-cli methods` lists the entries, `quantabench-cli methods wb97x-d` shows one.
+`quantabench-cli methods` lists the entries, `quantabench-cli methods wb97x-d` shows one. Its chapter "Surface
+tension from MD" explains the liquid-slab runs and how to read their σ (`quantabench-cli methods st-overview`).
+
+**How to use the app.** Help > User guide... (and `quantabench-cli guide`) is the task-oriented guide: installing and
+starting QuantaBench, a first molecule, the workspaces, updating and where files live; more chapters follow
+(`src/quantabench/user_guide/`).
 
 **Which method for which molecules.** Before a run, QuantaBench reviews the batch (the elements, charges, PFAS and
 functional groups, salts, stereo, radicals), lists the methods that can take it, and recommends settings, each

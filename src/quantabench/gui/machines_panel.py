@@ -51,6 +51,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QProgressBar,
     QPushButton,
     QSpinBox,
     QTableWidget,
@@ -61,17 +62,35 @@ from PySide6.QtWidgets import (
 )
 
 COLUMNS = ("Machine", "Status", "Split", "Share", "Run", "Hardware", "Throughput (molecules/h)", "MD (ns/day)",
-           "Updated")
+           "Updated", "Progress")
 COL = {name: k for k, name in enumerate(COLUMNS)}
 SPLIT_LABELS = {"auto": "Auto (measured speed)", "manual": "Manual weight", "off": "Off"}
 PRIORITY_CHOICES = ("default", "normal", "low", "background")
 
 
-def _hardware(p) -> str:
-    gpus = ", ".join(g.get("name", "") for g in (p.gpus or []) if g.get("name"))
+def _gpu_uses(p, here: bool = False) -> list:
+    """What GPU each engine can use on machine ``p`` (GPU-LABEL-1), from its profile; this computer's environments and
+    GPU name are read here (its profile may predate them)."""
+    from .. import gpu_use
+
+    if here:
+        return gpu_use.profile_uses(p, envs=gpu_use.torch_environments(), adapter=gpu_use.display_gpu())
+    return gpu_use.profile_uses(p)
+
+
+def _hardware(p, here: bool = False) -> tuple[str, str]:
+    """(cell, tooltip) of the Hardware column: the OS, CPU and RAM, and what GPU each engine can use there."""
+    from .. import gpu_use
+
     cores = f"{p.physical_cores}C/{p.logical_cores}T" if p.physical_cores else ""
     ram = f"{p.ram_gb:.0f} GB" if p.ram_gb else ""
-    return "; ".join(x for x in (p.os, " ".join(y for y in (p.cpu, cores) if y), ram, gpus) if x)
+    try:
+        uses = _gpu_uses(p, here)
+        adapter = gpu_use.display_gpu() if here else (getattr(p, "gpu_adapter", "") or "")
+        gpu, tip = f"GPU: {gpu_use.status_text(uses, adapter)}", gpu_use.tooltip(uses)
+    except Exception as exc:  # noqa: BLE001 - one bad profile never empties the table
+        gpu, tip = "", f"GPU use unknown: {exc}"
+    return "; ".join(x for x in (p.os, " ".join(y for y in (p.cpu, cores) if y), ram, gpu) if x), tip
 
 
 def _throughput(p) -> str:
@@ -140,6 +159,10 @@ class MachinesPanel(QWidget):
         self._md_remote_later: dict[str, int] = {}   # the same for other machines: key -> version
         self.md_remote: dict[str, QFrame] = {}  # machine key -> its re-run notice (a worker with an older benchmark)
         self.shares: dict[str, int] = {}     # machine key -> molecules of the current list in a grid split
+        # JOBS-PROGRESS-1: machine key -> (mean fraction of its running jobs, text), from the Jobs dock
+        # (``JobMonitor.update_machine_bars``); the Progress column is shown when Settings.jobs.machine_bars is on
+        self.progress: dict[str, tuple[float | None, str]] = {}
+        self.progress_on = False
         lay = QVBoxLayout(self)
         lay.addWidget(self._md_notice_box())
         self.here = QLabel()
@@ -155,6 +178,9 @@ class MachinesPanel(QWidget):
         head = self.table.horizontalHeader()
         head.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         head.setSectionResizeMode(COL["Hardware"], QHeaderView.ResizeMode.Stretch)
+        head.setSectionResizeMode(COL["Progress"], QHeaderView.ResizeMode.Interactive)
+        self.table.setColumnWidth(COL["Progress"], 220)
+        self.table.setColumnHidden(COL["Progress"], True)
         self.table.itemSelectionChanged.connect(self._selection_changed)
         lay.addWidget(self.table, 1)
         lay.addWidget(self._budget_box())
@@ -750,6 +776,7 @@ class MachinesPanel(QWidget):
                 ref = self._refs.get(n) or next((v for k, v in self._refs.items() if plan.norm_name(k) == n), None)
                 status = self._status(ref, p, n == me, n)
                 share = self.shares.get(n)
+                hw = _hardware(p, n == me) if p else ("", "")
                 cells = {
                     "Machine": (p.name if p else n) + ("  (this computer)" if n == me else ""),
                     "Status": status,
@@ -757,10 +784,11 @@ class MachinesPanel(QWidget):
                     "Share": "" if share is None else (f"{share} of {total} ({100 * share / total:.0f} %)"
                                                        if total else "0"),
                     "Run": "",
-                    "Hardware": _hardware(p) if p else "",
+                    "Hardware": hw[0],
                     "Throughput (molecules/h)": _throughput(p) if p else ("not measured" if n == me else ""),
                     "MD (ns/day)": _md_text(p, n == me)[0] if p else "",
                     "Updated": _age(p) if p else "",
+                    "Progress": "",
                 }
                 for c, name in enumerate(COLUMNS):
                     item = QTableWidgetItem(cells[name])
@@ -768,11 +796,14 @@ class MachinesPanel(QWidget):
                         item.setToolTip(ref.error)
                     if name == "MD (ns/day)" and p is not None:
                         item.setToolTip(_md_text(p, n == me)[1])
+                    if name == "Hardware" and hw[1]:
+                        item.setToolTip(hw[1])
                     self.table.setItem(r, c, item)
                 self.table.setCellWidget(r, COL["Split"], self._split_widget(n, s))
                 self.table.setCellWidget(r, COL["Run"], self._pause_widget(n, n == me, ref, status))
         finally:
             self._filling = False
+        self._show_progress()
         self._update_md_notice(profiles, s)
         if selected in names:
             self.select(selected)
@@ -786,6 +817,43 @@ class MachinesPanel(QWidget):
             when = time.strftime("%H:%M", time.localtime(self._checked_at)) if self._checked_at else ""
             self.note.setText(f"Workers last checked at {when}." if when else
                               "Status shows the registry only; 'Check workers' asks each worker.")
+
+    # ------------------------------------------------------------------ progress per machine (JOBS-PROGRESS-1)
+    def set_progress(self, by_machine: dict[str, tuple[float | None, str]], on: bool) -> None:
+        """Each machine's running jobs as a bar in the Progress column (shown when ``on``: the Jobs dock's option
+        "Progress bar per machine"). ``by_machine``: machine key -> (mean fraction or None, text)."""
+        self.progress = dict(by_machine)
+        self.progress_on = bool(on)
+        self._show_progress()
+
+    def _show_progress(self) -> None:
+        from ..dist import plan
+
+        col = COL["Progress"]
+        self.table.setColumnHidden(col, not self.progress_on)
+        if not self.progress_on:
+            return
+        for r, n in enumerate(self._names):
+            frac, text = self.progress.get(plan.norm_name(n), (None, ""))
+            item = self.table.item(r, col)
+            if item is None:
+                item = QTableWidgetItem("")
+                self.table.setItem(r, col, item)
+            item.setToolTip(text)                 # the bar shows it; the cell's own text stays empty under it
+            if not text:
+                self.table.setCellWidget(r, col, None)
+                continue
+            bar = QProgressBar()
+            bar.setMaximumHeight(18)
+            bar.setTextVisible(True)
+            if frac is None:
+                bar.setRange(0, 0)
+            else:
+                bar.setRange(0, 1000)
+                bar.setValue(int(round(frac * 1000)))
+            bar.setFormat(text)
+            bar.setToolTip(text)
+            self.table.setCellWidget(r, col, bar)
 
     def _split_widget(self, key: str, s) -> QWidget:
         box = QWidget()
