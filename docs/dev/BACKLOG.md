@@ -1370,6 +1370,20 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
   parameterization builder, with a link that opens a fit.
 - Order: after FF-3 has been done once from the CLI, so the pipeline follows a protocol that worked.
 
+## SIGMA-TA: The test-area method, a third σ estimator · planned (Brandon, 2026-11-29)
+Brandon (2026-11-29): "let's add the test-area method as a third method." Today σ comes from the Kirkwood-Buff pressure
+tensor sampled on the fly, checked against a double-precision LAMMPS rerun of the frames. The test-area method (Gloor,
+Jackson, Blas & de Miguel 2005, J. Chem. Phys. 123, 134703) gets σ from the free-energy change of a small change of the
+interface area at constant volume: σ = −(kT/ΔA) ln⟨exp(−ΔU/kT)⟩, from both a small increase and a small decrease of the area.
+- On the saved slab frames (no new MD): scale the box and the molecular centres (molecules rigid) by (1 ± ε) in x and y and
+  1/(1 ± ε)² in z, and evaluate ΔU in double precision with the run's own long-range treatment (LJ-PME / pppm/disp), with
+  OpenMM or LAMMPS.
+- Report it in `md surface-tension` beside the pressure-tensor σ, with its own block error; the increase and decrease
+  estimates must agree within their errors (a check line).
+- Why: an independent route to σ that reviewers ask for, and a check that the pressure-tensor numbers are not an artefact
+  of the virial (molecular vs atomic, constraints, long-range terms).
+- First cases: the C6F14 pilots and the FF-1 / chain-length slabs (`Runs/ff1-slabs-2026-11-28/`, `Runs/ff-chain-2026-11-29/`).
+
 ## MD-BENCH-1: An MD benchmark of each machine (ns/day) · done 2026-11-20 (PR #35); the workstation run needs-Brandon (see MD-BENCH-2)
 Brandon (2026-11-20): "Maybe the worker benchmarking could include a short MD run?" Docs: docs/WORKERS.md, "The MD
 benchmark"; code: `md/bench.py`.
@@ -1576,6 +1590,24 @@ not try to match Spartan exactly.
     nor xtb does).
 - MOPAC COSMO: energies step as surface segments switch (CF3COO⁻ in water: finite-difference forces off by
   0.3 eV/Å at h = 1 mÅ); consider running MOPAC frequencies in the gas phase automatically.
+
+## ENV-1: One launcher; GPU machine-learning stages run in the GPU environment by themselves · planned (Brandon, 2026-11-29)
+Brandon (2026-11-29) agreed that having to choose between the "QuantaBench" and "QuantaBench (AMD GPU)" launchers is
+awkward, and asked for this item.
+- Today, on the Windows workstation: `.venv` holds PyPI's CPU build of PyTorch (faster for CPU work: MMFF, xTB, dxtb;
+  PERF-1) and `.venv-rocm` AMD's ROCm build for machine-learning potentials on the Radeon GPU, each with its own
+  launcher (`launchers.py`, `cli_shortcuts.py`). A job uses the PyTorch of the process it runs in, so the user picks
+  the environment by picking the launcher. MD's GPU engines already run in their own conda environments, whichever
+  launcher started the app.
+- Plan: one launcher (the `.venv` one). A stage that wants a GPU PyTorch (AIMNet2, MACE, dxtb on the GPU, when the
+  device planner, SCHED-3, chooses the GPU for it) runs in a helper process started with the GPU environment's
+  interpreter, with the same inputs, run folder and result format; one helper per batch, kept alive across molecules
+  (importing PyTorch per molecule would cost more than the work), as the tblite CPCM helper does. The environment is
+  found and probed once and shown by `doctor` and the Machines dock; without it, the stage runs on the CPU with a note.
+- The same on Linux (a CUDA or ROCm environment beside the CPU one); macOS needs one environment (MPS is in the
+  standard build).
+- To decide when it is built: whether to keep the second Start-menu entry for a release or two; how a GPU helper
+  shares the GPU with MD runs (the planner's device ledger, SCHED-3 PR 2).
 
 ## TEST-WIN-1: The full suite on the workstation: failures that are not the code's · ready (the first bullet done 2026-11-27, PR #64)
 Found 2026-11-22 (ENG-3), each also on `main`:
