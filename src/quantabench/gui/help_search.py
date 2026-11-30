@@ -23,8 +23,8 @@ Esc closes, a click opens a row. What it finds, an :class:`Item` each:
   never focused or pressed from the search (Brandon, 2026-11-30);
 - every **Methods guide entry** (name, aliases, family, summary): Enter opens the guide at that entry;
 - every **key binding**: Enter opens Settings > Controls at that action;
-- what other modules add with :func:`register` (the hook for the User guide: its chapters, each with what Enter
-  does).
+- what other modules add with :func:`register`: the User guide's chapters and sections
+  (``gui.user_guide_window.help_search_items``), each with what Enter does.
 
 Ranking (:func:`search`): the exact label first, then labels that start with the text, then labels with every word
 (a word may be the start of one: "thr pri"), then the item's place, choices or keywords, then its tooltip, and only
@@ -482,9 +482,10 @@ PROVIDERS: list[Callable[[object], list[Item]]] = []
 
 def register(provider: Callable[[object], list[Item]]) -> Callable[[object], list[Item]]:
     """Add ``provider``'s items to every search: it is called with the main window each time the search window
-    opens and returns :class:`Item` s with an ``opener`` (what Enter does). The hook for the User guide
-    (USER-GUIDE-1), whose chapters and sections would be ``Item("user_guide", title, path, detail,
-    keywords=chapter.keywords, target=chapter.key, opener=lambda: <show the chapter>)``. Usable as a decorator."""
+    opens and returns :class:`Item` s with an ``opener`` (what Enter does). The User guide (USER-GUIDE-1) uses it:
+    ``gui.user_guide_window.help_search_items`` gives each chapter and ``##`` section as ``Item("user_guide", title,
+    path, detail, keywords=..., target=..., opener=lambda: win.show_user_guide(chapter, anchor))``, registered by
+    ``user_guide_window.install``. Usable as a decorator."""
     if provider not in PROVIDERS:
         PROVIDERS.append(provider)
     return provider
