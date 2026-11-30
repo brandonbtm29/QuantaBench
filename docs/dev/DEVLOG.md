@@ -1528,3 +1528,68 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   in `md.long_range`, the tests and the current docs; DEVLOG entries and Runs reports keep theirs.
 - Tests: ruff clean; on the workstation `test_md_oplsaa_pf`, `test_md_liquid`, `test_md_long_range`, `test_md_openmm`,
   `test_md_bench`, `test_md_bench_slab`, `test_md_sim`: 188 passed, 4 skipped (the full suite is CI's, TEST-WIN-1).
+
+## 2026-11-29: SLAB-START-1, the liquid slab's start and its isotropy (branch `feat/slab-start-1`)
+- **Why:** Brandon (2026-11-29): "Let's make those improvements and do a few reruns to see how the answer compares."
+  Every lattice start so far copied one conformer onto aligned sites, and the OPLS-AA/PF slabs read σ high against
+  ThermoML (C6F14 +2 %, C7F16 +5 %, C8F18 +10 %, C7F14 +13.5 %, C6F6 +16 %).
+- **Random orientations** (`--orientation random`, the new default; `aligned` = the old start, checked number for
+  number against main's `pack_lattice`): uniform rotations (quaternions from normal deviates) in cubic cells of the
+  molecule's diameter + 2 Å. C8F18 (388 molecules) starts at 0.34 g/cm³ instead of 1.33 and is compressed in the same
+  50 ps; a 60-molecule C8F18 box on OpenMM's CPU platform went through warm-up, compression (0.26 → 1.73 g/cm³), a
+  10 ps anneal at 400 K, a 10 ps cool and the NPT without trouble. The tiny test protocol (0.5 ps compression) blew up
+  with random orientations and keeps `aligned`.
+- **Conformer ensemble** (`--conformers`, `--conformer-window`, `--conformers-from`): C8F18's own search gives 8
+  conformers within 1 kcal/mol (MMFF94s; 64/64/64/60/48/48/28/12 molecules of 388), the first the single-conformer
+  start's; C6F6 has one. A run folder's refined conformers are matched to the typed atoms by graph (equivalent atoms
+  may come back relabelled).
+- **Melt-and-cool** (`--anneal-temperature`): stages `anneal` and `cool` (kind `nvt`) between the compression and the
+  NPT in `in.bulk` (with `run ... start stop`, so a resumed segment keeps the ramp), the OpenMM runner (`Cool`) and
+  run.json.
+- **`md.isotropy`**: S of the molecules' axes against the baseline of N random unit vectors corrected for the liquid's
+  neighbour alignment (G2), after the bulk (`isotropy.json`, written by the supervisor) and per production block in the
+  slab's centre and interfacial layers, plus the backbone gauche fraction. On the original slabs (read-only): C8F18
+  centre S 0.055-0.087 per block (liquid baseline 0.060, p99 0.117; slope −0.002 ± 0.001 per block, no warn), bulk S
+  0.058 (p99 0.096); C6F6 centre 0.034-0.041 (0.037, p99 0.073). The coordinator's ordering analysis of the same runs
+  agrees (gauche 6-7 %, S ~0.07 vs ~0.05 for random vectors at N ≈ 400).
+- **The frame check beside σ** (the coordinator's add-on, revised after Brandon's review: "I don't want to be
+  flippantly adding a constant to the surface tension"): σ is the on-the-fly mean with its statistical error; the
+  offset is a systematic term beside it (ok below half the statistical error or 1 % of σ); corrected and rerun values are
+  stored and lead only with `--sigma-estimator`. C6F6: 23.97 ± 1.06 (stat), frame check +0.117 ± 0.001 (+0.5 %, an
+  OpenMM-vs-LAMMPS difference, both double), ok (was reported as the rerun's 25.63 ± 4.18); C9F20 15.81 ± 0.97, frame
+  check +0.29 ± 0.08 (+1.8 %, single-precision bias), ok (0.30 x the statistical error).
+- **Blow-up guard** (the coordinator's second add-on, after the `l4x` control's bulk ran 6.5 GPU-hours at 2.8e14 K; made
+  an option in both engines after Brandon's review): a thermo row outside 0.5-2 x the thermostat's temperature (no lower
+  bound in the warm-up) or with a potential energy beyond 100 kT per atom (OpenMM: a jump from the row before; LAMMPS:
+  in size, `fix halt`) stops the run with QB_ERROR; the bulk's end refuses a bulk outside 0.8-1.2 x T or 0.75-1.25 x the
+  packing density. `--no-guard` and `--guard-*` flags; in liquid_setup.json, run.json and README.txt. Checked with
+  lmp.exe on the workstation: a tiny hexane bulk with a melt-and-cool passes; a tight energy bound stops it at step 100
+  (exit 3, QB_ERROR), a tight density band at the bulk's end leaves no bulk_final.data.
+- Reruns: `Runs/slab-start-2026-11-29/` (README.md there), queued after the C8F18 controls on both machines.
+
+## 2026-11-29: SIGMA-TA, σ by the test-area method on the saved frames (branch `feat/sigma-ta`)
+- `md.test_area` and `quantabench-cli md test-area DIR` (registered from `cli_test_area.py`, so `md surface-tension`'s
+  code, which SLAB-START-1 (#77) edits, is untouched): σ(±) = −kT ln⟨exp(−ΔU(±)/kT)⟩ / ΔA(±) and their mean (Gloor et
+  al. 2005) on an OpenMM run's `slab.dcd` or a LAMMPS run's `slab.lammpstrj`, in double precision: a LAMMPS rerun of the
+  strained copies with the run's own model (`in.slab` for a LAMMPS run, since A-fine's `liquid_setup.json` does not
+  hold the settings it ran with; the LAMMPS form of an OpenMM run's model), or OpenMM's Reference platform.
+- OpenMM runs could already sample the test area on the fly (`--ta-every`, OPENMM-1; the item's text missed it). The
+  post-hoc version uses its deformation (`md.openmm_run.strained`, `molecule_com`: each interface's area × (1 ± ε),
+  molecules rigid) and the same estimator: `md.openmm_sigma.test_area_sigma` now calls `md.test_area.estimate` (same
+  numbers on its samples; `test_md_openmm.py` passes). On GPU-SCREEN-1's run (on the fly in OpenCL mixed precision,
+  ε 5e-4) the two agree on the 5,001 frames both have: +0.029 ± 0.009 mN/m (on the fly − post hoc).
+- The ε test on the double-precision C6F14 run, 2,001 frames: σ the same at 1e-4 and 2e-4 (−0.012 ± 0.016) and equal to
+  the first-order (molecular-virial) value; +0.11 at 5e-4, +0.52 at 1e-3, +2.1 at 2e-3 (on A-fine's 101 frames the same
+  terms have the other sign): the default is 2e-4. σ(+) and σ(−) agree at every ε, so the ± check is weak; the window
+  check (smaller ε give the same σ) is in the report.
+- Validation (ε 2e-4): C6F14 12.27 ± 0.87 (10,001 frames) and 13.24 ± 1.05 (GPU-SCREEN-1, 5,001) against 12.52 ± 0.39
+  and 13.02 ± 0.63 from the pressure tensor; A-fine's 101 frames give 12.29 ± 9.36. FF-1 / chain slabs: C7F14 17.99 ±
+  2.61 (PT 17.14), C8F18 16.04 ± 2.74 (15.98), C6F6 21.20 ± 1.79 (23.85), C7F16 14.48 ± 2.13 (14.17), C9F20 13.55 ± 1.10
+  (15.52); all within 1.3 SE. `Runs/ff-chain-2026-11-29/test_area_summary.md`.
+- Found on the way: the dump must carry positions to 1e-9 Å (rounding each configuration to 1e-7 Å put 6e-5 kcal/mol of
+  noise into an atom-strained ΔU at ε 1e-5); unshifted real-space terms make a tiny ε noisy on a small box (atom strain
+  at 1e-5 on 940 atoms: 10 % off LAMMPS' virial; at 1e-3: 0.2-0.7 %); a LAMMPS rerun keeps G and the meshes across
+  strained boxes (the same configuration gives the same energy anywhere in a rerun).
+- Tests: `tests/test_md_test_area.py` (11: 6 numpy-only, 4 with LAMMPS, 1 with LAMMPS and OpenMM) and
+  `tests/test_md_openmm.py` (19 passed, 2 skipped) on the workstation; ruff clean.
+- Next: the line in `md surface-tension`'s report after #77; whether to lower `ta_strain` to 2e-4 (Brandon).

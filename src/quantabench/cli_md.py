@@ -10,9 +10,14 @@ LAMMPS and their surface tension.
         [--size pilot|full] [--molecules N] [--sigma-ref 12.23 --density-ref 1.67] [--run]
         [--engine lammps|openmm] [--frame-every N] [--kb-every N] [--ta-every N] (OPENMM-1)
         [--sigma-precision auto|double|run] [--kb-every-double N] (GPU-SCREEN-2)
+        [--orientation random|aligned] [--conformers N] [--conformer-window KCAL] [--conformers-from RUN_FOLDER]
+        [--anneal-temperature K] [--anneal-ps PS] [--cool-ps PS] (the start: SLAB-START-1)
+        [--no-guard] [--guard-temperature LO HI] [--guard-energy KT] [--guard-bulk-temperature LO HI]
+        [--guard-bulk-density LO HI] (the blow-up guard, both engines)
         (the long-range options and their recommendation: md.long_range, MD-LR)
     quantabench-cli md liquid-slab --list-ff
-    quantabench-cli md surface-tension DIR [--skip-ns 2] [--block-ns 1] [--json]
+    quantabench-cli md surface-tension DIR [--skip-ns 2] [--block-ns 1] [--json] [--no-isotropy]
+        [--sigma-estimator on-the-fly|corrected|rerun]
         [--rerun auto|lammps|openmm|openmm-reference|none] [--threads N]   (an OpenMM run: its frames in double
         precision first, OPENMM-1)
     quantabench-cli md estimate (DIR | --atoms N --ns NS) [--dispersion ewald] [--geometry slab|bulk]
@@ -120,6 +125,38 @@ def register(msub) -> None:
     ls.add_argument("--density", type=float, help="g/cm³ to pack at (default: QuantaBench's estimate)")
     ls.add_argument("--packing", choices=["auto", "packmol", "lattice"], default="auto",
                     help="auto: Packmol if found, else a lattice and an NVT compression")
+    sg = ls.add_argument_group("the start (SLAB-START-1): orientations, conformers, melt-and-cool")
+    sg.add_argument("--orientation", choices=["random", "aligned"], default="random",
+                    help="lattice start: random (default: each molecule turned by its own random rotation, in cells "
+                         "that clear any turn) or aligned (every molecule on its principal axes, as before SLAB-START-1)")
+    sg.add_argument("--conformers", type=int, default=1, metavar="N",
+                    help="seed up to N distinct low-energy conformers, Boltzmann-weighted at the temperature and "
+                         "assigned at random to the molecules (default 1: the lowest MMFF94s conformer everywhere)")
+    sg.add_argument("--conformer-window", type=float, default=3.0, metavar="KCAL",
+                    help="with --conformers: kcal/mol above the lowest conformer the ensemble may take (default 3)")
+    sg.add_argument("--conformers-from", metavar="RUN_FOLDER",
+                    help="take the conformers and their energies from a QuantaBench run folder (its *_conformers.sdf "
+                         "for this molecule, refined by that run's method) instead of this build's MMFF94s search")
+    sg.add_argument("--anneal-temperature", type=float, metavar="K",
+                    help="melt-and-cool: after the warm-up/compression, NVT at K, then a linear cool to the "
+                         "temperature, then the bulk NPT (default: none). Stay well below the liquid's critical "
+                         "temperature, about 0.8 Tc: 400 K for C8F18 (Tc 502 K) or C6F6 (517 K), 360 K for C6F14 "
+                         "(448 K)")
+    sg.add_argument("--anneal-ps", type=float, default=200.0, help="melt-and-cool: ps at the high temperature (200)")
+    sg.add_argument("--cool-ps", type=float, default=200.0, help="melt-and-cool: ps of the linear cool (200)")
+    gg = ls.add_argument_group("the blow-up guard (both engines; on by default): a run stops with QB_ERROR when a "
+                               "thermo row or the bulk's end leaves these bands")
+    gg.add_argument("--no-guard", action="store_true", help="turn the guard off")
+    gg.add_argument("--guard-temperature", type=float, nargs=2, metavar=("LO", "HI"),
+                    help="thermo rows: the temperature within LO-HI x the thermostat's (default 0.5 2)")
+    gg.add_argument("--guard-energy", type=float, metavar="KT",
+                    help="thermo rows: the potential energy within KT kT per atom, OpenMM of the row before, LAMMPS "
+                         "in size (default 100)")
+    gg.add_argument("--guard-bulk-temperature", type=float, nargs=2, metavar=("LO", "HI"),
+                    help="the bulk's end: the temperature within LO-HI x T, or no slab (default 0.8 1.2)")
+    gg.add_argument("--guard-bulk-density", type=float, nargs=2, metavar=("LO", "HI"),
+                    help="the bulk's end: the density within LO-HI x the packing density, or no slab (default 0.75 "
+                         "1.25)")
     ls.add_argument("--bulk-ns", type=float, default=1.0)
     ls.add_argument("--settle-ns", type=float, default=2.0)
     ls.add_argument("--production-ns", type=float, default=10.0)
@@ -145,6 +182,12 @@ def register(msub) -> None:
     st.add_argument("--threads", type=int, help="threads of that rerun (default 2)")
     st.add_argument("--kspace-accuracy", type=float, metavar="A",
                     help="Coulomb k-space accuracy of a LAMMPS rerun (default: the run's, at most 1e-6)")
+    st.add_argument("--sigma-estimator", choices=["on-the-fly", "corrected", "rerun"], default="on-the-fly",
+                    help="an OpenMM run: which σ leads the report: on-the-fly (default: the run's own samples as "
+                         "measured; the frame check's offset is reported beside it), corrected (minus that offset, "
+                         "the errors combined) or rerun (the saved frames' double-precision rerun, far fewer samples)")
+    st.add_argument("--no-isotropy", action="store_true",
+                    help="skip the molecules' order per production block (SLAB-START-1; it reads the saved frames)")
     st.add_argument("--keep-frames", action="store_true",
                     help="an OpenMM run: keep all its saved frames (by default, once the slab part has finished and "
                          "the on-the-fly σ has passed its check against the rerun, every frame_keep_every-th frame, "
@@ -312,7 +355,7 @@ def _liquid_slab(args) -> int:
                              vacuum=args.vacuum, density=args.density, packing=args.packing, bulk_ns=args.bulk_ns,
                              settle_ns=args.settle_ns, production_ns=args.production_ns, seed=args.seed,
                              reference_sigma=args.sigma_ref, reference_density=args.density_ref,
-                             reference_note=args.ref_note, **_engine_kwargs(args))
+                             reference_note=args.ref_note, **_start_kwargs(args), **_engine_kwargs(args))
     try:
         cfg, record = _apply_long_range(cfg, explicit, args, tm, args.density or rho)
     except ValueError as exc:
@@ -323,6 +366,9 @@ def _liquid_slab(args) -> int:
     except (ValueError, RuntimeError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)
         return 2
+    except ImportError as exc:                 # --conformers without RDKit's conformer search
+        print(f"Refused: {exc}", file=sys.stderr)
+        return 2
     print(f"Wrote {', '.join(p.name for p in s.files)} to {s.out_dir}")
     print(f"  {tm.label}")
     for line in F.choice_lines(tm)[1 if tm.ff_choice.get("automatic") else 0:]:   # the switch: printed above
@@ -331,6 +377,8 @@ def _liquid_slab(args) -> int:
           f"({s.density_source}); box at that density {' x '.join(f'{v:.1f}' for v in s.target_box)} A")
     print(f"  dispersion {s.config.dispersion}, cutoff {s.config.cutoff:g} A, vacuum {s.config.vacuum:g} A per side, "
           f"bulk {s.config.bulk_ns:g} ns, slab {s.config.settle_ns:g} + {s.config.production_ns:g} ns")
+    for line in _start_lines(s):
+        print(f"  {line}")
     _print_long_range(s.config, record)
     for n in tm.notes + s.notes:
         if not n.startswith("force field: "):          # the automatic choice: the NOTE above
@@ -384,6 +432,48 @@ def default_engine(with_reason: bool = False):
         out = ("openmm", f"automatic: OpenMM has a usable GPU here ({gpu})") if gpu else \
             ("lammps", "automatic: OpenMM has no usable GPU here")
     return out if with_reason else out[0]
+
+
+def _start_kwargs(args) -> dict:
+    """The LiquidSlabConfig fields of the start (SLAB-START-1)."""
+    out: dict = {}
+    for key in ("orientation", "conformers", "conformer_window", "anneal_temperature", "anneal_ps", "cool_ps"):
+        v = getattr(args, key, None)
+        if v is not None:
+            out[key] = v
+    if getattr(args, "conformers_from", None):
+        out["conformers_from"] = str(Path(args.conformers_from).expanduser())
+    if getattr(args, "no_guard", False):
+        out["guard"] = False
+    for opt, key in (("guard_temperature", "guard_t_band"), ("guard_bulk_temperature", "guard_bulk_t_band"),
+                     ("guard_bulk_density", "guard_bulk_rho_band")):
+        v = getattr(args, opt, None)
+        if v:
+            out[key] = (float(v[0]), float(v[1]))
+    if getattr(args, "guard_energy", None) is not None:
+        out["guard_pe_kt"] = float(args.guard_energy)
+    return out
+
+
+def _start_lines(s) -> list[str]:
+    """What the start is (SLAB-START-1), for the build's printout."""
+    st = s.start or {}
+    cfg = s.config
+    iso = st.get("isotropy") or {}
+    b = iso.get("baseline") or {}
+    where = (f"lattice, {st.get('orientation')} orientations" if s.packing == "lattice" else "Packmol")
+    out = [f"start: {where}" + (f"; order S = {iso['S']:.3f} (isotropic {b.get('mean', 0):.3f}, 99th percentile "
+                                f"{b.get('p99', 0):.3f} for {iso['n']} molecules)" if iso else "")]
+    conf = st.get("conformers") or {}
+    if int(conf.get("n") or 1) > 1 or conf.get("source"):
+        out.append(f"conformers: {conf['n']} ({conf.get('method', '')}), molecules "
+                   + " / ".join(str(m) for m in conf.get("molecules") or [])
+                   + " at +" + " / ".join(f"{e:.2f}" for e in conf.get("energies_kcal") or []) + " kcal/mol")
+    if cfg.anneal:
+        out.append(f"melt-and-cool: {cfg.anneal_ps:g} ps NVT at {float(cfg.anneal_temperature):g} K, then a "
+                   f"{cfg.cool_ps:g} ps linear cool to {cfg.temperature:g} K, before the bulk NPT")
+    out.append(f"blow-up guard: {cfg.guard_text()}")
+    return out
 
 
 def _engine_kwargs(args) -> dict:
@@ -523,7 +613,7 @@ def _runtime_estimate(s) -> None:
     """Print, and add to README.txt, how long bulk + slab take on each machine with an MD benchmark (MD-BENCH-1)."""
     from .md import bench
 
-    ns = s.config.bulk_ns + s.config.settle_ns + s.config.production_ns
+    ns = s.config.bulk_ns + s.config.anneal_ns + s.config.settle_ns + s.config.production_ns
     lx, ly, lz = s.target_box
     try:
         lines = bench.estimate_lines(s.n_atoms, ns, s.config.dispersion, geometry="slab",
@@ -561,7 +651,9 @@ def _estimate(args) -> int:
             return 2
         cfg = meta.get("config") or {}
         atoms = atoms or int(meta.get("n_atoms") or 0)
-        ns = ns or sum(float(cfg.get(k) or 0.0) for k in ("bulk_ns", "settle_ns", "production_ns"))
+        ns = ns or (sum(float(cfg.get(k) or 0.0) for k in ("bulk_ns", "settle_ns", "production_ns"))
+                    + ((float(cfg.get("anneal_ps") or 0.0) + float(cfg.get("cool_ps") or 0.0)) / 1000.0
+                       if cfg.get("anneal_temperature") is not None else 0.0))
         dispersion = dispersion or cfg.get("dispersion")
         target = meta.get("box_target_A") or []
         if geometry == "slab" and len(target) == 3:
@@ -626,7 +718,9 @@ def _surface_tension(args) -> int:
                 return 1
             print(f"  {res['frames']} frames by {res['method']} in {res['seconds']:.0f} s", file=sys.stderr)
     try:
-        r = S.analyze(folder, skip_ns=args.skip_ns, block_ns=args.block_ns)
+        r = S.analyze(folder, skip_ns=args.skip_ns, block_ns=args.block_ns,
+                      isotropy=not getattr(args, "no_isotropy", False),
+                      estimator=getattr(args, "sigma_estimator", None) or "on-the-fly")
     except (ValueError, OSError) as exc:
         print(f"{folder}: {exc}", file=sys.stderr)
         return 1
@@ -645,7 +739,7 @@ def _surface_tension(args) -> int:
                       "MB): the σ check passed", file=sys.stderr)
     js, md = S.write_report(folder, r)
     if args.json:
-        print(json.dumps(r, indent=1))
+        print(json.dumps(r, indent=1, default=S._jsonable))     # numpy numbers and booleans, as the report's json
     else:
         print(S.format_report(r))
         print(f"Wrote {js.name} and {md.name} to {folder}")

@@ -162,3 +162,34 @@ def test_methods_guide_window_opens_searches_and_follows_links(window):
     w.qm_basis_info.linkActivated.emit("guide:def2-svp")
     assert g.current_key == "def2-svp"
     g.close()
+
+
+def test_simulate_dock_links_the_surface_tension_chapter(window):
+    """DOCS-ST-1: the Simulate dock's link opens Help > Methods guide... at the surface-tension chapter."""
+    from quantabench.chem import method_guide as guide
+
+    w = window
+    assert 'href="guide:st-overview"' in w.simulate_info.text()
+    w.simulate_info.linkActivated.emit("guide:st-overview")
+    g = w.methods_guide
+    assert g.isVisible() and g.current_key == "st-overview"
+    assert "Kirkwood" in g.browser.toPlainText() or "pressure tensor" in g.browser.toPlainText()
+    g.search.setText("surface tension")                    # the whole chapter, by its family's name
+    chapter = [e.key for e in dict(guide.by_family())["Surface tension from MD"]]
+    assert set(chapter) <= set(g.visible_keys())
+    g.show_entry("st-slab-size")                           # the slab schematic, preformatted
+    assert "+----------+" in g.browser.toPlainText()
+    g.close()
+
+
+def test_simulate_dock_links_the_md_chapters(window):
+    """DOCS-MD-1: the Simulate dock also links the MD force fields chapter."""
+    w = window
+    assert 'href="guide:mdff-overview"' in w.simulate_info.text()
+    w.simulate_info.linkActivated.emit("guide:mdff-overview")
+    g = w.methods_guide
+    assert g.isVisible() and g.current_key == "mdff-overview"
+    assert "OPLS-AA" in g.browser.toPlainText()
+    g.search.setText("MD basics")                          # the family, by its name
+    assert {"md-ensembles", "md-precision", "md-block-averaging"} <= set(g.visible_keys())
+    g.close()
