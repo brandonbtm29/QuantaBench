@@ -143,7 +143,7 @@ with its deadline and resume, the budget setter, and the time window for one mac
 - 2026-11-28 (DOCS-1): #30 and #31 merged 2026-11-19. Not accepted yet: CREST-RUN-1's water phase (since
   2026-11-25) still runs through the workstation's scratch scripts (`run_tranche.py`), not `batch run`.
 
-## FIX-10: Small fixes after the 2026-11-30 merge train · in-PR (branch `fix/small-fixes-2026-11-30`)
+## FIX-10: Small fixes after the 2026-11-30 merge train · in-PR (PR #86, branch `fix/small-fixes-2026-11-30`)
 Brandon (2026-11-30): "Please do the small fix PR." From the questions of #81, #82 and #84 and the merge train:
 - The job dialog's priority "Background (Brandon's runs: half capacity)": a name in the public UI, and wrong
   (`priority.py` leaves at least 25 % of the logical threads, at least 2, free). Now "Background (idle; a quarter of
