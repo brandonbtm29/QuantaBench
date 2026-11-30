@@ -648,6 +648,9 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
                                                  / max(1.0, _ta_every_fs(folder, dt)))))
         if ta:
             out["sigma_test_area"] = ta
+    ta_frames = test_area_on_frames(folder, main)          # md test-area's σ on the saved frames (SIGMA-TA)
+    if ta_frames:
+        out["sigma_test_area_frames"] = ta_frames
 
     # --- densities from the profiles ---
     prof_path = folder / "density_profile.txt"
@@ -742,6 +745,26 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
                          "low (Ismail et al. 2007: up to 20 % at 12 Å for alkanes); compare with the ewald variant")
     out["checks"] = checks
     out["notes"] = notes
+    return out
+
+
+def test_area_on_frames(folder: str | Path, main: dict) -> dict | None:
+    """The test-area σ that ``md test-area`` wrote for ``folder`` (``test_area.json``, SIGMA-TA: on the saved frames, in
+    double precision), with its difference from this report's σ (``main``); None when there is none or it is unreadable.
+    Both are the raw σ of the run's potential (a cutoff run's LJ tail is added to neither)."""
+    try:
+        ta = json.loads((Path(folder) / "test_area.json").read_text(encoding="utf-8"))
+        s = ta["sigma"]
+        mean, sem = float(s["mean_mN_m"]), float(s["sem_mN_m"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    pm = next((c for c in ta.get("checks") or [] if str(c.get("check", "")).startswith("the +dA")), None)
+    out = {"mean_mN_m": mean, "sem_mN_m": sem, "n_frames": int(s.get("n_frames") or 0), "epsilon": ta.get("epsilon"),
+           "engine": ta.get("engine"), "analyzed": ta.get("analyzed"),
+           "plus_minus_ok": None if pm is None else bool(pm.get("ok"))}
+    m_sem = main.get("sem_mN_m")
+    if math.isfinite(sem) and m_sem is not None and math.isfinite(float(m_sem)):
+        out["vs_sigma"] = {"diff_mN_m": mean - float(main["mean_mN_m"]), "sem_mN_m": math.hypot(sem, float(m_sem))}
     return out
 
 
@@ -846,6 +869,14 @@ def format_report(r: dict) -> str:
         L.insert(L.index("|---|---|") + 2,
                  f"| σ + LJ tail beyond {t['rc_A']:g} Å (mN/m) | {s['corrected_mN_m']:.2f} (tail +{t['mN_m']:.2f}, "
                  f"w = {t['w_A']:.1f} Å; sharp interface +{t['sharp_interface_mN_m']:.2f}) |")
+    taf = r.get("sigma_test_area_frames")
+    if taf:
+        vs = taf.get("vs_sigma")
+        pm = {True: "; ± agree", False: "; **± disagree**"}.get(taf.get("plus_minus_ok"), "")
+        L.append(f"| σ by test-area on the saved frames (md test-area, ε {_f(taf.get('epsilon'), 'g')}, "
+                 f"{taf.get('engine')}) | {taf['mean_mN_m']:.2f} ± {_f(taf['sem_mN_m'], '.2f')} ({taf['n_frames']} "
+                 f"frames{pm})" + (f"; test area − σ = {vs['diff_mN_m']:+.2f} ± {vs['sem_mN_m']:.2f}" if vs else "")
+                 + " |")
     b = r.get("bulk")
     if b:
         L.append(f"| bulk NPT density (g/cm³) | {b['density_g_cm3']:.4f} ± {_f(b['sem_g_cm3'], '.4f')} |")
