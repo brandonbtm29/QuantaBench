@@ -1700,6 +1700,9 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   CPU-build note; `doctor`; Settings, the status bar, the job dialog and the Machines dock offscreen): 25 tests. With
   the affected files (`test_resources`, `test_gui_settings_compute`, `test_gui_machines`, `test_gui_run_on`,
   `test_public_text`, `test_user_guide`, two job-dialog tests and the profile/MD-benchmark `describe` tests): 72 passed
-  on the workstation, offscreen at below-normal priority; ruff clean. No GPU was used (the tests that build a real
-  profile probe OpenMM, so `test_profile`'s `local_profile` and `machines --refresh` tests were not run there).
+  on the workstation, offscreen at below-normal priority; ruff clean. CI then found `test_gui_declutter`'s check of the
+  old GPU summary (fixed; it, `test_gui_help_search` and `test_gui_settings_display` pass). `test_profile`'s
+  `local_profile` and `machines --refresh` tests were not run there: they run the real OpenMM probe. So does
+  `test_gui_engines`' Detect now, which was started by mistake: its OpenMM probe ran for about 20 s beside an MD run on
+  the GPU before it was stopped (the MD run went on; BACKLOG TEST-WIN-1 has the note).
   Screenshot: `docs/dev/screenshots/GPU-LABEL-1/settings-compute-gpu.png`.
