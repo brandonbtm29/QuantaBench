@@ -774,7 +774,10 @@ def prepare_system(size: str, lammps: LammpsInfo, threads: int, *, log: Callable
         mol = F.prepare_molecule(SMILES, seed=SEED)
         rho, how = F.estimate_density(mol)
         tm = F.type_molecule(SMILES, MOLECULE, FORCEFIELD, mol=mol)
-        cfg = L.LiquidSlabConfig(dispersion="cutoff12", packing="auto", seed=SEED, **SYSTEMS[size]["config"])
+        # orientation "aligned": the benchmark box stays the one every earlier benchmark measured (SLAB-START-1 made
+        # random orientations the default for liquid slabs)
+        cfg = L.LiquidSlabConfig(dispersion="cutoff12", packing="auto", seed=SEED, orientation="aligned",
+                                 **SYSTEMS[size]["config"])
         setup = L.write_liquid_slab(tm, tmp, cfg, density_estimate=rho, density_source=how)
         for name in ("in.bulk", "in.slab", "in.run", "README.txt"):
             (tmp / name).unlink(missing_ok=True)
