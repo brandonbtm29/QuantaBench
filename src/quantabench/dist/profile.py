@@ -115,6 +115,11 @@ class MachineProfile:
     # -- OPENMM-1: the OpenMM environment and its platforms ({"version", "python", "source", "platforms": [{"name",
     # "precisions", "devices"}]}, or {"error"}); {} when not probed
     openmm: dict = field(default_factory=dict)
+    # -- GPU-LABEL-1: the checkout's Python environments and their PyTorch ({"name": ".venv-rocm", "label":
+    # "QuantaBench (AMD GPU)", "torch", "build", "current"}; ``gpu_use.TorchEnv``), and the GPU's name as the OS lists
+    # it (Windows: the registry), for the labels of what GPU each engine can use (``gpu_use.profile_uses``)
+    torch_environments: list[dict] = field(default_factory=list)
+    gpu_adapter: str = ""
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -151,7 +156,7 @@ def _coerce(default, value, name: str) -> tuple[bool, object]:
     if isinstance(default, list):
         if not isinstance(value, list):
             return False, value
-        if name == "gpus":
+        if name in ("gpus", "torch_environments"):
             return True, [g for g in value if isinstance(g, dict)]
         return True, [x for x in value if isinstance(x, str)]
     if isinstance(default, dict):
@@ -537,6 +542,13 @@ def local_profile(bench: bool = False, methods=None, *, devices: Sequence[str] |
                                    for q in desc.get("platforms", []) if q.get("name") != "Reference"]})
     except Exception as exc:  # noqa: BLE001 - a profile never fails on it
         p.openmm = {"error": f"{type(exc).__name__}: {exc}"}
+    try:                                        # GPU-LABEL-1: the other environments' PyTorch, the GPU's name
+        from .. import gpu_use
+
+        p.torch_environments = [e.to_dict() for e in gpu_use.torch_environments()]
+        p.gpu_adapter = gpu_use.display_gpu()
+    except Exception:  # noqa: BLE001, S110 - only labels
+        pass
     measured: dict[str, dict] = {}
     if bench:
         engine_methods, want_md = split_md(methods)
@@ -853,6 +865,11 @@ def describe(p: MachineProfile, this: bool = False, now: float | None = None,
                      + (f" ({g.get('backend')})" if g.get("backend") else ""))
     if p.torch or p.torch_backend:
         lines.append(f"  PyTorch {p.torch or 'not installed'}" + (f" ({p.torch_backend})" if p.torch_backend else ""))
+    from .. import gpu_use                      # GPU-LABEL-1: what GPU each engine can use there
+
+    uses = gpu_use.profile_uses(p)
+    lines.append(f"  GPU use:    {gpu_use.status_text(uses, p.gpu_adapter)}")
+    lines += [f"              {u.line()}" for u in uses]
     if p.engines:
         have = [k for k, v in p.engines.items() if v]
         missing = [k for k, v in p.engines.items() if not v]

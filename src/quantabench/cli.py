@@ -56,7 +56,7 @@ import contextlib
 import json
 import socket
 import sys
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from . import __version__, resources
@@ -80,6 +80,11 @@ def _doctor(args) -> int:
         from .md import openmm_engine as OE
 
         out["openmm"] = OE.probe_platforms()
+        uses = doctor_gpu_uses(rep)
+        from . import gpu_use
+
+        out["gpu_use"] = {"summary": gpu_use.status_text(uses, gpu_use.display_gpu()),
+                          "engines": [asdict(u) for u in uses]}
         from .cli_md import default_engine
 
         out["md_engine"] = dict(zip(("engine", "why"), default_engine(with_reason=True)))
@@ -96,6 +101,12 @@ def _doctor(args) -> int:
     print(f"  PyTorch       {rep.torch_version or 'not installed'} (backend: {rep.torch_backend})")
     for g in rep.gpus:
         print(f"  GPU {g.index}         {g.name} [{g.arch}] {g.total_memory_gb:.1f} GB via {g.backend.upper()}")
+    from . import gpu_use
+
+    uses = doctor_gpu_uses(rep)                 # GPU-LABEL-1: PyTorch's GPU is not the MD engines' GPU
+    print(f"  GPU use       {gpu_use.status_text(uses, gpu_use.display_gpu())}")
+    for u in uses:
+        print(f"    {u.title + ':':25s} {u.text}")
     print("  Libraries")
     broken = []
     for label, mod, ok, msg in resources.import_checks():
@@ -181,6 +192,26 @@ def _doctor(args) -> int:
         else:
             _bench(rep)
     return 1 if broken else 0
+
+
+def doctor_gpu_uses(rep) -> list:
+    """What GPU each engine can use here (GPU-LABEL-1): PyTorch as ``rep`` saw it in this environment (and the
+    checkout's other environments), OpenMM as ``doctor`` probes it, LAMMPS as this machine's MD benchmark recorded
+    ``lmp -h`` (``machines --bench md``)."""
+    from . import gpu_use
+    from .md import openmm_engine as OE
+
+    try:
+        setting = settings_mod.load().resources.gpu
+    except Exception:  # noqa: BLE001 - doctor reports, never fails on settings
+        setting = "auto"
+    adapter = gpu_use.display_gpu()
+    ml = gpu_use.ml_use_report(rep, gpu_use.torch_environments(), adapter=adapter, gpu_setting=setting)
+    omm = gpu_use.openmm_use(OE.probe_platforms(), adapter=adapter)
+    prof = gpu_use.this_profile()
+    lmp = gpu_use.lammps_use(getattr(prof, "md_throughput", None) or {},
+                             gpu_name=adapter or (omm.gpu if omm.state == "gpu" and omm.gpu != "a GPU" else ""))
+    return [ml, omm, lmp]
 
 
 def _doctor_gpu_engines(dev: str) -> None:

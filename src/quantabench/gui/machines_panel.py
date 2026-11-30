@@ -68,11 +68,29 @@ SPLIT_LABELS = {"auto": "Auto (measured speed)", "manual": "Manual weight", "off
 PRIORITY_CHOICES = ("default", "normal", "low", "background")
 
 
-def _hardware(p) -> str:
-    gpus = ", ".join(g.get("name", "") for g in (p.gpus or []) if g.get("name"))
+def _gpu_uses(p, here: bool = False) -> list:
+    """What GPU each engine can use on machine ``p`` (GPU-LABEL-1), from its profile; this computer's environments and
+    GPU name are read here (its profile may predate them)."""
+    from .. import gpu_use
+
+    if here:
+        return gpu_use.profile_uses(p, envs=gpu_use.torch_environments(), adapter=gpu_use.display_gpu())
+    return gpu_use.profile_uses(p)
+
+
+def _hardware(p, here: bool = False) -> tuple[str, str]:
+    """(cell, tooltip) of the Hardware column: the OS, CPU and RAM, and what GPU each engine can use there."""
+    from .. import gpu_use
+
     cores = f"{p.physical_cores}C/{p.logical_cores}T" if p.physical_cores else ""
     ram = f"{p.ram_gb:.0f} GB" if p.ram_gb else ""
-    return "; ".join(x for x in (p.os, " ".join(y for y in (p.cpu, cores) if y), ram, gpus) if x)
+    try:
+        uses = _gpu_uses(p, here)
+        adapter = gpu_use.display_gpu() if here else (getattr(p, "gpu_adapter", "") or "")
+        gpu, tip = f"GPU: {gpu_use.status_text(uses, adapter)}", gpu_use.tooltip(uses)
+    except Exception as exc:  # noqa: BLE001 - one bad profile never empties the table
+        gpu, tip = "", f"GPU use unknown: {exc}"
+    return "; ".join(x for x in (p.os, " ".join(y for y in (p.cpu, cores) if y), ram, gpu) if x), tip
 
 
 def _throughput(p) -> str:
@@ -758,6 +776,7 @@ class MachinesPanel(QWidget):
                 ref = self._refs.get(n) or next((v for k, v in self._refs.items() if plan.norm_name(k) == n), None)
                 status = self._status(ref, p, n == me, n)
                 share = self.shares.get(n)
+                hw = _hardware(p, n == me) if p else ("", "")
                 cells = {
                     "Machine": (p.name if p else n) + ("  (this computer)" if n == me else ""),
                     "Status": status,
@@ -765,7 +784,7 @@ class MachinesPanel(QWidget):
                     "Share": "" if share is None else (f"{share} of {total} ({100 * share / total:.0f} %)"
                                                        if total else "0"),
                     "Run": "",
-                    "Hardware": _hardware(p) if p else "",
+                    "Hardware": hw[0],
                     "Throughput (molecules/h)": _throughput(p) if p else ("not measured" if n == me else ""),
                     "MD (ns/day)": _md_text(p, n == me)[0] if p else "",
                     "Updated": _age(p) if p else "",
@@ -777,6 +796,8 @@ class MachinesPanel(QWidget):
                         item.setToolTip(ref.error)
                     if name == "MD (ns/day)" and p is not None:
                         item.setToolTip(_md_text(p, n == me)[1])
+                    if name == "Hardware" and hw[1]:
+                        item.setToolTip(hw[1])
                     self.table.setItem(r, c, item)
                 self.table.setCellWidget(r, COL["Split"], self._split_widget(n, s))
                 self.table.setCellWidget(r, COL["Run"], self._pause_widget(n, n == me, ref, status))

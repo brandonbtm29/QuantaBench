@@ -60,9 +60,11 @@ class HardwareReport:
         return asdict(self)
 
     def summary(self) -> str:
-        gpu = ", ".join(f"{g.name} ({g.total_memory_gb:.0f} GB, {g.backend.upper()})" for g in self.gpus) or "none usable"
+        """One line: the CPU, RAM and the GPUs this environment's PyTorch sees (the MD engines reach the GPU on their
+        own: ``gpu_use``)."""
+        gpu = ", ".join(f"{g.name} ({g.total_memory_gb:.0f} GB, {g.backend.upper()})" for g in self.gpus) or "none"
         return (f"{self.cpu_name}: {self.cores_text()} / {self.logical_cores} threads, "
-                f"{self.ram_gb:.0f} GB RAM | GPU: {gpu}")
+                f"{self.ram_gb:.0f} GB RAM | PyTorch GPU: {gpu}")
 
     def cores_text(self) -> str:
         """'14 cores (10 performance)' on Apple Silicon, '12 cores' elsewhere."""
@@ -379,14 +381,32 @@ def detect() -> HardwareReport:
                          "See docs/INSTALL.md for the build that matches your GPU.")
     elif backend == "cpu":
         if "+cpu" in version or (platform.system() == "Windows" and "rocm" not in version):
-            rep.notes.append(f"PyTorch {version} is a CPU-only build (the generic one pip pulls in from PyPI). "
-                             "For an AMD Radeon on Windows, install AMD's ROCm wheels over it; see docs/INSTALL.md.")
+            rep.notes.append(cpu_build_note(version))
         else:
             rep.notes.append("PyTorch found no GPU. Check the GPU driver; on WSL2, ROCm needs AMD's WSL driver "
                              "(see docs/INSTALL.md).")
     if rep.wsl and not gpus:
         rep.notes.append("Running under WSL2 without GPU pass-through; native Windows may be faster for GPU work.")
     return rep
+
+
+def cpu_build_note(version: str) -> str:
+    """The note on a CPU build of PyTorch: where the GPU build is when the checkout has one (GPU-LABEL-1), else how to
+    get one. The MD engines use the GPU in any case (their own processes)."""
+    from . import gpu_use
+
+    head = (f"PyTorch {version} is a CPU-only build (the generic one pip pulls in from PyPI), so ML potentials run on "
+            "the CPU in this environment; the MD engines (OpenMM, LAMMPS) reach the GPU on their own.")
+    try:
+        others = [e for e in gpu_use.torch_environments() if not e.current and e.gpu_build]
+    except Exception:  # noqa: BLE001 - only a note
+        others = []
+    if others:
+        e = others[0]
+        return (f'{head} For ML potentials on the GPU, start the "{e.label}" launcher ({e.name}: PyTorch {e.torch}); '
+                "backlog ENV-1 will run those stages there by themselves.")
+    return (f"{head} For an AMD Radeon on Windows, scripts\\install_windows.ps1 -Gpu rocm adds a second environment "
+            "with AMD's ROCm build (the \"QuantaBench (AMD GPU)\" launcher); see docs/INSTALL.md.")
 
 
 def detect_light(note: str = "") -> HardwareReport:

@@ -86,6 +86,20 @@ lets you set its path; give LAMMPS its path there so every environment uses the 
 [OpenMM, the second MD engine](../../../docs/ENGINES.md#openmm-the-second-md-engine---engine-openmm-openmm-1) has
 the details.
 
+**What the GPU labels say.** Settings > Compute > GPU, the status bar and `quantabench-cli doctor` give one line per
+engine, because each reaches the GPU its own way. On the Windows workstation, started from "QuantaBench":
+
+| Line | Example |
+|---|---|
+| ML potentials (PyTorch) | CPU in this environment (PyTorch 2.15.0+cpu, a CPU build); the "QuantaBench (AMD GPU)" launcher can use the AMD Radeon RX 9060 XT |
+| MD (OpenMM) | AMD Radeon RX 9060 XT (gfx1200) via OpenCL, FP64 yes |
+| MD (LAMMPS) | AMD Radeon RX 9060 XT via the GPU package (OpenCL, mixed precision) |
+
+The status bar sums them up: "GPU: AMD Radeon RX 9060 XT for MD · ML potentials on the CPU". The MD lines come from
+this computer's machine profile: `quantabench-cli machines --refresh` records OpenMM's platforms and `machines --bench
+md` LAMMPS's packages (both use the GPU for a moment, so not during an MD run); until then they say "not checked yet".
+Settings > Compute's "PyTorch GPU" and "PyTorch device" are for the PyTorch engines only.
+
 The code behind this section: `src/quantabench/launchers.py` and `src/quantabench/cli_shortcuts.py`.
 
 ## A first molecule
