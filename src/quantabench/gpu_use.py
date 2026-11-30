@@ -267,8 +267,8 @@ def ml_use(torch_version: str, backend: str, gpus: Sequence = (), envs: Sequence
     else:
         text = (f"CPU: PyTorch {torch_version} ({BUILD_WORDS.get(build, build)}) found no GPU{sp}; check the GPU "
                 "driver")
-    if not hint and build == "cpu" and (platform or sys.platform) != "darwin":
-        hint = "; no environment here has a GPU build of PyTorch (docs/INSTALL.md)" if where else ""
+    if not hint and build == "cpu" and where:
+        hint = "; no environment here has a GPU build of PyTorch (docs/INSTALL.md)"
     return EngineUse("ml", ML_TITLE, "cpu", text + hint, tip=tip)
 
 
