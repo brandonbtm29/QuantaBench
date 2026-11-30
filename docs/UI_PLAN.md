@@ -91,6 +91,16 @@ and QuantaBench's own logic (Ctrl+digit mouse modes, Alt+digit workspaces, plain
 arrows step conformers and molecules); the Avogadro 2, VMD and Spartan keymaps come from their public documentation.
 Keymaps are per computer (macOS and Windows modifiers differ), with export and import. docs/CONTROLS.md.
 
+**Help > Search (UI-10, 2026-11-29):** Brandon: "One thing I really like about Mac apps, is that on the Help tab, it's
+possible to search settings. Can we add something similar to the Windows/Linux versions?" On Windows and Linux the
+Help menu starts with a search field; on every system Help > Search menus and settings... (Ctrl+Shift+P, ⇧⌘P; a
+named action, so Settings > Controls rebinds it) opens a search window with the results as you type. It finds what
+macOS's own Help search finds (menu commands, with their path and key, greyed when disabled) and what it cannot:
+every Settings page, section and field (Enter opens Settings there, the field focused and highlighted for a moment),
+the key bindings (Enter opens Settings > Controls at the action) and the Methods guide's entries. The Settings index
+is read from the dialog itself, so a new setting is found without a list to keep; a test fails on a field with no
+label. macOS keeps its native Help search above the item. `gui/help_search.py`.
+
 **Shared chrome:**
 - A playback bar for conformers, molecules and trajectory frames.
 - A status bar with counts, point group, CPU threads, GPU and VRAM.

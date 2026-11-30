@@ -9,6 +9,44 @@
   sharing, `batch run` with a deadline, a laptop that closes its lid, the device planner (`jobs plan`), recipes, and
   which features are command line only.
 
+### User guide: the Troubleshooting chapter (USER-GUIDE-1, 2026-11-29)
+- A Troubleshooting chapter (`60-troubleshooting.md`): `quantabench-cli doctor` and how to read it, where the logs are
+  and what to send with a report, and problems by symptom (engines not found, CREST through WSL, Psi4, the GPU, MD runs,
+  memory, cancel, slow runs, the 3D view, updates), each with its cause and fix. Its MD part follows SLAB-START-1 (the
+  blow-up guard in both engines and its options; the on-the-fly σ with the frame check beside it, `--sigma-estimator`;
+  the isotropy checks) and SIGMA-TA (`md test-area`).
+
+### Help > User guide... and its first chapter (USER-GUIDE-1, 2026-11-29)
+- **A User guide beside the Methods guide:** how to do things in the app, chapter by chapter. Help > User guide...
+  shows a table of contents with each chapter's sections, a search over titles, keywords and text, links between
+  chapters and to the Methods guide and the docs, and Find in page (Ctrl+F, every match highlighted).
+  `quantabench-cli guide [CHAPTER] [--search TEXT]` prints a chapter or searches them. Settings > Controls can give
+  it a key (`help.user_guide`).
+- **First chapters:** "About this guide" and "Getting started": installing, the launchers and Python environments
+  (CPU, AMD GPU, NVIDIA, Apple), a first molecule from SMILES to files, the five workspaces, updating, where files live.
+- The chapters are Markdown files in `src/quantabench/user_guide/` with a short header; `quantabench.user_guide`
+  reads, searches and checks them (`tests/test_user_guide.py` fails on a broken header or link).
+
+### Help > Search: menus, Settings, keys and the Methods guide from one field (UI-10, 2026-11-29)
+- **A search field at the top of the Help menu** on Windows and Linux, and **Help > Search menus and settings...**
+  (Ctrl+Shift+P, ⇧⌘P on macOS; rebindable on Settings > Controls) on every system: a search window with the results
+  as you type (Up/Down, Enter, Esc). macOS keeps its own Help search over the menu items.
+- It finds every **menu command** (its menu path and key; a disabled one is greyed and Enter only says it is not
+  available now), every **Settings page, section and field** (label, tooltip, choices: Enter opens Settings at that
+  page, opens the section, focuses the field and highlights it for a moment), every **key binding** (Enter opens
+  Settings > Controls at that action) and every **Methods guide** entry (Enter opens the guide there).
+- Ranking: exact label, then prefix, then every word, then the item's place or choices, then its tooltip; typos
+  ("setings") and letters in order ("opnprj") only when nothing better matches; synonyms such as "theme" → Appearance,
+  "shortcut" → keys, "preferences" → Settings.
+- The Settings index is read from the Settings dialog itself (form labels, check box and button texts, accessible
+  names, captions, group boxes), so new settings are found without updating a list; `tests/test_gui_help_search.py`
+  fails on a field with no label. Settings > Controls' table and key field got accessible names for it.
+- `gui.help_search.register(provider)` lets another module add its own results with what Enter does (the hook for the
+  User guide's chapters).
+- Buttons that reset, remove or clear settings (Reset all, Remove, Use default...) are found, but Enter only opens
+  their page; they are never focused or pressed from the search.
+- **macOS: the Methods guide is ⌥⌘/ (and F1) instead of ⌘?**, so ⌘? reaches the system's own Help search again.
+
 ### σ by the test-area method on the saved frames, a third estimator (SIGMA-TA, 2026-11-29)
 - **`quantabench-cli md test-area DIR`** (`md.test_area`): σ = −(kT/ΔA) ln⟨exp(−ΔU/kT)⟩ for a small increase and a small
   decrease of the interface area at constant volume (Gloor et al. 2005), their mean, on the frames a liquid-slab run

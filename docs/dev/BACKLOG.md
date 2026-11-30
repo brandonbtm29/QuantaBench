@@ -408,6 +408,52 @@ Follow-up: when it shows up, fix the hanging test itself (a modal dialog at wind
   table read-only, which recreates `-wal` and cannot remove it. Fixed (#21): from the final counts on, `Job.finishing`
   makes polls report the stored counts without opening the table.
 
+## UI-10: Search from the Help menu on every OS · in-PR 2026-11-29 (PR #80, branch `feat/ui-10-help-search`)
+Brandon (2026-11-29): "One thing I really like about Mac apps, is that on the Help tab, it's possible to search
+settings. Can we add something similar to the Windows/Linux versions?"
+Done in the branch:
+- `gui/help_search.py`. **Windows and Linux:** a search field at the top of the Help menu (a `QWidgetAction`; it has
+  the keyboard when the menu opens, and the first key typed opens the search window where the menu was, with the
+  text). **Every system:** Help > Search menus and settings... (`help.search`, Ctrl+Shift+P, ⇧⌘P on macOS, in
+  `keymap.SPECS`, so Settings > Controls rebinds it). On a native menu bar (macOS, Linux global menus) it is a menu
+  item and macOS keeps its own Help search above it.
+- **The search window** (a popup): results as you type, Up/Down/Page Up/Page Down, Enter, Esc, a click; each row the
+  label, its key, and what and where it is; the palette's colours (light and dark).
+- **What it finds:** every menu-bar command (menu path, key, on/off; disabled ones greyed, Enter only says so;
+  menus that fill themselves on opening are read as they would open; on macOS About, Settings and Quit are shown in
+  the application menu), every Settings page, section and field (label, tooltip, a combo box's choices: Enter opens
+  Settings at the page, opens the folded section, scrolls, focuses the field and outlines it for 1.6 s), every key
+  binding (Enter: Settings > Controls with the action selected and outlined) and every Methods guide entry (Enter:
+  the guide at that entry).
+- **Ranking:** exact label > prefix > every word (starts of words, any order) > place, choices or keywords >
+  tooltip; typos (one edit, two from 8 letters, words of 6+ letters) and letters in order from the first word
+  ("opnprj") only when fewer than 3 results match otherwise; cheap synonyms ("theme" → Appearance, style, color;
+  "shortcut" → keys; "preferences" → Settings; "cpu" → threads...). Within a rank: menus, Settings, keys, the guide;
+  enabled before disabled.
+- **The Settings index is read from the dialog** (`settings_index`: a Settings dialog built for it once, never
+  shown): form row labels, check box and button texts, accessible names, a caption label ending in ":", a
+  placeholder that is not a path, or the group box whose one unnamed field it is. `tests/test_gui_help_search.py`
+  fails on a field none of these names (`SettingsIndex.unlabeled`). Settings > Controls' table and key field got
+  accessible names. `MainWindow.open_settings(tab, field=..., key=...)` reveals a field or a key.
+- **A hook for other indexes:** `help_search.register(provider)`; `provider(win)` returns `Item`s with an `opener`
+  (what Enter does), kind `"user_guide"` labelled "User guide". For USER-GUIDE-1 (not merged), one call where its
+  window is installed, e.g. `register(lambda win: [Item("user_guide", c.title, "", keywords=c.keywords,
+  target=c.key, opener=lambda c=c: <show c>) for c in user_guide.list_chapters()])`; nothing in UI-10 imports it.
+- Tests: `tests/test_gui_help_search.py`. Screenshots: `docs/dev/screenshots/UI-10/`.
+- Brandon's answers (2026-11-30): keep Ctrl+Shift+P; the docks' own fields later (below); Settings buttons stay in
+  the results, but destructive ones (`help_search.is_destructive`: Reset..., Remove, Clear, Use default) only open their
+  page, never focused or pressed from the search; on macOS the Methods guide moved off ⌘? (the system's Help search)
+  to ⌥⌘/, with F1 kept.
+Left for later:
+- The docks' own fields (the Pipeline dock's stages, Appearance's Style / Labels / Color, the Model Kit) and
+  right-click or toolbar-only commands are not indexed: only the menu bar, Settings, keys and the guide. Brandon
+  (2026-11-30): later. Enter on one would show its dock and focus the field.
+- A screen reader hears the search field; the highlighted row is its accessible description, not checked with
+  Narrator, VoiceOver or Orca.
+- No recent searches or "most used" ordering.
+- Hand checks (needs-Brandon): Windows (the PR's list), macOS (the native Help search next to the item, the
+  application menu paths), a Linux desktop with a global menu bar.
+
 ## UI-9: Settings > Controls: key bindings with presets and rebinding · done 2026-11-22 (PR #50)
 Brandon (2026-11-22): "Let's reconsider keyboard bindings for all. Like I said, I want to be careful about copying
 Spartan too closely for IP reasons. Second, maybe we could add Controls as a submenu in Settings? ... There are a
@@ -1641,6 +1687,34 @@ Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields
   the anneal stage lengths, the random orientation and the guard.
 - Next: update `oplsaa` / `oplsaa-pf` with the SLAB-START-1 reruns, the C8F18 `--fccf-torsion wj2001` slab and the
   C8F18 controls, `md-water-ions` when an aqueous setup lands.
+
+## USER-GUIDE-1: A task-oriented User guide in Help · in-PR (PR #84: the format, the viewer and chapters 00 and 10, 2026-11-29)
+Brandon (2026-11-29) agreed to a User guide beside the Methods guide (DOC-1): the Methods guide says what the methods
+are, the User guide how to use the app.
+- **Format** (fixed, so chapters can be written in parallel): one Markdown file per chapter in
+  `src/quantabench/user_guide/`, `NN-slug.md` with NN = its `order`, starting with a `---` header of `title`, `order`
+  and `keywords`. Links: other chapters by file name (`40-your-computers.md#section`), `#section`, `methods:KEY` for a
+  Methods guide entry, repository files relative to the folder (`../../../docs/INSTALL.md#updating`, opened on
+  GitHub), web pages, pictures in `img/`. One link per line. `quantabench.user_guide`'s docstring has the rules.
+- **Loader** (`quantabench.user_guide`, no Qt): `list_chapters()`, `get(name)`, `search(text)` (title > keywords >
+  section heading > text, one hit per section, with a snippet), `resolve`/`links`, `problems()` (what the tests
+  check), `text()` (the CLI). Help search (UI-10) indexes the chapters through `list_chapters()` / `search()` and opens
+  a hit with `MainWindow.show_user_guide(chapter, anchor)`.
+- **Viewer:** Help > User guide... (`gui/user_guide_window.py`; keymap action `help.user_guide`, no default key):
+  table of contents with each chapter's sections, search box, the chapter rendered by `QTextBrowser.setMarkdown`, links
+  followed in the window or opened in the Methods guide or the web browser, Find in page with every match highlighted
+  (Ctrl+F: `help.guide_find`, now shared by both guide windows). `quantabench-cli guide [CHAPTER] [--search TEXT]`.
+- **Chapters planned:**
+  - 00 about this guide (done) and 10 getting started (done in this PR);
+  - 20 a tour of the workspaces;
+  - 30 running jobs (the job dialog, the queue, resuming, the review);
+  - 40 your computers: machines, workers, budgets (PR #81);
+  - 50 settings reference, generated from the Settings dialog and `settings.py` (a script and a staleness test, as
+    `scripts/write_methods_doc.py`);
+  - 60 troubleshooting (being written);
+  - 70 files and formats (what QuantaBench reads and writes, the run folder and project layouts).
+- Left for later: pictures (screenshots of each workspace under `img/`, taken offscreen); a default key for Help > User
+  guide... (needs-Brandon: F1 stays the Methods guide's).
 
 ## ENG-3: Engine follow-ups · ready (the robustness part done 2026-11-22: PR #41, and ENG-3b PR #49)
 - `vibrations.from_hessian(...)`: make the second half of `analyze()` public so `qm.vibrations_from_hessian`

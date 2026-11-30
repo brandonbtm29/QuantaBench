@@ -253,6 +253,7 @@ class MainWindow(QMainWindow):
         from . import (
             clean_up,
             clipboard,
+            help_search,
             import_action,
             job_monitor,
             machine_monitor,
@@ -271,8 +272,8 @@ class MainWindow(QMainWindow):
         )
 
         for panel in (spectra_panel, surface_panel, table_panel, plot_panel, project_actions, import_action,
-                      machines_panel, machine_monitor, job_monitor, update_action, clipboard, sketcher_dock,
-                      model_kit, clean_up, review_panel, results_fold, popout):
+                      machines_panel, machine_monitor, job_monitor, update_action, help_search, clipboard,
+                      sketcher_dock, model_kit, clean_up, review_panel, results_fold, popout):
             try:
                 panel.install(self)
             except Exception as exc:  # a broken panel must not stop the app from starting
@@ -873,6 +874,10 @@ class MainWindow(QMainWindow):
         t.addAction(self.a_controls)
         t.addAction(act("tools.hardware_report", "Hardware report", self.show_hardware_report))
         h = m.addMenu("&Help")
+        self.a_user_guide = act("help.user_guide", "User guide...", lambda _checked=False: self.show_user_guide(),
+                                "How to do things in QuantaBench: getting started, the workspaces, running jobs, your "
+                                "computers, settings, troubleshooting, files")
+        h.addAction(self.a_user_guide)
         self.a_methods_guide = act("help.methods_guide", "Methods guide...",
                                    lambda _checked=False: self.show_methods_guide(),
                                    "What each method, basis set, solvent model and conformer search is, what it is "
@@ -1303,6 +1308,13 @@ class MainWindow(QMainWindow):
         from . import method_guide_window
 
         return method_guide_window.show(self, key)
+
+    def show_user_guide(self, chapter: str = "", anchor: str = ""):
+        """Help > User guide... at ``chapter`` (a key, slug, number or title: ``user_guide.get``; "" = the one shown,
+        else the first) and its section ``anchor``."""
+        from . import user_guide_window
+
+        return user_guide_window.show(self, chapter, anchor)
 
     @staticmethod
     def _guide_tooltips(combo: QComboBox, table: dict[str, str] | None = None) -> None:
@@ -2410,13 +2422,19 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.warning(self, "OVITO", f"Could not open the OVITO viewport:\n{exc}")
 
-    def open_settings(self, tab: str = "") -> None:
-        """Tools > Settings... (``tab``: the page to show first, e.g. "Controls")."""
+    def open_settings(self, tab: str = "", field: str = "", key: str = "") -> None:
+        """Tools > Settings... (``tab``: the page to show first, e.g. "Controls"). From Help > Search (UI-10):
+        ``field``, a field, section or page of its Settings index, shown focused and highlighted; ``key``, an action
+        selected on the Controls page."""
         before = settings_mod.settings_dir()
         self._store_stage_values()
         dlg = SettingsDialog(self.s, self.report, self)
         if tab:
             dlg.show_tab(tab)
+        if field or key:
+            from . import help_search
+
+            help_search.reveal(dlg, field=field, key=key)
         accepted = dlg.exec()
         dlg.deleteLater()
         if not accepted:
