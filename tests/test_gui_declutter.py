@@ -280,7 +280,8 @@ def test_settings_dialog_sections_and_info(tmp_path):
         assert sec["compute_threads"].is_open() and sec["compute_lanes"].is_open()
         assert not sec["compute_gpu"].is_open() and not sec["compute_limits"].is_open()
         assert not sec["compute_expert"].is_open()          # SETTINGS-1: lane spec, GPU linear algebra, dxtb
-        assert sec["compute_gpu"].summary.text().startswith("GPU auto · device 0")
+        assert sec["compute_gpu"].summary.text().endswith(" · PyTorch GPU auto, cap 0.90")   # GPU-LABEL-1
+        assert sec["compute_gpu"].summary.text().startswith("ML potentials: detecting...")    # no report yet
         d.molecule_timeout.setValue(900)
         assert sec["compute_limits"].summary.text().endswith("900 s per molecule")
         d.lanes.setCurrentText("auto")

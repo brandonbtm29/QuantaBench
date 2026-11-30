@@ -1667,3 +1667,42 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   run months apart).
 - The job log: `platformdirs.user_log_dir`, this computer's own (never the synced settings folder); the tests point
   `QUANTABENCH_LOG_DIR` at their temporary folder (conftest), so no test writes the real one.
+
+## 2026-11-30: GPU-LABEL-1, what GPU each engine can use (branch `fix/gpu-label-1`, PR #87)
+- **Why:** Brandon asked why Settings > Compute ("No GPU visible to PyTorch") and the status bar ("no GPU (CPU only)")
+  said there was no GPU on the workstation while MD runs were using its Radeon. Both reported PyTorch's device only, and
+  the "QuantaBench" launcher's `.venv` has PyPI's CPU build; OpenMM and LAMMPS reach the GPU in their own processes.
+- **`quantabench.gpu_use`:** three `EngineUse` lines (ML potentials, OpenMM, LAMMPS) with a state (gpu, cpu, off, none,
+  unknown), the GPU's name, the platform, FP64 and a tooltip; `status_text` makes the one-line summary. Sources, none of
+  which opens a GPU context: the hardware report (the GUI's isolated probe), the checkout's environments
+  (`launchers.find_variants`) with their PyTorch read from `torch/version.py` (`torch.version.cuda` / `.hip` say the
+  build; PyPI's Windows wheel's metadata has no "+cpu"), this machine's profile (OpenMM's platforms, with
+  `fp64_check`'s verdict or, for an older record, "FP64 yes (not verified yet)"; LAMMPS's `lmp -h` packages and
+  accelerators from the MD benchmark), and the GPU's name from the Windows registry (`sensors.windows_gpu_registry`;
+  AMD's OpenCL names the device "gfx1200", shown as "AMD Radeon RX 9060 XT (gfx1200)", or "AMD GPU (gfx1200)" from
+  another computer's older profile).
+- **Where:** Settings > Compute > GPU (three lines; "GPU" and "Device" are now "PyTorch GPU" and "PyTorch device";
+  the folded summary is the status line), the status bar and its tooltip, Tools > Hardware report, the job dialog's
+  note under GPU (hidden when the job runs on a worker), the Machines dock's Hardware column (with the lines as its
+  tooltip), `doctor` and `doctor --json`, `machines`. The status bar change is only the GPU text (JOBS-PROGRESS-1 works
+  on the status bar's progress at the same time).
+- **Profiles:** `torch_environments` (name, launcher label, torch version, build, current) and `gpu_adapter`; folder
+  names only, no paths. A profile written before shows the ML line without the launcher hint and the GPU as "AMD GPU
+  (gfx1200)" until `machines --refresh` runs there.
+- **The CPU-build note** (`resources.cpu_build_note`) told Windows users to install AMD's ROCm wheels over `.venv`,
+  which would undo PERF-1; it now names the GPU launcher, else `install_windows.ps1 -Gpu rocm`.
+- What the workstation shows (its real profile and environments, read only): status bar "GPU: AMD Radeon RX 9060 XT
+  for MD · ML potentials on the CPU"; from "QuantaBench (AMD GPU)": "GPU: AMD Radeon RX 9060 XT for ML potentials and
+  MD". The MacBook: "GPU: Apple M3 Max for ML potentials and MD" (OpenMM: "Apple M3 Max via OpenCL, FP64 no"; LAMMPS:
+  "CPU only: this LAMMPS has no GPU package").
+- Tests: `tests/test_gpu_use.py` (five computers as stand-ins: CPU PyTorch with an OpenCL FP64 GPU, ROCm, CUDA, Apple
+  MPS with OpenCL without FP64, no GPU; unknown and missing states; `torch/version.py` parsing; the profile fields; the
+  CPU-build note; `doctor`; Settings, the status bar, the job dialog and the Machines dock offscreen): 25 tests. With
+  the affected files (`test_resources`, `test_gui_settings_compute`, `test_gui_machines`, `test_gui_run_on`,
+  `test_public_text`, `test_user_guide`, two job-dialog tests and the profile/MD-benchmark `describe` tests): 72 passed
+  on the workstation, offscreen at below-normal priority; ruff clean. CI then found `test_gui_declutter`'s check of the
+  old GPU summary (fixed; it, `test_gui_help_search` and `test_gui_settings_display` pass). `test_profile`'s
+  `local_profile` and `machines --refresh` tests were not run there: they run the real OpenMM probe. So does
+  `test_gui_engines`' Detect now, which was started by mistake: its OpenMM probe ran for about 20 s beside an MD run on
+  the GPU before it was stopped (the MD run went on; BACKLOG TEST-WIN-1 has the note).
+  Screenshot: `docs/dev/screenshots/GPU-LABEL-1/settings-compute-gpu.png`.

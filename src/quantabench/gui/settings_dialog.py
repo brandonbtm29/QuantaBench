@@ -212,20 +212,37 @@ class SettingsDialog(QDialog):
                                      "'auto' lane plan and the threads dynamic CREST threads borrow never use them.\n"
                                      "1 = all threads but one (as before). An explicit lane spec is used as given.")
         form.addRow("Leave free", self.free_threads)
+        # GPU-LABEL-1: what GPU each engine can use here (the PyTorch engines through this environment's build, MD
+        # through OpenMM's and LAMMPS's own processes), from the report and this machine's profile: no GPU probe
+        from .. import gpu_use
+
+        self._gpu_adapter = gpu_use.display_gpu()
+        self.gpu_uses = gpu_use.local_uses(report, adapter=self._gpu_adapter, gpu_setting=r.gpu)
+        self.gpu_use_labels = {}
+        for use in self.gpu_uses:
+            label = QLabel(use.text)
+            label.setObjectName(f"gpu_use_{use.key}")
+            label.setWordWrap(True)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            label.setToolTip(use.tip)
+            self.gpu_use_labels[use.key] = label
+            gpu_form.addRow(use.title, label)
         self.gpu = QComboBox()
         self.gpu.addItems(["auto", "on", "off"])
         self.gpu.setCurrentText(r.gpu)
-        self.gpu.setToolTip("auto: use the GPU when PyTorch sees one; on: require it; off: CPU only")
-        gpu_form.addRow("GPU", self.gpu)
+        self.gpu.setToolTip("For the engines that run on PyTorch in this environment (ML potentials, dxtb):\n"
+                            "auto: use the GPU when PyTorch sees one; on: require it; off: CPU only.\n"
+                            "OpenMM and LAMMPS find the GPU on their own (Engines > Molecular dynamics).")
+        gpu_form.addRow("PyTorch GPU", self.gpu)
         self.gpu_index = QComboBox()
         gpus = report.gpus if report else []
         for g in gpus:
             self.gpu_index.addItem(f"{g.index}: {g.name} ({g.total_memory_gb:.0f} GB, {g.backend.upper()})", g.index)
-        if not gpus:
-            known = report is not None and report.torch_backend != "unknown"   # the probe may still be running
-            self.gpu_index.addItem("No GPU visible to PyTorch" if known else "GPU not detected yet", 0)
+        if not gpus:                                            # why there is none (the probe may still be running)
+            self.gpu_index.addItem(gpu_use.placeholder(report), 0)
         self.gpu_index.setCurrentIndex(max(0, min(r.gpu_index, self.gpu_index.count() - 1)))
-        gpu_form.addRow("Device", self.gpu_index)
+        self.gpu_index.setToolTip(self.gpu_uses[0].tip)
+        gpu_form.addRow("PyTorch device", self.gpu_index)
         self.mem = QDoubleSpinBox()
         self.mem.setRange(0.1, 1.0)
         self.mem.setSingleStep(0.05)
@@ -345,8 +362,11 @@ class SettingsDialog(QDialog):
         threads = self.threads.specialValueText() if self.threads.value() == 0 else f"{self.threads.value()} threads"
         sec["compute_threads"].set_summary(f"{threads} · priority {self.priority.currentData()} · "
                                            f"{self.free_threads.value()} free")
-        sec["compute_gpu"].set_summary(f"GPU {self.gpu.currentText()} · device {self.gpu_index.currentData() or 0} · "
-                                       f"cap {self.mem.value():.2f}")
+        from .. import gpu_use
+
+        sec["compute_gpu"].set_summary(f"{gpu_use.status_text(self._gpu_summary_uses(), self._gpu_adapter)} · "
+                                       f"PyTorch GPU {self.gpu.currentText()}, cap {self.mem.value():.2f}")
+        sec["compute_gpu"].summary.setToolTip(gpu_use.tooltip(self._gpu_summary_uses()))
         extras = [n for n, b in (("speed-aware", self.speed_aware), ("dynamic CREST threads", self.dynamic_threads))
                   if b.isChecked()]
         spec = self.lanes.currentText().strip() or "1"
@@ -361,6 +381,18 @@ class SettingsDialog(QDialog):
         limit = self.molecule_timeout.specialValueText() if self.molecule_timeout.value() == 0 \
             else f"{self.molecule_timeout.value()} s per molecule"
         sec["compute_limits"].set_summary(f"{mem} · {limit}")
+
+    def _gpu_summary_uses(self) -> list:
+        """The GPU section's lines, with the ML line as the PyTorch GPU choice would make it ("off": the CPU)."""
+        from dataclasses import replace
+
+        uses = list(self.gpu_uses)
+        ml = uses[0]
+        if self.gpu.currentText() == "off" and ml.state == "gpu":
+            uses[0] = replace(ml, state="off")
+        elif self.gpu.currentText() != "off" and ml.state == "off":
+            uses[0] = replace(ml, state="gpu")
+        return uses
 
     def _simple_lanes(self, spec: str) -> bool:
         """``spec`` is one of the "Molecules at once" choices ("auto", "1", "2", ...), not a custom lane spec."""
