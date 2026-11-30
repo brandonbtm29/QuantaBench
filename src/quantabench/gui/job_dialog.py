@@ -63,6 +63,7 @@ CREST_METHODS = (("gfnff", "GFN-FF (fast; the Nov 14 test's choice)"), ("gfn2", 
 #: the run priority's choices; each item's tooltip is ``priority.DESCRIPTIONS``' line (``_priority_tip``)
 PRIORITIES = (("normal", "Normal"), ("low", "Low"),
               ("background", "Background (idle; a quarter of the threads stay free)"))
+#: the PyTorch engines' GPU (ML potentials, dxtb); ``gpu_note`` says what this environment's PyTorch can use
 GPU_CHOICES = (("auto", "Auto (when PyTorch sees one)"), ("on", "On (require it)"), ("off", "Off (CPU only)"))
 FROM_STRUCTURE = "From the structure"
 ID_ROLE = Qt.ItemDataRole.UserRole
@@ -419,10 +420,15 @@ class JobDialog(QDialog):
         self.w_gpu_index = QSpinBox()
         self.w_gpu_index.setRange(0, 15)
         self.w_gpu_index.setPrefix("device ")
+        self.w_gpu.setToolTip("The GPU of the engines that run on PyTorch (ML potentials, dxtb). The MD engines find "
+                              "the GPU on their own.")
         gpu = QHBoxLayout()
         gpu.addWidget(self.w_gpu, 1)
         gpu.addWidget(self.w_gpu_index)
         form.addRow("GPU", gpu)
+        self.gpu_note = _note(self._gpu_note_text())       # GPU-LABEL-1: what this environment's PyTorch can use
+        self.gpu_note.setObjectName("job_gpu_note")
+        form.addRow("", self.gpu_note)
         self.w_qm_mem = QDoubleSpinBox()
         self.w_qm_mem.setRange(0, 1024)
         self.w_qm_mem.setDecimals(1)
@@ -486,6 +492,21 @@ class JobDialog(QDialog):
             self._update()
         except RuntimeError:          # the dialog was closed meanwhile
             pass
+
+    def _gpu_note_text(self) -> str:
+        """'ML potentials (PyTorch) here: CPU in this environment (...); the "QuantaBench (AMD GPU)" launcher can use
+        the AMD Radeon RX 9060 XT', from the window's hardware report (no GPU probe); "" when it cannot be said."""
+        from .. import gpu_use
+
+        try:
+            report = getattr(self.win, "report", None)
+            setting = getattr(getattr(getattr(self.win, "s", None), "resources", None), "gpu", "auto")
+            use = gpu_use.ml_use_report(report, gpu_use.torch_environments(), adapter=gpu_use.display_gpu(),
+                                        gpu_setting=setting)
+        except Exception:  # noqa: BLE001 - only a note
+            return ""
+        self._gpu_note_tip = use.tip
+        return f"{use.title} here: {use.text}"
 
     def _run_on_note(self) -> str:
         run_on = self.w_run_on.currentData() or recipes.LOCAL
@@ -695,6 +716,8 @@ class JobDialog(QDialog):
         local = (self.w_run_on.currentData() or recipes.LOCAL) == recipes.LOCAL
         for w in (self.w_threads, self.w_priority, self.w_gpu, self.w_gpu_index):
             w.setEnabled(local)
+        self.gpu_note.setVisible(local and bool(self.gpu_note.text()))
+        self.gpu_note.setToolTip(getattr(self, "_gpu_note_tip", ""))
         self.run_on_info.setText(self._run_on_note())
         self.run_on_info.setVisible(not local)
         spec = self.spec()

@@ -2,6 +2,27 @@
 
 ## Unreleased (after 0.3.0)
 
+### What GPU each engine can use (GPU-LABEL-1, 2026-11-30)
+- **Settings and the status bar no longer say "no GPU" while MD runs on it.** They reported only PyTorch's device, and
+  the "QuantaBench" launcher's environment has PyPI's CPU build of PyTorch. Now each engine gets its own line:
+  **ML potentials (PyTorch)** (the GPU this environment's PyTorch sees, or "CPU in this environment (PyTorch 2.15.0+cpu,
+  a CPU build); the "QuantaBench (AMD GPU)" launcher can use the AMD Radeon RX 9060 XT"), **MD (OpenMM)** and **MD
+  (LAMMPS)** (the GPU, the platform and the precision: "AMD Radeon RX 9060 XT (gfx1200) via OpenCL, FP64 yes", "... via
+  the GPU package (OpenCL, mixed precision)"). The MD lines come from this computer's machine profile (`machines
+  --refresh`, `machines --bench md`); nothing opens a GPU context to label it.
+- Where: Settings > Compute > GPU (the three lines, then "PyTorch GPU" and "PyTorch device", whose empty list says why:
+  "None: this environment's PyTorch is a CPU build"), the status bar ("GPU: AMD Radeon RX 9060 XT for MD · ML
+  potentials on the CPU", every line in its tooltip), Tools > Hardware report, the job dialog (a note under its GPU
+  choice, which is PyTorch's), the Machines dock's Hardware column, `quantabench-cli doctor` (a "GPU use" block;
+  `doctor --json`'s `gpu_use`) and `quantabench-cli machines`. The ML line's tooltip points to backlog ENV-1 (one
+  launcher).
+- The note on a CPU build of PyTorch no longer says to install AMD's ROCm wheels over `.venv`: it says the MD engines
+  use the GPU anyway and names the GPU launcher when the checkout has one (else `install_windows.ps1 -Gpu rocm`).
+  The hardware summary says "PyTorch GPU" instead of "GPU: none usable".
+- The machine profile records the checkout's Python environments with their PyTorch (`torch_environments`) and the
+  GPU's name from the OS (`gpu_adapter`), so the Machines dock can say the same for another computer; profiles from
+  before load as they are.
+
 ### Small fixes: the job dialog's Background label, a resumable `batch run` default, the job log file, Help search finds the User guide (2026-11-30)
 - **The job dialog's run priority "Background"** read "Background (Brandon's runs: half capacity)": a name in the
   public UI, and wrong (`priority.py` leaves at least a quarter of the threads free, at least 2). It now reads

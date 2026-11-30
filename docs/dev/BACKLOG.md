@@ -1792,6 +1792,27 @@ are, the User guide how to use the app.
 - MOPAC COSMO: energies step as surface segments switch (CF3COO⁻ in water: finite-difference forces off by
   0.3 eV/Å at h = 1 mÅ); consider running MOPAC frequencies in the gas phase automatically.
 
+## GPU-LABEL-1: Say what GPU each engine can actually use · in-PR (branch `fix/gpu-label-1`)
+Brandon (2026-11-30) asked why Settings and the status bar said there was no GPU on the Windows workstation while MD
+runs were using its Radeon. They reported only PyTorch's device, and the "QuantaBench" launcher's `.venv` has PyPI's
+CPU build of PyTorch ("QuantaBench (AMD GPU)"'s `.venv-rocm` has AMD's ROCm build). The MD engines reach the GPU in
+their own processes: OpenMM through its conda environment (OpenCL, CUDA, HIP), LAMMPS through its GPU package.
+Brandon approved honest labels, one per engine:
+- **ML potentials (PyTorch):** the GPU PyTorch sees in this environment, or "CPU in this environment (PyTorch
+  2.15.0+cpu, a CPU build); the "QuantaBench (AMD GPU)" launcher can use the AMD Radeon RX 9060 XT" (the other
+  environments are found through `launchers.find_variants`, their PyTorch read from `torch/version.py`: nothing is
+  imported). The tooltip points to ENV-1.
+- **MD (OpenMM)** and **MD (LAMMPS):** the GPU, the platform (OpenCL, CUDA, HIP, Metal) and the precision (FP64 yes or
+  no; for LAMMPS the GPU package's precision), from this machine's profile (`machines --refresh` records OpenMM's
+  platforms, `machines --bench md` the `lmp -h` packages). No GPU context is opened for a label. The GPU's name comes
+  from the Windows registry (OpenMM's AMD OpenCL device is "gfx1200").
+- Done: `quantabench.gpu_use` (the lines and a one-line summary); Settings > Compute > GPU (three lines, then "PyTorch
+  GPU" and "PyTorch device", whose empty list says why), the status bar ("GPU: AMD Radeon RX 9060 XT for MD · ML
+  potentials on the CPU"), Tools > Hardware report, the job dialog (a note under its GPU choice), the Machines dock's
+  Hardware column, `doctor` ("GPU use" under PyTorch; `--json` has `gpu_use`), `machines`. The CPU-build note no longer
+  says to install AMD's wheels over `.venv`; it names the GPU launcher when there is one. The machine profile records
+  `torch_environments` and `gpu_adapter` (older files load without them).
+
 ## ENV-1: One launcher; GPU machine-learning stages run in the GPU environment by themselves · planned (Brandon, 2026-11-29)
 Brandon (2026-11-29) agreed that having to choose between the "QuantaBench" and "QuantaBench (AMD GPU)" launchers is
 awkward, and asked for this item.

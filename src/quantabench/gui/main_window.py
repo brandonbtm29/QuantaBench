@@ -1505,16 +1505,24 @@ class MainWindow(QMainWindow):
                 self._update_engine_info()
         self._on_hardware(rep)
 
+    def gpu_uses(self, rep=None) -> list:
+        """What GPU each engine can use here (GPU-LABEL-1): PyTorch from ``rep`` (default: the window's report), the
+        MD engines from this machine's profile, read again each time (``machines --refresh`` may have rewritten it)."""
+        from .. import gpu_use
+
+        return gpu_use.local_uses(rep if rep is not None else self.report, gpu_setting=self.s.resources.gpu)
+
     def _on_hardware(self, rep) -> None:
+        from .. import gpu_use
+
         self.report = rep
-        gpu = rep.gpus[0] if rep.gpus else None
         threads = self.s.thread_budget_for()
-        gpu_text = f"{gpu.name} {gpu.total_memory_gb:.0f} GB ({gpu.backend.upper()})" if gpu else "no GPU (CPU only)"
-        if self.s.resources.gpu == "off":
-            gpu_text += " [disabled]"
+        uses = self.gpu_uses(rep)
+        gpu_text = gpu_use.status_text(uses, gpu_use.display_gpu())
         self._hw_text = f"CPU {threads}/{rep.logical_cores} threads | GPU: {gpu_text}"
         self.hw_label.setText(self._hw_text + self._gpu_memory_text())
-        self.hw_label.setToolTip(rep.summary() + ("\n" + "\n".join(rep.notes) if rep.notes else ""))
+        self.hw_label.setToolTip(gpu_use.tooltip(uses) + "\n\n" + rep.summary()
+                                 + ("\n" + "\n".join(rep.notes) if rep.notes else ""))
         self.log(f"Hardware: {rep.summary()}")
         for n in rep.notes:
             self.log(f"note: {n}")
@@ -1522,7 +1530,8 @@ class MainWindow(QMainWindow):
     def show_hardware_report(self) -> None:
         rep = self.report or resources.detect_light("GPU detection is still running.")
         lines = [rep.summary(), f"OS: {rep.os}{' (WSL2)' if rep.wsl else ''}, Python {rep.python}",
-                 f"PyTorch: {rep.torch_version or 'not installed'} ({rep.torch_backend})", "", "Engines:"]
+                 f"PyTorch: {rep.torch_version or 'not installed'} ({rep.torch_backend})", "", "GPU use:"]
+        lines += [f"  {u.line()}" for u in self.gpu_uses(rep)] + ["", "Engines:"]
         for key, info in engines.ENGINES.items():
             ok, why = engines.available(key, quick=True)
             lines.append(f"  {'✔' if ok else '✖'} {info.label} {why}")

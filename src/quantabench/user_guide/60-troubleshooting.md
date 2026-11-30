@@ -55,6 +55,7 @@ else 0.
 | Section | What it tells you |
 |---|---|
 | OS, CPU, PyTorch, GPU | the Python version, cores and RAM, the installed PyTorch and its backend (`cpu`, `cuda`, `rocm`, `mps`), and each GPU PyTorch can see |
+| GPU use | what GPU each engine can use: ML potentials (this environment's PyTorch, and which launcher has a GPU build), OpenMM (the GPU, its platform and FP64) and LAMMPS (the GPU package and its precision, as `machines --bench md` recorded it) |
 | Libraries | that RDKit, ASE, Qt, VTK (and PyTorch, dxtb, AIMNet2 when installed) import. A failure prints the error and, for blocked or missing DLLs, a hint |
 | Engines | every built-in method and plugin: `OK`, or why it is not available (with the install line) |
 | GPU engines | for each GPU: which AIMNet2 path it gets, and where dxtb runs |
@@ -67,7 +68,7 @@ else 0.
 | Settings, Logs, Machine | the settings file in use, the app's log folder on this computer (the job log `jobs.log`: [Logs](#logs-run-folders-and-what-to-send)), and this computer's name in the machine registry |
 | Run priority | this computer's run priority and free threads, and what they mean here |
 | Sensors | which live readings (load, clocks, temperatures, power) are available, and how to enable a missing one |
-| note: | what is worth fixing first: no PyTorch, a CPU-only PyTorch, no GPU found, WSL2 without a GPU |
+| note: | what is worth fixing first: no PyTorch, a CPU-only PyTorch (and which launcher has the GPU build), no GPU found, WSL2 without a GPU |
 
 ### How to read it
 
@@ -315,9 +316,17 @@ refinement, use `tblite-gfn2`, `xtb-gfn2` or MOPAC.
 
 ## The GPU is not used
 
+**Settings or the status bar say "ML potentials on the CPU" although MD runs on the GPU.** That is right: each engine
+reaches the GPU its own way, and the labels say so per engine (Settings > Compute > GPU, the status bar's tooltip,
+`doctor`'s "GPU use" lines). The MD engines run in their own processes and use the GPU whichever launcher started
+QuantaBench. ML potentials and dxtb use the PyTorch of the launcher's environment; the "ML potentials (PyTorch)" line
+names the launcher whose environment has a GPU build. An MD line that says "not checked yet" needs `quantabench-cli
+machines --refresh` (OpenMM) or `machines --bench md` (LAMMPS) once on that computer, outside an MD run.
+
 **`doctor` says `PyTorch ... (backend: cpu)`, and a note says it is a CPU-only build.** On Windows this is
 intentional in the normal environment, `.venv`: PyPI's CPU PyTorch is much faster for CPU work (MMFF, dxtb, xtb)
-than AMD's ROCm build, whose CPU math library is slow. GPU work runs in a second environment, `.venv-rocm`:
+than AMD's ROCm build, whose CPU math library is slow. GPU work runs in a second environment, `.venv-rocm`, and the
+note names its launcher when it is installed:
 
 - install it with `scripts\install_windows.ps1 -Gpu rocm`;
 - start it from the Start Menu entry **QuantaBench (AMD GPU)**, or `QuantaBench.bat rocm`;
