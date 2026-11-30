@@ -1667,3 +1667,35 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   run months apart).
 - The job log: `platformdirs.user_log_dir`, this computer's own (never the synced settings folder); the tests point
   `QUANTABENCH_LOG_DIR` at their temporary folder (conftest), so no test writes the real one.
+
+## 2026-11-30: JOBS-PROGRESS-1, progress bars and ETAs for every job (branch `feat/jobs-progress-1`)
+- Brandon (2026-11-30) approved the plan (progress bars, ETAs from recorded data, runs started outside the app, one
+  progress file, optional notifications and machine bars). Built as one PR.
+- **The record** (`quantabench.job_progress`, pure Python): schema 1 (kind, state, stage, done/total/unit,
+  rate/rate_unit, eta_s/eta_text/eta_note, started/updated/heartbeat/heartbeat_s, pid/host, message/error, stages,
+  items). `progress.<kind>.json` for a job that shares its folder (the rerun and test-area beside the MD run's
+  record): two writers never share a file. The OpenMM child processes of the rerun and of test-area write the record
+  themselves while the parent's writer has no heartbeat, so the two do not overwrite each other.
+- **ETAs:** `BatchEta` weighs by the CREST cost model only when every molecule of the call runs CREST (a mixed "auto"
+  batch counts molecules: CREST and RDKit costs are not in one unit); before 3 molecules and a minute it uses
+  `telemetry_runs`' throughput of the folder's earlier calls (rough), else "estimating...". The lanes start the
+  largest molecules first, so a count-based ETA errs long, never short.
+- **Outside runs:** `job_progress.scan` walks the output folder 3 levels down, stops at run folders (`run.json`,
+  `jobs.sqlite`), skips hidden and `_` folders, and gives up after 4,000 folders or 4 s; a held job table without a
+  record (an older QuantaBench) is read with `jobs.open_run` (read-only). Stalled: no heartbeat for 5 minutes (or 5
+  heartbeat intervals); stopped: the record is from this computer and its pid is gone; an MD record left "running"
+  by a dead supervisor takes `run.json`'s end state; a chain's `run_status.txt` exit code tells a dead run's end. The
+  GUI scans every 15 s while the dock is shown (every minute otherwise) on a worker thread, and asks the workers every
+  30 s while it is shown; its own jobs' folders and remote ids are left out.
+- Checked against the Runs folder's chains (read only): both `run_status.txt` formats ("start TIME / exit CODE TIME"
+  and "start NAME TIME ... / exit NAME TIME CODE", a UTF-8 BOM, an empty exit code) and an MD `progress.json` from
+  before the shared fields (a scrubbed copy is `tests/data/progress/md_running_old`). `python -m
+  quantabench.job_progress` over the workstation's whole Runs folder took 1.3 s and found the two MD runs going (one
+  there at 62 ns/day, one on the other machine through SyncThing), the ended chains of the last days, and an old chain
+  with a start line and no exit line, which is now hidden once its folder is older than the window (24 h).
+- Not touched: `gui/settings_dialog.py` and the status bar's GPU text in `gui/main_window.py` (GPU-LABEL-1 changes
+  them); the options live in the Jobs dock's Options menu. The User guide has no chapter 30 yet (BACKLOG).
+- Tests: `tests/test_progress.py` (20) and `tests/test_gui_job_progress.py` (5, offscreen), with the touched files'
+  tests (jobs, batch, md_sim, md_supervisor, md_test_area, md_openmm, md_bench*, profile, local_worker, gui_jobs,
+  gui_md_jobs, gui_machines, gui_run_on, gui_machine_monitor, settings, public_text); ruff clean.
+

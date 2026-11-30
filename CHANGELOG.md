@@ -2,6 +2,29 @@
 
 ## Unreleased (after 0.3.0)
 
+### Progress bars and ETAs for every kind of job, and the runs started outside the app (JOBS-PROGRESS-1, 2026-11-30)
+- **One progress file for every job** (`quantabench.job_progress`): `progress.json` in the run folder of a batch (GUI,
+  `build`, a worker's job, a grid share), of `batch run` (its phases as stages) and of an MD run (the supervisor's
+  record keeps all its fields and adds the shared ones, with the stages bulk, the slab's settle time and production);
+  `progress.rerun.json` and `progress.test-area.json` beside them for the double-precision frame rerun of
+  `md surface-tension` and for `md test-area`; benchmarks (`machines --bench`, the MD benchmark) in this computer's
+  log folder. Written atomically, at most every 2 s, with a heartbeat every minute. `python -m
+  quantabench.job_progress DIR` lists what a folder holds.
+- **ETAs from what is already recorded:** an MD run's ns/day; a batch's molecules, weighted by the CREST cost model
+  (atoms and rotatable bonds, `timings --fit`) when every molecule runs CREST, and before it has its own numbers the
+  throughput of the run folder's earlier calls (its telemetry); frames and benchmark variants by their rate over the
+  last minutes. "estimating..." until there is enough data, "~" for a rough one, rounded to what it can say.
+- **The Jobs dock** draws a bar per job with its rate and ETA; an MD job lists its stages under it, a build the
+  molecules it runs now (with the CREST time the cost model expects, where this computer has a fitted model). A
+  compact bar in the status bar sums up the running jobs (click: the Jobs dock).
+- **Runs started outside the app**, read-only: command chains (`run_status.txt`), MD runs, reruns, test-area runs and
+  benchmarks started from a terminal or a script, found in the output folder, and every reachable worker's jobs (`GET
+  /v1/jobs`, which now carries the job's rate and ETA as `progress_record`). Each shows its machine, state (running,
+  stalled: no update for 5 minutes, stopped: its process is gone, done, failed with the reason), progress and ETA,
+  and Open folder.
+- **Options** (the Jobs dock's Options menu): a desktop notification when a job ends or fails (on, where the system
+  has a tray), the outside runs (on), a progress bar per machine in the Machines dock (off).
+
 ### Small fixes: the job dialog's Background label, a resumable `batch run` default, the job log file, Help search finds the User guide (2026-11-30)
 - **The job dialog's run priority "Background"** read "Background (Brandon's runs: half capacity)": a name in the
   public UI, and wrong (`priority.py` leaves at least a quarter of the threads free, at least 2). It now reads

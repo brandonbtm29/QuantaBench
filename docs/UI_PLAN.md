@@ -159,6 +159,24 @@ Three ways in, all ending in the same `chem.inputs.MoleculeInput` so the CLI and
     has), or a reachable worker. A job on a worker is sent there at once as one share and followed in the Jobs dock
     (machine, state, molecule, log; Cancel goes there). Its results come back through the synced output folder,
     else the worker's archive, into the Molecules list.
+- **Progress bars and ETAs for every kind of job (JOBS-PROGRESS-1, 2026-11-30).** Brandon (2026-11-30) approved:
+  real bars in the Jobs dock for every job kind, ETAs from data already recorded, runs started outside the app shown
+  read-only, one shared progress file, and optional notifications and per-machine bars.
+  - **One record** (`job_progress`): `progress.json` in a run folder (MD, batches, `batch run`), `progress.<kind>.json`
+    beside another job's (the frame rerun, `md test-area`), and this computer's log folder for benchmarks. Fields:
+    state, stage, done/total/unit, rate, ETA (text and how it was made), started/updated/heartbeat, pid/host, stages,
+    the molecules running now. Atomic writes, at most every 2 s, a heartbeat every minute.
+  - **ETAs:** MD: ns/day over the last minutes (the supervisor's); batches: the molecules finished in this call,
+    weighted by the CREST cost model (SCHED-2) when every molecule runs CREST, with the run folder's earlier throughput
+    (TELEM's `telemetry_runs`) as a rough prior; frames and benchmark variants: the rate over the last minutes.
+    "estimating..." until there is enough data; a rough one is marked "~" and rounded coarser.
+  - **The Jobs dock:** a bar per job with its rate and ETA; an MD job's stages (bulk, the slab's settle time and
+    production) and a build's running molecules (with the CREST time the cost model expects) as rows under it; a
+    compact bar in the status bar. **Runs started outside the window** (read-only; Open folder only): CLI chains,
+    WMI-started runs and the other machine's worker jobs, found in the output folder and through `GET /v1/jobs`, with
+    running / stalled (no heartbeat for 5 min) / stopped (its process is gone) / done / failed and the reason.
+  - **Options** (the dock's Options menu, `Settings.jobs`): desktop notification when a job ends or fails (on where the
+    system has a tray), the outside runs (on), a progress bar per machine in the Machines dock (off).
 - **Resources per job:** CPU threads, GPU on/off/device, memory cap, and the machine: this one, a
   worker such as the Windows workstation or the MacBook, or auto (DIST-3 in the backlog, PLATFORMS.md). Jobs run in a queue shown in the
   job monitor and can be resumed.
