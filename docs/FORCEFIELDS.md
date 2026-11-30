@@ -2,7 +2,8 @@
 
 2026-11-28. Item FF-1 ("building a force field for PFAS in MD", Brandon, 2026-11-27). What QuantaBench should use to
 parameterize PFAS and other fluorinated liquids for liquid-vapour σ (and later aqueous PFAS), what FF-1 built, how
-far it reaches, and what is left. User-facing how-to: docs/ENGINES.md, "Liquid-slab MD and surface tension".
+far it reaches, and what is left. User-facing how-to: docs/ENGINES.md, "Liquid-slab MD and surface tension"; in
+the app, Help > Methods guide... > MD force fields ([METHODS.md](METHODS.md#mdff-overview)).
 
 ## Recommendation in one paragraph
 

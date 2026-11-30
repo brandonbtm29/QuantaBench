@@ -140,7 +140,8 @@ def test_run_md_folder_runs_a_real_tiny_slab(tmp_path, monkeypatch):
     cfg = L.LiquidSlabConfig(lateral=18.0, slab_thickness=18.0, packing="lattice", dispersion="cutoff8",
                              thermo_every=100, warmup_ps=0.5, compress_ps=1.0, bulk_ns=0.002, settle_ns=0.001,
                              production_ns=0.002, pressure_every=10, profile_every=10, profile_repeat=10,
-                             profile_freq=100, restart_every=1000, dump_every=0, vacuum=20.0)
+                             profile_freq=100, restart_every=1000, dump_every=0, vacuum=20.0,
+                             orientation="aligned")      # SLAB-START-1: a tiny box's 1 ps compression, as before
     L.write_liquid_slab(tm, folder, cfg, density_estimate=0.66)
     asked = []
     monkeypatch.setattr(QInputDialog, "getItem", staticmethod(lambda *a, **k: (asked.append(a[3]) or a[3][0], True)))
