@@ -64,7 +64,7 @@ else 0.
 | MD engine for new folders | LAMMPS or OpenMM, and why |
 | Optional | which optional packages are installed |
 | Sketch dock | whether the 2D editor's files and Qt WebEngine are installed |
-| Settings, Machine | the settings file in use, and this computer's name in the machine registry |
+| Settings, Logs, Machine | the settings file in use, the app's log folder on this computer (the job log `jobs.log`: [Logs](#logs-run-folders-and-what-to-send)), and this computer's name in the machine registry |
 | Run priority | this computer's run priority and free threads, and what they mean here |
 | Sensors | which live readings (load, clocks, temperatures, power) are available, and how to enable a missing one |
 | note: | what is worth fixing first: no PyTorch, a CPU-only PyTorch, no GPU found, WSL2 without a GPU |
@@ -121,7 +121,7 @@ Every run leaves files you can read afterwards:
 | What | Where |
 |---|---|
 | A batch (`build` with several molecules, or `--run-dir`) | its run folder: `summary.csv` (one row per molecule, with `status`, `error` and the notes), `descriptors.csv`, `jobs.sqlite` (the job table that lets `--resume` continue), one folder per molecule. `quantabench-cli status RUN_DIR` lists what failed and why |
-| A job the app ran in its window | the **Jobs** dock: select the job to see its log (the last 2,000 lines). The log is not written to a file: select the text and copy it |
+| A job the app ran in its window | the **Jobs** dock: select the job to see its log (the last 2,000 lines). Every line also goes to `jobs.log` in the app's log folder, with the time and the job's number and name, and stays there after the window closes: `%LOCALAPPDATA%\QuantaBench\Logs` on Windows, `~/Library/Logs/QuantaBench` on macOS, `~/.local/state/QuantaBench/log` on Linux (`quantabench-cli doctor` prints it on its `Logs` line). The file rotates at 5 MB (`jobs.log.1` to `.3` are the older ones) |
 | A job on a worker | `worker.log` in that job's run folder |
 | An external program (xtb, CREST, MOPAC, Psi4, g-xTB) | its job folder in the scratch folder (Settings > Engines > Scratch folder; default `%TEMP%\QuantaBench` on Windows, `/tmp/QuantaBench` elsewhere). A failed job keeps its inputs and logs there for 3 days, and the error message gives the folder. `quantabench-cli scratch` lists the folder |
 | An MD run folder | `supervisor.log` (what the supervisor did), the engine's logs (`log.bulk`, `log.slab`, then `log.slab.seg2`, ... per segment), each segment's screen output (`screen.slab.seg2.txt`), `run.json` (every segment: machine, engine build, variant, threads, exit, error) and `progress.json`. `quantabench-cli md status DIR` sums them up |
