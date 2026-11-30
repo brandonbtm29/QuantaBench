@@ -1792,7 +1792,7 @@ are, the User guide how to use the app.
 - MOPAC COSMO: energies step as surface segments switch (CF3COO⁻ in water: finite-difference forces off by
   0.3 eV/Å at h = 1 mÅ); consider running MOPAC frequencies in the gas phase automatically.
 
-## GPU-LABEL-1: Say what GPU each engine can actually use · in-PR (branch `fix/gpu-label-1`)
+## GPU-LABEL-1: Say what GPU each engine can actually use · in-PR (PR #87, branch `fix/gpu-label-1`)
 Brandon (2026-11-30) asked why Settings and the status bar said there was no GPU on the Windows workstation while MD
 runs were using its Radeon. They reported only PyTorch's device, and the "QuantaBench" launcher's `.venv` has PyPI's
 CPU build of PyTorch ("QuantaBench (AMD GPU)"'s `.venv-rocm` has AMD's ROCm build). The MD engines reach the GPU in

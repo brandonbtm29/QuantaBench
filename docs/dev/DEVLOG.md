@@ -1668,7 +1668,7 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - The job log: `platformdirs.user_log_dir`, this computer's own (never the synced settings folder); the tests point
   `QUANTABENCH_LOG_DIR` at their temporary folder (conftest), so no test writes the real one.
 
-## 2026-11-30: GPU-LABEL-1, what GPU each engine can use (branch `fix/gpu-label-1`)
+## 2026-11-30: GPU-LABEL-1, what GPU each engine can use (branch `fix/gpu-label-1`, PR #87)
 - **Why:** Brandon asked why Settings > Compute ("No GPU visible to PyTorch") and the status bar ("no GPU (CPU only)")
   said there was no GPU on the workstation while MD runs were using its Radeon. Both reported PyTorch's device only, and
   the "QuantaBench" launcher's `.venv` has PyPI's CPU build; OpenMM and LAMMPS reach the GPU in their own processes.
