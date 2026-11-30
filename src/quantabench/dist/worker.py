@@ -1714,7 +1714,22 @@ class JobManager:
         return {**{k: v for k, v in job.to_record().items() if k != "config"},
                 "method": job.config.get("method", ""), "run_folder": Path(job.run_dir).name,
                 "worker": self.name, "counts": counts, "progress": dict(job.progress), "log_tail": lines,
-                "machine_paused": self.paused, "rejoin": job.rejoin is not None}
+                "machine_paused": self.paused, "rejoin": job.rejoin is not None,
+                "progress_record": _progress_record(job)}
+
+
+def _progress_record(job: Job) -> dict | None:
+    """The rate, ETA and running molecules of a running job's ``progress.json`` (``job_progress``, written by its
+    batch), for clients that have no synced copy of the run folder (JOBS-PROGRESS-1). None when it is not running."""
+    if job.state != "running":
+        return None
+    from .. import job_progress as JP
+
+    rec = JP.read(JP.path_for(job.run_dir, "batch"))
+    if rec is None:
+        return None
+    return {k: rec.get(k) for k in ("done", "total", "rate", "rate_unit", "eta_s", "eta_text", "eta_note", "stage",
+                                    "items", "heartbeat")}
 
 
 # ======================================================================================== server

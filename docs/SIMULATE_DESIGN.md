@@ -311,7 +311,9 @@ Run               one execution of a protocol on a system
 Telemetry         read from the engine's own files, never a copy of them
   per segment               thermo series (step, time, T, P, E, density, box), pressure tensor, ρ(z),
                             pull force, ns/day from "Performance:" lines, the last time each file grew
-  progress.json             written by the run supervisor every few seconds: step, ns done, ns/day, ETA, segment, pid
+  progress.json             written by the run supervisor every few seconds: step, ns done, ns/day, ETA, segment, pid;
+                            since JOBS-PROGRESS-1 also the shared fields of `job_progress` (kind, done/total/unit,
+                            rate, stages: bulk, the slab's settle time and production) that every job writes
 
 Trajectory        frames in the run folder
   files (LAMMPS dump; DCD/XTC from OpenMM), frame count and interval, the topology file they belong to

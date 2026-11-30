@@ -51,6 +51,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QProgressBar,
     QPushButton,
     QSpinBox,
     QTableWidget,
@@ -61,7 +62,7 @@ from PySide6.QtWidgets import (
 )
 
 COLUMNS = ("Machine", "Status", "Split", "Share", "Run", "Hardware", "Throughput (molecules/h)", "MD (ns/day)",
-           "Updated")
+           "Updated", "Progress")
 COL = {name: k for k, name in enumerate(COLUMNS)}
 SPLIT_LABELS = {"auto": "Auto (measured speed)", "manual": "Manual weight", "off": "Off"}
 PRIORITY_CHOICES = ("default", "normal", "low", "background")
@@ -158,6 +159,10 @@ class MachinesPanel(QWidget):
         self._md_remote_later: dict[str, int] = {}   # the same for other machines: key -> version
         self.md_remote: dict[str, QFrame] = {}  # machine key -> its re-run notice (a worker with an older benchmark)
         self.shares: dict[str, int] = {}     # machine key -> molecules of the current list in a grid split
+        # JOBS-PROGRESS-1: machine key -> (mean fraction of its running jobs, text), from the Jobs dock
+        # (``JobMonitor.update_machine_bars``); the Progress column is shown when Settings.jobs.machine_bars is on
+        self.progress: dict[str, tuple[float | None, str]] = {}
+        self.progress_on = False
         lay = QVBoxLayout(self)
         lay.addWidget(self._md_notice_box())
         self.here = QLabel()
@@ -173,6 +178,9 @@ class MachinesPanel(QWidget):
         head = self.table.horizontalHeader()
         head.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         head.setSectionResizeMode(COL["Hardware"], QHeaderView.ResizeMode.Stretch)
+        head.setSectionResizeMode(COL["Progress"], QHeaderView.ResizeMode.Interactive)
+        self.table.setColumnWidth(COL["Progress"], 220)
+        self.table.setColumnHidden(COL["Progress"], True)
         self.table.itemSelectionChanged.connect(self._selection_changed)
         lay.addWidget(self.table, 1)
         lay.addWidget(self._budget_box())
@@ -780,6 +788,7 @@ class MachinesPanel(QWidget):
                     "Throughput (molecules/h)": _throughput(p) if p else ("not measured" if n == me else ""),
                     "MD (ns/day)": _md_text(p, n == me)[0] if p else "",
                     "Updated": _age(p) if p else "",
+                    "Progress": "",
                 }
                 for c, name in enumerate(COLUMNS):
                     item = QTableWidgetItem(cells[name])
@@ -794,6 +803,7 @@ class MachinesPanel(QWidget):
                 self.table.setCellWidget(r, COL["Run"], self._pause_widget(n, n == me, ref, status))
         finally:
             self._filling = False
+        self._show_progress()
         self._update_md_notice(profiles, s)
         if selected in names:
             self.select(selected)
@@ -807,6 +817,43 @@ class MachinesPanel(QWidget):
             when = time.strftime("%H:%M", time.localtime(self._checked_at)) if self._checked_at else ""
             self.note.setText(f"Workers last checked at {when}." if when else
                               "Status shows the registry only; 'Check workers' asks each worker.")
+
+    # ------------------------------------------------------------------ progress per machine (JOBS-PROGRESS-1)
+    def set_progress(self, by_machine: dict[str, tuple[float | None, str]], on: bool) -> None:
+        """Each machine's running jobs as a bar in the Progress column (shown when ``on``: the Jobs dock's option
+        "Progress bar per machine"). ``by_machine``: machine key -> (mean fraction or None, text)."""
+        self.progress = dict(by_machine)
+        self.progress_on = bool(on)
+        self._show_progress()
+
+    def _show_progress(self) -> None:
+        from ..dist import plan
+
+        col = COL["Progress"]
+        self.table.setColumnHidden(col, not self.progress_on)
+        if not self.progress_on:
+            return
+        for r, n in enumerate(self._names):
+            frac, text = self.progress.get(plan.norm_name(n), (None, ""))
+            item = self.table.item(r, col)
+            if item is None:
+                item = QTableWidgetItem("")
+                self.table.setItem(r, col, item)
+            item.setToolTip(text)                 # the bar shows it; the cell's own text stays empty under it
+            if not text:
+                self.table.setCellWidget(r, col, None)
+                continue
+            bar = QProgressBar()
+            bar.setMaximumHeight(18)
+            bar.setTextVisible(True)
+            if frac is None:
+                bar.setRange(0, 0)
+            else:
+                bar.setRange(0, 1000)
+                bar.setValue(int(round(frac * 1000)))
+            bar.setFormat(text)
+            bar.setToolTip(text)
+            self.table.setCellWidget(r, col, bar)
 
     def _split_widget(self, key: str, s) -> QWidget:
         box = QWidget()

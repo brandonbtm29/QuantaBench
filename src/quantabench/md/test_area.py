@@ -591,16 +591,34 @@ def compute(folder: str | Path, eps_list: Sequence[float] = (EPSILON,), *, engin
     t0 = time.time()
     if not todo:
         return {"engine": label, "file": path.name, "frames": 0, "done": len(steps), "seconds": 0.0}
-    if engine == "openmm":
-        _openmm_process(folder, todo, eps_list, platform, threads, path, echo)
-    else:
-        _compute_lammps(folder, todo, eps_list, done, path, threads=threads, lammps=lammps, echo=echo)
+    from .. import job_progress as JP
+
+    # the progress record (JOBS-PROGRESS-1): progress.test-area.json beside the MD run's own progress.json; the
+    # OpenMM energies run in a process of their own, which writes it while it runs (no heartbeat from here)
+    n_before, child = len(steps) - len(todo), engine == "openmm"
+    writer = JP.Writer(JP.path_for(folder, "test-area"), "test-area", name=folder.name, unit="frames",
+                       total=len(steps), done=n_before, rate_unit="frames/min", stage=f"ΔU(±ε), {label}",
+                       heartbeat_s=0 if child else JP.HEARTBEAT_S).start()
+    counter = JP.CountProgress(writer, len(steps), n_before)
+    try:
+        if engine == "openmm":
+            _openmm_process(folder, todo, eps_list, platform, threads, path, echo,
+                            progress=(len(steps), n_before))
+        else:
+            _compute_lammps(folder, todo, eps_list, done, path, threads=threads, lammps=lammps, echo=echo,
+                            on_frames=lambda n: counter.step(n_before + n))
+    except BaseException as exc:
+        writer.finish("stopped" if isinstance(exc, KeyboardInterrupt) else "failed",
+                      error=f"{type(exc).__name__}: {exc}")
+        raise
+    writer.finish("done", done=len(steps), message=f"{len(todo)} frames in {time.time() - t0:.0f} s")
     return {"engine": label, "file": path.name, "frames": len(todo), "done": len(steps),
             "seconds": time.time() - t0}
 
 
 def _compute_lammps(folder: Path, todo: list[int], eps_list: list[float], done: dict, path: Path, *,
-                    threads: int | None, lammps: str | None, echo) -> None:
+                    threads: int | None, lammps: str | None, echo,
+                    on_frames: Callable[[int], None] | None = None) -> None:
     ids, mols, _data = load_topology(folder)
     want = set(todo)
     frames = iter_frames(folder, ids, want)
@@ -642,13 +660,15 @@ def _compute_lammps(folder: Path, todo: list[int], eps_list: list[float], done: 
             n_done += len(chunk)
             rate = n_done / max(1e-9, time.time() - t0)
             echo(f"  test area: {n_done} / {len(todo)} frames ({rate:.2f} frames/s, LAMMPS {eng.n} threads)")
+            if on_frames is not None:
+                on_frames(n_done)
     finally:
         eng.close()
 
 
 # ------------------------------------------------------------------------------------------- OpenMM energies
 def _openmm_process(folder: Path, steps: list[int], eps_list: list[float], platform: str, threads: int | None,
-                    path: Path, echo) -> None:
+                    path: Path, echo, progress: tuple[int, int] | None = None) -> None:
     from . import openmm_engine as OE
 
     if platform not in OPENMM_PLATFORMS:
@@ -663,6 +683,8 @@ def _openmm_process(folder: Path, steps: list[int], eps_list: list[float], platf
     lst.write_text("\n".join(str(s) for s in steps) + "\n", encoding="utf-8")
     cmd = [py, "-m", "quantabench.md.test_area", "openmm", str(folder), "--platform", platform, "--threads", str(n),
            "--steps", str(lst), "--out", str(path), "--epsilon", *(f"{e:g}" for e in eps_list)]
+    if progress is not None:          # the child keeps progress.test-area.json: all frames, and those done before
+        cmd += ["--progress-total", str(int(progress[0])), "--progress-done", str(int(progress[1]))]
     echo(f"  test area: OpenMM {platform} platform, {n} threads, {len(steps)} frames ({py})")
     try:
         out = subprocess.run(cmd, env=OE.openmm_env(py, n), capture_output=True, text=True,  # noqa: S603
@@ -677,9 +699,11 @@ def _openmm_process(folder: Path, steps: list[int], eps_list: list[float], platf
 
 
 def openmm_energies(folder: str | Path, steps: Iterable[int], eps_list: Sequence[float], out_path: str | Path, *,
-                    platform: str = "Reference", threads: int = 2, echo: Callable[[str], None] = print) -> int:
+                    platform: str = "Reference", threads: int = 2, echo: Callable[[str], None] = print,
+                    progress: tuple[int, int] | None = None) -> int:
     """In the OpenMM environment: ΔU(±ε) of the nonbonded force groups (and the cutoff shift group of a plain LJ
-    cutoff) for the frames at ``steps``, appended to ``out_path``. Returns the frames done."""
+    cutoff) for the frames at ``steps``, appended to ``out_path``. Returns the frames done. ``progress``: (all frames,
+    frames done before) to keep the folder's ``progress.test-area.json`` (``job_progress``) while it runs."""
     import openmm as mm
 
     from . import openmm_engine as OE
@@ -710,6 +734,14 @@ def openmm_energies(folder: str | Path, steps: Iterable[int], eps_list: Sequence
         return ctx.getState(getEnergy=True, groups=groups).getPotentialEnergy()._value / KCAL
 
     n, t0 = 0, time.time()
+    counter = None
+    if progress is not None:
+        from .. import job_progress as JP
+
+        writer = JP.Writer(JP.path_for(folder, "test-area"), "test-area", name=folder.name, unit="frames",
+                           total=int(progress[0]), done=int(progress[1]), rate_unit="frames/min",
+                           stage=f"ΔU(±ε), OpenMM {platform}").start()
+        counter = JP.CountProgress(writer, int(progress[0]), int(progress[1]))
     with open(out_path, "a", encoding="utf-8") as fh:
         for step, x, box in iter_frames(folder, model.ids, set(int(s) for s in steps)):
             confs = configurations(x, box, mols, eps_list)
@@ -718,9 +750,13 @@ def openmm_energies(folder: str | Path, steps: Iterable[int], eps_list: Sequence
                 fh.write(f"{step} {eps:.6g} {box[0] * box[1]:.6f} {e[1 + 2 * k] - e[0]:.10g} "
                          f"{e[2 + 2 * k] - e[0]:.10g}\n")
             n += 1
+            if counter is not None:
+                counter.step(int(progress[1]) + n)
             if n % 20 == 0:
                 fh.flush()
                 echo(f"  test area: {n} frames (OpenMM {platform}, {n / (time.time() - t0):.2f} frames/s)")
+    if counter is not None:
+        counter.writer.finish("done", done=int(progress[1]) + n)
     return n
 
 
@@ -1094,10 +1130,14 @@ def _main(argv: Sequence[str] | None = None) -> int:
     o.add_argument("--steps", required=True, help="file with the frames' steps, one per line")
     o.add_argument("--out", required=True)
     o.add_argument("--epsilon", type=float, nargs="+", default=[EPSILON])
+    o.add_argument("--progress-total", type=int, help="all frames of the folder (keeps progress.test-area.json)")
+    o.add_argument("--progress-done", type=int, default=0, help="frames done before this call")
     args = ap.parse_args(argv)
     os.environ.setdefault("OPENMM_CPU_THREADS", str(args.threads))
     steps = [int(x) for x in Path(args.steps).read_text(encoding="utf-8").split()]
-    openmm_energies(args.folder, steps, args.epsilon, args.out, platform=args.platform, threads=args.threads)
+    progress = (args.progress_total, args.progress_done) if args.progress_total else None
+    openmm_energies(args.folder, steps, args.epsilon, args.out, platform=args.platform, threads=args.threads,
+                    progress=progress)
     return 0
 
 

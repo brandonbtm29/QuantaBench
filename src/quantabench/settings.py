@@ -214,6 +214,16 @@ class SensorSettings:
     machine: dict[str, dict] = field(default_factory=dict)   # machine name -> {enabled, interval_s, lhm_url}
 
 
+@dataclass
+class JobsSettings:
+    """The Jobs dock's progress view (JOBS-PROGRESS-1, ``gui.job_monitor``; its Options menu sets them). Display only:
+    not science settings, never sent to workers."""
+    notify: bool = True               # a desktop notification when a job ends or fails (where the system has a tray)
+    outside_runs: bool = True         # list runs started outside the app: command chains, other machines' workers
+    outside_hours: float = 24.0       # an outside run that has ended stays listed this long after its last update
+    machine_bars: bool = False        # a progress bar per machine in the Machines dock
+
+
 #: The web lookups a new settings file has (Settings > Lookups; ``quantabench.lookups`` expands the placeholders)
 DEFAULT_LOOKUP_URLS: tuple[dict[str, str], ...] = (
     {"name": "PubChem", "url": "https://pubchem.ncbi.nlm.nih.gov/#query=%inchikey"},
@@ -257,6 +267,7 @@ class Settings:
     import_: ImportSettings = field(default_factory=ImportSettings)     # "import" is a Python keyword
     sensors: SensorSettings = field(default_factory=SensorSettings)
     lookups: LookupSettings = field(default_factory=LookupSettings)
+    jobs: JobsSettings = field(default_factory=JobsSettings)
     recent_files: list[str] = field(default_factory=list)
     # the job dialog's own recipes (UI-5, chem.recipes): {"name", "description", "task", "changes": {BuildConfig field:
     # value}}; entries that are not recipes are skipped when read

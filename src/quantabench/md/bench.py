@@ -1038,15 +1038,23 @@ def run_md_benchmark(variants: Sequence[str] | None = None, *, size: str = DEFAU
     n_threads = int(threads) if threads and threads > 0 else default_threads()
     log(f"  md: LAMMPS {lammps.version or '?'} ({lammps.path}; {lammps.source or 'given'}); {size} box ({geometry}); "
         f"variants {', '.join(v.name for v in todo)}")
+    from .. import job_progress as JP
+
+    # the progress record (JOBS-PROGRESS-1): in this computer's log folder (a benchmark has no run folder)
+    writer = JP.loose_writer("md-bench", name=f"MD benchmark ({size} box)", unit="variants", total=len(todo),
+                             stage="the benchmark box").start()
+    counter = JP.CountProgress(writer, len(todo), 0, rate_scale=0, min_s=1.0)
     try:
         system = prepare_system(size, lammps, n_threads, log=log, should_stop=stop)
     except Cancelled:
         out["cancelled"] = True
+        writer.finish("cancelled")
         return out
     except Exception as exc:  # noqa: BLE001 - reported in the record, never fatal for the profile
         head = "" if isinstance(exc, RuntimeError) else f"{type(exc).__name__}: "
         out["skipped"] = f"the {size} benchmark box could not be built: {head}{str(exc).splitlines()[0]}"
         log(f"  md: skipped, {out['skipped']}")
+        writer.finish("failed", error=out["skipped"])
         return out
     out["system"] = {k: system.get(k) for k in ("size", "geometry", "atoms", "molecules", "molecule", "forcefield",
                                                 "density_g_cm3", "box_A", "liquid_lz_A", "vacuum_A", "packing",
@@ -1061,10 +1069,11 @@ def run_md_benchmark(variants: Sequence[str] | None = None, *, size: str = DEFAU
     refs: dict[str, dict | None] = {}
     failed = False
     try:
-        for v in todo:
+        for k, v in enumerate(todo):
             if stop():
                 out["cancelled"] = True
                 break
+            counter.step(k, stage=v.name)
             if v.accelerator != "cpu" and v.dispersion not in refs:     # the CPU reference at run 0 only
                 ref = run_variant(lammps, tm, work, Variant("cpu", v.dispersion), n_threads, steps=0,
                                   max_seconds=max_seconds, should_stop=stop, tag=f"ref-cpu-{v.dispersion}",
@@ -1092,6 +1101,10 @@ def run_md_benchmark(variants: Sequence[str] | None = None, *, size: str = DEFAU
             log("  " + _log_line(key, rec))
     except Cancelled:
         out["cancelled"] = True
+    except BaseException as exc:
+        writer.finish("stopped" if isinstance(exc, KeyboardInterrupt) else "failed",
+                      error=f"{type(exc).__name__}: {exc}")
+        raise
     finally:
         keep = failed and not out.get("cancelled")
         if keep:
@@ -1101,6 +1114,9 @@ def run_md_benchmark(variants: Sequence[str] | None = None, *, size: str = DEFAU
             shutil.rmtree(work, ignore_errors=True)
     out["seconds"] = round(time.perf_counter() - t_all, 1)
     log(f"  md benchmark took {out['seconds']:.0f} s")
+    n_run = sum(1 for v in todo if record_key(v.name, geometry) in out["variants"])
+    writer.finish("cancelled" if out.get("cancelled") else "done", done=n_run,
+                  message=f"{n_run} variant(s) in {out['seconds']:.0f} s" + (", some failed" if failed else ""))
     return out
 
 

@@ -143,6 +143,24 @@ with its deadline and resume, the budget setter, and the time window for one mac
 - 2026-11-28 (DOCS-1): #30 and #31 merged 2026-11-19. Not accepted yet: CREST-RUN-1's water phase (since
   2026-11-25) still runs through the workstation's scratch scripts (`run_tranche.py`), not `batch run`.
 
+## JOBS-PROGRESS-1: Progress bars and ETAs for every kind of job, including runs started outside the app · in-PR (PR #88, branch `feat/jobs-progress-1`)
+Brandon (2026-11-30) approved the plan: real progress bars in the Jobs dock for every job kind; ETAs from data already
+recorded, "estimating..." until there is enough; runs started outside the app shown read-only; one shared progress
+file; optional notifications and per-machine bars.
+- **Done in the PR:** `quantabench.job_progress` (the record's schema, `Writer`, `RateEta`, `BatchEta`, `scan`,
+  `poll_workers`); writers in `chem.jobs.run_resumable` (GUI builds, `build`, worker jobs, grid shares),
+  `dist.batch.run_batch` (phases as stages), `md.supervisor` (its fields kept; stages bulk / settle / production),
+  `md.openmm_sigma.rerun`, `md.test_area.compute` (and their OpenMM child processes), `md.bench.run_md_benchmark`,
+  `dist.profile.benchmark`; a worker's `GET /v1/jobs[/<id>]` adds `progress_record`. The Jobs dock: bars, ETAs, stage
+  rows, the outside runs, the Options menu, notifications; the status bar's jobs bar; the Machines dock's Progress
+  column (an option). `Settings.jobs`.
+- **Open:** the User guide has no chapter 30 (running jobs) yet: it should say what the bars, the ETAs ("~",
+  "estimating..."), the states (stalled, stopped) and the Options mean, and that outside runs are read-only. The
+  options are in the Jobs dock only (not in Tools > Settings, which GPU-LABEL-1 changes at the same time).
+  `batch run`'s own record is updated at each attempt's start and end (its share's run folder and the workers' jobs
+  have the live counts); molecules moved to another machine by work sharing still count in a batch's ETA until it
+  ends.
+
 ## FIX-10: Small fixes after the 2026-11-30 merge train · in-PR (PR #86, branch `fix/small-fixes-2026-11-30`)
 Brandon (2026-11-30): "Please do the small fix PR." From the questions of #81, #82 and #84 and the merge train:
 - The job dialog's priority "Background (Brandon's runs: half capacity)": a name in the public UI, and wrong
