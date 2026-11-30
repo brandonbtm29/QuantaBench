@@ -1618,8 +1618,13 @@ Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields
      (Black et al. 2017) and refuses the others (hydrofluoroethers, ring ethers).
   5. No water model exists in QuantaBench's MD yet (pure-liquid slabs; pulls in vacuum); the guide's water entry
      says so and gives the ions that are typed. NAGL charges are design only (SIMULATE_DESIGN.md §9, v2).
-- Next: update `oplsaa` / `oplsaa-pf` with the C8F18 `--fccf-torsion wj2001` slab and the C8F18 controls,
-  `md-equilibration` when SLAB-START-1 merges, `md-water-ions` when an aqueous setup lands.
+- Brandon's answers (2026-11-30): as for DOCS-ST-1, the 2026-11-29 σ-against-ThermoML numbers are not quoted yet
+  (`oplsaa`, `oplsaa-pf`, `md-block-averaging` say it qualitatively); findings 1 (the GAFF2 `--overrides` text) and 2
+  (Pádua's title) go to the small fix PR of 2026-11-30. Updated to SLAB-START-1 as merged (#77): `md-equilibration`
+  (the melt-and-cool stage, the isotropy check, the guard), `md-precision` (the frame check beside σ); the test pins
+  the anneal stage lengths, the random orientation and the guard.
+- Next: update `oplsaa` / `oplsaa-pf` with the SLAB-START-1 reruns, the C8F18 `--fccf-torsion wj2001` slab and the
+  C8F18 controls, `md-water-ions` when an aqueous setup lands.
 
 ## ENG-3: Engine follow-ups · ready (the robustness part done 2026-11-22: PR #41, and ENG-3b PR #49)
 - `vibrations.from_hessian(...)`: make the second half of `analyze()` public so `qm.vibrations_from_hessian`

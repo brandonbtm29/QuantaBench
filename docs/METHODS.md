@@ -1958,12 +1958,12 @@ torsion.
   C6F14 with OPLS-AA, about half the 15-18 % their quantum-chemistry-based force field gives for C5F12-C7F16,
   while Raman bands of the longer liquid perfluoroalkanes (C9F20-C20F42) give 19-24 %. QuantaBench's slabs
   agree: 7.2 % (C6F14) down to 6.2 % (C9F20) of the C-C-C-C dihedrals with |φ| \< 120° (2026-11-29). That is
-  one candidate for the chains' σ about 4 % high ([OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf)); a C8F18 slab with
-  W&J's own F-C-C-F term (`--fccf-torsion wj2001`) tests it. Long chains: OPLS-AA puts the melting point of
-  long perfluoroalkanes too high (Tsige and Grest), so above about C10 expect crystallization in a slab at 25
-  °C; up to C9 QuantaBench saw no ordering and no trend of the σ error with chain length. GROMACS' table
-  carries revisions made after 1996 (its H-C-C-H torsion is marked 'new 11/99'): these are the parameters
-  GROMACS and foyer users run.
+  one candidate for the chains' σ reading high ([OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf)); a C8F18 slab with W&J's
+  own F-C-C-F term (`--fccf-torsion wj2001`) tests it. Long chains: OPLS-AA puts the melting point of long
+  perfluoroalkanes too high (Tsige and Grest), so above about C10 expect crystallization in a slab at 25 °C;
+  up to C9 QuantaBench's slabs showed no ordering ([Building the slab](#st-slab-build)'s isotropy checks).
+  GROMACS' table carries revisions made after 1996 (its H-C-C-H torsion is marked 'new 11/99'): these are the
+  parameters GROMACS and foyer users run.
 - **Cost:** Typing takes milliseconds (core install, no external program). OpenMM needs a CustomNonbondedForce
   table for geometric mixing, which its CPU platform evaluates without SIMD (a 3,000-atom C6F14 box: 0.3
   ns/day on one thread, against LAMMPS' 8.4); on a GPU it is fast. Without a GPU, run LAMMPS.
@@ -2017,12 +2017,12 @@ al.'s published rule. Each molecule is labelled with its tier: `published` (it f
   fluorinated molecules of the PFAS QSAR set (298 published, 66 composed, 20 transferred; `oplsaa`: 75).
   Accuracy, QuantaBench measured: bulk densities 0.5-2.5 % below the measured ones (C6F14 −0.5 %, C6F6 −1.9 %,
   1-fluoroheptane −2.5 %) and ΔHvap within 1 kJ/mol, but for the 3:1 FTOH's +5.6 (the recipe's own: Silva et
-  al.'s MD has it too); σ against ThermoML (OpenMM, LJ-PME, 2026-11-29): the C6-C9 perfluoroalkanes together
-  +4.1 ± 1.9 %, with no trend in chain length, perfluoromethylcyclohexane +13.5 %, hexafluorobenzene +8.3 %.
-  The F-C-C-F torsion (`--fccf-torsion`, both OPLS-AA backends): `gromacs`, the default, is GROMACS'
-  1,2-difluoride term (V3 = 0), which the validated C6F14 pilots ran; `wj2001` is W&J's own (V3 = 0.25
-  kcal/mol). C6F14's bulk density: 1.668 ± 0.007 g/cm³ with the first, 1.687 ± 0.006 with the second, 1.675
-  measured; which gives the better σ needs slabs.
+  al.'s MD has it too); σ against ThermoML reads high, for perfluoromethylcyclohexane and hexafluorobenzene
+  more than for the chains: the slabs are being rerun with the new starts (SLAB-START-1), so the numbers are
+  not quoted here yet. The F-C-C-F torsion (`--fccf-torsion`, both OPLS-AA backends): `gromacs`, the default,
+  is GROMACS' 1,2-difluoride term (V3 = 0), which the validated C6F14 pilots ran; `wj2001` is W&J's own (V3 =
+  0.25 kcal/mol). C6F14's bulk density: 1.668 ± 0.007 g/cm³ with the first, 1.687 ± 0.006 with the second,
+  1.675 measured; which gives the better σ needs slabs.
 - **Watch out:** What it refuses, and why: most functional PFAS have no published OPLS-AA group parameters
   (above all charges) for the carbon next to the group, and FF-1's rule is to use published parameters as
   published, never to guess a type or redistribute a charge. So it refuses, with the atom and the reason, CHF2
@@ -2362,24 +2362,28 @@ flexible one.
 > Run until nothing drifts, then measure: the slab has 1 ns of NPT and 2 ns of settling before 10 ns of
 > production.
 
-A run starts from a built structure, not from equilibrium: packed or lattice positions, one conformer copied
-into every molecule, random velocities. Equilibration is the part of the run that relaxes that start until the
-properties fluctuate about steady values; it is discarded, and only what follows is averaged. Its length is
-set by the slowest relaxation that matters: the density and energy of a small-molecule liquid settle within
-tens to hundreds of ps, chain conformations and molecular reorientation take longer, and an interface, with
-its capillary waves, longer still.
+A run starts from a built structure, not from equilibrium: packed or lattice positions, one conformer (or a
+few) copied into every molecule, random velocities. Equilibration is the part of the run that relaxes that
+start until the properties fluctuate about steady values; it is discarded, and only what follows is averaged.
+Its length is set by the slowest relaxation that matters: the density and energy of a small-molecule liquid
+settle within tens to hundreds of ps, chain conformations and molecular reorientation take longer, and an
+interface, with its capillary waves, longer still.
 
 - **Good for:** QuantaBench's liquid slab: a minimization, 10 ps of NVT warm-up at 0.5 fs, for a lattice start
-  50 ps of compression to the estimated density, 1 ns of NPT and, after the box is opened, 2 ns of NVT
-  settling; then 10 ns of production. The report's checks are the equilibration checks: production of at least
-  7 ns (Tsige and Grest needed that much for perfluoroalkane slabs), the slab's middle within 1 % of the bulk
-  density, its centre drifting less than 5 Å, and the two halves of the production agreeing.
+  50 ps of compression to the estimated density, a melt-and-cool if asked for (`--anneal-temperature K`: 200
+  ps at K, 200 ps cooling to T), 1 ns of NPT and, after the box is opened, 2 ns of NVT settling; then 10 ns of
+  production. The report's checks are the equilibration checks: production of at least 7 ns (Tsige and Grest
+  needed that much for perfluoroalkane slabs), the slab's middle within 1 % of the bulk density, its centre
+  drifting less than 5 Å, the two halves of the production agreeing, and the molecules' orientations isotropic
+  after the bulk NPT and in the slab's centre ([Building the slab](#st-slab-build)).
 - **Watch out:** Fixed stage lengths are a default, not a proof. In the 2026-11-29 slabs C9F20 still had 13 %
   gauche dihedrals when its 1-ns NPT ended, against 6.2 % in the production: the settle finished the job, but
   a longer or stiffer molecule may need more, so look at the running σ, the bulk density file and the halves
-  check. A lattice start has to melt as well; random orientations, a conformer ensemble and a melt-and-cool
-  stage are in progress (SLAB-START-1). An automatic choice of the equilibration time (Chodera's: discard the
-  start that leaves the most uncorrelated samples) is not in QuantaBench.
+  check. A lattice start has to melt as well: its molecules are turned at random by default, `--conformers`
+  seeds several conformers and `--anneal-temperature` adds a melt-and-cool; the blow-up guard stops a run
+  whose temperature or energy runs away ([Building the slab](#st-slab-build)). An automatic choice of the
+  equilibration time (Chodera's: discard the start that leaves the most uncorrelated samples) is not in
+  QuantaBench.
 - **Cost:** About 3 of the slab run's 13 ns.
 - **Dispersion:** The bulk NPT of a cutoff folder includes the homogeneous tail, so the density the slab
   inherits is right ([Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range)).
@@ -2459,8 +2463,8 @@ precision. Consumer GPUs have little FP64 hardware, and Apple's have none.
   precision where it can: on a GPU with FP64, verified by a probe (`quantabench-cli doctor` shows it), in a
   second double-precision context every 40 fs while the dynamics stay mixed (`--sigma-precision auto`);
   elsewhere at the run's precision. By default `md surface-tension` also evaluates the saved frames again in
-  double precision on the CPU, and σ is the on-the-fly series only when the two agree within 0.1 mN/m plus
-  twice the standard error ([σ from the pressure tensor (Kirkwood-Buff)](#st-pressure-tensor)).
+  double precision on the CPU and reports the difference beside σ as the frame check, a systematic term that
+  is never added to σ ([σ from the pressure tensor (Kirkwood-Buff)](#st-pressure-tensor)).
 - **Watch out:** Mixed precision with LJ-PME read σ 0.30 ± 0.08 mN/m high on a Radeon RX 9060 XT (its meshes
   and its direct space both contribute); with a 12 Å cutoff the same comparison gave +0.024 ± 0.012.
   Single-precision samples are noisy (one was 19 mN/m off on an Apple GPU) but were unbiased on average in a
@@ -2505,9 +2509,8 @@ and levels off at the true standard error (Flyvbjerg and Petersen's blocking cur
   matter ([Error bars and the report's checks](#st-error-bars)).
 - **Watch out:** Block errors understate the error when (1) the quantity has fluctuations as long as the
   blocks: the blocking curve still rises at the longest blocks, and neighbouring block means are correlated
-  (the 2026-11-29 slabs of C8F18, C9F20, C7F14 and C6F6: block-mean SD 2.5-3.3 mN/m against 1.2 for C6F14 and
-  C7F16, so their 0.8-1.1 mN/m block errors are lower bounds and about 1-1.2 is fair); (2) there are few
-  blocks: with 10 the error estimate is itself uncertain by about 24 % (1/√(2(n − 1))); (3) one trajectory
+  (as in some of QuantaBench's perfluorocarbon slabs, whose block errors are then lower bounds); (2) there are
+  few blocks: with 10 the error estimate is itself uncertain by about 24 % (1/√(2(n − 1))); (3) one trajectory
   sees only part of what matters: a slow mode, a start that has not fully relaxed or a rare event shows up
   only between runs. Independent replicas (a new `--seed`: another packing and new velocities) give the honest
   error, the SD of their means over √n. And no statistical error contains the systematic ones: the force

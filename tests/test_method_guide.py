@@ -352,6 +352,8 @@ def test_md_chapters_match_the_code():
     assert (cfg.timestep, cfg.tdamp, cfg.pdamp, cfg.friction, cfg.barostat_every, cfg.momentum_every) == \
         (1.0, 100.0, 1000.0, 1.0, 25, 1000)
     assert (cfg.warmup_ps, cfg.bulk_ns, cfg.settle_ns, cfg.production_ns, cfg.kb_every_double) == (10.0, 1.0, 2.0, 10.0, 40)
+    assert (cfg.anneal_temperature, cfg.anneal_ps, cfg.cool_ps, cfg.orientation, cfg.guard) == \
+        (None, 200.0, 200.0, "random", True)                        # md-equilibration's stages (SLAB-START-1)
     assert OR.WARMUP_FRICTION == 20.0 and OE.OPENMM_EWALD_TOLERANCE == 1e-5
     assert LR.DEFAULT_CUTOFF == {"ewald": 12.0, "cutoff": 16.0} and LR.COULOMB_ACCURACY["ewald"] == 1e-6
     assert (LR.DISP_G_RC, LR.DISP_H_G, LR.COUL_H_G) == (2.77, 0.52, 0.47)
