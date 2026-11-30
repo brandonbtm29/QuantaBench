@@ -304,6 +304,30 @@ def test_process_budget_from_the_run(limits, monkeypatch):
     assert limits.molecule_limits().molecule_timeout_s == pipeline.BuildConfig().molecule_timeout_s
 
 
+def test_a_busy_machine_does_not_stop_the_dxtb_tests(limits, monkeypatch):
+    """TEST-WIN-1: late in a full run on a busy workstation the guard stopped water's frequencies ("finite differences
+    estimated 0.0 GB for 3 atoms on top of 3.4 GB in use, budget 3.3 GB per lane") and the GFN1 pipeline (budget 1.5 GB,
+    the floor). conftest's ``_memory_guard_sees_a_fixed_machine`` pins what the auto budget sees, so the same state
+    passes; the guard's logic is unchanged (an explicit budget still decides)."""
+    from types import SimpleNamespace
+
+    import psutil
+    from conftest import TEST_AVAILABLE_GB
+
+    monkeypatch.setattr(psutil, "virtual_memory",
+                        lambda: SimpleNamespace(total=32 * 1024**3, available=1.0 * 1024**3, percent=97.0))
+    monkeypatch.setattr(memory_guard, "rss_mb", lambda: 3400.0)        # the pytest process late in a full run
+    limits.set_molecule_limits()
+    assert memory_guard.process_budget_gb() == TEST_AVAILABLE_GB
+    assert pipeline.memory_budget(pipeline.BuildConfig()) == TEST_AVAILABLE_GB      # auto (0) by default
+    plan = memory_guard.frequencies_plan("gfn1-xtb", [8, 1, 1])
+    assert (plan.hessian, plan.ir, plan.notes) == ("analytic", True, [])
+    ok, why = memory_guard.fits("gfn1-xtb", [6, 6, 8, 8, 9, 9, 9], -1, 1, pipeline.memory_budget(pipeline.BuildConfig()))
+    assert ok and not why
+    # an explicit budget is still the guard's to judge, whatever the tests pin
+    assert memory_guard.frequencies_plan("gfn1-xtb", [8, 1, 1], budget_gb=3.3).skipped
+
+
 def test_analyze_takes_finite_differences_over_budget(monkeypatch):
     pytest.importorskip("dxtb")
     from ase.build import molecule

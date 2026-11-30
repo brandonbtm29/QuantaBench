@@ -1900,7 +1900,7 @@ awkward, and asked for this item.
   device times with the GPU environment; dropping the second Start-menu entry (the setup script still makes
   `.venv-rocm`, as the helper's); Linux (a CUDA/ROCm env beside the CPU one) untested.
 
-## TEST-WIN-1: The full suite on the workstation: failures that are not the code's · ready (the first bullet done 2026-11-27, PR #64)
+## TEST-WIN-1: The full suite on the workstation: failures that are not the code's · ready (the first bullet done 2026-11-27, PR #64; the memory-guard bullet done 2026-11-30, PR #76)
 Found 2026-11-22 (ENG-3), each also on `main`:
 - `test_eng_mopac.py::test_real_pipeline_native_cosmo` leaves this process's tblite CPCM helper running (it lives
   until exit, `chem.cpcm_worker`), so the 14 `test_lanes.py` tests that check for no child processes fail after it
@@ -1912,7 +1912,13 @@ Found 2026-11-22 (ENG-3), each also on `main`:
   `QtInteractor` initialize); with `PYVISTA_OFF_SCREEN=true` as well, 3 tests that need a rendered view fail. RUNBOOK
   or conftest could say how to run the suite there.
 - `test_vibrations.py` (3) stop at the memory guard late in a full run (2.9 GB in use against a 2.8 GB budget); alone
-  they pass.
+  they pass. Also `test_properties_solvent.py` (2), `test_pipeline.py::test_gfn1_xtb_real` and
+  `test_spectra_panel.py::test_pipeline_frequencies_and_qm_trace` (the full runs of 2026-11-24 and -27: budgets
+  1.5-3.3 GB, the auto budget being the workstation's available memory, against 3.4-4.0 GB in the pytest process).
+  **Done (PR #76, 2026-11-30):** conftest's autouse `_memory_guard_sees_a_fixed_machine` pins what the auto budget sees
+  (`memory_guard.available_gb` -> `TEST_AVAILABLE_GB`, 64 GB); explicit budgets are still judged against the real
+  resident memory. Reproduced on the workstation with a plugin that reports 1 GB available and a 3.4 GB process: 6 of
+  these tests fail on `main`, none on the branch.
 - Found 2026-11-30 (GPU-LABEL-1): with the `qb-openmm` environment installed, three tests run the real OpenMM platform
   probe, which opens GPU contexts (it ran for some seconds beside an MD run before it was stopped):
   `test_gui_engines.py::test_settings_engines_tab_round_trip_and_detection` (Detect now), and `test_profile.py`'s
@@ -3160,6 +3166,14 @@ selection process (MD Engine: OpenMM, LAMMPS etc) and explain that OpenMM runs m
   signal exit, as `md.openmm_sigma`'s rerun does.
 - The on-the-fly σ error bar of the validation run was 0.53 mN/m against pilot B's 0.30 for the same number of
   samples (white noise 0.45 in both): longer production or 10-fs samples if 0.3 is the target.
+- **A run that blows up with finite energies runs on (found 2026-11-29).** A 40,352-atom C8F18 bulk NPT (OpenCL mixed,
+  the workstation's GPU) went from 298 K to 2.8e14 K within 1,000 steps at step 248,000; `openmm_run` stops only on a
+  non-finite energy, so the bulk ran to its end, wrote a bulk at 1.98 g/cm³ and ~3e14 K, and the slab ran 499 ps from
+  it before the energy became NaN (~6.5 GPU-hours), and the supervisor's message then suggested `md resume`, which
+  would continue the garbage. Wanted: stop at a thermo row whose temperature is far from the target (e.g. > 2x) or whose
+  energy jumps by orders of magnitude, with a message that says to start over rather than resume; and a bulk-end check
+  (temperature, density against the NPT's own plateau) before the slab starts. Touches `md/openmm_run.py` and
+  `md/supervisor.py`, which SLAB-START-1 has open (2026-11-29). Details: the run folder's `FAILED_2026-11-29.md`.
 
 ### GPU-SCREEN-1: OpenMM LJ-PME on the GPU as the σ screen? · done (PR #63, merged 2026-11-27); Brandon chose option 2 (2026-11-27): GPU-SCREEN-2
 Brandon approved (2026-11-25) the check: make OpenMM LJ-PME (full long-range dispersion) + PME Coulomb on the GPU the

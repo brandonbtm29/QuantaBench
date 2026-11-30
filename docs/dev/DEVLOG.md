@@ -1529,6 +1529,24 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - Tests: ruff clean; on the workstation `test_md_oplsaa_pf`, `test_md_liquid`, `test_md_long_range`, `test_md_openmm`,
   `test_md_bench`, `test_md_bench_slab`, `test_md_sim`: 188 passed, 4 skipped (the full suite is CI's, TEST-WIN-1).
 
+## 2026-11-29: TEST-WIN-1, the memory guard in a full run on the workstation (branch `nightly/2026-11-29-test-win-1-memory-guard`, PR #76)
+- **Why:** the workstation's full runs (2026-11-22, -24, -27) lost 6-8 tests to the memory guard that pass alone:
+  `test_vibrations.py` (3), `test_properties_solvent.py` (2), `test_pipeline.py::test_gfn1_xtb_real`,
+  `test_spectra_panel.py::test_pipeline_frequencies_and_qm_trace`. The auto budget is the machine's available memory
+  (at least 1.5 GB), which was 1.5-3.3 GB with the workstation's other work running, while the pytest process held
+  3.4-4.0 GB late in the run ("finite differences estimated 0.0 GB for 3 atoms on top of 3.4 GB in use, budget 3.3 GB").
+- **Change (tests only):** `tests/conftest.py`'s autouse `_memory_guard_sees_a_fixed_machine` makes
+  `memory_guard.available_gb` return `TEST_AVAILABLE_GB` (64 GB) in every test. The guard's logic is unchanged and
+  explicit budgets are still judged against the real resident memory; the guard's own tests set budgets, `available=`
+  or `current_mb=` (one already patches `available_gb` itself, which still wins). New test
+  `test_memory_guard.py::test_a_busy_machine_does_not_stop_the_dxtb_tests` (1 GB available, a 3.4 GB process).
+- **Reproduced on the workstation** with a pytest plugin that reports 1 GB available and a 3.4 GB process, on the four
+  files above: `main` 6 failed / 26 passed, the branch 32 passed.
+- Tests: ruff clean; on the workstation `test_memory_guard`, `test_vibrations`, `test_properties_solvent`,
+  `test_pipeline`, `test_spectra_panel`, `test_libcint_compat`, `test_conformers`, `test_lanes`: see the PR (the full
+  suite is CI's).
+- Also found (not fixed, BACKLOG OPENMM-2): an OpenMM run that blows up with finite energies runs on until NaN.
+
 ## 2026-11-29: SLAB-START-1, the liquid slab's start and its isotropy (branch `feat/slab-start-1`)
 - **Why:** Brandon (2026-11-29): "Let's make those improvements and do a few reruns to see how the answer compares."
   Every lattice start so far copied one conformer onto aligned sites, and the OPLS-AA/PF slabs read σ high against
@@ -1829,3 +1847,9 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - **ENV-1 decisions recorded:** one app as the goal (the second launcher goes in PR 2; `.venv-rocm` stays only as the
   helper's environment); PR 2 order GPU lanes, then the rank step and frequencies.
 
+## 2026-11-30: PRs #91 and #92 merged; TEST-WIN-1 (PR #76) brought up to date with `main`
+- Brandon (2026-11-30): "You can merge those PRs now." #91 (the Jobs dock on every submit; the GPU helper ends
+  beside MD) and #92 (User guide chapter 70, files and formats) merged after CI passed on all three OSes.
+- #76 was 78 commits behind `main`, so `main` was merged into its branch. Conflicts only in BACKLOG and this file:
+  TEST-WIN-1's memory-guard bullet kept beside GPU-LABEL-1's OpenMM-probe bullet, and this branch's 2026-11-29 entry
+  kept before `main`'s. `main` has no memory-guard fixture of its own, so the change still applies; CI reruns it.
