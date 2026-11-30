@@ -1844,6 +1844,11 @@ Found 2026-11-22 (ENG-3), each also on `main`:
   or conftest could say how to run the suite there.
 - `test_vibrations.py` (3) stop at the memory guard late in a full run (2.9 GB in use against a 2.8 GB budget); alone
   they pass.
+- Found 2026-11-30 (GPU-LABEL-1): with the `qb-openmm` environment installed, three tests run the real OpenMM platform
+  probe, which opens GPU contexts (it ran for some seconds beside an MD run before it was stopped):
+  `test_gui_engines.py::test_settings_engines_tab_round_trip_and_detection` (Detect now), and `test_profile.py`'s
+  `local_profile` and `machines --refresh` tests. Stub `openmm_engine.probe_platforms` in them (or in conftest, with an
+  opt-in for `test_md_openmm.py`'s real runs) so the suite never touches a busy GPU.
 
 ## MEM-1: Memory on the workstation · done 2026-11-22 (PR #48); the `.wslconfig` written on the workstation 2026-11-23
 - Done (PR #48): `auto` lane plans are capped by the memory available at the plan less 2 GB, not only 0.75 x the RAM
