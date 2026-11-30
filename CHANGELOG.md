@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### User guide: "Your computers" (USER-GUIDE-1, 2026-11-29)
+- A chapter on using several computers: adding a worker (Tailscale, the shared Settings folder and its token), the
+  Machines dock, the throughput and MD benchmarks, budgets (run priority, free threads, Max CPU, lanes), time windows
+  and pausing on battery, pausing by hand (drain or now) and what happens to the work, Run on, grid runs with work
+  sharing, `batch run` with a deadline, a laptop that closes its lid, the device planner (`jobs plan`), recipes, and
+  which features are command line only.
+
 ### User guide: the Troubleshooting chapter (USER-GUIDE-1, 2026-11-29)
 - A Troubleshooting chapter (`60-troubleshooting.md`): `quantabench-cli doctor` and how to read it, where the logs are
   and what to send with a report, and problems by symptom (engines not found, CREST through WSL, Psi4, the GPU, MD runs,
