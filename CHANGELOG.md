@@ -2,6 +2,17 @@
 
 ## Unreleased (after 0.3.0)
 
+### Help > User guide... and its first chapter (USER-GUIDE-1, 2026-11-29)
+- **A User guide beside the Methods guide:** how to do things in the app, chapter by chapter. Help > User guide...
+  shows a table of contents with each chapter's sections, a search over titles, keywords and text, links between
+  chapters and to the Methods guide and the docs, and Find in page (Ctrl+F, every match highlighted).
+  `quantabench-cli guide [CHAPTER] [--search TEXT]` prints a chapter or searches them. Settings > Controls can give
+  it a key (`help.user_guide`).
+- **First chapters:** "About this guide" and "Getting started": installing, the launchers and Python environments
+  (CPU, AMD GPU, NVIDIA, Apple), a first molecule from SMILES to files, the five workspaces, updating, where files live.
+- The chapters are Markdown files in `src/quantabench/user_guide/` with a short header; `quantabench.user_guide`
+  reads, searches and checks them (`tests/test_user_guide.py` fails on a broken header or link).
+
 ### Help > Search: menus, Settings, keys and the Methods guide from one field (UI-10, 2026-11-29)
 - **A search field at the top of the Help menu** on Windows and Linux, and **Help > Search menus and settings...**
   (Ctrl+Shift+P, ⇧⌘P on macOS; rebindable on Settings > Controls) on every system: a search window with the results
