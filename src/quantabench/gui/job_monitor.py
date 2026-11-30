@@ -32,8 +32,10 @@ shown, the jobs of every reachable worker (``GET /v1/jobs``). They are listed un
 state (running; stalled: no update for a while; stopped: its process is gone; done; failed with the reason), progress
 and ETA, and Open folder; nothing here pauses, cancels or resumes them.
 
-The **Options** menu (``Settings.jobs``): a desktop notification when a job ends or fails (on by default, where the
-system has a tray), the runs started outside, and a progress bar per machine in the Machines dock (off by default).
+The **Options** menu (``Settings.jobs``; also Tools > Settings > Jobs, JOBS-PROGRESS-2): a desktop notification when a
+job ends or fails, or a run started outside turns stalled (on by default, where the system has a tray), the runs
+started outside and how long an ended one stays listed, and a progress bar per machine in the Machines dock (off by
+default). ``apply_settings`` shows a change the Settings dialog made.
 
 ``install(win)`` makes the queue (``win.job_queue``, with ``make_follower`` for jobs on workers), the dock (object
 name "jobs", in the Calculate workspace next to Results), Build > New job... (Ctrl+J), a New job... button next to
@@ -89,6 +91,12 @@ STATUS_COLORS = {"running": "#2471a3", "cancelling": "#d35400", "done": "#1e8449
                  "unknown": "gray"}
 SCAN_MS = 15000             # outside runs: a folder scan this often while the dock is shown (every 4th when hidden)
 WORKERS_EVERY = 2           # ... and the workers' job lists every 2nd scan, only while the dock is shown
+#: the Options menu's items, worded the same on Tools > Settings > Jobs (JOBS-PROGRESS-2)
+NOTIFY_LABEL = "Notify me when a job ends or fails, or a run stalls"
+OUTSIDE_LABEL = "Show runs started outside this window"
+MACHINE_BARS_LABEL = "Progress bar per machine in the Machines dock"
+#: outside states that end a run (a notification when a run that was running or stalled reaches one)
+ENDED_STATES = ("done", "failed", "stopped", "ended", "cancelled", "interrupted")
 
 
 def _duration(s: float) -> str:
@@ -443,12 +451,13 @@ class JobMonitor(QWidget):
         btn = QToolButton()
         btn.setObjectName("jobs_options_btn")
         btn.setText("Options")
-        btn.setToolTip("Notifications, runs started outside this window, a progress bar per machine")
+        btn.setToolTip("Notifications, runs started outside this window, a progress bar per machine (also in Tools > "
+                       "Settings > Jobs)")
         btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         menu = QMenu(btn)
-        self.a_notify = QAction("Notify me when a job ends or fails", menu, checkable=True)
-        self.a_outside = QAction("Show runs started outside this window", menu, checkable=True)
-        self.a_machine_bars = QAction("Progress bar per machine in the Machines dock", menu, checkable=True)
+        self.a_notify = QAction(NOTIFY_LABEL, menu, checkable=True)
+        self.a_outside = QAction(OUTSIDE_LABEL, menu, checkable=True)
+        self.a_machine_bars = QAction(MACHINE_BARS_LABEL, menu, checkable=True)
         self.a_notify.toggled.connect(lambda on: self.set_option("notify", on))
         self.a_outside.toggled.connect(lambda on: self.set_option("outside_runs", on))
         self.a_machine_bars.toggled.connect(lambda on: self.set_option("machine_bars", on))
@@ -473,7 +482,7 @@ class JobMonitor(QWidget):
         self.update_machine_bars()
 
     def set_option(self, name: str, on: bool) -> None:
-        """Set one ``Settings.jobs`` option and save the settings."""
+        """Set one ``Settings.jobs`` option (the Options menu) and save the settings."""
         s = getattr(self.win, "s", None)
         if s is not None:
             setattr(s.jobs, name, bool(on))
@@ -483,14 +492,21 @@ class JobMonitor(QWidget):
                 settings_mod.save(s)
             except OSError:
                 pass
+        self.apply_settings(rescan=name == "outside_runs")
+
+    def apply_settings(self, rescan: bool = True) -> None:
+        """Show ``Settings.jobs`` as it is now (the Options menu's ticks, the runs started outside, the Machines dock's
+        bars), without saving. ``rescan``: scan the runs started outside again when they are on (so a new listing time
+        shows at once), clear them when they are off. Tools > Settings > Jobs calls it after OK."""
         self._apply_options()
-        if name == "outside_runs":
-            if on:
-                self.scan_outside(workers=self.isVisible())
-            else:
-                self.found = []
-                self._fill_outside()
-                self.update_overall()
+        if not rescan:
+            return
+        if self._outside_on():
+            self.scan_outside(workers=self.isVisible())
+        else:
+            self.found = []
+            self._fill_outside()
+            self.update_overall()
 
     def _outside_on(self) -> bool:
         return bool(self._jobs_settings().outside_runs)
@@ -512,6 +528,24 @@ class JobMonitor(QWidget):
             return bool(self.notify_fn(title, text, failed))
         except Exception:  # noqa: BLE001 - a notification is never worth an error
             return False
+
+    def _notify_change(self, f, before: str | None) -> bool:
+        """A notification for a run started outside whose state changed since the last scan (``before``): it turned
+        stalled while running (JOBS-PROGRESS-2), or it ended (done, failed, stopped, ...) while running or stalled. A
+        run first seen in some state (``before`` None: at the app's start) gives none. Returns whether one was shown."""
+        if before is None or before == f.state:
+            return False
+        where = f" on {f.machine}" if f.machine else ""
+        label = f"{JP.KIND_LABELS.get(f.kind, f.kind)}{where}"
+        if f.state == "stalled" and before in JP.RUNNING:
+            return self._notify(f"QuantaBench: {f.name} stalled",
+                                f"{label}: {f.reason or 'no update for a while'}. It may still be running (a computer "
+                                "asleep or offline, a busy disk) or it may have hung; nothing was stopped.")
+        if f.state in ENDED_STATES and (before in JP.RUNNING or before == "stalled"):
+            return self._notify(f"QuantaBench: {f.name} {f.state}",
+                                f"{label}: {f.text}" + (f" ({f.reason})" if f.reason else ""),
+                                f.state in ("failed", "stopped"))
+        return False
 
     # ------------------------------------------------------------------ runs started outside this window
     def _outside_box(self) -> QWidget:
@@ -629,13 +663,8 @@ class JobMonitor(QWidget):
         merged = JP.merge_found(found, self._worker_found)
         self.found = [f for f in merged
                       if not (f.folder and os.path.normcase(os.path.abspath(f.folder)) in skip)]
-        ended = ("done", "failed", "stopped", "ended", "cancelled", "interrupted")
         for f in self.found:
-            before = self._outside_states.get(f.key)
-            if before in JP.RUNNING and f.state in ended:
-                where = f" on {f.machine}" if f.machine else ""
-                self._notify(f"QuantaBench: {f.name} {f.state}", f"{JP.KIND_LABELS.get(f.kind, f.kind)}{where}: "
-                             f"{f.text}" + (f" ({f.reason})" if f.reason else ""), f.state in ("failed", "stopped"))
+            self._notify_change(f, self._outside_states.get(f.key))
             self._outside_states[f.key] = f.state
         self._fill_outside()
         self.update_overall()

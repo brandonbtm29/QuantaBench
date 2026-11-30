@@ -143,7 +143,26 @@ with its deadline and resume, the budget setter, and the time window for one mac
 - 2026-11-28 (DOCS-1): #30 and #31 merged 2026-11-19. Not accepted yet: CREST-RUN-1's water phase (since
   2026-11-25) still runs through the workstation's scratch scripts (`run_tranche.py`), not `batch run`.
 
-## JOBS-PROGRESS-1: Progress bars and ETAs for every kind of job, including runs started outside the app · in-PR (PR #88, branch `feat/jobs-progress-1`)
+## JOBS-PROGRESS-2: Tools > Settings > Jobs, a notification when a run stalls, User guide chapter 30 · in-PR (branch `feat/jobs-progress-2`)
+Brandon (2026-11-30) accepted the suggested answers to #88's questions (and #87's), and asked for the Settings page
+and chapter 30 next:
+- **Tools > Settings > Jobs** (`SettingsDialog._jobs_tab`): the Jobs dock's Options menu with the same words
+  (`job_monitor.NOTIFY_LABEL`, ...), and how long an ended or stalled outside run stays listed (`outside_hours`,
+  1-336 h; only here). After OK the dock shows the change at once (`JobMonitor.apply_settings`).
+- **Notify when a run stalls** (#88 Q5): a run started outside that turns stalled while running gives a notification
+  (`JobMonitor._notify_change`), and so does its end after a stall; one first seen stalled or ended gives none.
+- **The numbers stay** (#88 Q4): stalled after 5 minutes without an update (or 5 heartbeat intervals), ended runs
+  listed 24 h. Per-machine bars stay off (Q1), a mixed CREST/RDKit batch's ETA stays a count (Q3), only the output
+  folder is scanned (Q6).
+- **"On (require it)" refused without a GPU** (#87 Q3): the job dialog lists it as a problem (Submit disabled) for a
+  job on this computer when the hardware report says this environment's PyTorch sees no GPU
+  (`gpu_use.require_gpu_problem`, `JobDialog.gpu_problem`), naming the launcher that can use the GPU. A worker's job
+  and a report not in yet are not refused. ENV-1 changes it once a GPU helper can run the stage.
+- **User guide chapter 30, Running jobs**: Run and the review, the job dialog, MD runs, the queue and the Jobs dock,
+  the bars and ETAs ("~", "estimating..."), cancelling and resuming, the outside runs and their states, the options,
+  the command line.
+
+## JOBS-PROGRESS-1: Progress bars and ETAs for every kind of job, including runs started outside the app · done 2026-11-30 (PR #88)
 Brandon (2026-11-30) approved the plan: real progress bars in the Jobs dock for every job kind; ETAs from data already
 recorded, "estimating..." until there is enough; runs started outside the app shown read-only; one shared progress
 file; optional notifications and per-machine bars.
@@ -154,12 +173,10 @@ file; optional notifications and per-machine bars.
   `dist.profile.benchmark`; a worker's `GET /v1/jobs[/<id>]` adds `progress_record`. The Jobs dock: bars, ETAs, stage
   rows, the outside runs, the Options menu, notifications; the status bar's jobs bar; the Machines dock's Progress
   column (an option). `Settings.jobs`.
-- **Open:** the User guide has no chapter 30 (running jobs) yet: it should say what the bars, the ETAs ("~",
-  "estimating..."), the states (stalled, stopped) and the Options mean, and that outside runs are read-only. The
-  options are in the Jobs dock only (not in Tools > Settings, which GPU-LABEL-1 changes at the same time).
-  `batch run`'s own record is updated at each attempt's start and end (its share's run folder and the workers' jobs
-  have the live counts); molecules moved to another machine by work sharing still count in a batch's ETA until it
-  ends.
+- The User guide's chapter 30 (running jobs) and a Tools > Settings page for the options were left open here; both are
+  JOBS-PROGRESS-2. Still so: `batch run`'s own record is updated at each attempt's start and end (its share's run
+  folder and the workers' jobs have the live counts); molecules moved to another machine by work sharing still count
+  in a batch's ETA until it ends.
 
 ## FIX-10: Small fixes after the 2026-11-30 merge train · in-PR (PR #86, branch `fix/small-fixes-2026-11-30`)
 Brandon (2026-11-30): "Please do the small fix PR." From the questions of #81, #82 and #84 and the merge train:
@@ -1765,7 +1782,7 @@ are, the User guide how to use the app.
 - **Chapters planned:**
   - 00 about this guide (done) and 10 getting started (done in this PR);
   - 20 a tour of the workspaces;
-  - 30 running jobs (the job dialog, the queue, resuming, the review);
+  - 30 running jobs (the job dialog, the queue, resuming, the review; JOBS-PROGRESS-2);
   - 40 your computers: machines, workers, budgets (PR #81);
   - 50 settings reference, generated from the Settings dialog and `settings.py` (a script and a staleness test, as
     `scripts/write_methods_doc.py`);
@@ -1810,7 +1827,7 @@ are, the User guide how to use the app.
 - MOPAC COSMO: energies step as surface segments switch (CF3COO⁻ in water: finite-difference forces off by
   0.3 eV/Å at h = 1 mÅ); consider running MOPAC frequencies in the gas phase automatically.
 
-## GPU-LABEL-1: Say what GPU each engine can actually use · in-PR (PR #87, branch `fix/gpu-label-1`)
+## GPU-LABEL-1: Say what GPU each engine can actually use · done 2026-11-30 (PR #87; the refusal of "On (require it)" without a GPU: JOBS-PROGRESS-2)
 Brandon (2026-11-30) asked why Settings and the status bar said there was no GPU on the Windows workstation while MD
 runs were using its Radeon. They reported only PyTorch's device, and the "QuantaBench" launcher's `.venv` has PyPI's
 CPU build of PyTorch ("QuantaBench (AMD GPU)"'s `.venv-rocm` has AMD's ROCm build). The MD engines reach the GPU in

@@ -98,7 +98,7 @@ def test_settings_engines_tab_round_trip_and_detection(tmp_path, monkeypatch):
     s.engines.paths = {"xtb": "~/bin/xtb"}
     d = SettingsDialog(s, None)
     tabs = d.findChild(QTabWidget)
-    assert [tabs.tabText(i) for i in range(tabs.count())] == ["Compute", "Build defaults", "Import",
+    assert [tabs.tabText(i) for i in range(tabs.count())] == ["Compute", "Jobs", "Build defaults", "Import",
                                                                  "Surfaces && radii", "Display", "Controls", "Lookups",
                                                                  "Engines", "Folders"]
     assert d.program_paths["xtb"].text() == "~/bin/xtb"

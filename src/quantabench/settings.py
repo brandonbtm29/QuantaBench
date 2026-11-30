@@ -216,9 +216,9 @@ class SensorSettings:
 
 @dataclass
 class JobsSettings:
-    """The Jobs dock's progress view (JOBS-PROGRESS-1, ``gui.job_monitor``; its Options menu sets them). Display only:
-    not science settings, never sent to workers."""
-    notify: bool = True               # a desktop notification when a job ends or fails (where the system has a tray)
+    """The Jobs dock's progress view (JOBS-PROGRESS-1, ``gui.job_monitor``): its Options menu and Tools > Settings >
+    Jobs (JOBS-PROGRESS-2) set them. Display only: not science settings, never sent to workers."""
+    notify: bool = True               # a desktop notification when a job ends, fails or stalls (where there is a tray)
     outside_runs: bool = True         # list runs started outside the app: command chains, other machines' workers
     outside_hours: float = 24.0       # an outside run that has ended stays listed this long after its last update
     machine_bars: bool = False        # a progress bar per machine in the Machines dock

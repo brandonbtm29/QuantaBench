@@ -324,3 +324,78 @@ def test_notifications_need_a_system_tray(tmp_path, monkeypatch):
         assert mon.a_notify.isEnabled() and mon.a_notify.isChecked()
     finally:
         _close(app, w)
+
+
+def test_a_run_that_stalls_is_notified_and_so_is_its_end(tmp_path):
+    """JOBS-PROGRESS-2 (Brandon, 2026-11-30): a run started outside that turns stalled gives a notification, and so
+    does its end after the stall; a run first seen stalled (as at the app's start) gives none, and Notify off none."""
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        mon = w.job_monitor
+        sent = []
+        mon.notify_fn = lambda title, text, failed=False: sent.append((title, text, failed)) or True
+        runs = tmp_path / "runs"
+        _record(runs / "old", heartbeat=time.time() - 3600)
+        _record(runs / "l4x")
+        mon.scan_outside(wait=True)
+        assert {f.name: f.state for f in mon.found} == {"old": "stalled", "l4x": "running"} and sent == []
+        _record(runs / "l4x", heartbeat=time.time() - 900)
+        mon.scan_outside(wait=True)
+        assert [s[0] for s in sent] == ["QuantaBench: l4x stalled"]
+        assert sent[0][1].startswith("MD run on machine-b: no update for 15 min") and "nothing was stopped" in sent[0][1]
+        assert not sent[0][2]
+        mon.scan_outside(wait=True)                                  # still stalled: no second notification
+        assert len(sent) == 1
+        _record(runs / "l4x", state="done", done=13.0, eta_text="")
+        mon.scan_outside(wait=True)
+        assert [s[0] for s in sent] == ["QuantaBench: l4x stalled", "QuantaBench: l4x done"]
+        mon.set_option("notify", False)
+        _record(runs / "r2")
+        mon.scan_outside(wait=True)
+        _record(runs / "r2", heartbeat=time.time() - 900)
+        mon.scan_outside(wait=True)
+        assert len(sent) == 2
+    finally:
+        _close(app, w)
+
+
+def test_the_settings_jobs_page_and_apply_settings(tmp_path, monkeypatch):
+    """Tools > Settings > Jobs (JOBS-PROGRESS-2): the Options menu's choices with the same words, and how long an
+    ended outside run stays listed; after OK the dock shows the change at once (``JobMonitor.apply_settings``)."""
+    from quantabench import job_progress as JP
+    from quantabench.gui.settings_dialog import SettingsDialog
+
+    monkeypatch.setattr(JP, "poll_workers", lambda *a, **k: ([], {}))
+    app = _app()
+    w = _window(tmp_path)
+    d = None
+    try:
+        mon = w.job_monitor
+        _record(tmp_path / "runs" / "l4x")
+        mon.scan_outside(wait=True)
+        assert len(mon.found) == 1
+        d = SettingsDialog(w.s, None)
+        assert [d.tabs.tabText(i) for i in range(d.tabs.count())][:3] == ["Compute", "Jobs", "Build defaults"]
+        assert d.jobs_notify.isChecked() and d.jobs_outside.isChecked() and not d.jobs_machine_bars.isChecked()
+        assert d.jobs_outside_hours.value() == 24.0 and d.jobs_outside_hours.isEnabled()
+        assert [d.jobs_notify.text(), d.jobs_outside.text(), d.jobs_machine_bars.text()] == \
+            [mon.a_notify.text(), mon.a_outside.text(), mon.a_machine_bars.text()]
+        d.jobs_outside.setChecked(False)
+        assert not d.jobs_outside_hours.isEnabled()
+        d.jobs_machine_bars.setChecked(True)
+        d.jobs_notify.setChecked(False)
+        d.jobs_outside_hours.setValue(48)
+        s = d.result_settings()
+        assert (s.jobs.notify, s.jobs.outside_runs, s.jobs.machine_bars, s.jobs.outside_hours) == \
+            (False, False, True, 48.0)
+        mon.apply_settings()
+        assert mon.found == [] and not mon.outside_box.isVisible() and not mon.a_outside.isChecked()
+        assert mon.a_machine_bars.isChecked() and not mon.a_notify.isChecked()
+        s.jobs.outside_runs = True
+        mon.apply_settings()
+        assert _wait(app, lambda: len(mon.found) == 1 and not mon._scanning, 20) and mon.outside_box.isVisible()
+    finally:
+        if d is not None:
+            d.deleteLater()
+        _close(app, w)

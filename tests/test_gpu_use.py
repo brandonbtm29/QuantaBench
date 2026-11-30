@@ -366,3 +366,38 @@ def test_job_dialog_note_and_machines_dock_cell(workstation):
     assert machines_panel._hardware(mac)[0].endswith("GPU: Apple M3 Max for ML potentials and MD")
     bare = prof(name="old-pc", gpus=[{"name": "RX 9060 XT"}])         # an old profile: a name, nothing else
     assert gpu_use.profile_uses(bare)[0].text == "RX 9060 XT"
+
+
+# ------------------------------------------------------------------------------------------ "On (require it)"
+def test_require_gpu_problem_from_the_report():
+    """The job dialog refuses "On (require it)" where this environment's PyTorch sees no GPU (Brandon, 2026-11-30)."""
+    msg = gpu_use.require_gpu_problem(report(), [CPU_ENV, ROCM_ENV], adapter=RADEON)
+    assert msg == ('GPU "On (require it)": this environment\'s PyTorch 2.15.0+cpu sees no GPU; choose Auto or Off; '
+                   f'the "QuantaBench (AMD GPU)" launcher can use the {RADEON}')
+    assert gpu_use.require_gpu_problem(report(), [CPU_ENV]).endswith("choose Auto or Off")
+    assert gpu_use.require_gpu_problem(report("none", ""), []).startswith(
+        'GPU "On (require it)": PyTorch is not installed in this environment')
+    assert gpu_use.require_gpu_problem(report("rocm", "2.9.1+rocm7.2.1", [RADEON_GPU]), [ROCM_ENV]) == ""
+    assert gpu_use.require_gpu_problem(None) == ""                      # still being detected: the run decides
+    assert gpu_use.require_gpu_problem(report("unknown", "")) == ""
+
+
+def test_job_dialog_refuses_on_without_a_gpu_only_for_this_computer(workstation):
+    pytest.importorskip("PySide6")
+    from quantabench import settings as sm
+    from quantabench.chem import recipes
+    from quantabench.gui.job_dialog import JobDialog
+
+    def stub(gpu, run_on, rep):
+        return SimpleNamespace(w_gpu=SimpleNamespace(currentData=lambda: gpu),
+                               w_run_on=SimpleNamespace(currentData=lambda: run_on),
+                               win=SimpleNamespace(report=rep, s=sm.Settings()))
+
+    assert JobDialog.gpu_problem(stub("on", recipes.LOCAL, report())).startswith('GPU "On (require it)": this')
+    assert JobDialog.gpu_problem(stub("on", None, report())) != ""             # no choice yet: this computer
+    assert JobDialog.gpu_problem(stub("auto", recipes.LOCAL, report())) == ""
+    assert JobDialog.gpu_problem(stub("off", recipes.LOCAL, report())) == ""
+    assert JobDialog.gpu_problem(stub("on", "tower-test", report())) == ""     # a worker: its own GPU decides
+    assert JobDialog.gpu_problem(stub("on", recipes.LOCAL, None)) == ""        # the report is not in yet
+    rocm = report("rocm", "2.9.1+rocm7.2.1", [RADEON_GPU])
+    assert JobDialog.gpu_problem(stub("on", recipes.LOCAL, rocm)) == ""

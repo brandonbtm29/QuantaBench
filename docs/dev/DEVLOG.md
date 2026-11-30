@@ -1737,3 +1737,32 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - Tests: `tests/test_progress.py` (20) and `tests/test_gui_job_progress.py` (5, offscreen), with the touched files'
   tests (jobs, batch, md_sim, md_supervisor, md_test_area, md_openmm, md_bench*, profile, local_worker, gui_jobs,
   gui_md_jobs, gui_machines, gui_run_on, gui_machine_monitor, settings, public_text); ruff clean.
+
+## 2026-11-30: JOBS-PROGRESS-2, the Settings page, stall notifications, User guide chapter 30 (branch `feat/jobs-progress-2`)
+- Brandon (2026-11-30) accepted the suggested answers to the questions of #87 and #88 and asked for the Tools >
+  Settings page and chapter 30. What that changed: #88 Q2 (a Settings page) and Q5 (notify when a run stalls), #87 Q3
+  (refuse "On (require it)" without a PyTorch GPU). Q1, Q3, Q4 and Q6 of #88 and Q1, Q2 of #87 keep the code as it is;
+  #87 Q4 (`machines --refresh` on the workstation after the MD runs) is an action, scheduled there for when the GPU
+  is free.
+- **Settings > Jobs** (`SettingsDialog._jobs_tab`, the second page): the three Options menu items with the dock's
+  own labels (`job_monitor.NOTIFY_LABEL`, `OUTSIDE_LABEL`, `MACHINE_BARS_LABEL`), and `outside_hours` (a spin box,
+  1-336 h, greyed out while the outside runs are off). `result_settings` writes `Settings.jobs`;
+  `MainWindow.open_settings` calls `JobMonitor.apply_settings` after OK (`set_option` uses it too), which rescans
+  the outside runs when they are on and clears them when off. Help > Search indexes the page (the label test passes).
+- **Stall notifications** (`JobMonitor._notify_change`): running -> stalled notifies ("... stalled", the reason, "it
+  may still be running ...; nothing was stopped", the information icon); running or stalled -> an ended state
+  notifies as before (an end after a stall used to give none). A run first seen in a state gives none, so opening the
+  app over old stalled runs is quiet. The Options item is now "Notify me when a job ends or fails, or a run stalls".
+- **"On (require it)"** (`gpu_use.require_gpu_problem`, `JobDialog.gpu_problem`): only for Run on = this computer,
+  from the window's hardware report (no probe); "unknown" or no report yet is not refused (the run's own
+  `select_device` still stops it). It is added to the dialog's problems, so Submit is disabled with the reason, as
+  for the other problems. The method is not looked at: `pipeline.run` calls `select_device` before any molecule.
+- **Chapter 30** (`user_guide/30-running-jobs.md`): written from the code (job dialog, queue, monitor, review,
+  `job_progress`), not from the plan; links checked by `test_user_guide`.
+- Tests: `test_gui_job_progress` (+2: stall notifications, the Settings page and `apply_settings`), `test_gpu_use`
+  (+2: the refusal's text and when the dialog refuses), `test_gui_engines`' tab list. On the workstation, offscreen
+  at below-normal priority: `test_gpu_use`, `test_gui_job_progress`, `test_progress`, `test_settings`,
+  `test_public_text`, `test_gui_help_search`, `test_gui_settings_*`, `test_gui_jobs`, `test_gui_controls`,
+  `test_gui_declutter`, `test_user_guide`: 142 passed, 1 skipped (no 3D view offscreen); ruff clean. `test_gui_engines` was not run there (its Detect now runs the real OpenMM probe while MD uses the GPU:
+  TEST-WIN-1); CI runs it. Screenshots checked by eye (scratch, not committed): the Settings page and the job
+  dialog's refusal in the CPU environment.

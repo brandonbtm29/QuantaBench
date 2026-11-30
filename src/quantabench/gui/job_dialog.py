@@ -508,6 +508,21 @@ class JobDialog(QDialog):
         self._gpu_note_tip = use.tip
         return f"{use.title} here: {use.text}"
 
+    def gpu_problem(self) -> str:
+        """Why the GPU's "On (require it)" cannot run (GPU-LABEL-1's follow-up, Brandon 2026-11-30): the job runs on
+        this computer and the window's hardware report says this environment's PyTorch sees no GPU, so the run would
+        stop at its start (``resources.select_device``). "" for Auto and Off, a job for a worker (its own GPU decides),
+        or while the report is not known yet."""
+        if self.w_gpu.currentData() != "on" or (self.w_run_on.currentData() or recipes.LOCAL) != recipes.LOCAL:
+            return ""
+        from .. import gpu_use
+
+        try:
+            return gpu_use.require_gpu_problem(getattr(self.win, "report", None), gpu_use.torch_environments(),
+                                               adapter=gpu_use.display_gpu())
+        except Exception:  # noqa: BLE001 - the run's own check still stops it
+            return ""
+
     def _run_on_note(self) -> str:
         run_on = self.w_run_on.currentData() or recipes.LOCAL
         if run_on == recipes.LOCAL:
@@ -726,6 +741,9 @@ class JobDialog(QDialog):
         problems = spec.problems()
         if not spec.cfg.qm_method and self.w_qm_on.isChecked():
             problems.append("DFT: give a functional")
+        gpu_problem = self.gpu_problem()
+        if gpu_problem:
+            problems.append(gpu_problem)
         self.summary.setText(spec.summary() if not problems else spec.name)
         self.problems.setText("; ".join(problems))
         self.problems.setVisible(bool(problems))
@@ -941,7 +959,7 @@ class JobDialog(QDialog):
 
     def submit(self):
         spec = self.spec()
-        problems = spec.problems()
+        problems = spec.problems() + [p for p in (self.gpu_problem(),) if p]
         if problems:
             QMessageBox.warning(self, "New job", "; ".join(problems))
             return None

@@ -2466,6 +2466,9 @@ class MainWindow(QMainWindow):
         self._refresh_engine_lists()
         self._load_stage_values()
         self.apply_display()              # energy units (Settings > Display)
+        monitor = getattr(self, "job_monitor", None)
+        if monitor is not None:           # the Jobs dock's options (Settings > Jobs)
+            monitor.apply_settings()
         if self.report:
             self._on_hardware(self.report)
 
