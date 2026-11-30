@@ -1628,8 +1628,7 @@ _ENTRIES: tuple[Entry, ...] = (
     ),
     Entry(
         "st-slab-build", "Building the slab", _FAMILY_ST,
-        "One or a few conformers, turned at random on a lattice or packed by Packmol; minimized, warmed, NPT for 1 ns, "
-        "then opened into a slab.",
+        "One or a few conformers, turned at random on a lattice or packed by Packmol; minimized, NPT for 1 ns, then a slab.",
         "`md liquid-slab` adds hydrogens to the SMILES and runs QuantaBench's own conformer search (ETKDGv3 + MMFF94s, "
         "up to 30 conformers); by default the lowest MMFF94s conformer is the one molecule every copy in the box is "
         "made from, and the force field types it. `--conformers N` seeds up to N distinct conformers within "
