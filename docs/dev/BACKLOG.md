@@ -1553,9 +1553,16 @@ include in QuantaBench help guide."
   n-hexane; (2) OpenMM runs can already sample the test-area σ on the fly (`--ta-every N`, off by default, reported
   beside the pressure-tensor σ), which SIGMA-TA's text does not mention; (3) ThermoML holds the published measurements
   with their uncertainties, not critically evaluated values (those are TRC's Web Thermo Tables and DIPPR).
-- Next: update `st-slab-build` and the reviewer list of `st-vs-experiment` when SLAB-START-1 merges, `st-other-routes`
-  when SIGMA-TA lands, and `st-slab-size` / `st-error-bars` with the C8F18 controls (replicas, 2x and 4x the area, 2x
-  the thickness).
+- Brandon's answers (2026-11-30): keep the fixed liquid volume as the default slab; `--ta-every` stays off by
+  default; don't quote the 2026-11-29 OPLS-AA/PF numbers yet (the chapter's σ-against-ThermoML percentages and C8F18's
+  block scatter are out until the SLAB-START-1 reruns and the C8F18 controls are in).
+- Updated to SLAB-START-1 as merged (#77): `st-slab-build` (random orientations by default, `--conformers`,
+  melt-and-cool, the isotropy checks, the blow-up guard), `st-pressure-tensor` (the on-the-fly σ leads; the frame check
+  is a separate systematic term; `--sigma-estimator`), `st-error-bars` and `st-vs-experiment`; the test pins those
+  defaults too.
+- Next: `st-other-routes` when SIGMA-TA lands; the σ-against-experiment numbers in `st-overview` and
+  `st-vs-experiment`, and `st-slab-size` / `st-error-bars`, with the reruns and the C8F18 controls (replicas, 2x and 4x
+  the area, 2x the thickness).
 
 ## ENG-3: Engine follow-ups · ready (the robustness part done 2026-11-22: PR #41, and ENG-3b PR #49)
 - `vibrations.from_hessian(...)`: make the second half of `analyze()` public so `qm.vibrations_from_hessian`

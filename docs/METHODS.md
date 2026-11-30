@@ -1883,11 +1883,11 @@ experiment](#st-vs-experiment).
 - **Good for:** A σ where no measurement exists, or a force field tested against measured σ before it is used
   for other molecules. It is the pure liquid's σ against its own vapour (target 1 of
   docs/SURFACE\_TENSION.md), not the γ of a surfactant solution in water.
-- **Watch out:** The σ is the force field's. QuantaBench measured with OPLS-AA/PF and full long-range
-  dispersion (2026-11-29): C6F14 +2.4 % against ThermoML's measured value, the linear perfluoroalkanes C6-C9
-  together +4.1 ± 1.9 %, perfluoromethylcyclohexane +13.5 %, hexafluorobenzene +8.3 %; GAFF2 put C6F14's σ 2.6
-  times too high (docs/dev/BACKLOG.md, DOCS-ST-1; docs/ENGINES.md). No page of the app sets up a slab yet:
-  write the folder on the command line.
+- **Watch out:** The σ is the force field's: test a force field against measured σ before trusting it for
+  other molecules ([Comparing with experiment, and what a reviewer asks](#st-vs-experiment)). QuantaBench's
+  OPLS-AA/PF slabs against ThermoML are being rerun with the new starts ([Building the slab](#st-slab-build)),
+  so their numbers are not quoted here yet; GAFF2 put C6F14's σ 2.6 times too high (docs/ENGINES.md). No page
+  of the app sets up a slab yet: write the folder on the command line.
 - **Cost:** About 13 ns of MD for about 10,000 atoms: some 6 h on a GPU with FP64 (OpenMM, LJ-PME, 55 ns/day
   on a Radeon RX 9060 XT), about 2 days on 8 CPU threads (LAMMPS, pppm/disp, 5.85 ns/day; docs/ENGINES.md).
 - **Dispersion:** Full long-range dispersion (LJ-PME or pppm/disp) wherever the machine affords it:
@@ -1908,31 +1908,44 @@ experiment](#st-vs-experiment).
 
 ### Building the slab
 
-> One conformer, copied on a lattice or packed by Packmol; minimized, warmed, NPT for 1 ns, then opened into a
-> slab.
+> One or a few conformers, turned at random on a lattice or packed by Packmol; minimized, warmed, NPT for 1
+> ns, then opened into a slab.
 
 `md liquid-slab` adds hydrogens to the SMILES and runs QuantaBench's own conformer search (ETKDGv3 + MMFF94s,
-up to 30 conformers); the lowest MMFF94s conformer is the one molecule every copy in the box is made from, and
-the force field types it. The copies are packed at QuantaBench's [density estimate](#density-packing): by
-Packmol where it is installed (random positions and orientations, at 95 % of the density), otherwise on a
-rectangular lattice with every molecule turned onto its principal axes (every other one flipped by 180° so the
-lattice has no net dipole). The bulk stage: an energy minimization, 10 ps of warm-up at half the time step,
-for a lattice 50 ps of compression to the estimated density, then 1 ns at 298.15 K and 1 atm (NPT), which
-gives the force field's own density. The slab stage: every molecule is made whole across the box edge, the box
-is lengthened along z by 50 Å of vacuum on each side, and the slab runs at constant volume (NVT, 1 fs steps):
-2 ns to settle, then 10 ns of production that record the pressure tensor and the density profile.
+up to 30 conformers); by default the lowest MMFF94s conformer is the one molecule every copy in the box is
+made from, and the force field types it. `--conformers N` seeds up to N distinct conformers within
+`--conformer-window` (3 kcal/mol) instead, Boltzmann-weighted at the run's temperature and assigned to the
+molecules at random; `--conformers-from RUN_FOLDER` takes a QuantaBench run folder's refined conformers (e.g.
+GFN2-xTB). The copies are packed at QuantaBench's [density estimate](#density-packing): by Packmol where it is
+installed (random positions and orientations, at 95 % of the density), otherwise on a rectangular lattice. On
+the lattice each molecule is turned at random (`--orientation random`, the default), in cubic cells wide
+enough that no turn makes two molecules overlap; `--orientation aligned` turns every molecule onto its
+principal axes (every other one flipped by 180° so the lattice has no net dipole), as every build before
+SLAB-START-1 did. The bulk stage: an energy minimization, 10 ps of warm-up at half the time step, for a
+lattice 50 ps of compression to the estimated density, a melt-and-cool if asked for (`--anneal-temperature K`:
+200 ps of NVT at K, then 200 ps cooling linearly to T; off by default), then 1 ns at 298.15 K and 1 atm (NPT),
+which gives the force field's own density. The slab stage: every molecule is made whole across the box edge,
+the box is lengthened along z by 50 Å of vacuum on each side, and the slab runs at constant volume (NVT, 1 fs
+steps): 2 ns to settle, then 10 ns of production that record the pressure tensor and the density profile.
 
 - **Good for:** Reading what a run did: the folder's README.txt lists every stage, setting and force-field
-  parameter with its source; `liquid_setup.json` and `run.json` keep the same as data.
-- **Watch out:** A lattice start is a crystal of identical, aligned copies: the minimization, compression, NPT
-  and settling have to melt it. In the 2026-11-29 slabs (the C6-C9 perfluoroalkanes,
-  perfluoromethylcyclohexane, hexafluorobenzene) none of that order was left in the production (nematic order
-  at the value random directions give, at most 2 solid-like molecules in any frame), but C9F20's chain
-  conformers were still relaxing at the end of the 1-ns NPT; the 2-ns settle finished it. Work in progress
-  (SLAB-START-1, not merged yet) makes random orientations on the lattice the default and adds a conformer
-  ensemble, a melt-and-cool stage and isotropy checks as options; this entry changes when it lands.
+  parameter with its source ("THE START": how the molecules were placed, which conformers);
+  `liquid_setup.json` and `run.json` keep the same as data.
+- **Watch out:** A lattice start is a crystal that the minimization, compression, NPT and settling have to
+  melt. The aligned starts of the earlier builds left no order in the slabs checked (nematic order at the
+  value random directions give), but chain conformers relax slowly (C9F20's were still relaxing at the end of
+  the 1-ns NPT; the 2-ns settle finished it), so the start is now random, and a melt-and-cool at about 0.8 of
+  the critical temperature (400 K for C8F18 or C6F6, about 360 K for C6F14) helps the liquid forget it. A
+  random lattice is 2-5 times less dense than an aligned one before the compression. `md surface-tension`
+  checks what is left: the nematic order S of the molecules' axes after the bulk NPT and in the slab's centre
+  in each production block, against the value for as many randomly turned molecules (`--no-isotropy` skips
+  it); the interfacial layers are reported, never judged. A blow-up guard (on by default, both engines;
+  `--no-guard`) stops a run whose temperature leaves 0.5-2 times the thermostat's, whose potential energy
+  moves by more than 100 kT per atom (OpenMM: from one thermo row to the next; LAMMPS: in size), or whose bulk
+  ends outside 0.8-1.2 times T or 0.75-1.25 times the packing density (`--guard-temperature`,
+  `--guard-energy`, `--guard-bulk-temperature`, `--guard-bulk-density`).
 - **Cost:** Writing the folder takes seconds (Packmol: up to minutes); about 3 of the run's 13 ns come before
-  the production.
+  the production, 0.4 ns more with a melt-and-cool.
 - **Dispersion:** The bulk NPT uses the folder's long-range setting; with a plain cutoff it adds the tail
   correction for a uniform liquid, so the bulk density is right ([Long-range dispersion and
   σ](#st-long-range)).
@@ -1948,7 +1961,9 @@ is lengthened along z by 50 Å of vacuum on each side, and the slab runs at cons
   - Martínez, Andrade, Birgin, Martínez. PACKMOL: a package for building initial configurations for molecular
     dynamics simulations. J. Comput. Chem. 30, 2157-2164 (2009).
     [doi:10.1002/jcc.21224](https://doi.org/10.1002/jcc.21224)
-- **Also found as:** `slab build`, `build the slab`, `packmol`, `lattice start`, `bulk npt`, `slab start`
+- **Also found as:** `slab build`, `build the slab`, `packmol`, `lattice start`, `bulk npt`, `slab start`,
+  `random orientations`, `--orientation`, `conformer ensemble`, `--conformers`, `melt-and-cool`,
+  `--anneal-temperature`, `isotropy check`, `nematic order`, `blow-up guard`, `--no-guard`
 
 <a id="st-slab-size"></a>
 
@@ -1995,7 +2010,7 @@ thinner than 100 Å (C6F14: a 40.3 x 40.3 x 100.9 Å bulk box, 200.9 Å long as 
   checks the plateau against the bulk density. A thicker slab adds liquid but no surface, so it costs more and
   its σ is noisier per ns (σ = (Lz/2)·ΔP scales the pressure noise by the box length); a larger area should
   give a smaller error bar per ns. Control runs of C8F18 with 2x and 4x the area and 2x the thickness test
-  both (2026-11-29).
+  both (results to come).
 - **Cost:** The time grows about in proportion to the atoms (and the long-range mesh with the box volume):
   twice the area is about twice the time.
 - **Dispersion:** The long-range mesh covers the whole box, vacuum included; QuantaBench sets its spacing from
@@ -2028,17 +2043,21 @@ tensor every 10 fs, in double precision. OpenMM takes its samples on the fly eve
 of a tiny change of the surface area at constant volume, the same quantity; on a GPU with verified FP64 they
 are evaluated in double precision every 40 fs in a second context, because mixed precision read σ about 0.3
 mN/m high with LJ-PME. OpenMM also saves a frame every 1 ps, and `md surface-tension` evaluates the frames
-again in double precision (a LAMMPS rerun where QuantaBench finds LAMMPS) and compares: if the on-the-fly
-samples agree within 0.1 mN/m plus twice the standard error of the difference, σ is theirs; otherwise the
-report's σ is the rerun's, from 25-50 times fewer samples and with a much larger error bar, and that check
-fails.
+again in double precision (a LAMMPS rerun where QuantaBench finds LAMMPS): the frame check. The report's σ is
+the on-the-fly mean with its statistical error; the check's offset (on the fly − rerun, on the same frames) is
+reported beside it as a separate systematic term with its own error, never added to it. The offset is the
+precision bias of single- or mixed-precision samples, or an OpenMM-vs-LAMMPS difference when both are double
+precision; its line is ok below half the statistical error or 1 % of σ, else warn. The rerun's own σ (25-50
+times fewer samples, a much larger error bar) and the corrected value (on the fly − offset) are secondary
+lines: `md surface-tension --sigma-estimator corrected|rerun` makes one of them the headline (default
+`on-the-fly`), and `surface_tension.json` records which.
 
 - **Good for:** Every slab: it needs no extra simulation, and its error bar comes from the same samples.
 - **Watch out:** Single samples are very noisy (several mN/m each, mostly the bonds' vibrations), so the
   precision comes from many samples over a long run: 10 ns gave error bars of 0.4-1.1 mN/m for the
   perfluorocarbons (QuantaBench measured). A plain LJ cutoff makes σ too low ([Long-range dispersion and
-  σ](#st-long-range)). When the frame check fails, look at both numbers in the report and find out why before
-  quoting either.
+  σ](#st-long-range)). When the frame check warns, compare σ with the rerun's and find out why before quoting
+  either.
 - **Cost:** No extra simulation with LAMMPS. With OpenMM on a Radeon RX 9060 XT the double-precision samples
   took the run from 115 ns/day (no samples) to 55 (docs/ENGINES.md, GPU-SCREEN-2); the frames' rerun runs on
   the CPU afterwards.
@@ -2052,7 +2071,7 @@ fails.
   - Kirkwood, Buff. The statistical mechanical theory of surface tension. J. Chem. Phys. 17, 338-343 (1949).
     [doi:10.1063/1.1747248](https://doi.org/10.1063/1.1747248)
 - **Also found as:** `kirkwood-buff`, `pressure tensor`, `mechanical route`, `virial route`, `frame rerun`,
-  `on-the-fly sigma`, `sigma from the pressure tensor`
+  `on-the-fly sigma`, `sigma from the pressure tensor`, `frame check`, `--sigma-estimator`, `sigma estimator`
 
 <a id="st-long-range"></a>
 
@@ -2193,18 +2212,17 @@ measures the precision. The report adds the statistical inefficiency (correlated
 and a blocking curve, the error estimated with ever longer blocks, which should level off. Its check lines:
 production of at least 7 ns (Tsige and Grest needed that much for perfluoroalkanes); the slab's middle within
 1 % of the bulk NPT density (else the slab is too thin, not equilibrated, or a cutoff lowered its density);
-the slab's centre drifting less than 5 Å; for OpenMM runs, the on-the-fly samples against the double-precision
-rerun of the frames ([σ from the pressure tensor (Kirkwood-Buff)](#st-pressure-tensor)); and a warning when
-the two halves of the production disagree beyond their error bars.
+the slab's centre drifting less than 5 Å; for OpenMM runs, the frame check, an offset reported beside σ ([σ
+from the pressure tensor (Kirkwood-Buff)](#st-pressure-tensor)); the isotropy of the bulk and of the slab's
+centre in every block ([Building the slab](#st-slab-build)); and a warning when the two halves of the
+production disagree beyond their error bars.
 
 - **Good for:** Deciding whether a number is ready to quote, and with what uncertainty.
 - **Watch out:** 1-ns blocks understate the error when σ itself drifts or fluctuates over a nanosecond or
-  more: the blocking curve then still rises at the longest blocks, and the block means are correlated.
-  QuantaBench measured this on 2026-11-29: the blocking curves of C6F14 and C7F16 levelled off (block-mean SD
-  1.2 mN/m), those of C8F18, C9F20, C7F14 and C6F6 did not (SD 2.5-3.3), so their block errors of 0.8-1.1 mN/m
-  are lower bounds and a fair error is about 1-1.2; C8F18's two halves read 14.91 and 17.06. Independent
-  replicas (a new `--seed`: another packing and new velocities) give an honest error, the standard deviation
-  of their σ over √n; until replicas agree with it, a single run's ± is a lower bound.
+  more: the blocking curve then still rises at the longest blocks, and the block means are correlated; in some
+  of QuantaBench's perfluorocarbon slabs it did not level off within 10 ns, so their block errors are lower
+  bounds. Independent replicas (a new `--seed`: another packing and new velocities) give an honest error, the
+  standard deviation of their σ over √n; until replicas agree with it, a single run's ± is a lower bound.
 - **Cost:** Each replica is a whole run (13 ns).
 - **Dispersion:** Not applicable.
 - **Solvation:** Not applicable.
@@ -2236,13 +2254,12 @@ in TRC's Web Thermo Tables and DIPPR 801 (subscriptions). `--sigma-ref` and `--d
   result up.
 - **Watch out:** The questions a skeptical reviewer asks, and the run that answers each: replicas (the
   run-to-run scatter, [Error bars and the report's checks](#st-error-bars)); box size (σ at twice the lateral
-  area); thickness (a bulk plateau at the bulk density); the start (another packing or seed; random
-  orientations and other conformers once SLAB-START-1 lands); the estimator (the pressure tensor and the
-  test-area method agree, with full long-range dispersion); temperature (σ(T) with the measured slope, not one
-  point); and a published number reproduced with the same setup: QuantaBench's 16 Å + tail C6F14 slab gave
-  11.41 mN/m against Tsige and Grest's 11.25, which tests the method apart from the force field. A difference
-  of a few percent from experiment is usually the force field's (OPLS-AA/PF: the perfluoroalkanes C6-C9 about
-  +4 %).
+  area); thickness (a bulk plateau at the bulk density); the start (another seed, `--orientation aligned`
+  against the random default, a conformer ensemble or a melt-and-cool, with the isotropy checks); the
+  estimator (the pressure tensor and the test-area method agree, with full long-range dispersion); temperature
+  (σ(T) with the measured slope, not one point); and a published number reproduced with the same setup:
+  QuantaBench's 16 Å + tail C6F14 slab gave 11.41 mN/m against Tsige and Grest's 11.25, which tests the method
+  apart from the force field. A difference of a few percent from experiment is usually the force field's.
 - **Cost:** Each check is a run: a σ(T) curve one run per temperature, a box-size check one run at twice the
   area (about twice the time).
 - **Dispersion:** Compare full-dispersion σ with experiment; a cutoff σ with its tail reads low ([Long-range
