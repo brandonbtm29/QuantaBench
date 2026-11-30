@@ -143,6 +143,46 @@ with its deadline and resume, the budget setter, and the time window for one mac
 - 2026-11-28 (DOCS-1): #30 and #31 merged 2026-11-19. Not accepted yet: CREST-RUN-1's water phase (since
   2026-11-25) still runs through the workstation's scratch scripts (`run_tranche.py`), not `batch run`.
 
+## FIX-10: Small fixes after the 2026-11-30 merge train · in-PR (branch `fix/small-fixes-2026-11-30`)
+Brandon (2026-11-30): "Please do the small fix PR." From the questions of #81, #82 and #84 and the merge train:
+- The job dialog's priority "Background (Brandon's runs: half capacity)": a name in the public UI, and wrong
+  (`priority.py` leaves at least 25 % of the logical threads, at least 2, free). Now "Background (idle; a quarter of
+  the threads stay free)", with `priority.DESCRIPTIONS` as each item's tooltip; `tests/test_public_text.py` keeps
+  personal names out of the app's text (string literals outside docstrings, the User guide's chapters).
+- `batch run`'s default run folder `<output folder>/<date>_<label>` started over on another day: now
+  `dist.batch.default_run_dir` continues the newest unfinished `<date>_<label>` folder of the same molecules
+  (`inputs_key` in `batch.json`; older folders: the molecule count), phases and method.
+- The job log only in the Jobs dock (2,000 lines): now also `jobs.log` in the app's log folder (`quantabench.app_log`;
+  `doctor` prints it; chapter 60 says so).
+- Help > Search finds the User guide's chapters and `##` sections (`gui.user_guide_window.help_search_items`).
+- Docs: Pádua 2002's title, FORCEFIELDS.md's ethers, INSTALL.md's `.venv` (PERF-1), the GAFF2 `--overrides` text.
+
+## FF-1c: Torsion overrides, for Träg & Zahn's GAFF2 fluorocarbon refit · ready (found 2026-11-29, DOCS-MD-1)
+Träg & Zahn 2019 (J. Mol. Model. 25, 39) refit GAFF2's torsions for fluorinated alkanes (tested on fluorinated
+monolayers, not liquid densities). `--overrides FILE.json` (`TypedMolecule.apply_overrides`) replaces only
+Lennard-Jones parameters, so it cannot carry that refit; SIMULATE_DESIGN.md, ENGINES.md and `md.forcefield` said it
+could (fixed 2026-11-30). Next: overrides for dihedral terms by atom-type quadruple (with the source recorded), the
+refit's numbers taken from the paper (not from memory), then a C6F14 bulk density check before any slab.
+
+## MD-WATER-1: A water model and ions in the MD code, for PFAS in water · planned
+The MD code has no water model: the liquid slabs are pure liquids and the steered pull runs in vacuum. OPLS-AA/PF
+types Li⁺, Na⁺, K⁺ (Åqvist) and the sulfonate and trifluoroacetate heads, and the pull has Joung-Cheatham ions, but
+nothing sets up a solvated box. NAGL charges exist only in the design (SIMULATE_DESIGN.md §9), not in the code. Next:
+a water model matched to each force field (OPLS-AA's ions were fitted with TIP3P/SPC-type water; the Methods guide's
+`md-water-ions` gives the plan; SIMULATE_DESIGN.md §9's builder has the water and ion-set nodes), a solvated box with Packmol, counter-ions, and the Methods guide's `md-water-ions`
+entry updated.
+
+## GUARD-2: LAMMPS' blow-up guard checks the energy's size, not its jumps · ready (SLAB-START-1 follow-up)
+SLAB-START-1 (#77) bounds LAMMPS' potential energy in size (|PE| within `guard_pe_kt` kT per atom), because a LAMMPS
+input cannot keep the previous thermo row; OpenMM bounds the jump between rows. A liquid with more than 100 kT per atom
+of potential energy would trip LAMMPS' guard. Brandon (2026-11-30) accepted it as it is; a jump check would be the run
+supervisor's, from `log.bulk` / `log.slab` thermo rows as they are written, stopping the engine with a QB_ERROR.
+
+## DOCTOR-1: `doctor` does not check the Psi4 environment's pint/qcelemental break or dftd3/dftd4 · ready
+`quantabench-cli doctor` does not probe the Psi4 environment for the pint >= 0.25 / qcelemental break or for missing
+dftd3/dftd4, which the User guide's Troubleshooting chapter (60) describes by their messages at run time. The work is
+ENG-3's bullet "`doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4".
+
 ## FIX-9: No user name in the tests' example paths · done 2026-11-24 (PR #57)
 Found 2026-11-23: two tests held a real Windows user name in example paths (`tests/test_eng_xtb.py`, the xtbout
 "program call" string; `tests/test_project.py`, `from_stored` with an absolute Windows path), against the public-repo
@@ -408,7 +448,7 @@ Follow-up: when it shows up, fix the hanging test itself (a modal dialog at wind
   table read-only, which recreates `-wal` and cannot remove it. Fixed (#21): from the final counts on, `Job.finishing`
   makes polls report the stored counts without opening the table.
 
-## UI-10: Search from the Help menu on every OS · in-PR 2026-11-29 (PR #80, branch `feat/ui-10-help-search`)
+## UI-10: Search from the Help menu on every OS · done 2026-11-30 (PR #80); the User guide in it: FIX-10
 Brandon (2026-11-29): "One thing I really like about Mac apps, is that on the Help tab, it's possible to search
 settings. Can we add something similar to the Windows/Linux versions?"
 Done in the branch:
@@ -436,9 +476,9 @@ Done in the branch:
   fails on a field none of these names (`SettingsIndex.unlabeled`). Settings > Controls' table and key field got
   accessible names. `MainWindow.open_settings(tab, field=..., key=...)` reveals a field or a key.
 - **A hook for other indexes:** `help_search.register(provider)`; `provider(win)` returns `Item`s with an `opener`
-  (what Enter does), kind `"user_guide"` labelled "User guide". For USER-GUIDE-1 (not merged), one call where its
-  window is installed, e.g. `register(lambda win: [Item("user_guide", c.title, "", keywords=c.keywords,
-  target=c.key, opener=lambda c=c: <show c>) for c in user_guide.list_chapters()])`; nothing in UI-10 imports it.
+  (what Enter does), kind `"user_guide"` labelled "User guide". Wired for USER-GUIDE-1 on 2026-11-30 (FIX-10):
+  `gui.user_guide_window.help_search_items` (each chapter and `##` section; Enter: `MainWindow.show_user_guide`),
+  registered by `user_guide_window.install` with the window's panels.
 - Tests: `tests/test_gui_help_search.py`. Screenshots: `docs/dev/screenshots/UI-10/`.
 - Brandon's answers (2026-11-30): keep Ctrl+Shift+P; the docks' own fields later (below); Settings buttons stay in
   the results, but destructive ones (`help_search.is_destructive`: Reset..., Remove, Clear, Use default) only open their
@@ -1211,8 +1251,8 @@ and surface tension"; why: docs/SURFACE_TENSION.md, "Surface tension by molecula
   - Decide the default force field for PFAS after the pilots. OPLS-AA typing covers only alkanes,
     perfluoroalkanes and (fluoro)benzenes. Functional PFAS (acids, alcohols, ethers, sulfonyl groups) need GAFF2
     or OpenFF, or more OPLS-AA types (LigParGen-style 1.14·CM1A-LBCC charges).
-  - The Träg & Zahn 2019 GAFF2 fluorocarbon refit through `--overrides`, once its parameters are taken from the
-    paper (not typed from memory).
+  - The Träg & Zahn 2019 GAFF2 fluorocarbon refit, once its parameters are taken from the paper (not typed from
+    memory): a torsion refit, so it needs torsion overrides first (FF-1c; `--overrides` replaces only LJ terms).
   - Semifluorinated chains need Pierce et al. 2008's modified OPLS-AA (extra H-F terms), which is not in the table.
   - A tail correction for the cutoff variants' σ (Blokhuis et al. 1995), so the GPU-friendly runs can be
     corrected rather than only compared.
@@ -1351,7 +1391,7 @@ docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, 
     for semifluorinated molecules (`pair_coeff i j` in the writers and OpenMM).
   - Aqueous PFAS: a water model matched to the ions; PFCA anion heads beyond TFA.
 
-## SLAB-START-1: The liquid slab's start: random orientations, a conformer ensemble, melt-and-cool, isotropy checks · in-PR (2026-11-29)
+## SLAB-START-1: The liquid slab's start: random orientations, a conformer ensemble, melt-and-cool, isotropy checks · done 2026-11-30 (PR #77)
 Brandon (2026-11-29): "Let's make those improvements and do a few reruns to see how the answer compares." Why: every
 lattice start copied one conformer (the lowest MMFF94s of ≤ 30) onto aligned sites (no Packmol on the workstation or
 the MacBook), and OPLS-AA/PF slabs read σ high against ThermoML (C6F14 +2 %, C7F16 +5 %, C8F18 +10 %, C7F14 +13.5 %,
@@ -1416,7 +1456,7 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
   parameterization builder, with a link that opens a fit.
 - Order: after FF-3 has been done once from the CLI, so the pipeline follows a protocol that worked.
 
-## SIGMA-TA: The test-area method, a third σ estimator · in-PR (`feat/sigma-ta`, 2026-11-29)
+## SIGMA-TA: The test-area method, a third σ estimator · done 2026-11-30 (PR #85)
 Brandon (2026-11-29): "let's add the test-area method as a third method." σ came from the Kirkwood-Buff pressure tensor
 sampled on the fly, checked against a double-precision LAMMPS rerun of the frames. The test-area method (Gloor, Jackson,
 Blas & de Miguel 2005, J. Chem. Phys. 123, 134703) gets σ from the free-energy change of a small change of the interface
@@ -1617,7 +1657,7 @@ not try to match Spartan exactly.
 - Follow-ups: an entry for each new engine or QM list item (the tests ask for it); entries for the frequency and
   thermochemistry choices (qRRHO, symmetry number) and the Properties page if those raise questions.
 
-## DOCS-ST-1: A methods-guide chapter on surface tension from MD · in-PR (PR #78, 2026-11-29)
+## DOCS-ST-1: A methods-guide chapter on surface tension from MD · done 2026-11-30 (PR #78); its numbers wait for the reruns
 Brandon (2026-11-29), after a discussion of how the liquid-slab σ runs work: "I think these would be great points to
 include in QuantaBench help guide."
 - In the PR (branch `docs/surface-tension-guide`): a new family of the methods guide, "Surface tension from MD"
@@ -1649,7 +1689,7 @@ include in QuantaBench help guide."
 - Next: the σ-against-experiment numbers in `st-overview` and `st-vs-experiment`, and `st-slab-size` /
   `st-error-bars`, with the reruns and the C8F18 controls (replicas, 2x and 4x the area, 2x the thickness).
 
-## DOCS-MD-1: Methods-guide chapters on MD force fields and MD basics · in-PR (PR #82, 2026-11-29)
+## DOCS-MD-1: Methods-guide chapters on MD force fields and MD basics · done 2026-11-30 (PR #82); its numbers wait for the reruns
 Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields and the MD basics. Follows DOCS-ST-1
 (PR #78; this branch is based on it).
 - In the PR (branch `docs/methods-md-forcefields`): two new families of `chem/method_guide.py`, before "Surface
@@ -1688,7 +1728,7 @@ Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields
 - Next: update `oplsaa` / `oplsaa-pf` with the SLAB-START-1 reruns, the C8F18 `--fccf-torsion wj2001` slab and the
   C8F18 controls, `md-water-ions` when an aqueous setup lands.
 
-## USER-GUIDE-1: A task-oriented User guide in Help · in-PR (PR #84: the format, the viewer and chapters 00 and 10, 2026-11-29)
+## USER-GUIDE-1: A task-oriented User guide in Help · in progress (the format, the viewer and chapters 00 and 10: PR #84; chapter 60: PR #83; chapter 40: PR #81; all merged 2026-11-30)
 Brandon (2026-11-29) agreed to a User guide beside the Methods guide (DOC-1): the Methods guide says what the methods
 are, the User guide how to use the app.
 - **Format** (fixed, so chapters can be written in parallel): one Markdown file per chapter in

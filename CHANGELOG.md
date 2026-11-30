@@ -2,6 +2,30 @@
 
 ## Unreleased (after 0.3.0)
 
+### Small fixes: the job dialog's Background label, a resumable `batch run` default, the job log file, Help search finds the User guide (2026-11-30)
+- **The job dialog's run priority "Background"** read "Background (Brandon's runs: half capacity)": a name in the
+  public UI, and wrong (`priority.py` leaves at least a quarter of the threads free, at least 2). It now reads
+  "Background (idle; a quarter of the threads stay free)", and each priority's item has `priority.py`'s description as
+  its tooltip. A test keeps personal names out of the app's text (labels, messages, CLI help, User guide chapters).
+- **`batch run` without `--run-dir` resumes on another day.** The default folder `<output folder>/<date>_<label>`
+  carried the day's date, so the same command the next day started over. Now it continues the newest unfinished
+  `<date>_<label>` folder of the same molecules (a fingerprint in `batch.json`; older folders: the same number of
+  molecules), phases and method, and says so (`Run folder: ... (resuming the unfinished batch in ...)`); a finished
+  batch is never reopened on another day, and `--run-dir` still chooses any folder.
+- **The app's job log is written to a file.** Every line of a job's log in the Jobs dock (which keeps the last 2,000)
+  also goes to `jobs.log` in the app's log folder (`%LOCALAPPDATA%\QuantaBench\Logs` on Windows,
+  `~/Library/Logs/QuantaBench` on macOS, `~/.local/state/QuantaBench/log` on Linux; `QUANTABENCH_LOG_DIR` overrides
+  it), with the time and the job's number and name, rotating at 5 MB (three old files kept). `quantabench-cli doctor`
+  prints the folder; the User guide's Troubleshooting chapter points to it.
+- **Help > Search finds the User guide**: every chapter and every `##` section is a result ("User guide", with the
+  chapter as its place), and Enter opens the guide there (UI-10's hook, USER-GUIDE-1's `show_user_guide`).
+- Docs: Pádua 2002's title (FORCEFIELDS.md ref. 8 and the reference every OPLS-AA/PF run's README.txt carries) is
+  Crossref's, "... Hydrocarbon-Fluorocarbon Diblocks and Perfluoroalkylbromides"; FORCEFIELDS.md no longer says
+  `oplsaa-pf` covers no ethers (it covers the open-chain perfluoroethers); INSTALL.md says `.venv` holds PyPI's CPU
+  PyTorch and the optional `.venv-rocm` AMD's ROCm build (PERF-1); SIMULATE_DESIGN.md, ENGINES.md and
+  `md.forcefield` no longer say Träg & Zahn's GAFF2 refit goes through `--overrides` (it is a torsion refit; the hook
+  replaces only Lennard-Jones terms).
+
 ### User guide: "Your computers" (USER-GUIDE-1, 2026-11-29)
 - A chapter on using several computers: adding a worker (Tailscale, the shared Settings folder and its token), the
   Machines dock, the throughput and MD benchmarks, budgets (run priority, free threads, Max CPU, lanes), time windows
