@@ -1816,3 +1816,16 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   `test_telemetry`, `test_settings`, `test_gui_settings_compute`, `test_gui_help_search`, `test_resources`,
   `test_local_worker`: 411 passed, 3 skipped (POSIX-only) on the workstation, offscreen at below-normal priority; ruff
   clean.
+
+## 2026-11-30: PRs #89 and #90 merged; the Jobs dock on every submit; the GPU helper ends beside MD
+- Brandon approved #89 (JOBS-PROGRESS-2) and #90 (ENV-1 PR 1); both merged (main 46ee5c8).
+- **The Jobs dock on every submit** (his answer to the Settings question: "if someone submits a job, have the jobs
+  page stay open"): `JobMonitor.show_dock` from `_on_added`, so Run (F5), Run selected, Resume run folder and Run MD
+  folder show it too, in any workspace; before, only the job dialog's Submit did. Test
+  `test_a_submitted_job_brings_the_jobs_dock_into_view` (Build workspace, a job ends, the dock closed by hand).
+- **ENV-1, beside MD:** `pipeline._refine_in_gpu_env` now also ends a helper left from earlier molecules when it finds
+  an MD run on the GPU (`gpu_worker.close_all`), so the helper does not keep its GPU context through the MD run.
+  `test_gpu_worker`'s fallback test checks it.
+- **ENV-1 decisions recorded:** one app as the goal (the second launcher goes in PR 2; `.venv-rocm` stays only as the
+  helper's environment); PR 2 order GPU lanes, then the rank step and frequencies.
+

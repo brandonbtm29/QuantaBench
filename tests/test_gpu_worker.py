@@ -93,8 +93,10 @@ def test_unavailable_and_busy_fall_back_to_the_cpu(monkeypatch, tmp_path):
         pipeline._refine_in_gpu_env(res, cs, pipeline.BuildConfig(method="mmff", gpu="on"), "cuda:0", 1,
                                     lambda: False, lambda s: None)
     monkeypatch.setattr(gpu_env, "find", lambda *a, **k: HERE)
+    assert gpu_worker.helper(HERE, "cpu").ping()["ok"] and len(gpu_worker.running()) == 1   # left from a molecule
     monkeypatch.setattr(gpu_env, "md_on_gpu", lambda *a, **k: "OpenMM (pid 7)")
     assert pipeline._refine_in_gpu_env(res, cs, cfg, "cpu", 1, lambda: False, lambda s: None) is None
+    # an MD run on the GPU: the helper ends too, so its GPU memory goes back
     assert res.notes[-1].endswith("an MD run (OpenMM (pid 7)) is using the GPU") and gpu_worker.running() == []
     monkeypatch.setattr(gpu_env, "find", lambda *a, **k: None)
     assert pipeline._refine_in_gpu_env(res, cs, cfg, "cpu", 1, lambda: False, lambda s: None) is None

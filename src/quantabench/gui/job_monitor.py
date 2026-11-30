@@ -38,7 +38,8 @@ started outside and how long an ended one stays listed, and a progress bar per m
 default). ``apply_settings`` shows a change the Settings dialog made.
 
 ``install(win)`` makes the queue (``win.job_queue``, with ``make_follower`` for jobs on workers), the dock (object
-name "jobs", in the Calculate workspace next to Results), Build > New job... (Ctrl+J), a New job... button next to
+name "jobs", in the Calculate workspace next to Results; every job added to the queue brings it into view, in any
+workspace: ``JobMonitor.show_dock``), Build > New job... (Ctrl+J), a New job... button next to
 the Pipeline dock's Run buttons and the status bar's jobs bar.
 """
 
@@ -240,6 +241,18 @@ class JobMonitor(QWidget):
         if self.tree.currentItem() is None or job.status == "running":
             self.tree.setCurrentItem(it)
         self.empty.setVisible(False)
+        self.show_dock()
+
+    def show_dock(self) -> None:
+        """Bring the Jobs dock into view, in front of the docks that share its area, in any workspace: every job added
+        to the queue calls it (Run, Run selected, Resume run folder, the job dialog, Run MD folder...). Brandon,
+        2026-11-30: "if someone submits a job, have the jobs page stay open". It stays open after the job ends; only
+        the user (or a workspace without it) closes it."""
+        dock = getattr(self.win, "jobs_dock", None)
+        if dock is None or getattr(self.win, "_closing", False):
+            return
+        dock.show()
+        dock.raise_()
 
     def _on_changed(self, number: int) -> None:
         job = self.queue.job(number)

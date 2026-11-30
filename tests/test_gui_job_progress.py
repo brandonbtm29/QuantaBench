@@ -399,3 +399,29 @@ def test_the_settings_jobs_page_and_apply_settings(tmp_path, monkeypatch):
         if d is not None:
             d.deleteLater()
         _close(app, w)
+
+
+def test_a_submitted_job_brings_the_jobs_dock_into_view(tmp_path):
+    """Brandon (2026-11-30): "if someone submits a job, have the jobs page stay open". Every job added to the queue
+    shows the Jobs dock, in a workspace without it too, and it stays shown after the job ends."""
+    from quantabench.gui import job_queue as JQ
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        q = w.job_queue
+        q._start = lambda job: None                            # the window's build is not started here
+        w.set_workspace("build")
+        _wait(app, lambda: False, 0.3)
+        assert not w.jobs_dock.isVisible()
+        job = q.submit(JQ.Job(name="Run all: 2 molecules", ids=["a", "b"], cfg=None))
+        assert _wait(app, lambda: w.jobs_dock.isVisible(), 5)
+        q.ended(True)
+        assert _wait(app, lambda: job.status == "done", 5) and w.jobs_dock.isVisible()
+        w.set_workspace("calculate")
+        _wait(app, lambda: False, 0.3)
+        w.jobs_dock.hide()                                     # closed by hand: the next job opens it again
+        q.submit(JQ.Job(name="second", ids=["c"], cfg=None))
+        assert _wait(app, lambda: w.jobs_dock.isVisible(), 5)
+    finally:
+        _close(app, w)

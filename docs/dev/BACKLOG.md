@@ -143,7 +143,7 @@ with its deadline and resume, the budget setter, and the time window for one mac
 - 2026-11-28 (DOCS-1): #30 and #31 merged 2026-11-19. Not accepted yet: CREST-RUN-1's water phase (since
   2026-11-25) still runs through the workstation's scratch scripts (`run_tranche.py`), not `batch run`.
 
-## JOBS-PROGRESS-2: Tools > Settings > Jobs, a notification when a run stalls, User guide chapter 30 · in-PR (branch `feat/jobs-progress-2`)
+## JOBS-PROGRESS-2: Tools > Settings > Jobs, a notification when a run stalls, User guide chapter 30 · done 2026-11-30 (PR #89; the follow-up in-PR, branch `feat/jobs-dock-on-submit`)
 Brandon (2026-11-30) accepted the suggested answers to #88's questions (and #87's), and asked for the Settings page
 and chapter 30 next:
 - **Tools > Settings > Jobs** (`SettingsDialog._jobs_tab`): the Jobs dock's Options menu with the same words
@@ -161,6 +161,11 @@ and chapter 30 next:
 - **User guide chapter 30, Running jobs**: Run and the review, the job dialog, MD runs, the queue and the Jobs dock,
   the bars and ETAs ("~", "estimating..."), cancelling and resuming, the outside runs and their states, the options,
   the command line.
+- **Follow-up (Brandon 2026-11-30: "if someone submits a job, have the jobs page stay open"):** every job added to
+  the queue (Run, Run selected, the job dialog, Resume run folder, Run MD folder) brings the Jobs dock into view and in
+  front of the docks in its area, in any workspace (`JobMonitor.show_dock`, from `_on_added`); before, only the job
+  dialog did, and Run (F5) in Build left it hidden. It stays open after the job ends, and a workspace switched away
+  from keeps it in its saved layout. The Jobs tab stays second in Tools > Settings, after Compute.
 
 ## JOBS-PROGRESS-1: Progress bars and ETAs for every kind of job, including runs started outside the app · done 2026-11-30 (PR #88)
 Brandon (2026-11-30) approved the plan: real progress bars in the Jobs dock for every job kind; ETAs from data already
@@ -1848,7 +1853,7 @@ Brandon approved honest labels, one per engine:
   says to install AMD's wheels over `.venv`; it names the GPU launcher when there is one. The machine profile records
   `torch_environments` and `gpu_adapter` (older files load without them).
 
-## ENV-1: One launcher; GPU machine-learning stages run in the GPU environment by themselves · in-PR (PR 1: the helper and one-process runs, branch `feat/env-1-one-launcher`; Brandon 2026-11-29, asked to build it 2026-11-30)
+## ENV-1: One launcher; GPU machine-learning stages run in the GPU environment by themselves · in progress (PR 1 done 2026-11-30, PR #90; PR 2 next; Brandon 2026-11-29, asked to build it 2026-11-30)
 Brandon (2026-11-29) agreed that having to choose between the "QuantaBench" and "QuantaBench (AMD GPU)" launchers is
 awkward, and asked for this item.
 - Today, on the Windows workstation: `.venv` holds PyPI's CPU build of PyTorch (faster for CPU work: MMFF, xTB, dxtb;
@@ -1882,11 +1887,18 @@ awkward, and asked for this item.
   the job dialog no longer refuses "On (require it)" when the GPU environment will run it.
   Decisions taken for Brandon to confirm: both Start-menu entries stay for now; the helper is not used beside an MD
   run on this computer (no sharing until the ledger).
+- **Brandon's answers (2026-11-30):** the second Start-menu entry stays for now, but the goal is one app, not the
+  QuantaBench environment split across two versions of it: PR 2 ends with "QuantaBench (AMD GPU)" gone and
+  `.venv-rocm` kept only as the helper's environment (made by the setup script, no launcher, no Start-menu entry).
+  Under the hood there stay two environments, because PyPI's CPU build of PyTorch is about 17 times faster for CPU
+  math than the ROCm build (PERF-1). PR 2's order: GPU lanes first, then the rank step and frequencies in the helper.
+  Beside an MD run: the helper is not used, and (with JOBS-PROGRESS-2's follow-up) a helper left from earlier
+  molecules ends as soon as an MD run is found, so its GPU context and memory go back to the MD run.
 - **Not yet (PR 2):** GPU lanes in the GPU environment (a spec with "gpu" items on a CPU environment still says "no
   usable GPU"; `plan_auto`'s GPU lane and the GPU benchmark verdict from the GPU environment's benchmark); the rank
   step's AIMNet2 single points and AIMNet2 frequencies there; the device planner (SCHED-3) and the job dialog's
-  device times with the GPU environment; dropping the second Start-menu entry; Linux (a CUDA/ROCm env beside the CPU
-  one) untested.
+  device times with the GPU environment; dropping the second Start-menu entry (the setup script still makes
+  `.venv-rocm`, as the helper's); Linux (a CUDA/ROCm env beside the CPU one) untested.
 
 ## TEST-WIN-1: The full suite on the workstation: failures that are not the code's · ready (the first bullet done 2026-11-27, PR #64)
 Found 2026-11-22 (ENG-3), each also on `main`:

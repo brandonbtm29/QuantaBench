@@ -2,6 +2,12 @@
 
 ## Unreleased (after 0.3.0)
 
+### The Jobs dock opens for every job you submit (2026-11-30)
+- Run (F5), Run selected, Resume run folder and Run MD folder now bring the Jobs dock into view, in any workspace, as
+  the job dialog's Submit already did; it stays open after the job ends.
+- A GPU-environment helper (ENV-1) left from earlier molecules now ends as soon as an MD run is found on this
+  computer's GPU, instead of keeping its GPU memory until the run ends or it has been idle for 15 minutes.
+
 ### ML refinements run in the GPU environment by themselves (ENV-1 PR 1, 2026-11-30)
 - **One launcher is enough on the AMD workstation:** started from "QuantaBench" (`.venv`, PyPI's CPU build of
   PyTorch), a refinement with AIMNet2 now runs on the Radeon in a helper process with `.venv-rocm`'s PyTorch, kept for
