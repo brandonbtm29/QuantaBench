@@ -68,7 +68,8 @@ program's assignments. In order:
 1. **The platform's standard keys** wherever the platform has one: Open, Save, New, Close, Undo, Redo, Paste, Copy,
    Select all, Find, Help. They are Qt's `QKeySequence.StandardKey` (marked \* in the table), so each system gets its
    own: Ctrl+O on Windows and Linux, ⌘O on macOS; Redo is Ctrl+Y on Windows and ⇧⌘Z on macOS; Help is F1 on Windows
-   and Linux and ⌘? on macOS. Where Qt has no standard for Windows (Save as, Quit), the common key (Ctrl+Shift+S,
+   and Linux. On macOS the Methods guide is ⌥⌘/ and F1, not the platform's ⌘?, which opens the system's own search
+   of the Help menu (UI-10). Where Qt has no standard for Windows (Save as, Quit), the common key (Ctrl+Shift+S,
    Ctrl+Q) is used, which Qt makes ⇧⌘S and ⌘Q on macOS. Settings is Ctrl+, (⌘, on macOS, Apple's standard).
 2. **What the platform guidelines say not to do:**
    - no Ctrl+Alt combinations: Windows reads them as AltGr on many keyboards, which types characters
@@ -94,6 +95,9 @@ program's assignments. In order:
      projection, + and - zoom, Ctrl+arrows turn the 3D view 15°, Esc and Ctrl+A clear and select the atoms.
    - Letters are the command's initial where they can be: Ctrl+J New **j**ob, Ctrl+D Show 2**D**, Ctrl+E **E**xport,
      Ctrl+Shift+R open **r**un folder, F **f**its the 2D view, P **p**rojection.
+   - *Ctrl+Shift+P* opens Help > Search (UI-10), the key of VS Code's and Sublime Text's Command Palette, which
+     searches commands and settings as this does. No keymap uses it; on macOS ⇧⌘P is Page Setup in document apps,
+     which QuantaBench does not have.
 4. **No key for rare commands** (Open output folder, Hardware report, Screenshot, the Copy as formats): the menus
    reach them, and you can give them one.
 
@@ -112,7 +116,8 @@ keys, choose the *Spartan* keymap.
 
 - Open project: Ctrl+Alt+O → **Ctrl+Shift+O**; Open run folder: Ctrl+Shift+O → **Ctrl+Shift+R**.
 - Close project: none → **Ctrl+W** (the platform's Close).
-- Methods guide: F1 → the platform's Help key (F1 on Windows and Linux, ⌘? on macOS).
+- Methods guide: F1 → the platform's Help key (F1 on Windows and Linux, ⌘? on macOS; since UI-10 ⌥⌘/ and F1 on
+  macOS, where ⌘? is the system's Help search).
 - Workspaces on macOS: Control+1-5 → **⌥⌘1-5** (Windows and Linux keep Alt+1-5).
 - Cancel: Shift+Esc, and ⌘. on macOS too.
 - Reset view (R) works in the structure views instead of window-wide (lists keep their type-ahead); Esc clears the
@@ -218,7 +223,8 @@ Model Kit's actions (UI-7) and Paste, Copy molecules and Copy as (UI-4) are in t
 | Tools | Settings... | Ctrl+, | ⌘, | window | `tools.settings` |
 | Tools | Keyboard controls... | - | - | window | `tools.controls` |
 | Tools | Hardware report | - | - | window | `tools.hardware_report` |
-| Help | Methods guide... | F1\* | ⌘? | window | `help.methods_guide` |
+| Help | Search menus and settings... | Ctrl+Shift+P | ⇧⌘P | window | `help.search` |
+| Help | Methods guide... | F1\* | ⌥⌘/, F1 | window | `help.methods_guide` |
 | Help | Find in the Methods guide | Ctrl+F\* | ⌘F | Methods guide | `help.guide_find` |
 | Help | Check for updates... | - | - | window | `help.check_updates` |
 | Help | Create app shortcuts... | - | - | window | `help.create_shortcuts` |
@@ -325,6 +331,13 @@ as a preset later (`PRESETS` in `gui/keymap.py`).
 `preset` is one of `quantabench`, `avogadro`, `vmd`, `spartan`; `overrides` maps an action's name (the table above)
 to its keys in Qt's portable text ("Ctrl" is ⌘ on macOS, "Meta" is the Control key there), `[]` for no key. An import
 leaves out actions it does not know and keys it cannot read, and says which. `platform` is where the file was made.
+
+## Searching for a command, a setting or a key (Help > Search)
+
+**Help > Search menus and settings...** (Ctrl+Shift+P, ⇧⌘P on macOS) opens a search over the menus, every page and
+field of Settings, the key bindings and the Methods guide. On Windows and Linux the Help menu also has a search field
+at its top; on macOS the system's own Help search stays (it finds menu items), and the item under it searches the
+rest. A key binding found there opens Settings > Controls at that action. The code is `src/quantabench/gui/help_search.py`.
 
 ## For developers
 

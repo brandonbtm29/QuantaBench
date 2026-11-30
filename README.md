@@ -253,6 +253,10 @@ angle or dihedral of the last 2, 3 or 4 picked atoms. "Show 2D" (Ctrl+D) hides t
 These are the default keys. **Settings > Controls** (Tools > Keyboard controls...) lists every key, rebinds them,
 and offers keymaps modelled on Avogadro 2, VMD and Spartan; see [docs/CONTROLS.md](docs/CONTROLS.md).
 
+**Help > Search menus and settings...** (Ctrl+Shift+P, ⇧⌘P on macOS; on Windows and Linux also the search field at
+the top of the Help menu) finds any menu command, Settings page or field, key binding or Methods guide entry as you
+type, and Enter opens it: a field is shown in Settings, focused and highlighted for a moment.
+
 Toolbar mouse modes: **Rotate** (Ctrl+1, the default), **Select** (Ctrl+2: drag a box) and **Move**
 (Ctrl+3: as in Avogadro's manipulate tool, pressing on an atom grabs its whole molecule, or the
 adsorbate on a surface; press on a selected atom to grab only the selection. Drag turns the grabbed
