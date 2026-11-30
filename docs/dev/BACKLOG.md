@@ -1768,7 +1768,7 @@ Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields
 - Next: update `oplsaa` / `oplsaa-pf` with the SLAB-START-1 reruns, the C8F18 `--fccf-torsion wj2001` slab and the
   C8F18 controls, `md-water-ions` when an aqueous setup lands.
 
-## USER-GUIDE-1: A task-oriented User guide in Help · in progress (the format, the viewer and chapters 00 and 10: PR #84; chapter 60: PR #83; chapter 40: PR #81; all merged 2026-11-30)
+## USER-GUIDE-1: A task-oriented User guide in Help · in progress (the format, the viewer and chapters 00 and 10: PR #84; chapter 60: PR #83; chapter 40: PR #81; chapter 30: PR #89; chapter 70: PR #92; all merged 2026-11-30; left: chapters 20 and 50, pictures)
 Brandon (2026-11-29) agreed to a User guide beside the Methods guide (DOC-1): the Methods guide says what the methods
 are, the User guide how to use the app.
 - **Format** (fixed, so chapters can be written in parallel): one Markdown file per chapter in
@@ -1787,12 +1787,15 @@ are, the User guide how to use the app.
 - **Chapters planned:**
   - 00 about this guide (done) and 10 getting started (done in this PR);
   - 20 a tour of the workspaces;
-  - 30 running jobs (the job dialog, the queue, resuming, the review; JOBS-PROGRESS-2);
+  - 30 running jobs (the job dialog, the queue, resuming, the review; JOBS-PROGRESS-2; done, PR #89);
   - 40 your computers: machines, workers, budgets (PR #81);
   - 50 settings reference, generated from the Settings dialog and `settings.py` (a script and a staleness test, as
     `scripts/write_methods_doc.py`);
-  - 60 troubleshooting (being written);
-  - 70 files and formats (what QuantaBench reads and writes, the run folder and project layouts).
+  - 60 troubleshooting (done, PR #83);
+  - 70 files and formats (what QuantaBench reads and writes, the run folder and project layouts; done, PR #92).
+    Follow-up (2026-11-30): chapter 10's Where files live links to it, and `test_public_text.py` keeps home folders
+    with a name in them and Tailscale addresses out of every chapter (Brandon: no exact paths of his system in the
+    guide; the chapters give each OS's own locations, `%APPDATA%` and `~`).
 - Left for later: pictures (screenshots of each workspace under `img/`, taken offscreen); a default key for Help > User
   guide... (needs-Brandon: F1 stays the Methods guide's).
 
