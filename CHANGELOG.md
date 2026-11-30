@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### User guide: "Your computers" (USER-GUIDE-1, 2026-11-29)
+- A chapter on using several computers: adding a worker (Tailscale, the shared Settings folder and its token), the
+  Machines dock, the throughput and MD benchmarks, budgets (run priority, free threads, Max CPU, lanes), time windows
+  and pausing on battery, pausing by hand (drain or now) and what happens to the work, Run on, grid runs with work
+  sharing, `batch run` with a deadline, a laptop that closes its lid, the device planner (`jobs plan`), recipes, and
+  which features are command line only.
+
 ### σ by the test-area method on the saved frames, a third estimator (SIGMA-TA, 2026-11-29)
 - **`quantabench-cli md test-area DIR`** (`md.test_area`): σ = −(kT/ΔA) ln⟨exp(−ΔU/kT)⟩ for a small increase and a small
   decrease of the interface area at constant volume (Gloor et al. 2005), their mean, on the frames a liquid-slab run
