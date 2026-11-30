@@ -143,7 +143,7 @@ with its deadline and resume, the budget setter, and the time window for one mac
 - 2026-11-28 (DOCS-1): #30 and #31 merged 2026-11-19. Not accepted yet: CREST-RUN-1's water phase (since
   2026-11-25) still runs through the workstation's scratch scripts (`run_tranche.py`), not `batch run`.
 
-## JOBS-PROGRESS-1: Progress bars and ETAs for every kind of job, including runs started outside the app · in-PR (branch `feat/jobs-progress-1`)
+## JOBS-PROGRESS-1: Progress bars and ETAs for every kind of job, including runs started outside the app · in-PR (PR #88, branch `feat/jobs-progress-1`)
 Brandon (2026-11-30) approved the plan: real progress bars in the Jobs dock for every job kind; ETAs from data already
 recorded, "estimating..." until there is enough; runs started outside the app shown read-only; one shared progress
 file; optional notifications and per-machine bars.

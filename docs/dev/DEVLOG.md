@@ -1668,7 +1668,7 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - The job log: `platformdirs.user_log_dir`, this computer's own (never the synced settings folder); the tests point
   `QUANTABENCH_LOG_DIR` at their temporary folder (conftest), so no test writes the real one.
 
-## 2026-11-30: JOBS-PROGRESS-1, progress bars and ETAs for every job (branch `feat/jobs-progress-1`)
+## 2026-11-30: JOBS-PROGRESS-1, progress bars and ETAs for every job (PR #88, branch `feat/jobs-progress-1`)
 - Brandon (2026-11-30) approved the plan (progress bars, ETAs from recorded data, runs started outside the app, one
   progress file, optional notifications and machine bars). Built as one PR.
 - **The record** (`quantabench.job_progress`, pure Python): schema 1 (kind, state, stage, done/total/unit,
