@@ -341,7 +341,7 @@ newer). Under WSL2, GPU pass-through on consumer Radeons has been unreliable: us
   Silicon, for example).
 
 `quantabench-cli jobs plan` compares CPU only, GPU only and both for a job from the machine's benchmarks and says
-which is fastest and why (the chapter Your computers).
+which is fastest and why ([Your computers](40-your-computers.md)).
 
 **An MD run with LAMMPS runs on the CPU.** `md run --variant auto` takes LAMMPS's GPU package only when:
 
@@ -516,7 +516,7 @@ it when QuantaBench's process dies. If a program does stay, say so in a report, 
 - a laptop's worker pauses itself on battery and resumes on power (unless `pause_on_battery` is off);
 - a machine with a time window works only inside it.
 
-A paused or queued job on a worker can be cancelled. The chapter Your computers has pausing, the time
+A paused or queued job on a worker can be cancelled. [Your computers](40-your-computers.md) has pausing, the time
 window and what happens to the molecules.
 
 ## Slow runs
@@ -545,7 +545,7 @@ Set them in Settings > Compute, the Machines dock, or `quantabench-cli settings 
   package still runs PPPM and the bonded terms on CPU threads, so a CPU batch on the same cores slows it. OpenMM on
   a GPU needs one CPU thread and runs well beside a CPU batch.
 - `quantabench-cli jobs plan JOB [JOB ...]` compares CPU, GPU and both for each job, and whether two jobs should run
-  side by side or one after the other. It plans only; it starts nothing (the chapter Your computers).
+  side by side or one after the other. It plans only; it starts nothing ([Your computers](40-your-computers.md)).
 
 ## The 3D view
 
