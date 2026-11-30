@@ -179,9 +179,13 @@ SPECS: tuple[ActionSpec, ...] = (
     ActionSpec("tools.settings", "Settings...", "Tools", ("Ctrl+,",)),
     ActionSpec("tools.controls", "Keyboard controls...", "Tools"),
     ActionSpec("tools.hardware_report", "Hardware report", "Tools"),
+    # Help > Search (UI-10): the menus, Settings, keys and the Methods guide; VS Code's Command Palette key
+    ActionSpec("help.search", "Search menus and settings...", "Help", ("Ctrl+Shift+P",)),
     # no key by default for the User guide: F1 stays the Methods guide's (docs/CONTROLS.md)
     ActionSpec("help.user_guide", "User guide...", "Help"),
-    ActionSpec("help.methods_guide", "Methods guide...", "Help", (SK.HelpContents,)),
+    # macOS: not ⌘? (Qt's HelpContents there), which is the system's own Help-menu search (Brandon, 2026-11-30);
+    # ⌥⌘/ and F1 instead. Windows and Linux: F1, the platform's Help key.
+    ActionSpec("help.methods_guide", "Methods guide...", "Help", ("Ctrl+Alt+/", "F1") if MAC else (SK.HelpContents,)),
     # one action for both guide windows: their search (Methods guide) and Find in page (User guide)
     ActionSpec("help.guide_find", "Find in the Methods guide or the User guide", "Help", (SK.Find,), scope="guide"),
     ActionSpec("help.check_updates", "Check for updates...", "Help"),

@@ -1,6 +1,8 @@
 """The methods guide in the GUI: the info text under each pipeline choice, the combo tooltips, the "More…" links
 and Help > Methods guide... (search, links between entries)."""
 
+import sys
+
 import pytest
 from conftest import HAS_DISPLAY
 
@@ -120,7 +122,10 @@ def test_methods_guide_window_opens_searches_and_follows_links(window):
     assert "Methods guide..." in texts and texts[-1] == "About QuantaBench"
     from PySide6.QtGui import QKeySequence
 
-    assert w.a_methods_guide.shortcut() == QKeySequence(QKeySequence.StandardKey.HelpContents)   # F1; Cmd+? on macOS
+    if sys.platform == "darwin":       # ⌥⌘/ and F1: ⌘? stays the system's Help search (UI-10)
+        assert [s.toString() for s in w.a_methods_guide.shortcuts()] == ["Ctrl+Alt+/", "F1"]
+    else:
+        assert w.a_methods_guide.shortcut() == QKeySequence(QKeySequence.StandardKey.HelpContents)   # F1
     w.a_methods_guide.trigger()
     g = w.methods_guide
     assert g.isVisible() and g.count_label.text() == f"{len(guide.ENTRIES)} entries"

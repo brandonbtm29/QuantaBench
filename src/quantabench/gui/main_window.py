@@ -253,6 +253,7 @@ class MainWindow(QMainWindow):
         from . import (
             clean_up,
             clipboard,
+            help_search,
             import_action,
             job_monitor,
             machine_monitor,
@@ -271,8 +272,8 @@ class MainWindow(QMainWindow):
         )
 
         for panel in (spectra_panel, surface_panel, table_panel, plot_panel, project_actions, import_action,
-                      machines_panel, machine_monitor, job_monitor, update_action, clipboard, sketcher_dock,
-                      model_kit, clean_up, review_panel, results_fold, popout):
+                      machines_panel, machine_monitor, job_monitor, update_action, help_search, clipboard,
+                      sketcher_dock, model_kit, clean_up, review_panel, results_fold, popout):
             try:
                 panel.install(self)
             except Exception as exc:  # a broken panel must not stop the app from starting
@@ -2421,13 +2422,19 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.warning(self, "OVITO", f"Could not open the OVITO viewport:\n{exc}")
 
-    def open_settings(self, tab: str = "") -> None:
-        """Tools > Settings... (``tab``: the page to show first, e.g. "Controls")."""
+    def open_settings(self, tab: str = "", field: str = "", key: str = "") -> None:
+        """Tools > Settings... (``tab``: the page to show first, e.g. "Controls"). From Help > Search (UI-10):
+        ``field``, a field, section or page of its Settings index, shown focused and highlighted; ``key``, an action
+        selected on the Controls page."""
         before = settings_mod.settings_dir()
         self._store_stage_values()
         dlg = SettingsDialog(self.s, self.report, self)
         if tab:
             dlg.show_tab(tab)
+        if field or key:
+            from . import help_search
+
+            help_search.reveal(dlg, field=field, key=key)
         accepted = dlg.exec()
         dlg.deleteLater()
         if not accepted:
