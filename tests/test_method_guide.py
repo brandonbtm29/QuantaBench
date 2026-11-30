@@ -232,3 +232,63 @@ def test_new_entries_and_moved_aliases():
         assert guide.lookup(name).key == key, name
     assert guide.R_GXTB.citation().endswith("ChemRxiv (preprint) (2025).")      # no volume or pages: no stray commas
     assert "Chem. Sci. 16, 10228-10244 (2025)." in guide.R_AIMNET2.citation()
+
+
+# ------------------------------------------------------------------ surface tension from MD (DOCS-ST-1)
+ST_KEYS = ("st-overview", "st-slab-build", "st-slab-size", "st-pressure-tensor", "st-long-range",
+           "st-slab-vs-droplet", "st-other-routes", "st-error-bars", "st-vs-experiment")
+
+
+def test_surface_tension_chapter():
+    """The chapter's entries, in order, all linked from the overview and found together by a search."""
+    chapter = dict(guide.by_family())["Surface tension from MD"]
+    assert [e.key for e in chapter] == list(ST_KEYS)
+    overview = guide.get("st-overview")
+    for key in ST_KEYS[1:]:
+        assert f"[[{key}|" in overview.what, key
+    assert set(ST_KEYS) <= {e.key for e in guide.search("surface tension")}       # the family's name matches too
+    for name, key in (("Kirkwood-Buff", "st-pressure-tensor"), ("LJ-PME", "st-long-range"),
+                      ("pppm/disp", "st-long-range"), ("test-area", "st-other-routes"),
+                      ("steered pull", "st-other-routes"), ("Tolman length", "st-slab-vs-droplet"),
+                      ("blocking curve", "st-error-bars"), ("ThermoML", "st-vs-experiment"),
+                      ("liquid slab", "st-overview"), ("capillary waves", "st-slab-size"), ("Packmol", "st-slab-build")):
+        assert guide.lookup(name).key == key, name
+    assert "st-overview" in guide.get("parachor-sugden").see_also
+    for key in ST_KEYS:                                    # the CLI's text fits 100 columns (a long DOI may not)
+        lines = [x for x in guide.text_entry(guide.get(key)).splitlines() if not x.strip().startswith("https://")]
+        assert max(len(line) for line in lines) <= 100, key
+
+
+def test_surface_tension_chapter_matches_the_defaults():
+    """The numbers the chapter states are md.liquid's defaults: when one changes, update the chapter's text."""
+    from quantabench.md import liquid as L
+
+    cfg = L.LiquidSlabConfig()
+    assert L.SIZES["pilot"] == (40.0, 100.0) and L.SIZES["full"][0] == 50.0 and cfg.size == "pilot"
+    assert (cfg.vacuum, cfg.warmup_ps, cfg.compress_ps, cfg.bulk_ns, cfg.settle_ns, cfg.production_ns) == \
+        (50.0, 10.0, 50.0, 1.0, 2.0, 10.0)
+    assert (cfg.temperature, cfg.pressure_atm, cfg.timestep, cfg.packmol_density_factor) == (298.15, 1.0, 1.0, 0.95)
+    assert (cfg.pressure_every, cfg.kb_every, cfg.kb_every_double, cfg.frame_every, cfg.ta_every) == (10, 20, 40, 1000, 0)
+    # the start and the guard (SLAB-START-1), and the frame check's rule (md.surface_tension)
+    assert (cfg.orientation, cfg.conformers, cfg.conformer_window) == ("random", 1, 3.0)
+    assert (cfg.anneal_temperature, cfg.anneal_ps, cfg.cool_ps) == (None, 200.0, 200.0)
+    assert (cfg.guard, cfg.guard_t_band, cfg.guard_pe_kt, cfg.guard_bulk_t_band, cfg.guard_bulk_rho_band) == \
+        (True, (0.5, 2.0), 100.0, (0.8, 1.2), (0.75, 1.25))
+    from quantabench.md import surface_tension as ST
+
+    assert (ST.FRAME_CHECK_STAT, ST.FRAME_CHECK_REL, ST.ESTIMATORS[0]) == (0.5, 0.01, "on-the-fly")
+    text = " ".join(guide.text_entry(guide.get(k)) for k in ("st-slab-build", "st-pressure-tensor"))
+    for word in ("--orientation", "--conformers", "--anneal-temperature", "--no-guard", "--sigma-estimator"):
+        assert word in text, word
+    assert "2026-11-29" not in " ".join(guide.text_entry(guide.get(k)) for k in ST_KEYS)   # numbers wait for reruns
+
+
+def test_entry_figures_render_everywhere():
+    e = guide.get("st-slab-size")
+    first = e.figure.splitlines()[0]
+    assert "vacuum" in e.figure and "interface" in e.figure
+    html = guide.html_entry(e)
+    assert "<pre>" in html and "+----------+" in html
+    assert f"```text\n{first}\n" in guide.markdown_entry(e)
+    assert f"\n  {first}\n" in guide.text_entry(e)
+    assert "<pre>" not in guide.html_entry(guide.get("wb97x-d"))          # entries without a figure: none

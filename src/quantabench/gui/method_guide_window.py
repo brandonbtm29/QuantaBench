@@ -6,8 +6,8 @@ CONTRACT:
         Opens (or raises) the window owned by ``win`` and shows entry ``key`` (an entry key, alias or anchor;
         "" = the index). The pipeline pages' "More…" links call this.
 
-The left side lists the families and their entries; typing in the search box filters it (names and aliases
-first, then any word of the text, as ``method_guide.search``) and shows the matches on the right. Links between
+The left side lists the families and their entries; typing in the search box filters it (names, aliases
+and families first, then any word of the text, as ``method_guide.search``) and shows the matches on the right. Links between
 entries (``guide:<anchor>``) stay in the window; DOI links open in the web browser.
 """
 

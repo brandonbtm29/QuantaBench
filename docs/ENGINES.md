@@ -1359,6 +1359,9 @@ only implausible values.
 
 ## Liquid-slab MD and surface tension (`md liquid-slab`, `md surface-tension`; MD-2)
 
+What the run does and how to read its result, for users: the "Surface tension from MD" chapter of the methods guide
+(Help > Methods guide..., [METHODS.md](METHODS.md#st-overview)). This section is the reference for every option.
+
 A pure liquid's surface tension σ from a liquid-vapour slab in LAMMPS, starting from a SMILES:
 
 ```

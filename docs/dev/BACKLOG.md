@@ -1555,6 +1555,38 @@ not try to match Spartan exactly.
 - Follow-ups: an entry for each new engine or QM list item (the tests ask for it); entries for the frequency and
   thermochemistry choices (qRRHO, symmetry number) and the Properties page if those raise questions.
 
+## DOCS-ST-1: A methods-guide chapter on surface tension from MD · in-PR (PR #78, 2026-11-29)
+Brandon (2026-11-29), after a discussion of how the liquid-slab σ runs work: "I think these would be great points to
+include in QuantaBench help guide."
+- In the PR (branch `docs/surface-tension-guide`): a new family of the methods guide, "Surface tension from MD"
+  (`chem/method_guide.py`, 9 entries: `st-overview`, `st-slab-build`, `st-slab-size`, `st-pressure-tensor`,
+  `st-long-range`, `st-slab-vs-droplet`, `st-other-routes`, `st-error-bars`, `st-vs-experiment`), shown in Help >
+  Methods guide... (F1), `quantabench-cli methods st-overview` and docs/METHODS.md. An entry can carry a plain-text
+  `figure` (the slab box); a search also matches family names ("surface tension" lists the chapter); the Simulate dock
+  links to the chapter; pointers from SURFACE_TENSION.md, ENGINES.md and the README. References checked against
+  Crossref on 2026-11-29. Tests: `tests/test_method_guide.py` (the chapter, its numbers against `md.liquid`'s
+  defaults, the figure in all three outputs), `tests/test_gui_method_guide.py` (the Simulate dock's link).
+- Where the chapter's numbers come from: the code (`md.liquid`, `md.forcefield`, `md.surface_tension`,
+  `md.openmm_sigma`: defaults, stages, checks, estimators); docs/ENGINES.md (the C6F14 pilots, long-range settings,
+  OpenMM and its σ samples); `Runs/ff-chain-2026-11-29/report.md` (the OPLS-AA/PF slabs of 2026-11-28/29 against
+  ThermoML: C6F14 +2.4 %, the C6-C9 chains +4.1 ± 1.9 %, C7F14 +13.5 %, C6F6 +8.3 %; block SDs, blocking curves and
+  the ordering check); `Runs/md-pilot-2026-11-20/hexane_oplsaa_ewald/` (753 molecules, 15,060 atoms).
+- Found while checking the points against the code: (1) the default slab is a fixed liquid volume (40 x 40 x 100 Å
+  at the estimated density), not a fixed number of atoms: about 10,000 atoms for the perfluorocarbons, 15,060 for
+  n-hexane; (2) OpenMM runs can already sample the test-area σ on the fly (`--ta-every N`, off by default, reported
+  beside the pressure-tensor σ), which SIGMA-TA's text does not mention; (3) ThermoML holds the published measurements
+  with their uncertainties, not critically evaluated values (those are TRC's Web Thermo Tables and DIPPR).
+- Brandon's answers (2026-11-30): keep the fixed liquid volume as the default slab; `--ta-every` stays off by
+  default; don't quote the 2026-11-29 OPLS-AA/PF numbers yet (the chapter's σ-against-ThermoML percentages and C8F18's
+  block scatter are out until the SLAB-START-1 reruns and the C8F18 controls are in).
+- Updated to SLAB-START-1 as merged (#77): `st-slab-build` (random orientations by default, `--conformers`,
+  melt-and-cool, the isotropy checks, the blow-up guard), `st-pressure-tensor` (the on-the-fly σ leads; the frame check
+  is a separate systematic term; `--sigma-estimator`), `st-error-bars` and `st-vs-experiment`; the test pins those
+  defaults too.
+- Next: `st-other-routes` when SIGMA-TA lands; the σ-against-experiment numbers in `st-overview` and
+  `st-vs-experiment`, and `st-slab-size` / `st-error-bars`, with the reruns and the C8F18 controls (replicas, 2x and 4x
+  the area, 2x the thickness).
+
 ## ENG-3: Engine follow-ups · ready (the robustness part done 2026-11-22: PR #41, and ENG-3b PR #49)
 - `vibrations.from_hessian(...)`: make the second half of `analyze()` public so `qm.vibrations_from_hessian`
   stops duplicating it (see the QM builder's suggested signature in DEVLOG 2026-11-01) · done 2026-11-28 (PR #69).
