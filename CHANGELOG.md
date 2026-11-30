@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### User guide: the Troubleshooting chapter (USER-GUIDE-1, 2026-11-29)
+- A Troubleshooting chapter (`60-troubleshooting.md`): `quantabench-cli doctor` and how to read it, where the logs are
+  and what to send with a report, and problems by symptom (engines not found, CREST through WSL, Psi4, the GPU, MD runs,
+  memory, cancel, slow runs, the 3D view, updates), each with its cause and fix. Its MD part follows SLAB-START-1 (the
+  blow-up guard in both engines and its options; the on-the-fly σ with the frame check beside it, `--sigma-estimator`;
+  the isotropy checks) and SIGMA-TA (`md test-area`).
+
 ### σ by the test-area method on the saved frames, a third estimator (SIGMA-TA, 2026-11-29)
 - **`quantabench-cli md test-area DIR`** (`md.test_area`): σ = −(kT/ΔA) ln⟨exp(−ΔU/kT)⟩ for a small increase and a small
   decrease of the interface area at constant volume (Gloor et al. 2005), their mean, on the frames a liquid-slab run

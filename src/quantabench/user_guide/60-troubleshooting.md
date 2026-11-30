@@ -405,23 +405,48 @@ lock is stale and the next `md run` or `md resume` takes it over. A lock from an
 supervisor's heartbeat in `progress.json` is less than 5 minutes old. "this run was started before (...); continue it
 with quantabench-cli md resume": use `md resume`, not `md run`, for a folder that has run.
 
-**A run blew up.** An OpenMM run stops when its energy is no longer finite:
-`QB_ERROR: RunFailed: the energy is not finite at step N (the run blew up)`. A run whose temperature runs away while
-its energies stay finite is not stopped: watch `md status` for `alert: temperature off target: ...` (shown in the NPT
-and production stages), and `alert: the log has not grown for N min while LAMMPS runs` for a run that hangs. Pause
-such a run (`md pause DIR --now`) and look at the thermo rows in its log. If it went wrong before the last
-checkpoint, a resume continues from a bad state: write the folder again instead (`md liquid-slab ... -o NEWDIR`).
+**A run blew up.** Liquid-slab folders have a blow-up guard, on by default in both engines (LAMMPS and OpenMM).
+Every thermo row (every 1,000 steps) must have its temperature within 0.5-2 times the thermostat's target (no lower
+bound during the warm-up, when a minimized box takes up kinetic energy) and its potential energy within 100 kT per
+atom: in OpenMM of the row before (a jump), in LAMMPS in size (a LAMMPS input cannot keep the previous row). At the
+end of the bulk NPT the temperature must be within 0.8-1.2 times the run's temperature and the density within
+0.75-1.25 times the packing density, or no `bulk_final.data` is written and the slab does not start. A trip stops the
+run with a `QB_ERROR` line, which `md status` and `supervisor.log` show as the segment's error:
+
+- OpenMM: `QB_ERROR: RunFailed: temperature ... K, outside 0.5-2 x the thermostat's ... K at step N: the run blew up
+  (blow-up guard)` (or the potential-energy jump, or `the bulk's end: ...; not handed to the slab`);
+- LAMMPS: `QB_ERROR: blow-up guard: T ... K against a thermostat target of ... K, pe ... kcal/mol at step N`, and
+  `lmp` exits with code 3.
+
+The thresholds are options of `md liquid-slab`: `--guard-temperature LO HI` (0.5 2), `--guard-energy KT` (100),
+`--guard-bulk-temperature LO HI` (0.8 1.2) and `--guard-bulk-density LO HI` (0.75 1.25); `--no-guard` turns the
+guard off. A liquid with more than 100 kT per atom of potential energy would need `--guard-energy` raised for LAMMPS.
+The folder records the setting (`liquid_setup.json`, `run.json`'s `protocol.guard`, README.txt). LAMMPS folders
+written before the guard have none, and OpenMM ones get the defaults; an OpenMM run also stops when its energy is no
+longer finite (`QB_ERROR: RunFailed: the energy is not finite at step N (the run blew up)`). Watch `md status` for
+`alert: temperature off target: ...` (shown in the NPT and production stages), and `alert: the log has not grown for
+N min while LAMMPS runs` for a run that hangs. Pause such a run (`md pause DIR --now`) and look at the thermo rows in
+its log. If it went wrong before the last checkpoint, a resume continues from a bad state: write the folder again
+instead (`md liquid-slab ... -o NEWDIR`).
 
 **Pause and stop.** `md pause DIR` stops at the next pause point (every 10 ps of simulated time with the defaults)
 and writes a checkpoint. `md pause DIR --now` gives the run 30 s to reach one, then stops the engine; the next
 segment starts from the newest periodic restart file. Folders written before MD runs became jobs have no pause
 points: only `--now` stops them.
 
-**The σ check in `md surface-tension`.** The report lists checks; a failed one shows as `**check**`:
+**The σ line and the checks in `md surface-tension`.** For an OpenMM run the report's σ is the mean of the run's
+own on-the-fly samples with its statistical error, in the form `σ = <mean> ± <error> mN/m (stat; on-the-fly);
+frame check: on the fly − rerun = <offset> ± <its error> (<percent of σ>)`. The frame check (the same frames evaluated again in double
+precision) is reported beside σ as a separate systematic term with its own error and meaning, and never added to it.
+The rerun's σ and the corrected value (on the fly − the offset) are secondary lines; `md surface-tension
+--sigma-estimator corrected` or `--sigma-estimator rerun` makes one of them the headline (the default is
+`on-the-fly`), and `surface_tension.json`'s `sigma_estimator` says which. The report lists checks; a failed one
+shows as `**warn**` or `**check**`:
 
 | Check | What a failure means |
 |---|---|
-| on-the-fly sigma vs the double-precision rerun | an OpenMM run's on-the-fly samples differ from the rerun of its saved frames: they are biased, so σ is the rerun's. It comes from 1-ps frames and has a much larger error bar. The frames are then all kept. Seen with LJ-PME in mixed precision; on a GPU with verified FP64 the samples are taken in double precision |
+| on-the-fly sigma vs the double-precision rerun | `warn`: the frame check's offset is more than half of σ's statistical error and more than 1 % of σ: the on-the-fly samples are biased (single or mixed precision) or the two engines differ. σ is still the on-the-fly mean; compare it with the rerun's line, or report the corrected value (`--sigma-estimator corrected`). The frames are then all kept. Seen with LJ-PME in mixed precision; on a GPU with verified FP64 the samples are taken in double precision |
+| bulk isotropy after the NPT, slab centre isotropic in every block, slab centre S has no trend | `warn`: the molecules' axes are more ordered than randomly turned molecules would be (after the bulk NPT, or in the slab's centre), or the order drifts during production: the liquid may still remember its lattice start. Try a melt-and-cool (`md liquid-slab --anneal-temperature K`). The "Isotropy" table lists S per block; the interfacial layers are shown, never judged. `--no-isotropy` skips these checks |
 | sigma drift | the two halves of production differ by more than 3√2 times the standard error: not equilibrated or not converged. Run longer |
 | production length | less than 7 ns of production |
 | slab drift | the slab's centre moved more than 5 Å |
@@ -431,8 +456,19 @@ points: only `--now` stops them.
   is still settling. Wait, or average earlier with `--skip-ns`.
 - A note that the samples "were evaluated at different precisions in different segments" means the run was resumed
   on a computer with or without FP64.
-- Once the check has passed, `md surface-tension` keeps every 10th frame of `slab.dcd` and deletes the rest
-  (`--keep-frames` keeps them all). A folder whose frames were thinned cannot be continued with more frames.
+- Once the check has passed (its stricter old test: within 0.1 mN/m plus twice the standard error), `md
+  surface-tension` keeps every 10th frame of `slab.dcd` and deletes the rest (`--keep-frames` keeps them all). A
+  folder whose frames were thinned cannot be continued with more frames.
+
+**σ by the test-area method.** `quantabench-cli md test-area DIR` computes σ a second way, from the free energy of a
+small change of the surface area, on the frames a run saved (no new MD; LAMMPS or OpenMM runs). It writes
+`test_area.md` and `test_area.json`, and `md surface-tension`'s report then shows that σ beside its own with the
+difference. Its checks: the +ΔA and −ΔA estimates agree, the spread of ΔU stays below kT, σ does not change with ε
+below the main ε (`--epsilon 2e-4 1e-4` runs the test), and the test area agrees with the pressure tensor. Its error
+bar comes from the number of independent frames: on frames thinned to every 10 ps it is 2-3 mN/m, a check rather
+than a second precise value. For a precise test area, sample it on the fly in double precision on a GPU with FP64
+(`md liquid-slab --engine openmm --ta-every 200`). A LAMMPS rerun writes temporary files to `test_area.tmp/` in the
+folder (deleted afterwards); `--threads` and `--max-frames` keep a first look short.
 
 ## The memory guard and lanes
 
