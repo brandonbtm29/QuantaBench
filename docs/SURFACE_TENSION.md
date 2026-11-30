@@ -480,9 +480,9 @@ double-precision σ samples (`Runs/md-pilot-2026-11-20/c6f14_oplsaa_openmm_ljpme
   both (1e-4 against 2e-4: −0.012 ± 0.016 here, −0.019 ± 0.066 on A-fine). σ(+) and σ(−) agree within their errors at
   every ε, so the ± check alone does not find a too-large ε; the window does.
 - So **the default is ε = 2e-4**, the largest value inside the window (ΔU spread 0.11 kT). The on-the-fly sampler's
-  default, `ta_strain` 5e-4 (Gloor et al.'s ΔA* = 5e-4 for their 1,372-atom Lennard-Jones fluid), reads 0.11 mN/m (1 %) high
-  on this slab: below the error bars, but a bias. Whether to lower it is a question for Brandon (it changes new OpenMM
-  runs with `--ta-every`; nothing else).
+  default, `ta_strain`, is 2e-4 too since 2026-11-30 (Brandon). It was 5e-4 (Gloor et al.'s ΔA* = 5e-4 for their
+  1,372-atom Lennard-Jones fluid), which read 0.11 mN/m (1 %) high on this slab: below the error bars, but a bias. This
+  changes new OpenMM folders with `--ta-every`, nothing else; a folder written before keeps its 5e-4.
 - Gloor et al. read: the CORE copy of the paper (core.ac.uk/download/60664099.pdf): ΔA* = ±5e-4 for Lennard-Jones and
   ±1e-4 for square wells, chosen "small enough so that Eq. (60) is an accurate representation of the interfacial
   tension, but large enough to provide reasonable statistics for the Boltzmann factor"; errors from ten subaverages.
@@ -518,9 +518,9 @@ dispersion; `Runs/md-pilot-2026-11-20/<run>/test_area.md`; ε = 2e-4, the LAMMPS
   cutoff) and 0.7 % (`pppm/disp`), so the strained boxes, the units and ΔA are right.
 
 **The FF-1 and chain-length slabs** (OPLS-AA/PF, OpenMM LJ-PME; `Runs/ff-chain-2026-11-29/test_area_summary.md`;
-ε = 2e-4). The pressure-tensor σ is each run's own; where `md surface-tension`'s headline is the frames' rerun because
-the on-the-fly check failed, it is the on-the-fly series corrected by the measured frame offset (as the chain report's
-`sigma_summary.csv`):
+ε = 2e-4). The pressure-tensor σ is each run's own; for the runs whose on-the-fly samples failed the old frame test
+(before SLAB-START-1 made the on-the-fly σ the headline and the frame check a separate term), it is the on-the-fly
+series corrected by the measured frame offset (as the chain report's `sigma_summary.csv`):
 
 | liquid | frames used | σ by test area (mN/m) | σ from the pressure tensor | test area − pressure tensor | measured |
 |---|---|---:|---:|---:|---:|
@@ -536,9 +536,13 @@ pressure-tensor σ; it is not precise enough on thinned frames to rank the chain
 
 **What sets the error bar, and what to do about it.** A frame's molecular-virial σ scatters by 67-84 mN/m on these
 slabs, so the error is about 70/√(independent frames) mN/m, a little more with 1-ns blocks (slow fluctuations): 0.9
-with 10,001 frames every 1 ps, 2-3 with 1,001 every 10 ps. For a precise test area, keep every frame
-(`--frame-keep-every 0`, or `md surface-tension --keep-frames`) or sample it on the fly in double precision
-(`--ta-every 200` on a GPU with FP64; its samples every 200 fs are 5 times more frequent than frames every 1 ps).
+with 10,001 frames every 1 ps, 2-3 with 1,001 every 10 ps. **For a precise test area, sample it on the fly in double
+precision on a GPU with FP64** (`md liquid-slab --engine openmm --ta-every 200`; Brandon, 2026-11-30): with
+`--sigma-precision auto` the samples are evaluated in the double-precision context, every 200 fs is 5 times more often
+than frames every 1 ps, and nothing has to be stored. Keeping every frame instead (`--frame-keep-every 0`, or
+`md surface-tension --keep-frames`) works on any machine but costs about 1.2 GB per 10 ns for 10,000 atoms and gives
+fewer samples. Once `md test-area` has written `test_area.json`, `md surface-tension`'s report shows its σ beside the
+headline, with the difference.
 
 **Caveats.**
 - A plain LJ cutoff: the test area is the raw σ of the truncated, shifted potential, like the pressure tensor's raw σ;

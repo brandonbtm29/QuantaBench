@@ -22,8 +22,8 @@ deformation (``md.openmm_run.strained`` and ``molecule_com``), the same meaning 
 (``analyze`` compares them when a folder has both: on the GPU-SCREEN-1 run the on-the-fly samples were in mixed
 precision).
 
-**The deformation.** ε is the relative change of each interface's area (as the run's ``ta_strain``, whose default 5e-4
-is Gloor et al.'s ΔA* = ±5e-4 for their Lennard-Jones fluid; this module's default is 2e-4, below): x and y are scaled by √(1 ± ε) and z by 1/(1 ± ε), so
+**The deformation.** ε is the relative change of each interface's area (as the run's ``ta_strain``, whose default is
+2e-4 like this module's since 2026-11-30; before, 5e-4, Gloor et al.'s ΔA* = ±5e-4 for their Lennard-Jones fluid): x and y are scaled by √(1 ± ε) and z by 1/(1 ± ε), so
 the volume stays the same, A = Lx·Ly becomes A(1 ± ε) and ΔA(±) = ±ε·2A for the slab's two interfaces. **Molecules are
 moved as rigid bodies:** each molecule's centre of mass is scaled with the box (its reduced coordinates are kept, as
 Gloor et al. keep the atoms') and its atoms are translated with it. Intramolecular distances do not change, so neither
@@ -53,7 +53,7 @@ the values of the ε test. On the C6F14 slab σ is the same at ε = 1e-4 and 2e-
 (molecular-virial) value; above that it moves as ε² (+0.11 mN/m at 5e-4, +0.52 at 1e-3, +2.1 at 2e-3 on 2,001 frames;
 on A-fine's 101 frames −0.13, −0.71 and −3.0), with σ(+) and σ(−) still agreeing: the exponential average of a skewed
 ΔU distribution over a finite number of frames. ``EPSILON`` = 2e-4 is the largest value inside that window; the
-on-the-fly sampler's 5e-4 read 0.11 mN/m (1 %) high there.
+on-the-fly sampler's former default, 5e-4, read 0.11 mN/m (1 %) high there, so its ``ta_strain`` is 2e-4 too now.
 
 **Errors.** Each 1-ns block of frames (at least four blocks, as ``md.surface_tension``) gives its own σ(+), σ(−) and
 mean; the standard errors are those of the block values; the value is the estimate over all production frames. A frame
@@ -92,8 +92,8 @@ KCAL_MOL_A2_TO_MN_M = 4184.0 / 6.02214076e23 / 1e-20 * 1e3  # 1 kcal/mol/Å² in
 KCAL = 4.184                                               # kJ per kcal
 #: the default ε, the relative change of each interface's area (x, y by √(1 ± ε), z by 1/(1 ± ε)), from the ε test on
 #: C6F14's slab (docs/SURFACE_TENSION.md): σ is the same at 1e-4 and 2e-4 (and equals the first-order, molecular-virial
-#: value), and moves as ε² above (+0.11 mN/m at 5e-4, the on-the-fly sampler's ``ta_strain`` and Gloor et al.'s ΔA* for
-#: LJ; +0.52 at 1e-3)
+#: value), and moves as ε² above (+0.11 mN/m at 5e-4, the on-the-fly sampler's former ``ta_strain`` and Gloor et al.'s
+#: ΔA* for LJ; +0.52 at 1e-3). ``md.liquid``'s ``ta_strain`` (the on-the-fly sampler's) is the same since 2026-11-30.
 EPSILON = 2.0e-4
 #: the ε test (``--epsilon`` with several values): σ for each on the same frames
 WINDOW = (1.0e-4, 2.0e-4, 5.0e-4, 1.0e-3, 2.0e-3, 4.0e-3)

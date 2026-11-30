@@ -196,7 +196,9 @@ class LiquidSlabConfig:
     kb_every_double: int = 40                # steps between σ samples evaluated in double precision (~38 ms each on
                                              # the RX 9060 XT): as precise per ns as every 20 for C6F14 (GPU-SCREEN-2)
     ta_every: int = 0                        # OpenMM: steps between test-area samples (a second σ estimate); 0 = off
-    ta_strain: float = 5.0e-4
+    ta_strain: float = 2.0e-4                # ... their ε, the relative change of each interface's area: 2e-4, as
+                                             # md test-area's EPSILON (SIGMA-TA's ε test; Brandon 2026-11-30: lowered
+                                             # from 5e-4, which read ~1 % high on C6F14). Older folders keep theirs.
     # what the analysis compares against (optional, any source)
     reference_sigma: float | None = None     # mN/m
     reference_density: float | None = None   # g/cm³

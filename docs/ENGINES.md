@@ -1865,7 +1865,9 @@ cannot be continued with more frames. The frames are not synced: `*.dcd` is in t
 QuantaBench's SyncThing folder, so each stays on the computer that ran it.
 
 With `ta_every` the run also samples the test-area method (Gloor et al.
-2005; ΔU(±ε) of the nonbonded energy with molecules moved as wholes), a second estimate in the report. The LJ tail
+2005; ΔU(±ε) of the nonbonded energy with molecules moved as wholes; ε = `ta_strain`, 2e-4 since 2026-11-30, 5e-4
+before), a second estimate in the report. For a precise test area this is the recommended way on a GPU with FP64
+(`--ta-every 200`, evaluated in double precision there), rather than keeping every frame. The LJ tail
 for a cutoff is added afterwards as for LAMMPS runs. The same estimator on the saved frames, in double precision and
 for any run (no `ta_every` needed): `quantabench-cli md test-area DIR` (SIGMA-TA; docs/SURFACE_TENSION.md, "Surface
 tension by the test-area method").

@@ -181,6 +181,9 @@ def test_analyze_reports_sigma_the_epsilon_window_and_the_checks(tmp_path):
     r = TA.analyze(f)
     s = r["sigma"]
     assert r["epsilon"] == TA.EPSILON == 2e-4 and s["n_frames"] == n and s["n_blocks"] == 4
+    from quantabench.md import liquid as L
+
+    assert L.LiquidSlabConfig().ta_strain == TA.EPSILON          # the on-the-fly sampler's ε (Brandon, 2026-11-30)
     assert abs(s["mean_mN_m"] - 12.0) < 4 * s["sem_mN_m"] + 0.05
     assert [w["epsilon"] for w in r["epsilon_window"]] == [1e-4, 2e-4, 5e-4, 1e-3]
     assert all(w.get("vs_main") for w in r["epsilon_window"] if w["epsilon"] != 2e-4)

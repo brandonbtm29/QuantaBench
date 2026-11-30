@@ -16,7 +16,12 @@
   `md.test_area.estimate` (same numbers as before on its samples). Where a run has both, the report compares them on the
   frames they share.
 - **ε = 2e-4 by default**, from the ε test on C6F14's slab: σ the same at 1e-4 and 2e-4 (and equal to the first-order,
-  molecular-virial value), +0.11 mN/m at 5e-4 (the on-the-fly default), +0.52 at 1e-3.
+  molecular-virial value), +0.11 mN/m at 5e-4 (the on-the-fly default until now), +0.52 at 1e-3.
+- **The on-the-fly sampler's `ta_strain` default is 2e-4** (was 5e-4; Brandon, 2026-11-30): new OpenMM folders with
+  `--ta-every`; folders written before keep theirs. For a precise test area, sample it on the fly in double precision on
+  a GPU with FP64 (`--ta-every 200`) rather than keeping every frame (docs/SURFACE_TENSION.md).
+- **`md surface-tension` reports `md test-area`'s σ** (from `test_area.json`) beside its headline, with the difference
+  and the ± check (`sigma_test_area_frames` in `surface_tension.json`).
 - C6F14 (A-fine's model, OpenMM with double-precision σ samples, 10,001 frames): 12.27 ± 0.87 mN/m by test area against
   12.52 ± 0.39 from the pressure tensor. The other slabs: docs/SURFACE_TENSION.md.
 

@@ -1391,11 +1391,12 @@ area at constant volume: σ = −(kT/ΔA) ln⟨exp(−ΔU/kT)⟩, from both a sm
   table of the slabs: docs/SURFACE_TENSION.md, "Surface tension by the test-area method";
   `Runs/ff-chain-2026-11-29/test_area_summary.md`.
 - Next:
-  - The line in `md surface-tension`'s report (σ by test area beside the pressure tensor, its error and the ± check), once
-    SLAB-START-1 (#77) has merged: `md.test_area.analyze` returns what it needs; the integration is small.
-  - The on-the-fly sampler's `ta_strain` default (5e-4) reads ~1 % high on C6F14's slab: lower it to 2e-4? (Brandon)
-  - The error bar is the number of independent frames: OpenMM runs that want the test area precise keep every frame
-    (`--frame-keep-every 0`) or sample it on the fly in double precision (`--ta-every 200` with a GPU that has FP64).
+  - Done (2026-11-30, after #77): the line in `md surface-tension`'s report (σ by test area on the saved frames from
+    `test_area.json`, its error, the ± check and the difference from the headline; `sigma_test_area_frames`).
+  - Decided (Brandon, 2026-11-30): the on-the-fly sampler's `ta_strain` default is 2e-4 (was 5e-4, ~1 % high on
+    C6F14's slab); folders written before keep theirs.
+  - Decided (Brandon, 2026-11-30): for a precise test area, sample it on the fly in double precision on a GPU with FP64
+    (`--ta-every 200`) rather than keeping every frame (`--frame-keep-every 0`); docs/SURFACE_TENSION.md says so.
   - The real-space terms that LAMMPS cannot shift at rc (the Coulomb erfc term, `lj/long`'s 1.8 % of r⁻⁶) add an
     impulsive part; measure it on a slab against OpenMM's Reference platform (its LJ-PME is shifted) if it matters.
 
