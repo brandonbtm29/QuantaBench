@@ -325,7 +325,8 @@ for versions, pins and pitfalls.
 functional, basis set and solvent model: what it is, what it is good and bad at, what it costs, whether it has a
 dispersion correction, and what Spartan's B3LYP, ωB97X-D and PM6 numbers are. The same text is under each
 pipeline choice in the app (with a "More…" link), in Help > Methods guide... (F1), and on the command line:
-`quantabench-cli methods` lists the entries, `quantabench-cli methods wb97x-d` shows one.
+`quantabench-cli methods` lists the entries, `quantabench-cli methods wb97x-d` shows one. Its chapter "Surface
+tension from MD" explains the liquid-slab runs and how to read their σ (`quantabench-cli methods st-overview`).
 
 **How to use the app.** Help > User guide... (and `quantabench-cli guide`) is the task-oriented guide: installing and
 starting QuantaBench, a first molecule, the workspaces, updating and where files live; more chapters follow

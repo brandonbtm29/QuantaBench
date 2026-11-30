@@ -1305,6 +1305,29 @@ docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, 
     for semifluorinated molecules (`pair_coeff i j` in the writers and OpenMM).
   - Aqueous PFAS: a water model matched to the ions; PFCA anion heads beyond TFA.
 
+## SLAB-START-1: The liquid slab's start: random orientations, a conformer ensemble, melt-and-cool, isotropy checks · in-PR (2026-11-29)
+Brandon (2026-11-29): "Let's make those improvements and do a few reruns to see how the answer compares." Why: every
+lattice start copied one conformer (the lowest MMFF94s of ≤ 30) onto aligned sites (no Packmol on the workstation or
+the MacBook), and OPLS-AA/PF slabs read σ high against ThermoML (C6F14 +2 %, C7F16 +5 %, C8F18 +10 %, C7F14 +13.5 %,
+C6F6 +16 % with a large block scatter; C8F18's running σ climbed after ~6 ns). Leftover alignment was a suspect.
+- In the PR (branch `feat/slab-start-1`): `--orientation random|aligned` (random by default for new builds; aligned
+  reproduces earlier builds exactly; the MD benchmark's box stays aligned), `--conformers N` / `--conformer-window` /
+  `--conformers-from RUN_FOLDER` (`md.liquid.conformer_ensemble`), `--anneal-temperature K` / `--anneal-ps` /
+  `--cool-ps` (both engines; stages `anneal` and `cool` in run.json), `md.isotropy` (S after the bulk NPT in
+  `isotropy.json`, written by the supervisor; S per production block in the slab's centre and interfacial layers in
+  `md surface-tension`, against the isotropic baseline for that N corrected for the liquid's neighbour alignment).
+  Also (the coordinator, 2026-11-29; revised after Brandon's review): the frame check's offset is reported beside the
+  on-the-fly σ as a systematic term, never added unless asked (`--sigma-estimator on-the-fly|corrected|rerun`,
+  `sigma_estimator`); and a blow-up guard in both engines, on by default, with `--no-guard` and `--guard-*` thresholds
+  (thermo rows outside 0.5-2 x T or a PE beyond 100 kT per atom stop the run; the bulk's end refuses a far-off bulk).
+  Docs: ENGINES.md ("The start", "Isotropy checks", "The frame check is reported beside σ", "The blow-up guard"),
+  SURFACE_TENSION.md.
+- Reruns with the branch's code (`Runs/slab-start-2026-11-29/`, README there): C8F18 random + melt-and-cool and C6F6
+  random + melt-and-cool (workstation), C8F18 random + conformer ensemble and C9F20 random + melt-and-cool (MacBook),
+  otherwise as the originals, queued after the C8F18 controls.
+- Next: compare with the originals (σ, block means, S per block, gauche fraction); if the start explains none of the
+  excess, the force field does (FF-3).
+
 ## FF-3: Our own fluorine force field, tuned to measured liquid properties · planned (Brandon, 2026-11-28)
 Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked for a literature review first (started
 2026-11-28: published fluorinated force fields and how well they do, charge models, fitting methods).
@@ -1347,19 +1370,35 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
   parameterization builder, with a link that opens a fit.
 - Order: after FF-3 has been done once from the CLI, so the pipeline follows a protocol that worked.
 
-## SIGMA-TA: The test-area method, a third σ estimator · planned (Brandon, 2026-11-29)
-Brandon (2026-11-29): "let's add the test-area method as a third method." Today σ comes from the Kirkwood-Buff pressure
-tensor sampled on the fly, checked against a double-precision LAMMPS rerun of the frames. The test-area method (Gloor,
-Jackson, Blas & de Miguel 2005, J. Chem. Phys. 123, 134703) gets σ from the free-energy change of a small change of the
-interface area at constant volume: σ = −(kT/ΔA) ln⟨exp(−ΔU/kT)⟩, from both a small increase and a small decrease of the area.
-- On the saved slab frames (no new MD): scale the box and the molecular centres (molecules rigid) by (1 ± ε) in x and y and
-  1/(1 ± ε)² in z, and evaluate ΔU in double precision with the run's own long-range treatment (LJ-PME / pppm/disp), with
-  OpenMM or LAMMPS.
-- Report it in `md surface-tension` beside the pressure-tensor σ, with its own block error; the increase and decrease
-  estimates must agree within their errors (a check line).
-- Why: an independent route to σ that reviewers ask for, and a check that the pressure-tensor numbers are not an artefact
-  of the virial (molecular vs atomic, constraints, long-range terms).
-- First cases: the C6F14 pilots and the FF-1 / chain-length slabs (`Runs/ff1-slabs-2026-11-28/`, `Runs/ff-chain-2026-11-29/`).
+## SIGMA-TA: The test-area method, a third σ estimator · in-PR (`feat/sigma-ta`, 2026-11-29)
+Brandon (2026-11-29): "let's add the test-area method as a third method." σ came from the Kirkwood-Buff pressure tensor
+sampled on the fly, checked against a double-precision LAMMPS rerun of the frames. The test-area method (Gloor, Jackson,
+Blas & de Miguel 2005, J. Chem. Phys. 123, 134703) gets σ from the free-energy change of a small change of the interface
+area at constant volume: σ = −(kT/ΔA) ln⟨exp(−ΔU/kT)⟩, from both a small increase and a small decrease of the area.
+- Already there before this item (OPENMM-1; this item's first text missed it): OpenMM runs can sample the test area as
+  they go (`--ta-every N`, off by default; `md.openmm_run.TestArea` writes `test_area.txt`, each interface's area ×
+  (1 ± ε) with x, y by √(1 ± ε) and z by 1/(1 ± ε), molecules moved as wholes, ε = `ta_strain` 5e-4), and
+  `md surface-tension` reports it as "σ by test-area (second estimate)" (`md.openmm_sigma.test_area_sigma`). Those samples
+  are at the run's precision unless the run takes its σ samples in double precision (GPU-SCREEN-2).
+- Done (2026-11-29): `md.test_area` and `quantabench-cli md test-area DIR`: the post-hoc version on the saved frames
+  (no new MD), for LAMMPS and OpenMM runs, in double precision (a LAMMPS rerun with the run's own model and long-range
+  treatment: its `in.slab` for a LAMMPS run, the LAMMPS form of an OpenMM run's model; or OpenMM's Reference platform),
+  with the on-the-fly sampler's deformation (`md.openmm_run.strained`, `molecule_com`), the same meaning of ε and one
+  estimator for both (`md.test_area.estimate`, which `test_area_sigma` now calls). Reports σ(+ΔA), σ(−ΔA), their mean
+  with 1-ns block errors, the ε window, the on-the-fly samples on the same frames, and the pressure-tensor σ of
+  `surface_tension.json`; checks: ± agree, ΔU spread < kT, σ independent of ε below the main ε, test area vs pressure
+  tensor. The ε test chose ε = 2e-4 (σ the same at 1e-4 and 2e-4; +0.11 mN/m at 5e-4, +0.52 at 1e-3). Results and the
+  table of the slabs: docs/SURFACE_TENSION.md, "Surface tension by the test-area method";
+  `Runs/ff-chain-2026-11-29/test_area_summary.md`.
+- Next:
+  - Done (2026-11-30, after #77): the line in `md surface-tension`'s report (σ by test area on the saved frames from
+    `test_area.json`, its error, the ± check and the difference from the headline; `sigma_test_area_frames`).
+  - Decided (Brandon, 2026-11-30): the on-the-fly sampler's `ta_strain` default is 2e-4 (was 5e-4, ~1 % high on
+    C6F14's slab); folders written before keep theirs.
+  - Decided (Brandon, 2026-11-30): for a precise test area, sample it on the fly in double precision on a GPU with FP64
+    (`--ta-every 200`) rather than keeping every frame (`--frame-keep-every 0`); docs/SURFACE_TENSION.md says so.
+  - The real-space terms that LAMMPS cannot shift at rc (the Coulomb erfc term, `lj/long`'s 1.8 % of r⁻⁶) add an
+    impulsive part; measure it on a slab against OpenMM's Reference platform (its LJ-PME is shifted) if it matters.
 
 ## MD-BENCH-1: An MD benchmark of each machine (ns/day) · done 2026-11-20 (PR #35); the workstation run needs-Brandon (see MD-BENCH-2)
 Brandon (2026-11-20): "Maybe the worker benchmarking could include a short MD run?" Docs: docs/WORKERS.md, "The MD
@@ -1532,6 +1571,77 @@ not try to match Spartan exactly.
 - Follow-ups: an entry for each new engine or QM list item (the tests ask for it); entries for the frequency and
   thermochemistry choices (qRRHO, symmetry number) and the Properties page if those raise questions.
 
+## DOCS-ST-1: A methods-guide chapter on surface tension from MD · in-PR (PR #78, 2026-11-29)
+Brandon (2026-11-29), after a discussion of how the liquid-slab σ runs work: "I think these would be great points to
+include in QuantaBench help guide."
+- In the PR (branch `docs/surface-tension-guide`): a new family of the methods guide, "Surface tension from MD"
+  (`chem/method_guide.py`, 9 entries: `st-overview`, `st-slab-build`, `st-slab-size`, `st-pressure-tensor`,
+  `st-long-range`, `st-slab-vs-droplet`, `st-other-routes`, `st-error-bars`, `st-vs-experiment`), shown in Help >
+  Methods guide... (F1), `quantabench-cli methods st-overview` and docs/METHODS.md. An entry can carry a plain-text
+  `figure` (the slab box); a search also matches family names ("surface tension" lists the chapter); the Simulate dock
+  links to the chapter; pointers from SURFACE_TENSION.md, ENGINES.md and the README. References checked against
+  Crossref on 2026-11-29. Tests: `tests/test_method_guide.py` (the chapter, its numbers against `md.liquid`'s
+  defaults, the figure in all three outputs), `tests/test_gui_method_guide.py` (the Simulate dock's link).
+- Where the chapter's numbers come from: the code (`md.liquid`, `md.forcefield`, `md.surface_tension`,
+  `md.openmm_sigma`: defaults, stages, checks, estimators); docs/ENGINES.md (the C6F14 pilots, long-range settings,
+  OpenMM and its σ samples); `Runs/ff-chain-2026-11-29/report.md` (the OPLS-AA/PF slabs of 2026-11-28/29 against
+  ThermoML: C6F14 +2.4 %, the C6-C9 chains +4.1 ± 1.9 %, C7F14 +13.5 %, C6F6 +8.3 %; block SDs, blocking curves and
+  the ordering check); `Runs/md-pilot-2026-11-20/hexane_oplsaa_ewald/` (753 molecules, 15,060 atoms).
+- Found while checking the points against the code: (1) the default slab is a fixed liquid volume (40 x 40 x 100 Å
+  at the estimated density), not a fixed number of atoms: about 10,000 atoms for the perfluorocarbons, 15,060 for
+  n-hexane; (2) OpenMM runs can already sample the test-area σ on the fly (`--ta-every N`, off by default, reported
+  beside the pressure-tensor σ), which SIGMA-TA's text does not mention; (3) ThermoML holds the published measurements
+  with their uncertainties, not critically evaluated values (those are TRC's Web Thermo Tables and DIPPR).
+- Brandon's answers (2026-11-30): keep the fixed liquid volume as the default slab; `--ta-every` stays off by
+  default; don't quote the 2026-11-29 OPLS-AA/PF numbers yet (the chapter's σ-against-ThermoML percentages and C8F18's
+  block scatter are out until the SLAB-START-1 reruns and the C8F18 controls are in).
+- Updated to SLAB-START-1 as merged (#77): `st-slab-build` (random orientations by default, `--conformers`,
+  melt-and-cool, the isotropy checks, the blow-up guard), `st-pressure-tensor` (the on-the-fly σ leads; the frame check
+  is a separate systematic term; `--sigma-estimator`), `st-error-bars` and `st-vs-experiment`; the test pins those
+  defaults too.
+- `st-other-routes` follows SIGMA-TA as merged (`md test-area`, PR #85, 2026-11-30).
+- Next: the σ-against-experiment numbers in `st-overview` and `st-vs-experiment`, and `st-slab-size` /
+  `st-error-bars`, with the reruns and the C8F18 controls (replicas, 2x and 4x the area, 2x the thickness).
+
+## DOCS-MD-1: Methods-guide chapters on MD force fields and MD basics · in-PR (PR #82, 2026-11-29)
+Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields and the MD basics. Follows DOCS-ST-1
+(PR #78; this branch is based on it).
+- In the PR (branch `docs/methods-md-forcefields`): two new families of `chem/method_guide.py`, before "Surface
+  tension from MD". **MD force fields** (7 entries): `mdff-overview` (choosing one; the per-system rules: coverage
+  before writing, one force field per system, one mixing rule and 1-4 scaling, defaults per class from benchmarks),
+  `oplsaa`, `oplsaa-pf` (W&J types, the published groups, coverage 29/93 σ liquids and 384/3,857 PFAS-set molecules,
+  the refusals and why, the default's fallback, `--fccf-torsion`), `openff-sage` (AM1-BCC; NAGL planned),
+  `gaff2` (out for perfluorinated chains), `md-rigid-uff` (the steered pull), `md-water-ions`. **MD basics**
+  (7 entries): `md-ensembles`, `md-thermostats`, `md-timestep`, `md-equilibration`, `md-long-range`,
+  `md-precision`, `md-block-averaging`. Use-for / avoid-for lines for the force fields (`DECISIONS`); see-also links
+  from the surface-tension entries and `uff`; a link in the Simulate dock; pointers from ENGINES.md and
+  FORCEFIELDS.md. 29 new references, checked against Crossref on 2026-11-29. Tests: `tests/test_method_guide.py`
+  (the families, lookups, links, CLI width; the stated defaults against `md.forcefield`, `md.liquid`,
+  `md.long_range`, `md.openmm_*`, `md.lammps`), `tests/test_gui_method_guide.py` (the Simulate dock's link).
+- Found while checking the text against the code and the papers (not fixed here):
+  1. **Träg & Zahn's GAFF2 refit is a torsion refit** (their abstract: torsions, tested on fluorinated monolayers, no
+     liquid density), but SIMULATE_DESIGN.md (§9 table, lesson 7), `md/forcefield.py`'s docstring and ENGINES.md
+     ("Hook for refits") say it goes through `--overrides`, which replaces only Lennard-Jones parameters. The guide
+     says the hook could carry an LJ refit, not theirs.
+  2. **Pádua 2002's title is wrong** in FORCEFIELDS.md (ref. 8) and `md/oplsaa_pf.py` (`REFERENCES["padua2002"]`,
+     written into README.txt): Crossref has "... Hydrocarbon-Fluorocarbon Diblocks and Perfluoroalkylbromides", not
+     "... and perfluorinated n-alkanes".
+  3. **The 19-24 % gauche from Raman is not C6F14's.** Borodin, Smith & Bedrov 2002 (abstract) give 7.2 % gauche
+     for C6F14 with OPLS-AA and 15-18 % with their own force field for C5F12-C7F16; the 19-24 % comes from D-LAM
+     Raman bands of liquid C9F20-C20F42. `Runs/ff-chain-2026-11-29/report.md` and the brief compare 7 % with 19-24 %
+     for C6F14 as if measured on it. The guide states it as the abstract does.
+  4. FORCEFIELDS.md's first paragraph says `oplsaa-pf` does not cover ethers; it covers open-chain perfluoroethers
+     (Black et al. 2017) and refuses the others (hydrofluoroethers, ring ethers).
+  5. No water model exists in QuantaBench's MD yet (pure-liquid slabs; pulls in vacuum); the guide's water entry
+     says so and gives the ions that are typed. NAGL charges are design only (SIMULATE_DESIGN.md §9, v2).
+- Brandon's answers (2026-11-30): as for DOCS-ST-1, the 2026-11-29 σ-against-ThermoML numbers are not quoted yet
+  (`oplsaa`, `oplsaa-pf`, `md-block-averaging` say it qualitatively); findings 1 (the GAFF2 `--overrides` text) and 2
+  (Pádua's title) go to the small fix PR of 2026-11-30. Updated to SLAB-START-1 as merged (#77): `md-equilibration`
+  (the melt-and-cool stage, the isotropy check, the guard), `md-precision` (the frame check beside σ); the test pins
+  the anneal stage lengths, the random orientation and the guard.
+- Next: update `oplsaa` / `oplsaa-pf` with the SLAB-START-1 reruns, the C8F18 `--fccf-torsion wj2001` slab and the
+  C8F18 controls, `md-water-ions` when an aqueous setup lands.
+
 ## USER-GUIDE-1: A task-oriented User guide in Help · in-PR (PR #84: the format, the viewer and chapters 00 and 10, 2026-11-29)
 Brandon (2026-11-29) agreed to a User guide beside the Methods guide (DOC-1): the Methods guide says what the methods
 are, the User guide how to use the app.
@@ -1595,6 +1705,24 @@ are, the User guide how to use the app.
     nor xtb does).
 - MOPAC COSMO: energies step as surface segments switch (CF3COO⁻ in water: finite-difference forces off by
   0.3 eV/Å at h = 1 mÅ); consider running MOPAC frequencies in the gas phase automatically.
+
+## ENV-1: One launcher; GPU machine-learning stages run in the GPU environment by themselves · planned (Brandon, 2026-11-29)
+Brandon (2026-11-29) agreed that having to choose between the "QuantaBench" and "QuantaBench (AMD GPU)" launchers is
+awkward, and asked for this item.
+- Today, on the Windows workstation: `.venv` holds PyPI's CPU build of PyTorch (faster for CPU work: MMFF, xTB, dxtb;
+  PERF-1) and `.venv-rocm` AMD's ROCm build for machine-learning potentials on the Radeon GPU, each with its own
+  launcher (`launchers.py`, `cli_shortcuts.py`). A job uses the PyTorch of the process it runs in, so the user picks
+  the environment by picking the launcher. MD's GPU engines already run in their own conda environments, whichever
+  launcher started the app.
+- Plan: one launcher (the `.venv` one). A stage that wants a GPU PyTorch (AIMNet2, MACE, dxtb on the GPU, when the
+  device planner, SCHED-3, chooses the GPU for it) runs in a helper process started with the GPU environment's
+  interpreter, with the same inputs, run folder and result format; one helper per batch, kept alive across molecules
+  (importing PyTorch per molecule would cost more than the work), as the tblite CPCM helper does. The environment is
+  found and probed once and shown by `doctor` and the Machines dock; without it, the stage runs on the CPU with a note.
+- The same on Linux (a CUDA or ROCm environment beside the CPU one); macOS needs one environment (MPS is in the
+  standard build).
+- To decide when it is built: whether to keep the second Start-menu entry for a release or two; how a GPU helper
+  shares the GPU with MD runs (the planner's device ledger, SCHED-3 PR 2).
 
 ## TEST-WIN-1: The full suite on the workstation: failures that are not the code's · ready (the first bullet done 2026-11-27, PR #64)
 Found 2026-11-22 (ENG-3), each also on `main`:
