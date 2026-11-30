@@ -141,13 +141,30 @@ def rerun(folder: str | Path, method: str = "auto", *, threads: int | None = Non
         info, _why = bench.find_lammps() if lammps is None else (lammps, "")
         method = "lammps" if info else "openmm"
     t0 = time.time()
-    if method == "lammps":
-        _rerun_lammps(folder, todo, threads=threads, echo=echo, lammps=lammps, kspace_accuracy=kspace_accuracy)
-    else:
-        _rerun_openmm_process(folder, "Reference" if method == "openmm-reference" else "CPU", threads=threads,
-                              echo=echo)
+    from .. import job_progress as JP
+
+    # the progress record (JOBS-PROGRESS-1): progress.rerun.json beside the MD run's own progress.json. An OpenMM
+    # rerun runs in a process of its own, which writes the record itself while it runs (no heartbeat from here)
+    child = method != "lammps"
+    writer = JP.Writer(JP.path_for(folder, "rerun"), "rerun", name=folder.name, unit="frames", total=len(steps),
+                       done=len(have), rate_unit="frames/min", stage=f"double-precision rerun ({method})",
+                       heartbeat_s=0 if child else JP.HEARTBEAT_S).start()
+    counter = JP.CountProgress(writer, len(steps), len(have))
+    try:
+        if method == "lammps":
+            _rerun_lammps(folder, todo, threads=threads, echo=echo, lammps=lammps, kspace_accuracy=kspace_accuracy,
+                          on_frames=lambda n: counter.step(len(have) + n))
+        else:
+            _rerun_openmm_process(folder, "Reference" if method == "openmm-reference" else "CPU", threads=threads,
+                                  echo=echo)
+    except BaseException as exc:
+        writer.finish("stopped" if isinstance(exc, KeyboardInterrupt) else "failed",
+                      error=f"{type(exc).__name__}: {exc}", done=len(done_steps(folder)))
+        raise
     _sort_rows(folder)
-    return {"method": method, "frames": len(todo), "done": len(done_steps(folder)), "seconds": time.time() - t0}
+    n_done = len(done_steps(folder))
+    writer.finish("done", done=n_done, message=f"{len(todo)} frames in {time.time() - t0:.0f} s")
+    return {"method": method, "frames": len(todo), "done": n_done, "seconds": time.time() - t0}
 
 
 def thinned(folder: str | Path) -> dict:
@@ -268,7 +285,7 @@ def _thermo_rows(log: Path) -> list[list[float]]:
 
 
 def _rerun_lammps(folder: Path, todo: list[int], *, threads: int | None, echo, lammps: str | None,
-                  kspace_accuracy: float | None = None) -> None:
+                  kspace_accuracy: float | None = None, on_frames: Callable[[int], None] | None = None) -> None:
     from ..chem import external
     from . import bench
     from . import openmm_engine as OE
@@ -316,6 +333,8 @@ def _rerun_lammps(folder: Path, todo: list[int], *, threads: int | None, echo, l
                     pk = _kinetic_atm(model.n_atoms, T, boxes[s])
                     fh.write(f"{s} {r[1] + pk:.10g} {r[2] + pk:.10g} {r[3] + pk:.10g}\n")
             echo(f"  rerun: {min(k + CHUNK, len(frames))} / {len(frames)} frames (LAMMPS, {n} threads)")
+            if on_frames is not None:
+                on_frames(min(k + CHUNK, len(frames)))
     finally:
         for p in sorted(work.glob("*")):
             with contextlib.suppress(OSError):
@@ -361,7 +380,13 @@ def rerun_openmm(folder: str | Path, platform: str = "CPU", threads: int = 2, st
     have = set(done_steps(folder))
     _header(folder, f"OpenMM {platform} platform, central differences")
     n = 0
-    with open(folder / PT_FILE, "a", encoding="utf-8") as fh:
+    from .. import job_progress as JP
+
+    all_steps = dcd.frame_steps(folder / FRAMES)
+    writer = JP.Writer(JP.path_for(folder, "rerun"), "rerun", name=folder.name, unit="frames", total=len(all_steps),
+                       done=len(have), rate_unit="frames/min", stage=f"double-precision rerun (OpenMM {platform})")
+    counter = JP.CountProgress(writer, len(all_steps), len(have))
+    with writer, open(folder / PT_FILE, "a", encoding="utf-8") as fh:
         for step, x, box in dcd.read_frames(folder / FRAMES):
             if step in have:
                 continue
@@ -381,6 +406,7 @@ def rerun_openmm(folder: str | Path, platform: str = "CPU", threads: int = 2, st
             pk = _kinetic_atm(model.n_atoms, T, box)
             fh.write(f"{step} {p[0] + pk:.10g} {p[1] + pk:.10g} {p[2] + pk:.10g}\n")
             n += 1
+            counter.step(len(have) + n)
             if n % 200 == 0:
                 fh.flush()
                 echo(f"  rerun: {n} frames (OpenMM {platform})")

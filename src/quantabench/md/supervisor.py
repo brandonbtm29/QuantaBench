@@ -43,6 +43,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from .. import job_progress as JP
 from . import sim
 from . import telemetry as T
 
@@ -456,6 +457,34 @@ def choose_checkpoint(folder: str | Path, run: sim.Run, part: sim.Part, machine:
 
 
 # ------------------------------------------------------------------------------------------- status
+def md_stages(run: sim.Run, current_part: str | None = None, step: int | None = None,
+              settle_ns: float = 0.0) -> list[dict]:
+    """The run's parts as progress stages (``job_progress``): ns done of ns, and state ("done", "running", "to do").
+    A liquid slab's slab part is shown as its settle time and its production (``settle_ns``: the first ns of the slab,
+    which the analysis skips)."""
+    out: list[dict] = []
+    for p in run.protocol.parts:
+        if run.part_done(p.name):
+            ns, state = p.ns, "done"
+        elif p.name == current_part:
+            ns, state = p.ns_at(step), "running"
+        else:
+            ns = p.ns_at(run._resume_step(p))
+            state = "paused" if ns > 0 else "to do"
+        if settle_ns > 0 and p.name == "slab" and p.ns > settle_ns:
+            settle = min(ns, settle_ns)
+            prod = max(0.0, ns - settle_ns)
+            s_state = "done" if settle >= settle_ns - 1e-9 else state
+            p_state = state if (ns > settle_ns or state == "done") else "to do"
+            out.append({"name": "slab: settle", "done": round(settle, 6), "total": round(settle_ns, 6), "unit": "ns",
+                        "state": s_state})
+            out.append({"name": "slab: production", "done": round(prod, 6), "total": round(p.ns - settle_ns, 6),
+                        "unit": "ns", "state": p_state})
+        else:
+            out.append({"name": p.name, "done": round(ns, 6), "total": round(p.ns, 6), "unit": "ns", "state": state})
+    return out
+
+
 def read_status(folder: str | Path) -> dict:
     """What ``md status`` and the GUI show: ``run.json``'s state and segments, ``progress.json``'s latest numbers,
     and whether a supervisor is alive. A run whose state says running with no live supervisor is reported as
@@ -541,6 +570,8 @@ class Supervisor:
         self.machine = machine_name()
         self.run_record: sim.Run | None = None
         self.sigma: str | None = None           # OpenMM: where σ samples are evaluated ("double" | "run"; GPU-SCREEN-2)
+        self._started_iso = sim.now_iso()
+        self._settle: float | None = None
 
     def log(self, text: str) -> None:
         _log_line(self.folder, text, self.echo)
@@ -799,8 +830,25 @@ class Supervisor:
                                    ("npt", "production") else None, running=True) if tail is not None else []}
         if run.ns_total:
             prog["fraction"] = prog["ns_done"] / run.ns_total
+        # the shared progress record (JOBS-PROGRESS-1, ``job_progress``): the same numbers under the common names
+        prog.update(schema=JP.SCHEMA, kind="md", name=run.name or self.folder.name, done=prog["ns_done"],
+                    total=run.ns_total, unit="ns", rate=prog["ns_per_day"], rate_unit="ns/day",
+                    eta_note="" if eta is not None else (JP.ESTIMATING if state == "running" else ""),
+                    started=self._started_iso, heartbeat_s=self.progress_every_s, pid=os.getpid(), host=self.machine,
+                    error=message if state == "failed" else "",
+                    stages=md_stages(run, part.name if part else None, step, self._settle_ns(run)))
         with contextlib.suppress(OSError):
             sim.write_json_atomic(self.folder / sim.PROGRESS_FILE, prog)
+
+    def _settle_ns(self, run: sim.Run) -> float:
+        """A liquid slab's settle time at the start of its slab part (``liquid_setup.json``), else 0."""
+        if self._settle is None:
+            self._settle = 0.0
+            with contextlib.suppress(Exception):
+                if run.template == "liquid-slab":
+                    meta = sim.read_json(self.folder / "liquid_setup.json") or {}
+                    self._settle = float((meta.get("config") or {}).get("settle_ns") or 0.0)
+        return self._settle
 
     def _target_T(self, run: sim.Run) -> float | None:
         with contextlib.suppress(Exception):

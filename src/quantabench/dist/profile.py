@@ -647,8 +647,6 @@ def benchmark(methods: Sequence[str], devices: Sequence[str] | None = None, mole
     ``molecules`` is not given).
     """
     from .. import resources
-    from ..chem import engines as engines_mod
-    from ..chem import pipeline
 
     log = log or (lambda _msg: None)
     user_stop = should_stop or (lambda: False)
@@ -662,7 +660,34 @@ def benchmark(methods: Sequence[str], devices: Sequence[str] | None = None, mole
     n_threads = resources.apply_thread_limits(threads)
     out: dict[str, float] = {}
     t_all = time.perf_counter()
-    for method in methods:
+    from .. import job_progress as JP
+
+    # the progress record (JOBS-PROGRESS-1): in this computer's log folder (a benchmark has no run folder)
+    methods = list(methods)
+    writer = JP.loose_writer("bench", name="engine benchmark" + (f" ({solvent})" if solvent else ""),
+                             unit="engines", total=len(methods)).start()
+    counter = JP.CountProgress(writer, len(methods), 0, rate_scale=0, min_s=1.0)
+    try:
+        _benchmark_methods(methods, devices, mols, lanes, max_seconds, n_threads, user_stop, log, details, gpus,
+                           solvent, out, counter)
+    except BaseException as exc:
+        writer.finish("stopped" if isinstance(exc, KeyboardInterrupt) else "failed",
+                      error=f"{type(exc).__name__}: {exc}")
+        raise
+    writer.finish("cancelled" if user_stop() else "done", done=len(methods),
+                  message=f"{len(out)} rate(s) in {time.perf_counter() - t_all:.0f} s")
+    log(f"  benchmark took {time.perf_counter() - t_all:.0f} s in total")
+    return out
+
+
+def _benchmark_methods(methods, devices, mols, lanes, max_seconds, n_threads, user_stop, log, details, gpus, solvent,
+                       out: dict, counter) -> None:
+    """``benchmark``'s loop over the methods and devices (``counter``: its progress record)."""
+    from ..chem import engines as engines_mod
+    from ..chem import pipeline
+
+    for k, method in enumerate(methods):
+        counter.step(k, stage=method)
         if user_stop():
             break
         if method not in engines_mod.all_engines():
@@ -703,8 +728,6 @@ def benchmark(methods: Sequence[str], devices: Sequence[str] | None = None, mole
             rate = _bench_one(pipeline, cfg, mols, device, n_threads, key, max_seconds, details, user_stop, log)
             if rate:
                 out[key] = rate
-    log(f"  benchmark took {time.perf_counter() - t_all:.0f} s in total")
-    return out
 
 
 def _bench_one(pipeline, cfg, mols, device: str, threads: int, key: str, max_seconds: float, details: dict,

@@ -33,6 +33,7 @@ rows are not part of the batch any more (``RunStatus.total`` leaves them out).
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import json
 import math
@@ -1077,16 +1078,34 @@ def _run_resumable(inputs, cfg, run_dir, progress, should_stop, log, on_result, 
                                      dynamic_budget=wide, speed_aware=aware, chunk=chunk,
                                      n_total=total, n_todo=len(todo), n_done_before=done_before,
                                      cost_model=cost_model, log=log)
+        # the batch's progress record (JOBS-PROGRESS-1): progress.json in the run folder, for the Jobs dock here
+        # and on the other machines; never stops the run
+        tracker = _progress_tracker(store, run_dir, cfg, todo, total, done_before, lanes, cost_model, chunk)
+        if tracker is not None:
+            progress = tracker.wrap(progress)
         try:
             # programs started here (not in lanes) run at the run's priority; lanes lower their own process
             with priority.children_at(cfg.priority):
                 results = _run_todo(store, todo, cfg, lanes, run_dir, tm, wide, cost_model, total, done_before,
                                     progress, should_stop, log, on_result, keep_results, speed_aware, handoff,
                                     dynamic_threads, thread_budget, control)
+        except BaseException as exc:
+            if tracker is not None:
+                stopped = isinstance(exc, KeyboardInterrupt)
+                tracker.finish("stopped" if stopped else "failed",
+                               error="" if stopped else f"{type(exc).__name__}: {exc}")
+            raise
         finally:
             tm.close(store)          # never raises: an exception from the run itself stays the one raised
         counts = store.counts()
         fallbacks = store.fallbacks()
+        if tracker is not None:
+            left = counts["pending"] + counts["running"] + counts["cancelled"]
+            drained = control is not None and (getattr(control, "drained", False) or control.mode == "drain")
+            state = ("done" if not left else "paused" if drained else "cancelled" if should_stop() else "stopped")
+            tracker.finish(state, done=counts["ok"] + counts["failed"],
+                           message=f"{counts['ok']} ok, {counts['failed']} failed, {left} left"
+                           + (f", {counts['moved']} moved to another machine" if counts.get("moved") else ""))
     if cfg.write_files:
         try:
             rebuild_tables(run_dir)
@@ -1105,6 +1124,66 @@ def _run_resumable(inputs, cfg, run_dir, progress, should_stop, log, on_result, 
         if len(fallbacks) > 10:
             log(f"  ... and {len(fallbacks) - 10} more (summary.csv: conformer_fallback)")
     return results, run_dir
+
+
+#: batches larger than this weigh each molecule 1 in their ETA (reading every structure for its cost would take long)
+ETA_WEIGHT_MAX = 3000
+
+
+def _progress_tracker(store, run_dir: Path, cfg, todo, total: int, done_before: int, lanes, cost_model, chunk):
+    """The ``job_progress.BatchProgress`` of this call: its ETA weighs the molecules by the CREST cost model when
+    every one of them runs CREST (``dist.threads``: atoms and rotatable bonds), and until this call has finished a few
+    it uses the throughput of this run folder's earlier calls (``telemetry_runs``). None if anything fails."""
+    try:
+        from .. import job_progress as JP
+
+        ids = [mol_id for mol_id, _ in todo]
+        weights = None
+        size_rotors: dict[str, tuple[float, int]] = {}
+        if cost_model is not None and todo and len(todo) <= ETA_WEIGHT_MAX:
+            from ..dist import speed
+            from . import search_rule
+
+            def crest_here(inp) -> bool:
+                if cfg.conformer_search == "crest":
+                    return True
+                try:
+                    from rdkit import rdBase
+
+                    with rdBase.BlockLogs():      # a bad structure is reported by the run, not here
+                        return search_rule.crest_for(cfg, inp.to_mol(), getattr(inp, "charge", None))
+                except Exception:  # noqa: BLE001
+                    return False
+
+            if all(crest_here(inp) for _, inp in todo):
+                for mol_id, inp in todo:
+                    size_rotors[mol_id] = (speed.molecule_size(inp),
+                                           speed.molecule_rotors(inp) if cost_model.rot_power else 0)
+                weights = {m: cost_model.cost(*sr) for m, sr in size_rotors.items()}
+        prior, note = None, ""
+        with contextlib.suppress(Exception):
+            row = store.conn.execute("SELECT SUM(COALESCE(n_ok, 0) + COALESCE(n_failed, 0)), SUM(wall_s) FROM "
+                                     "telemetry_runs WHERE wall_s > 0 AND ended_unix IS NOT NULL").fetchone()
+            if row and row[0] and row[0] >= 3 and row[1]:
+                prior, note = float(row[0]) / float(row[1]), f"rough: from the {int(row[0])} molecules of this run's " \
+                                                             "earlier parts"
+        width = lanes[0].threads if lanes else priority.budget_of(cfg)
+
+        def expected(mol_id: str, stage: str) -> float | None:
+            if stage != "conformers" or cost_model is None or not getattr(cost_model, "scale_s", None):
+                return None
+            if mol_id not in size_rotors:
+                return None
+            return cost_model.seconds(size_rotors[mol_id][0], cfg.crest_threads or width, size_rotors[mol_id][1])
+
+        name = run_dir.name + (f" ({chunk_label(chunk)})" if chunk else "")
+        writer = JP.Writer(JP.path_for(run_dir, "batch"), "batch", name=name, unit="molecules", total=total,
+                           done=done_before, rate_unit="molecules/h",
+                           extra={"method": cfg.method, "conformer_search": cfg.conformer_search}).start()
+        return JP.BatchProgress(writer, JP.BatchEta(ids, weights, prior_rate=prior, prior_note=note), total,
+                                done_before, expected=expected)
+    except Exception:  # noqa: BLE001 - progress must never stop a batch
+        return None
 
 
 def _run_todo(store, todo, cfg, lanes, run_dir, tm, wide, cost_model, total, done_before, progress, should_stop, log,

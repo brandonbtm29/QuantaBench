@@ -369,13 +369,20 @@ def run_batch(items: Sequence, cfg, run_dir: str | Path, opts: BatchOptions, *, 
     _write_json(info_path, info)
     log(f"{'resume' if resuming else 'start'} batch {label}: {len(items)} molecule(s), phases "
         f"{', '.join(info['phases'])}, deadline {deadline_text(opts.deadline)}")
+    tracker = _BatchRunProgress(run_dir, label, len(items), info["phases"])
     code = EXIT_OK
-    for solvent in opts.phases:
-        phase = phases_mod.phase_label(solvent)
-        code = _run_phase(items, cfg, run_dir, phase, solvent, opts, label, Path(synced_root), log, grid_build,
-                          ready, cancel, clock)
-        if code != EXIT_OK:
-            break
+    try:
+        for solvent in opts.phases:
+            phase = phases_mod.phase_label(solvent)
+            code = _run_phase(items, cfg, run_dir, phase, solvent, opts, label, Path(synced_root), log, grid_build,
+                              ready, cancel, clock, progress=tracker.phase)
+            if code != EXIT_OK:
+                break
+    except BaseException as exc:
+        tracker.finish(EXIT_STOPPED if isinstance(exc, KeyboardInterrupt) else EXIT_FAILED,
+                       f"{type(exc).__name__}: {exc}")
+        raise
+    tracker.finish(code)
     done = [phases_mod.phase_label(p) for p in opts.phases
             if _read_json(run_dir / phases_mod.phase_label(p) / PHASE_FILE, {}).get("done")]
     if opts.pair and code == EXIT_OK and "gas" in done and len(done) > 1:
@@ -394,14 +401,52 @@ def run_batch(items: Sequence, cfg, run_dir: str | Path, opts: BatchOptions, *, 
     return code
 
 
+class _BatchRunProgress:
+    """The batch's own progress record (JOBS-PROGRESS-1, ``job_progress``: ``progress.json`` in the batch folder,
+    kind "batch-run"): the molecules with a result in each phase, as stages, updated at each attempt's start and end
+    (the local share's run folder and the workers' jobs have the live counts in between)."""
+
+    def __init__(self, run_dir: Path, label: str, n: int, phases: Sequence[str]):
+        from .. import job_progress as JP
+
+        self.n = int(n)
+        self.stages = [{"name": p, "done": 0, "total": self.n, "unit": "molecules", "state": "to do"} for p in phases]
+        self.writer = JP.Writer(JP.path_for(run_dir, "batch-run"), "batch-run", name=label, unit="molecules",
+                                total=self.n * len(phases), rate_unit="molecules/h", extra={"stages": self.stages})
+        self.counter = JP.CountProgress(self.writer, self.n * len(phases), 0, rate_scale=3600.0, min_s=60.0)
+        self.writer.start()
+        self.started = False
+
+    def phase(self, phase: str, finished: int, stage: str = "", state: str = "running") -> None:
+        for st in self.stages:
+            if st["name"] == phase:
+                st.update(done=int(finished), state=state)
+        done = sum(int(st["done"]) for st in self.stages)
+        if not self.started:              # what earlier sessions finished is not this session's rate
+            self.started = True
+            self.counter.meter = type(self.counter.meter)(min_s=60.0, start=done)
+        self.counter.step(done, stage=stage or phase, stages=[dict(st) for st in self.stages])
+
+    def finish(self, code: int, error: str = "") -> None:
+        state = {EXIT_OK: "done", EXIT_STOPPED: "stopped"}.get(code, "failed")
+        why = error or {EXIT_STOPPED: "stopped (the deadline or Ctrl+C); the same command resumes it",
+                        EXIT_NOT_READY: "a named machine is not ready", EXIT_FAILED: "an attempt failed or a phase "
+                        "used up its attempts; the same command resumes it"}.get(code, "")
+        self.writer.finish(state, error=why if state == "failed" else "", message=why if state != "failed" else "",
+                           stages=[dict(st) for st in self.stages])
+
+
 def _run_phase(items, cfg, run_dir: Path, phase: str, solvent: str, opts: BatchOptions, label: str,
-               synced_root: Path, log, grid_build, ready, cancel, clock) -> int:
+               synced_root: Path, log, grid_build, ready, cancel, clock,
+               progress: Callable[..., None] | None = None) -> int:
+    progress = progress or (lambda *_a, **_k: None)
     pdir = run_dir / phase
     pdir.mkdir(exist_ok=True)
     state_path = pdir / PHASE_FILE
     state = _read_json(state_path, {"phase": phase, "attempts": []})
     if state.get("done"):
         log(f"{phase}: done in an earlier session ({len(state['attempts'])} attempt(s))")
+        progress(phase, len(items), state="done")
         return EXIT_OK
     if remote_run_folders(pdir):
         log(f"{phase}: what the other machines finished since the last attempt:")
@@ -410,6 +455,7 @@ def _run_phase(items, cfg, run_dir: Path, phase: str, solvent: str, opts: BatchO
     while True:
         finished = finished_ids(pdir)
         todo = [it for it in items if str(it.id) not in finished]
+        progress(phase, len(items) - len(todo), state="running" if todo else "done")
         if not todo:
             state["done"] = True
             state["ended"] = now_text()
@@ -435,6 +481,7 @@ def _run_phase(items, cfg, run_dir: Path, phase: str, solvent: str, opts: BatchO
         state["attempts"].append(attempt)
         _write_json(state_path, state)
         log(f"{phase} {tag}: {len(todo)} molecule(s) on {', '.join(machines)} ({note})")
+        progress(phase, len(items) - len(todo), stage=f"{phase} {tag}: {len(todo)} molecule(s) on {', '.join(machines)}")
         t0 = clock()
         grid_log = run_dir / f"grid_{phase}_{tag}.log"
         stopped = {"why": ""}
@@ -470,6 +517,10 @@ def _run_phase(items, cfg, run_dir: Path, phase: str, solvent: str, opts: BatchO
             snapshot_remotes(pdir, synced_root, log)
         attempt["stopped"] = stopped["why"]
         _write_json(state_path, state)
+        if stopped["why"] or "error" in attempt:      # the progress record's count before the phase returns
+            have = finished_ids(pdir)
+            progress(phase, sum(1 for it in items if str(it.id) in have), state="stopped" if stopped["why"] else
+                     "running")
         log(f"{phase} {tag}: {attempt.get('grid_state') or 'not started'} after {attempt['minutes']:g} min"
             + (f" ({stopped['why']})" if stopped["why"] else "") + (f": {attempt['error']}" if "error" in attempt
                                                                    else ""))
