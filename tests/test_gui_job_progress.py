@@ -5,6 +5,7 @@ ends, and the per-machine bars in the Machines dock."""
 import json
 import os
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -220,8 +221,9 @@ def test_runs_started_outside_are_listed_read_only_and_notified(tmp_path, monkey
         _record(chain / "l4x", name="progress.rerun.json", kind="rerun", unit="frames", done=40, total=200,
                 rate=None, eta_text="", eta_note="estimating...", stages=[])
         (chain / "r1").mkdir()
-        (chain / "r1" / "run_status.txt").write_text("start 2026-11-29T04:06:08\nexit 1 2026-11-29T10:46:28\n",
-                                                     encoding="utf-8")
+        ended = datetime.now() - timedelta(hours=1)          # recent: ended runs stay listed for 24 h
+        (chain / "r1" / "run_status.txt").write_text(f"start {ended - timedelta(hours=6):%Y-%m-%dT%H:%M:%S}\n"
+                                                     f"exit 1 {ended:%Y-%m-%dT%H:%M:%S}\n", encoding="utf-8")
         own = runs / "own"                                      # this window's own MD job: not listed twice
         _record(own)
         q.md_start = lambda job: FakeProc()

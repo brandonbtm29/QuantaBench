@@ -4,6 +4,7 @@ finds runs started outside the app, and the jobs that write it (batches, the MD 
 import json
 import os
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -194,7 +195,9 @@ def test_scan_finds_runs_started_outside_and_judges_them(tmp_path, monkeypatch):
             total=200)
     d = runs / "chain-2026" / "d"                                    # a chain's run_status.txt, nothing else
     d.mkdir()
-    (d / JP.RUN_STATUS).write_text("start 2026-11-29T14:37:27\nexit 1 2026-11-29T15:00:00\n", encoding="utf-8")
+    ended = datetime.fromtimestamp(now - 3600)                      # recent: ended runs stay listed for 24 h
+    (d / JP.RUN_STATUS).write_text(f"start {ended - timedelta(hours=1):%Y-%m-%dT%H:%M:%S}\n"
+                                   f"exit 1 {ended:%Y-%m-%dT%H:%M:%S}\n", encoding="utf-8")
     os.utime(d / JP.RUN_STATUS, (now - 60, now - 60))
     e = runs / "chain-2026" / "e"                                    # started, still writing its log
     e.mkdir()
