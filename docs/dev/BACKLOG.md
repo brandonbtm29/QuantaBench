@@ -1599,9 +1599,9 @@ include in QuantaBench help guide."
   melt-and-cool, the isotropy checks, the blow-up guard), `st-pressure-tensor` (the on-the-fly σ leads; the frame check
   is a separate systematic term; `--sigma-estimator`), `st-error-bars` and `st-vs-experiment`; the test pins those
   defaults too.
-- Next: `st-other-routes` when SIGMA-TA lands; the σ-against-experiment numbers in `st-overview` and
-  `st-vs-experiment`, and `st-slab-size` / `st-error-bars`, with the reruns and the C8F18 controls (replicas, 2x and 4x
-  the area, 2x the thickness).
+- `st-other-routes` follows SIGMA-TA as merged (`md test-area`, PR #85, 2026-11-30).
+- Next: the σ-against-experiment numbers in `st-overview` and `st-vs-experiment`, and `st-slab-size` /
+  `st-error-bars`, with the reruns and the C8F18 controls (replicas, 2x and 4x the area, 2x the thickness).
 
 ## DOCS-MD-1: Methods-guide chapters on MD force fields and MD basics · in-PR (PR #82, 2026-11-29)
 Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields and the MD basics. Follows DOCS-ST-1

@@ -2844,17 +2844,21 @@ gives the free energy itself.
 - **Good for:** Test-area: a second, independent estimate of σ from the same run, which reviewers ask for.
   Pulls and free-energy profiles: what σ does not give, such as the free energy of a PFAS molecule moving from
   water to the air-water interface.
-- **Watch out:** In QuantaBench today, OpenMM runs can sample the test-area σ on the fly (`--ta-every N`, off
-  by default; the nonbonded energy, molecules moved as wholes), reported beside the pressure-tensor σ: on a
-  C6F14 slab with a 16 Å cutoff, 9.39 ± 0.49 against 8.95 ± 0.53 mN/m, both without the tail
-  (docs/ENGINES.md). A test-area estimator on the saved frames for both engines, with its own error bar and a
-  check that the increase and the decrease agree, is planned (SIGMA-TA). The steered MD of today (`md smd`,
-  the Surface builder) pulls one rigid molecule off a frozen graphite slab in vacuum and reports the work and
-  peak force of each pull. Jarzynski averages, umbrella sampling, and pulls of several molecules at once from
-  both faces of a liquid slab (spaced farther apart than they interact, so one run gives several pulls) belong
-  to the free-energy add-in on the roadmap (docs/ROADMAP.md).
-- **Cost:** Test-area on the fly: two extra energy evaluations per sample. A free energy from pulls: tens of
-  pulls, or tens of umbrella windows, for one molecule.
+- **Watch out:** In QuantaBench, OpenMM runs can sample the test-area σ on the fly (`--ta-every N`, off by
+  default; ε = 2e-4; the nonbonded energy, molecules moved as wholes), reported beside the pressure-tensor σ:
+  on a C6F14 slab with a 16 Å cutoff, 9.39 ± 0.49 against 8.95 ± 0.53 mN/m, both without the tail
+  (docs/ENGINES.md). `quantabench-cli md test-area DIR` (SIGMA-TA) computes it afterwards on the frames any
+  run saved, in double precision, for both engines, with 1-ns block errors and checks (the increase and the
+  decrease agree, σ does not depend on ε, test area against pressure tensor); `md surface-tension` then shows
+  it beside its σ. Its error bar is set by the number of independent frames, so for a precise value sample it
+  on the fly in double precision on a GPU with FP64 (`--ta-every 200`). The steered MD of today (`md smd`, the
+  Surface builder) pulls one rigid molecule off a frozen graphite slab in vacuum and reports the work and peak
+  force of each pull. Jarzynski averages, umbrella sampling, and pulls of several molecules at once from both
+  faces of a liquid slab (spaced farther apart than they interact, so one run gives several pulls) belong to
+  the free-energy add-in on the roadmap (docs/ROADMAP.md).
+- **Cost:** Test-area on the fly: two extra energy evaluations per sample; afterwards (`md test-area`): a
+  rerun of the saved frames on the CPU. A free energy from pulls: tens of pulls, or tens of umbrella windows,
+  for one molecule.
 - **Dispersion:** Each route needs the same long-range treatment as the slab ([Long-range dispersion and
   σ](#st-long-range)).
 - **Solvation:** A molecule pulled out of water needs an explicit water box; QuantaBench's slabs today are
@@ -2867,8 +2871,8 @@ gives the free energy itself.
     (2005). [doi:10.1063/1.2038827](https://doi.org/10.1063/1.2038827)
   - Jarzynski. Nonequilibrium equality for free energy differences. Phys. Rev. Lett. 78, 2690-2693 (1997).
     [doi:10.1103/PhysRevLett.78.2690](https://doi.org/10.1103/PhysRevLett.78.2690)
-- **Also found as:** `test-area`, `test area`, `test-area method`, `steered md`, `steered pull`, `jarzynski`,
-  `umbrella sampling`, `sigma-ta`, `pulling`
+- **Also found as:** `test-area`, `test area`, `test-area method`, `md test-area`, `steered md`, `steered
+  pull`, `jarzynski`, `umbrella sampling`, `sigma-ta`, `pulling`
 
 <a id="st-error-bars"></a>
 
