@@ -64,11 +64,16 @@ engines running inside QuantaBench (AIMNet2, dxtb) can use:
 | Windows or Linux with NVIDIA (`-Gpu cuda`, `--gpu cuda`) | `.venv` with NVIDIA's CUDA build | "QuantaBench" |
 | macOS (Apple Silicon) | `.venv`: PyPI's PyTorch, which runs on the CPU and the Apple GPU (`mps`) | "QuantaBench" |
 
-On the Windows workstation, start **"QuantaBench"** for everyday and CPU work (MMFF, the xTB engines, dxtb):
-PyPI's CPU build has a much faster math library than AMD's wheel, and a dxtb GFN1-xTB batch ran 5.7 times faster
-with it (backlog PERF-1). Start **"QuantaBench (AMD GPU)"** for ML potentials on the Radeon: AIMNet2's refinement
-runs about 10 times faster on the GPU, although a whole run gains less, because embedding, MMFF and the properties
-still run on the CPU. dxtb stays on the CPU there too unless you turn it on (Settings > Compute; why:
+On the Windows workstation, start **"QuantaBench"** for everything. PyPI's CPU build has a much faster math library
+than AMD's wheel for the CPU work (MMFF, the xTB engines, dxtb: a dxtb GFN1-xTB batch ran 5.7 times faster with it,
+backlog PERF-1), and the **ML refinements go to the GPU by themselves**: when this environment's PyTorch has no GPU
+and `.venv-rocm` is there, a refinement with AIMNet2 runs in a helper process with `.venv-rocm`'s PyTorch on
+the Radeon, and the rest of the molecule stays on the CPU (ENV-1). AIMNet2's refinement runs about 10 times faster
+on the GPU, although a whole run gains less, because embedding, MMFF and the properties still run on the CPU. The
+helper starts at the first such molecule of a run (tens of seconds) and ends with the run. It is not used while an MD
+run is on this computer's GPU, and Settings > Compute > GPU environment = Off (or `build --gpu-env off`) turns it
+off. The molecule's notes say where its refinement ran. "QuantaBench (AMD GPU)" still starts the whole app in
+`.venv-rocm`, as before. dxtb stays on the CPU there too unless you turn it on (Settings > Compute; why:
 [What the AMD GPU can do today](../../../docs/INSTALL.md#what-the-amd-gpu-can-do-today-windows-rocm-721)). With
 NVIDIA, PyTorch calls the GPU `cuda`; on a Mac it is `mps` (no float64, so dxtb stays on the CPU there).
 
@@ -91,11 +96,13 @@ engine, because each reaches the GPU its own way. On the Windows workstation, st
 
 | Line | Example |
 |---|---|
-| ML potentials (PyTorch) | CPU in this environment (PyTorch 2.15.0+cpu, a CPU build); the "QuantaBench (AMD GPU)" launcher can use the AMD Radeon RX 9060 XT |
+| ML potentials (PyTorch) | AMD Radeon RX 9060 XT through the GPU environment (.venv-rocm, PyTorch 2.9.1+rocm7.2.1): ML refinements run there in a helper process; PyTorch 2.15.0+cpu (a CPU build) in this environment for the rest |
 | MD (OpenMM) | AMD Radeon RX 9060 XT (gfx1200) via OpenCL, FP64 yes |
 | MD (LAMMPS) | AMD Radeon RX 9060 XT via the GPU package (OpenCL, mixed precision) |
 
-The status bar sums them up: "GPU: AMD Radeon RX 9060 XT for MD · ML potentials on the CPU". The MD lines come from
+The status bar sums them up: "GPU: AMD Radeon RX 9060 XT for ML potentials and MD" (with the GPU environment off:
+"... for MD · ML potentials on the CPU"). `quantabench-cli doctor`'s "GPU env" line starts the helper for a moment and
+says which GPU it found. The MD lines come from
 this computer's machine profile: `quantabench-cli machines --refresh` records OpenMM's platforms and `machines --bench
 md` LAMMPS's packages (both use the GPU for a moment, so not during an MD run); until then they say "not checked yet".
 Settings > Compute's "PyTorch GPU" and "PyTorch device" are for the PyTorch engines only.

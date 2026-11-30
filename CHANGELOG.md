@@ -2,6 +2,18 @@
 
 ## Unreleased (after 0.3.0)
 
+### ML refinements run in the GPU environment by themselves (ENV-1 PR 1, 2026-11-30)
+- **One launcher is enough on the AMD workstation:** started from "QuantaBench" (`.venv`, PyPI's CPU build of
+  PyTorch), a refinement with AIMNet2 now runs on the Radeon in a helper process with `.venv-rocm`'s PyTorch, kept for
+  the run's molecules; the rest of the molecule stays on the CPU, where the CPU build is faster. Its notes say where
+  the refinement ran, and `device` in the results is the GPU's.
+- Not while an MD run is on this computer's GPU, and not when the helper cannot start (another RDKit or QuantaBench
+  version there, no GPU): the refinement then runs on the CPU with a note ("On (require it)": the molecule fails).
+- **Settings > Compute > GPU environment** (Auto / Off) and `build --gpu-env auto|off`; the ML line and the status bar
+  name the GPU environment; `doctor` has a "GPU env" line that starts the helper for a moment.
+- The job dialog accepts "On (require it)" when the GPU environment will run the job's ML refinements.
+- Not yet: GPU lanes in a lane spec, the rank step and frequencies there (ENV-1 PR 2).
+
 ### Tools > Settings > Jobs, a notification when a run stalls, and the User guide's Running jobs (JOBS-PROGRESS-2, 2026-11-30)
 - **Tools > Settings > Jobs**: the Jobs dock's options (notifications, the runs started outside, the per-machine bars
   in the Machines dock), worded as in its Options menu, and how long a run started outside stays listed after it ends

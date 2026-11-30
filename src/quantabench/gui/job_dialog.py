@@ -500,9 +500,10 @@ class JobDialog(QDialog):
 
         try:
             report = getattr(self.win, "report", None)
-            setting = getattr(getattr(getattr(self.win, "s", None), "resources", None), "gpu", "auto")
+            res = getattr(getattr(self.win, "s", None), "resources", None)
+            setting = getattr(res, "gpu", "auto")
             use = gpu_use.ml_use_report(report, gpu_use.torch_environments(), adapter=gpu_use.display_gpu(),
-                                        gpu_setting=setting)
+                                        gpu_setting=setting, gpu_env=getattr(res, "gpu_env", "auto"))
         except Exception:  # noqa: BLE001 - only a note
             return ""
         self._gpu_note_tip = use.tip
@@ -518,8 +519,10 @@ class JobDialog(QDialog):
         from .. import gpu_use
 
         try:
+            res = getattr(getattr(self.win, "s", None), "resources", None)
             return gpu_use.require_gpu_problem(getattr(self.win, "report", None), gpu_use.torch_environments(),
-                                               adapter=gpu_use.display_gpu())
+                                               adapter=gpu_use.display_gpu(),
+                                               gpu_env=getattr(res, "gpu_env", "auto"))
         except Exception:  # noqa: BLE001 - the run's own check still stops it
             return ""
 

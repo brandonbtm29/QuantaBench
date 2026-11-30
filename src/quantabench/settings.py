@@ -38,6 +38,9 @@ class ResourceSettings:
     parallel_molecules: int = 0      # batch jobs: molecules in flight at once (0 = auto)
     linalg: str = "auto"             # dxtb dense linear algebra a GPU lacks: "auto" | "cpu" | "device" (torch_compat)
     dxtb_gpu: str = "auto"           # dxtb on a GPU: "auto" (only where faster) | "on" | "off" (torch_compat)
+    # ENV-1 (quantabench.gpu_env): "auto" = when this environment's PyTorch has no GPU, ML refinements run in a helper
+    # process with the checkout's GPU environment (.venv-rocm, .venv-cuda); "off" = only this environment's PyTorch
+    gpu_env: str = "auto"
     speed_aware_lanes: bool = True   # lanes: slower lanes leave the last molecules to faster ones (dist.speed)
     dynamic_threads: bool = True     # lanes: a CREST search may also use idle lanes' threads (dist.threads)
     # memory budget per process for the dxtb steps (chem.memory_guard), GB: 0 = available memory / lanes

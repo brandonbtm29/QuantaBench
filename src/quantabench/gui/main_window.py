@@ -1510,7 +1510,8 @@ class MainWindow(QMainWindow):
         MD engines from this machine's profile, read again each time (``machines --refresh`` may have rewritten it)."""
         from .. import gpu_use
 
-        return gpu_use.local_uses(rep if rep is not None else self.report, gpu_setting=self.s.resources.gpu)
+        return gpu_use.local_uses(rep if rep is not None else self.report, gpu_setting=self.s.resources.gpu,
+                                  gpu_env=getattr(self.s.resources, "gpu_env", "auto"))
 
     def _on_hardware(self, rep) -> None:
         from .. import gpu_use

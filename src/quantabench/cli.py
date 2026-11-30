@@ -85,6 +85,7 @@ def _doctor(args) -> int:
 
         out["gpu_use"] = {"summary": gpu_use.status_text(uses, gpu_use.display_gpu()),
                           "engines": [asdict(u) for u in uses]}
+        out["gpu_env"] = doctor_gpu_env(rep)          # ENV-1
         from .cli_md import default_engine
 
         out["md_engine"] = dict(zip(("engine", "why"), default_engine(with_reason=True)))
@@ -107,6 +108,7 @@ def _doctor(args) -> int:
     print(f"  GPU use       {gpu_use.status_text(uses, gpu_use.display_gpu())}")
     for u in uses:
         print(f"    {u.title + ':':25s} {u.text}")
+    print(f"  GPU env       {_doctor_gpu_env_line(doctor_gpu_env(rep))}")     # ENV-1
     print("  Libraries")
     broken = []
     for label, mod, ok, msg in resources.import_checks():
@@ -202,16 +204,64 @@ def doctor_gpu_uses(rep) -> list:
     from .md import openmm_engine as OE
 
     try:
-        setting = settings_mod.load().resources.gpu
+        res = settings_mod.load().resources
+        setting, env_mode = res.gpu, getattr(res, "gpu_env", "auto")
     except Exception:  # noqa: BLE001 - doctor reports, never fails on settings
-        setting = "auto"
+        setting, env_mode = "auto", "auto"
     adapter = gpu_use.display_gpu()
-    ml = gpu_use.ml_use_report(rep, gpu_use.torch_environments(), adapter=adapter, gpu_setting=setting)
+    ml = gpu_use.ml_use_report(rep, gpu_use.torch_environments(), adapter=adapter, gpu_setting=setting,
+                               gpu_env=env_mode)
     omm = gpu_use.openmm_use(OE.probe_platforms(), adapter=adapter)
     prof = gpu_use.this_profile()
     lmp = gpu_use.lammps_use(getattr(prof, "md_throughput", None) or {},
                              gpu_name=adapter or (omm.gpu if omm.state == "gpu" and omm.gpu != "a GPU" else ""))
     return [ml, omm, lmp]
+
+
+def doctor_gpu_env(rep) -> dict:
+    """The GPU environment (ENV-1) as ``doctor`` checks it: found, and its helper started for a moment where this
+    environment's PyTorch has no GPU, the setting is Auto and no MD run is on the GPU."""
+    from . import gpu_env
+
+    env = gpu_env.find()
+    if env is None:
+        return {"found": False}
+    out = {"found": True, "name": env.name, "torch": env.torch, "build": env.build}
+    try:
+        res = settings_mod.load().resources
+        out["setting"] = gpu_env.mode(res)
+        policy = res.gpu
+    except Exception:  # noqa: BLE001
+        out["setting"], policy = "auto", "auto"
+    if rep.gpus:
+        out["used"] = False
+        out["why"] = "this environment's PyTorch has a GPU"
+    elif out["setting"] != "auto" or policy == "off":
+        out["used"] = False
+        out["why"] = "GPU environment off in Settings" if out["setting"] != "auto" else "GPU off in Settings"
+    else:
+        out["used"] = True
+        busy = gpu_env.md_on_gpu()
+        if busy:
+            out["check"] = {"ok": None, "error": f"not started: an MD run ({busy}) is on the GPU"}
+        else:
+            from .chem import gpu_worker
+
+            out["check"] = gpu_worker.probe(env)
+    return out
+
+
+def _doctor_gpu_env_line(info: dict) -> str:
+    if not info.get("found"):
+        return "none (no .venv-rocm or .venv-cuda in this checkout)"
+    head = info["name"] + (f" (PyTorch {info['torch']})" if info.get("torch") else "")
+    if not info.get("used"):
+        return f"{head}: not used ({info.get('why')})"
+    chk = info.get("check") or {}
+    if chk.get("ok"):
+        return (f"{head}: ML refinements run there on {chk.get('device')}"
+                + (f" ({chk['gpu']})" if chk.get("gpu") else "") + f"; its helper started in {chk.get('start_s')} s")
+    return f"{head}: {chk.get('error') or 'not checked'}"
 
 
 def _doctor_gpu_engines(dev: str) -> None:
@@ -312,6 +362,7 @@ def _config(args, base=None, **extra):
         "refine_top": getattr(args, "refine_top", None), "energy_window_kcal": getattr(args, "window", None),
         "rank_method": getattr(args, "rank_method", None), "rank_window_kj": getattr(args, "rank_window", None),
         "threads": getattr(args, "threads", None), "gpu": getattr(args, "gpu", None),
+        "gpu_env": getattr(args, "gpu_env", None),
         "fmax": getattr(args, "fmax", None), "output_dir": getattr(args, "out", None),
         "protonation_method": getattr(args, "protonation", None), "batched": getattr(args, "batched", None),
         "freq_hessian": getattr(args, "freq_hessian", None), "symmetry_number": getattr(args, "symmetry_number", None),
@@ -1014,6 +1065,9 @@ def add_engine_args(q: argparse.ArgumentParser, *, method_help: str | None = Non
     q.add_argument("--threads", type=int, help=threads_help or "CPU threads (0 = all but the free threads, "
                                                                "--free-threads; default from settings)")
     q.add_argument("--gpu", choices=["auto", "on", "off"], help=gpu_help)
+    q.add_argument("--gpu-env", choices=["auto", "off"], dest="gpu_env",
+                   help="ML refinements in the checkout's GPU environment (.venv-rocm, .venv-cuda) when this "
+                        "environment's PyTorch has no GPU: auto (default from settings) or off (ENV-1)")
     q.add_argument("--out", help=out_help or "output folder (default from settings)")
 
 

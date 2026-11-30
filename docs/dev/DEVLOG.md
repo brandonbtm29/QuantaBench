@@ -1766,3 +1766,53 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   `test_gui_declutter`, `test_user_guide`: 142 passed, 1 skipped (no 3D view offscreen); ruff clean. `test_gui_engines` was not run there (its Detect now runs the real OpenMM probe while MD uses the GPU:
   TEST-WIN-1); CI runs it. Screenshots checked by eye (scratch, not committed): the Settings page and the job
   dialog's refusal in the CPU environment.
+
+## 2026-11-30: ENV-1 PR 1, ML refinements in the GPU environment by themselves (branch `feat/env-1-one-launcher`)
+- Brandon (2026-11-30) asked for ENV-1 (the backlog item of 2026-11-29). PR 1 does the helper and the runs that go
+  through one process (`pipeline.run`, `jobs.run_resumable`'s loop, the GUI's builds); GPU lanes are PR 2. Stacked on
+  JOBS-PROGRESS-2 (#89: `gpu_use.require_gpu_problem`).
+- **Where the device comes from** (`gpu_env.device_for`): `select_device` as before; when that is the CPU only because
+  this environment's PyTorch has no GPU (GPU auto or on, GPU environment auto) and the checkout has another `.venv-*`
+  with a ROCm or CUDA build, "gpuenv:cuda:N". `run_molecule` splits it at once (`gpu_env.split`): every step computes
+  with "cpu" as before, and only the refinement with an ML potential goes to the helper (`wants_helper`: AIMNet2;
+  dxtb only with dxtb GPU = on, since `torch_compat.dxtb_device` keeps dxtb on the CPU on cards that need routing).
+  The engine fallback order (auto) is kept: an engine error from the helper tries the next engine, as in-process.
+- **The helper** (`chem.gpu_worker`): `python -m quantabench.chem.gpu_worker THREADS PRIORITY DEVICE` with the GPU
+  environment's console Python, PYTHONPATH = this process's `src` first (so a worktree's code runs there too),
+  `proctree.start` (kill-on-close job on Windows), stderr to `gpu_worker.log` in the app's log folder. Length-prefixed
+  pickles; hello with Python, RDKit, QuantaBench versions (it is refused when one differs), device and GPU name.
+  `refine_here` is the in-process refinement (batched where `use_batched` says so) on its device; log lines stream
+  back. The caller polls `should_stop` while waiting (a cancel or time limit kills the helper and raises
+  `Cancelled`). One helper per process and (Python, device), closed at the end of `pipeline.run` /
+  `run_resumable`, after 15 idle minutes, at exit; `hard_exit_if_needed` at its end (ROCm's teardown can hang).
+  On Windows a venv's `python.exe` is a launcher that starts the real interpreter as its child: the helper's own pid is
+  the hello's, not `Popen.pid` (the job takes both).
+- **Fallbacks** (`pipeline._refine_in_gpu_env` returns None, the refinement runs here, a note says why): no GPU
+  environment; an MD engine running on this computer (`gpu_env.md_on_gpu`: an `openmm_run` process, or `lmp` with
+  `-sf gpu`/`kk`; checked at most every 30 s) — no GPU sharing until SCHED-3 PR 2's ledger; a helper that did not
+  start (cached for the run) or crashed. GPU "On (require it)" with no usable GPU environment: the molecule fails.
+- **Records:** `result.device` is the helper's device after a refinement there (the summary's `device` column and the
+  telemetry's GPU class are right for the step that used the GPU), with a note "aimnet2 refinement on cuda:0 (GPU) in
+  the GPU environment .venv-rocm (PyTorch ...) (ENV-1); the other steps on the CPU here"; the refine stage's engine
+  label names the helper's device.
+- **Settings and labels:** `ResourceSettings.gpu_env` / `BuildConfig.gpu_env` ("auto" | "off"; a resource field: in
+  `worker.RESOURCE_FIELDS`, so a worker uses its own; in telemetry's `COST_FIELDS`), Settings > Compute > GPU
+  environment, `build --gpu-env`. `gpu_use.ml_use(gpu_env=...)` (default "off", so other callers and the old tests
+  keep their lines): the ML line names the GPU environment and has state "gpu", so the status bar says "... for ML
+  potentials and MD". `doctor`'s "GPU env" line (`cli.doctor_gpu_env`, JSON `gpu_env`) starts the helper for a moment
+  unless an MD run is on the GPU. The job dialog no longer refuses "On (require it)" when the GPU environment will run
+  the ML refinements.
+- **Checked on the workstation without the GPU** (the C8F18 MD study is on it): the real `.venv-rocm` as the GPU
+  environment with its helper on device "cpu" (no GPU context): hello in 11.3 s (Python 3.12, RDKit 2026.09.1, torch
+  2.9.1+rocm7.2.1, aimnet 0.2.0 there vs 0.2.6 here); PFBA with AIMNet2, 3 conformers: energies equal to the
+  in-process ones within 2 µeV, the note, no helper left after the run. A refinement on the Radeon itself waits for
+  the GPU to be free (a hand check).
+- Tests: `test_gpu_env` (finding the environment from stand-in venvs, the override, `device_for`, `split`,
+  `wants_helper`, `md_on_gpu`, the ML line and the dialog's rule), `test_gpu_worker` (frames; a helper with this
+  interpreter on "cpu": start, ping, kept alive, cancel, an MMFF refinement both ways, the fallbacks, a run on
+  "gpuenv:cpu" without an ML method; with AIMNet2 installed, a refinement there equal to here), `test_gpu_use`
+  (Settings > Compute's GPU environment row, the status bar and `doctor` with Auto and Off). With `test_pipeline`,
+  `test_jobs`, `test_lanes`, `test_worker`, `test_cli` (not its full `doctor`: it opens OpenMM's GPU context),
+  `test_telemetry`, `test_settings`, `test_gui_settings_compute`, `test_gui_help_search`, `test_resources`,
+  `test_local_worker`: 411 passed, 3 skipped (POSIX-only) on the workstation, offscreen at below-normal priority; ruff
+  clean.

@@ -1848,7 +1848,7 @@ Brandon approved honest labels, one per engine:
   says to install AMD's wheels over `.venv`; it names the GPU launcher when there is one. The machine profile records
   `torch_environments` and `gpu_adapter` (older files load without them).
 
-## ENV-1: One launcher; GPU machine-learning stages run in the GPU environment by themselves · planned (Brandon, 2026-11-29)
+## ENV-1: One launcher; GPU machine-learning stages run in the GPU environment by themselves · in-PR (PR 1: the helper and one-process runs, branch `feat/env-1-one-launcher`; Brandon 2026-11-29, asked to build it 2026-11-30)
 Brandon (2026-11-29) agreed that having to choose between the "QuantaBench" and "QuantaBench (AMD GPU)" launchers is
 awkward, and asked for this item.
 - Today, on the Windows workstation: `.venv` holds PyPI's CPU build of PyTorch (faster for CPU work: MMFF, xTB, dxtb;
@@ -1865,6 +1865,28 @@ awkward, and asked for this item.
   standard build).
 - To decide when it is built: whether to keep the second Start-menu entry for a release or two; how a GPU helper
   shares the GPU with MD runs (the planner's device ledger, SCHED-3 PR 2).
+- **PR 1 (2026-11-30):** `quantabench.gpu_env` finds the GPU environment (another `.venv-*` of the checkout with a ROCm
+  or CUDA build, read from `torch/version.py`; or `QUANTABENCH_GPU_ENV_PYTHON`) and gives a run the device
+  "gpuenv:cuda:N" when this environment's PyTorch has no GPU (`device_for`: `pipeline.run`, `jobs.run_resumable`'s
+  one-process loop, a lane whose device is "auto"). `run_molecule` then computes on the CPU and sends the refinement
+  with an ML potential (AIMNet2; dxtb only with dxtb GPU = on) to `chem.gpu_worker`: a helper process started with the
+  GPU environment's Python, this checkout's code first on its path, kept for the run's molecules and ended with the
+  run (or after 15 idle minutes, or with this process: a kill-on-close job on Windows). Pickled frames on its
+  stdin/stdout; it refuses to start when its Python, RDKit or QuantaBench version differs. The refined positions,
+  conformers and notes come back; the result's `device` is the helper's, and a note names the GPU environment.
+  Fallbacks to the CPU here, with a note: no GPU environment, an MD run (OpenMM, LAMMPS on the GPU) on this computer,
+  a helper that did not start or crashed ("On (require it)": an error instead). Settings > Compute > GPU environment
+  (Auto / Off), `ResourceSettings.gpu_env` / `BuildConfig.gpu_env` (a resource field: a worker uses its own),
+  `build --gpu-env`. The ML line says so ("AMD Radeon RX 9060 XT through the GPU environment (.venv-rocm, ...)";
+  the status bar "... for ML potentials and MD"); `doctor` has a "GPU env" line that starts the helper for a moment;
+  the job dialog no longer refuses "On (require it)" when the GPU environment will run it.
+  Decisions taken for Brandon to confirm: both Start-menu entries stay for now; the helper is not used beside an MD
+  run on this computer (no sharing until the ledger).
+- **Not yet (PR 2):** GPU lanes in the GPU environment (a spec with "gpu" items on a CPU environment still says "no
+  usable GPU"; `plan_auto`'s GPU lane and the GPU benchmark verdict from the GPU environment's benchmark); the rank
+  step's AIMNet2 single points and AIMNet2 frequencies there; the device planner (SCHED-3) and the job dialog's
+  device times with the GPU environment; dropping the second Start-menu entry; Linux (a CUDA/ROCm env beside the CPU
+  one) untested.
 
 ## TEST-WIN-1: The full suite on the workstation: failures that are not the code's · ready (the first bullet done 2026-11-27, PR #64)
 Found 2026-11-22 (ENG-3), each also on `main`:

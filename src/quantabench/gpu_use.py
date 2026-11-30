@@ -5,8 +5,9 @@ QuantaBench's engines reach a GPU in three separate ways, so "is there a GPU?" h
 
 * **ML potentials** (AIMNet2, MACE) **and dxtb** use the PyTorch of the Python environment the app was started from.
   On Windows the "QuantaBench" launcher's ``.venv`` has PyPI's CPU build (faster for CPU work, PERF-1) and the
-  "QuantaBench (AMD GPU)" launcher's ``.venv-rocm`` has AMD's ROCm build (``launchers.py``). Until ENV-1 runs GPU
-  stages in the GPU environment by themselves, the launcher decides.
+  "QuantaBench (AMD GPU)" launcher's ``.venv-rocm`` has AMD's ROCm build (``launchers.py``). With Settings > Compute
+  > GPU environment on Auto (ENV-1, ``gpu_env``), the ML refinements of a CPU environment run in a helper process
+  with the GPU environment's PyTorch; the line says so (``ml_use(gpu_env="auto")``).
 * **OpenMM** (MD) runs in its own conda environment and reaches the GPU through its CUDA, HIP, Metal or OpenCL
   platform, whichever launcher started the app. FP64 is ``md.openmm_engine.fp64_check``'s verdict.
 * **LAMMPS** (MD) reaches it through its GPU package (OpenCL or CUDA) or KOKKOS, as ``lmp -h`` lists them.
@@ -39,10 +40,11 @@ BACKEND_API = {"rocm": "ROCm", "cuda": "CUDA", "mps": "MPS"}
 GPU_PLATFORMS = ("CUDA", "HIP", "Metal", "OpenCL")
 #: the tooltip of every ML line: why the launcher decides, and the backlog item that changes it
 ENV_1_TIP = ("ML potentials (AIMNet2, MACE) and dxtb run on the PyTorch of the Python environment QuantaBench was "
-             "started from, so the launcher decides whether they can use the GPU. The MD engines (OpenMM, LAMMPS) "
-             "reach the GPU in their own processes, whichever launcher started the app.\nBacklog ENV-1 "
-             "(docs/dev/BACKLOG.md): one launcher, whose GPU machine-learning stages run in the GPU environment by "
-             "themselves.")
+             "started from. When that one has no GPU build and Settings > Compute > GPU environment is Auto, the ML "
+             "refinements run in a helper process with the checkout's GPU environment (.venv-rocm, .venv-cuda) "
+             "instead (ENV-1); the other steps stay on the CPU, and the helper is not used while an MD run is on "
+             "the GPU. The MD engines (OpenMM, LAMMPS) reach the GPU in their own processes, whichever launcher "
+             "started the app.")
 _ARCH = re.compile(r"^(gfx[0-9a-f]+|sm_\d+)$", re.IGNORECASE)
 _GENERIC = ("apple gpu", "a gpu", "the gpu", "")
 
@@ -236,11 +238,29 @@ def _gpu_hint(envs: Iterable[TorchEnv], adapter: str = "") -> tuple[str, str]:
     return f"; the {_launchers(others)} {verb} use {gpu}", tip
 
 
+def _helper_env(envs: Iterable[TorchEnv]) -> TorchEnv | None:
+    """The environment ``gpu_env.find`` would use: the first other one with a ROCm or CUDA build."""
+    return next((e for e in envs if not e.current and e.build in ("rocm", "cuda")), None)
+
+
 def ml_use(torch_version: str, backend: str, gpus: Sequence = (), envs: Sequence[TorchEnv] = (), *,
            adapter: str = "", gpu_setting: str = "auto", platform: str | None = None,
-           where: str = "in this environment") -> EngineUse:
+           where: str = "in this environment", gpu_env: str = "off") -> EngineUse:
     """The ML line from what PyTorch reported (``backend``: "rocm" | "cuda" | "mps" | "cpu" | "none" | "unknown";
-    ``gpus``: ``resources.GPUInfo`` or profile dicts) and the checkout's other environments."""
+    ``gpus``: ``resources.GPUInfo`` or profile dicts) and the checkout's other environments. ``gpu_env``: the GPU
+    environment setting (ENV-1); with "auto", PyTorch here without a GPU and another environment with one, the line
+    names that one: the ML refinements run there."""
+    helper = _helper_env(envs) if gpu_env == "auto" and gpu_setting != "off" and backend not in ("unknown",) \
+        and not gpus else None
+    if helper is not None:
+        name = adapter if adapter and _fits(adapter, helper.build) else "the GPU"
+        here = (f"PyTorch {torch_version} ({BUILD_WORDS.get(torch_build(torch_version, platform), 'a CPU build')})"
+                if torch_version and backend != "none" else "no PyTorch")
+        return EngineUse("ml", ML_TITLE, "gpu",
+                         f"{name} through the GPU environment ({helper.name}, PyTorch {helper.torch}): ML refinements "
+                         f"run there in a helper process; {here}{(' ' + where) if where else ''} for the rest",
+                         gpu=adapter if name == adapter else "", api=BACKEND_API.get(helper.build, ""),
+                         tip=ENV_1_TIP)
     hint, hint_tip = _gpu_hint(envs, adapter)
     tip = ENV_1_TIP + (f"\n\nOther environments of this checkout with a GPU build:\n{hint_tip}" if hint_tip else "")
     sp = f" {where}" if where else ""
@@ -272,19 +292,22 @@ def ml_use(torch_version: str, backend: str, gpus: Sequence = (), envs: Sequence
     return EngineUse("ml", ML_TITLE, "cpu", text + hint, tip=tip)
 
 
-def ml_use_report(report, envs: Sequence[TorchEnv] = (), **kw) -> EngineUse:
+def ml_use_report(report, envs: Sequence[TorchEnv] = (), **kw) -> EngineUse:  # kw: ml_use's
     """``ml_use`` from a ``resources.HardwareReport`` (None: still being detected)."""
     if report is None:
         return ml_use("", "unknown", (), envs, **kw)
     return ml_use(report.torch_version, report.torch_backend, report.gpus, envs, **kw)
 
 
-def require_gpu_problem(report, envs: Sequence[TorchEnv] = (), *, adapter: str = "") -> str:
+def require_gpu_problem(report, envs: Sequence[TorchEnv] = (), *, adapter: str = "", gpu_env: str = "off") -> str:
     """Why a job whose GPU setting is "On (require it)" cannot run in this environment (the job dialog refuses it;
     Brandon, 2026-11-30): the hardware report says this environment's PyTorch sees no GPU, so ``resources.
     select_device`` would stop the run at its start. "" when it sees one, or while the report is not known (None, or
-    "unknown": the run's own check decides then). Names the other environments with a GPU build, if any."""
+    "unknown": the run's own check decides then). Names the other environments with a GPU build, if any. With the GPU
+    environment on Auto (ENV-1) and one found, "" too: its helper runs the ML refinements on its GPU."""
     if report is None or getattr(report, "torch_backend", "unknown") == "unknown" or getattr(report, "gpus", None):
+        return ""
+    if gpu_env == "auto" and _helper_env(envs) is not None:
         return ""
     version = getattr(report, "torch_version", "") or ""
     if report.torch_backend == "none" or not version:
@@ -424,14 +447,15 @@ _UNSET = object()
 
 
 def local_uses(report, *, prof=_UNSET, envs: Sequence[TorchEnv] | None = None, adapter: str | None = None,
-               gpu_setting: str = "auto") -> list[EngineUse]:
+               gpu_setting: str = "auto", gpu_env: str = "off") -> list[EngineUse]:
     """The three lines for this computer: PyTorch from ``report`` (this process's environment; None while it is
     detected), the checkout's other environments, the MD engines from this machine's profile (``prof``: default
     ``this_profile()``), the GPU's name from the OS."""
     adapter = display_gpu() if adapter is None else adapter
     envs = torch_environments() if envs is None else envs
     prof = this_profile() if prof is _UNSET else prof
-    return [ml_use_report(report, envs, adapter=adapter, gpu_setting=gpu_setting), *md_uses(prof, adapter)]
+    return [ml_use_report(report, envs, adapter=adapter, gpu_setting=gpu_setting, gpu_env=gpu_env),
+            *md_uses(prof, adapter)]
 
 
 def best_name(uses: Sequence[EngineUse], adapter: str = "") -> str:
