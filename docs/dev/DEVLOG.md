@@ -1593,3 +1593,59 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - Tests: `tests/test_md_test_area.py` (11: 6 numpy-only, 4 with LAMMPS, 1 with LAMMPS and OpenMM) and
   `tests/test_md_openmm.py` (19 passed, 2 skipped) on the workstation; ruff clean.
 - Next: the line in `md surface-tension`'s report after #77; whether to lower `ta_strain` to 2e-4 (Brandon).
+
+## 2026-11-29: UI-10, search from the Help menu on every OS (branch `feat/ui-10-help-search`, PR #80)
+- **Why:** Brandon (2026-11-29): "One thing I really like about Mac apps, is that on the Help tab, it's possible to
+  search settings. Can we add something similar to the Windows/Linux versions?" macOS's own Help search finds menu
+  items only; this also finds Settings fields and pages, the key bindings and the Methods guide.
+- **Built:** `gui/help_search.py`: a search field at the top of the Help menu on Windows and Linux (it hands over to
+  the search window at the first key, where the menu was); Help > Search menus and settings... (`help.search`,
+  Ctrl+Shift+P, ⇧⌘P; rebindable) on every system, a menu item on native menu bars, under macOS's own search. The
+  search window: results as you type, keyboard only, palette colours. Enter runs a menu command (a disabled one only
+  says so), opens Settings at a page, section or field (focused, outlined for 1.6 s), opens Settings > Controls at a
+  key binding, or the Methods guide at an entry.
+- **The Settings index** is read from a Settings dialog built once for it and never shown (0.16 s on the workstation
+  for the whole index: 79 menu commands, 9 pages, 22 sections, 89 fields, 94 key bindings, 62 guide entries). Labels
+  come from the dialog's form rows, own texts, accessible names, captions and group boxes; the test fails on a field
+  none of them names. Settings > Controls' table and key field got accessible names, the only fields without one.
+- **Ranking:** exact > prefix > words > place/choices > tooltip; typos and letters-in-order only when fewer than 3
+  results match otherwise (they had put "Strip these counter-ions" under "theme"), synonyms for a few words.
+- Main window: `help_search` is one more panel of `_install_panels`; `open_settings(tab, field=, key=)` reveals a
+  field or a key. `keymap.SPECS` has `help.search`; docs/CONTROLS.md lists it and why Ctrl+Shift+P.
+- **Tests:** `tests/test_gui_help_search.py` (16). On the workstation (offscreen, below-normal priority): it with
+  `test_gui_controls`, `test_gui_method_guide`, `test_gui_settings_compute`, `test_gui_settings_display`,
+  `test_gui_declutter` and `test_gui_clipboard`: 82 passed, 1 skipped (no 3D view offscreen); ruff clean. Not the
+  full suite.
+- Screenshots: `docs/dev/screenshots/UI-10/` (offscreen, Fusion style: the Help menu's field, searches, a disabled
+  command, a typo, Settings opened at a field and at a key, a dark palette).
+- **CI on the first push:** ubuntu and windows green; macOS failed one test: the stand-in Help field's popup (macOS's
+  real menu has no field) was closed by the time the Settings index arrived, so its results were not refreshed. Now
+  the results refresh whether or not the window is still open, and the test checks visibility only off macOS.
+- **The User guide's hook** (the coordinator, after a server restart): `help_search.register(provider)`, items with an
+  `opener`, kind "user_guide"; USER-GUIDE-1 registers its chapters with one call, UI-10 does not import it.
+- Open: the hand checks on Windows (the real menu's focus and hand-over), macOS and a Linux global menu bar; the
+  key (Ctrl+Shift+P); whether the docks' own fields (Pipeline, Appearance) should be indexed too.
+
+## 2026-11-29: USER-GUIDE-1, the User guide's format, viewer and first chapter (branch `feat/user-guide-1`, PR #84)
+- **Why:** Brandon agreed to a task-oriented User guide beside the Methods guide; two other workers write chapters in
+  parallel (40 your computers: PR #81; 60 troubleshooting), so the chapter format came first and is checked by tests.
+- **Format and loader:** `src/quantabench/user_guide/NN-slug.md` with a `title` / `order` / `keywords` header;
+  `quantabench.user_guide` reads them (`list_chapters`, `get`, `search`, `resolve`, `links`, `problems`, `text`).
+  Heading anchors follow GitHub's rule, so a link like `../../../docs/INSTALL.md#updating` works in the app (opened on
+  GitHub) and when the chapter is read on GitHub. A chapter whose body repeats its title as `# Title` (PR #81's) is
+  shown as it is. hatch's wheel takes every file under `src/quantabench`, so the chapters ship without a packaging
+  change.
+- **Viewer:** Help > User guide... (`gui/user_guide_window.py`), the keymap action `help.user_guide` (no default key),
+  Find in page on Ctrl+F through `help.guide_find`, which both guide windows now share (one action, so no key
+  conflict). `MainWindow.show_user_guide(chapter, anchor)` for Help search (UI-10). `quantabench-cli guide`.
+- **Chapters:** 00 (what the guide is, how it differs from the Methods guide) and 10 Getting started (what QuantaBench
+  is, installing in short with links to docs/INSTALL.md, the launchers and Python environments, a first molecule
+  with MMFF94s, the five workspaces, updating, where files live), each statement checked against the code and docs.
+  OpenMM runs in its own conda environment; LAMMPS is the user's `lmp` program, not a conda environment as the brief
+  had it: both run as separate processes whatever launcher started the app.
+- **Checked with PR #81's chapter:** it loads and passes every check except its link to `60-troubleshooting.md`,
+  which needs chapter 60 merged first.
+- Tests: `tests/test_user_guide.py` (12: headers and links of every chapter, the checks on a synthetic folder, get,
+  search ranking, the terminal text, the CLI, the window offscreen, the Help menu); with `test_gui_controls`,
+  `test_gui_method_guide` and `test_method_guide`: 88 passed on the workstation; ruff clean.
+
