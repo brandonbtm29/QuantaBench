@@ -2,6 +2,19 @@
 
 ## Unreleased (after 0.3.0)
 
+### Tools > Settings > Jobs, a notification when a run stalls, and the User guide's Running jobs (JOBS-PROGRESS-2, 2026-11-30)
+- **Tools > Settings > Jobs**: the Jobs dock's options (notifications, the runs started outside, the per-machine bars
+  in the Machines dock), worded as in its Options menu, and how long a run started outside stays listed after it ends
+  or stalls (24 h by default). The dock shows a change as soon as the dialog closes.
+- **A notification when a run stalls:** a run started outside the window that stops updating while it runs (no update
+  for 5 minutes) now gives a desktop notification, as its end already did, and its end after a stall gives one too.
+- **The job dialog refuses "On (require it)" without a GPU:** for a job on this computer, when this environment's
+  PyTorch sees no GPU (the "QuantaBench" launcher's CPU build), the dialog says so and names the launcher that can use
+  the GPU, instead of letting the job fail at its start. Jobs for a worker are not affected.
+- **User guide, chapter 30 (Running jobs):** Run and the review before it, the job dialog, MD runs, the queue and the
+  Jobs dock, what the progress bars and ETAs say ("~", "estimating..."), cancelling and resuming, the runs started
+  outside and their states (stalled, stopped), the options, and the same from the command line.
+
 ### Progress bars and ETAs for every kind of job, and the runs started outside the app (JOBS-PROGRESS-1, 2026-11-30)
 - **One progress file for every job** (`quantabench.job_progress`): `progress.json` in the run folder of a batch (GUI,
   `build`, a worker's job, a grid share), of `batch run` (its phases as stages) and of an MD run (the supervisor's

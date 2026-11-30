@@ -1,5 +1,6 @@
-"""Settings dialog: compute resources, build defaults, import options, surfaces and radii, display (energy units),
-controls (the keymap, ``gui.controls_page``), lookups (web lookup templates, PubChem's cache), engines, folders."""
+"""Settings dialog: compute resources, jobs (the Jobs dock's progress view), build defaults, import options, surfaces
+and radii, display (energy units), controls (the keymap, ``gui.controls_page``), lookups (web lookup templates,
+PubChem's cache), engines, folders."""
 
 from __future__ import annotations
 
@@ -73,6 +74,7 @@ class SettingsDialog(QDialog):
         self.sections = {}                  # key -> collapsible.Section (UI-8b)
         tabs = QTabWidget()
         tabs.addTab(self._resources_tab(report), "Compute")
+        tabs.addTab(self._jobs_tab(), "Jobs")
         tabs.addTab(self._build_tab(), "Build defaults")
         tabs.addTab(self._import_tab(), "Import")
         tabs.addTab(self._surfaces_tab(), "Surfaces && radii")    # "&&": a literal & (not a shortcut)
@@ -826,6 +828,62 @@ class SettingsDialog(QDialog):
         self._update_display_preview()
         return w
 
+    def _jobs_tab(self) -> QWidget:
+        """The Jobs dock's progress view (``Settings.jobs``, JOBS-PROGRESS-2): the dock's Options menu, and how long a
+        run started outside this window stays listed after it ends (only here). Display only: no job changes."""
+        from .. import job_progress as JP
+        from .collapsible import InfoLabel, with_info
+        from .job_monitor import MACHINE_BARS_LABEL, NOTIFY_LABEL, OUTSIDE_LABEL, Notifier
+
+        js = self.s.jobs
+        stale_min = JP.STALE_MIN_S / 60.0
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        box = QGroupBox("The Jobs dock")
+        form = QFormLayout(box)
+        self.jobs_notify = QCheckBox(NOTIFY_LABEL)
+        self.jobs_notify.setChecked(bool(js.notify))
+        tip = ("A desktop notification when a job in the queue ends or fails, and when a run started outside this window "
+               f"ends or stalls (no update for {stale_min:.0f} minutes or more). Clicking it shows the Jobs dock.")
+        if not Notifier.supported():
+            tip += ("\nThis system shows no notifications from the app (no system tray); the setting is kept for when "
+                    "it does.")
+        self.jobs_notify.setToolTip(tip)
+        form.addRow(with_info(self.jobs_notify, InfoLabel(
+            "Windows' notification centre, macOS' Notification Centre or a Linux desktop's tray. A stalled run is not "
+            "stopped: it may still be running on a computer that is asleep or offline, or it may have hung.")))
+        self.jobs_outside = QCheckBox(OUTSIDE_LABEL)
+        self.jobs_outside.setChecked(bool(js.outside_runs))
+        self.jobs_outside.setToolTip("MD runs, batches, frame reruns, test-area runs and benchmarks started from a "
+                                     "terminal or a script,\nand the jobs of the other computers' workers, from the "
+                                     "output folder's progress records (read-only).")
+        form.addRow(self.jobs_outside)
+        self.jobs_outside_hours = QDoubleSpinBox()
+        self.jobs_outside_hours.setRange(1.0, 24.0 * 14)
+        self.jobs_outside_hours.setDecimals(0)
+        self.jobs_outside_hours.setSingleStep(12.0)
+        self.jobs_outside_hours.setSuffix(" h")
+        self.jobs_outside_hours.setValue(float(js.outside_hours or 24.0))
+        self.jobs_outside_hours.setToolTip("A run started outside that has ended or stalled stays listed this long "
+                                           "after its last update; a running one always is.")
+        form.addRow("Keep ended runs listed for", self.jobs_outside_hours)
+        self.jobs_outside.toggled.connect(self.jobs_outside_hours.setEnabled)
+        self.jobs_outside_hours.setEnabled(self.jobs_outside.isChecked())
+        self.jobs_machine_bars = QCheckBox(MACHINE_BARS_LABEL)
+        self.jobs_machine_bars.setChecked(bool(js.machine_bars))
+        self.jobs_machine_bars.setToolTip("A Progress column in the Machines dock: one bar per computer, the mean "
+                                          "progress of the jobs running there\n(the job's name when it runs one).")
+        form.addRow(self.jobs_machine_bars)
+        lay.addWidget(box)
+        note = QLabel(f"A run counts as <b>stalled</b> when its progress record has had no update for {stale_min:.0f} "
+                      "minutes (or five of its writer's update intervals, if longer), and as <b>stopped</b> when it "
+                      "ran on this computer and its process is gone. Help > User guide..., chapter "
+                      "<i>Running jobs</i>, explains the bars, the ETAs and the states.")
+        note.setWordWrap(True)
+        lay.addWidget(note)
+        lay.addStretch(1)
+        return w
+
     #: (absolute E in eV, ΔE in kcal/mol) of the Display tab's example: a PFAS-sized total energy
     PREVIEW_VALUES = (-48276.81234, 1.2345)
 
@@ -1310,6 +1368,11 @@ class SettingsDialog(QDialog):
         changed = [f for f, v in self._machine_values(s).items() if before[f] != v]
         if changed:
             s.stamp_machine(None, changed)
+        js = s.jobs
+        js.notify = self.jobs_notify.isChecked()
+        js.outside_runs = self.jobs_outside.isChecked()
+        js.outside_hours = float(self.jobs_outside_hours.value())
+        js.machine_bars = self.jobs_machine_bars.isChecked()
         b = s.build
         b.refine_method = self.method.currentData()
         b.ph = self.ph.value()

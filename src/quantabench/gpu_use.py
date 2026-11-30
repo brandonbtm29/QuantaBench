@@ -279,6 +279,22 @@ def ml_use_report(report, envs: Sequence[TorchEnv] = (), **kw) -> EngineUse:
     return ml_use(report.torch_version, report.torch_backend, report.gpus, envs, **kw)
 
 
+def require_gpu_problem(report, envs: Sequence[TorchEnv] = (), *, adapter: str = "") -> str:
+    """Why a job whose GPU setting is "On (require it)" cannot run in this environment (the job dialog refuses it;
+    Brandon, 2026-11-30): the hardware report says this environment's PyTorch sees no GPU, so ``resources.
+    select_device`` would stop the run at its start. "" when it sees one, or while the report is not known (None, or
+    "unknown": the run's own check decides then). Names the other environments with a GPU build, if any."""
+    if report is None or getattr(report, "torch_backend", "unknown") == "unknown" or getattr(report, "gpus", None):
+        return ""
+    version = getattr(report, "torch_version", "") or ""
+    if report.torch_backend == "none" or not version:
+        what = "PyTorch is not installed in this environment"
+    else:
+        what = f"this environment's PyTorch {version} sees no GPU"
+    hint, _tip = _gpu_hint(envs, adapter)
+    return f'GPU "On (require it)": {what}; choose Auto or Off{hint}'
+
+
 def _openmm_fp64(p: Mapping) -> tuple[bool, bool]:
     """(FP64, verified) of an OpenMM platform record: ``fp64_check``'s verdict, or for a record from before it
     (GPU-SCREEN-2) whether a double-precision context opened (``openmm_engine.has_fp64``)."""

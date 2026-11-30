@@ -175,8 +175,9 @@ Three ways in, all ending in the same `chem.inputs.MoleculeInput` so the CLI and
     compact bar in the status bar. **Runs started outside the window** (read-only; Open folder only): CLI chains,
     WMI-started runs and the other machine's worker jobs, found in the output folder and through `GET /v1/jobs`, with
     running / stalled (no heartbeat for 5 min) / stopped (its process is gone) / done / failed and the reason.
-  - **Options** (the dock's Options menu, `Settings.jobs`): desktop notification when a job ends or fails (on where the
-    system has a tray), the outside runs (on), a progress bar per machine in the Machines dock (off).
+  - **Options** (the dock's Options menu and Tools > Settings > Jobs, `Settings.jobs`): desktop notification when a job
+    ends or fails, or an outside run stalls (JOBS-PROGRESS-2; on where the system has a tray), the outside runs (on;
+    an ended one listed 24 h, set on the Settings page), a progress bar per machine in the Machines dock (off).
 - **Resources per job:** CPU threads, GPU on/off/device, memory cap, and the machine: this one, a
   worker such as the Windows workstation or the MacBook, or auto (DIST-3 in the backlog, PLATFORMS.md). Jobs run in a queue shown in the
   job monitor and can be resumed.
