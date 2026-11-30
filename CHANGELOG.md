@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### User guide: the Troubleshooting chapter (USER-GUIDE-1, 2026-11-29)
+- A Troubleshooting chapter (`60-troubleshooting.md`): `quantabench-cli doctor` and how to read it, where the logs are
+  and what to send with a report, and problems by symptom (engines not found, CREST through WSL, Psi4, the GPU, MD runs,
+  memory, cancel, slow runs, the 3D view, updates), each with its cause and fix. Its MD part follows SLAB-START-1 (the
+  blow-up guard in both engines and its options; the on-the-fly σ with the frame check beside it, `--sigma-estimator`;
+  the isotropy checks) and SIGMA-TA (`md test-area`).
+
 ### Help > User guide... and its first chapter (USER-GUIDE-1, 2026-11-29)
 - **A User guide beside the Methods guide:** how to do things in the app, chapter by chapter. Help > User guide...
   shows a table of contents with each chapter's sections, a search over titles, keywords and text, links between
