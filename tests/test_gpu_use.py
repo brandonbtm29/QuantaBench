@@ -262,6 +262,13 @@ def test_doctor_gpu_uses(monkeypatch):
     monkeypatch.setattr(gpu_use, "this_profile", lambda: prof(md=NOVA_LAMMPS))
     uses = cli.doctor_gpu_uses(report())
     assert [u.key for u in uses] == ["ml", "openmm", "lammps"]
+    assert gpu_use.status_text(uses, RADEON) == f"{RADEON} for ML potentials and MD"     # ENV-1: Auto
+    from quantabench import settings as sm
+
+    s = sm.load()
+    s.resources.gpu_env = "off"
+    sm.save(s)
+    uses = cli.doctor_gpu_uses(report())
     assert gpu_use.status_text(uses, RADEON) == f"{RADEON} for MD · ML potentials on the CPU"
     monkeypatch.setattr(gpu_use, "this_profile", lambda: None)
     assert cli.doctor_gpu_uses(report())[2].state == "unknown"
@@ -289,7 +296,9 @@ def test_settings_compute_gpu_section(workstation):
     from quantabench.gui.settings_dialog import SettingsDialog
 
     app = _app()
-    d = SettingsDialog(sm.Settings(), report())
+    s = sm.Settings()
+    s.resources.gpu_env = "off"                     # the ML line without the GPU environment (ENV-1: below)
+    d = SettingsDialog(s, report())
     try:
         labels = d.gpu_use_labels
         assert labels["ml"].text().startswith("CPU in this environment (PyTorch 2.15.0+cpu, a CPU build)")
@@ -303,7 +312,15 @@ def test_settings_compute_gpu_section(workstation):
         form = gpu.body.layout()
         rows = [form.itemAt(i, form.ItemRole.LabelRole).widget().text() for i in range(form.rowCount())
                 if form.itemAt(i, form.ItemRole.LabelRole) is not None]
-        assert rows[:5] == ["ML potentials (PyTorch)", "MD (OpenMM)", "MD (LAMMPS)", "PyTorch GPU", "PyTorch device"]
+        assert rows[:6] == ["ML potentials (PyTorch)", "MD (OpenMM)", "MD (LAMMPS)", "PyTorch GPU", "PyTorch device",
+                            "GPU environment"]
+        # ENV-1: GPU environment Auto names the GPU environment, and the summary says the ML potentials use the GPU
+        d.gpu_env.setCurrentIndex(d.gpu_env.findData("auto"))
+        assert labels["ml"].text().startswith(f"{RADEON} through the GPU environment (.venv-rocm, PyTorch 2.9.1")
+        assert gpu.summary.text() == f"{RADEON} for ML potentials and MD · PyTorch GPU auto, cap 0.90"
+        assert d.result_settings().resources.gpu_env == "auto"
+        d.gpu.setCurrentText("off")
+        assert gpu.summary.text().startswith(f"{RADEON} for MD · ML potentials on the CPU · PyTorch GPU off")
     finally:
         d.reject()
         d.deleteLater()
@@ -334,8 +351,11 @@ def test_status_bar_text(workstation):
     win = SimpleNamespace(s=sm.Settings(), hw_label=QLabel(), report=None, log=lambda _m: None,
                           _gpu_memory_text=lambda: "")
     win.gpu_uses = lambda rep=None: MainWindow.gpu_uses(win, rep)
-    MainWindow._on_hardware(win, report())
+    MainWindow._on_hardware(win, report())                      # ENV-1: the GPU environment on Auto (the default)
     threads = win.s.thread_budget_for()
+    assert win.hw_label.text() == f"CPU {threads}/24 threads | GPU: {RADEON} for ML potentials and MD"
+    win.s.resources.gpu_env = "off"
+    MainWindow._on_hardware(win, report())
     assert win.hw_label.text() == f"CPU {threads}/24 threads | GPU: {RADEON} for MD · ML potentials on the CPU"
     tip = win.hw_label.toolTip()
     assert tip.startswith("ML potentials (PyTorch): CPU in this environment") and "MD (LAMMPS): " in tip
@@ -350,7 +370,9 @@ def test_job_dialog_note_and_machines_dock_cell(workstation):
     from quantabench.gui.job_dialog import JobDialog
 
     _app()
-    stub = SimpleNamespace(win=SimpleNamespace(report=report(), s=sm.Settings()))
+    off = sm.Settings()
+    off.resources.gpu_env = "off"
+    stub = SimpleNamespace(win=SimpleNamespace(report=report(), s=off))
     text = JobDialog._gpu_note_text(stub)
     assert text.startswith("ML potentials (PyTorch) here: CPU in this environment") and "ENV-1" in stub._gpu_note_tip
     stub.win.report = None
@@ -388,10 +410,15 @@ def test_job_dialog_refuses_on_without_a_gpu_only_for_this_computer(workstation)
     from quantabench.chem import recipes
     from quantabench.gui.job_dialog import JobDialog
 
-    def stub(gpu, run_on, rep):
+    def stub(gpu, run_on, rep, gpu_env="off"):
+        s = sm.Settings()
+        s.resources.gpu_env = gpu_env
         return SimpleNamespace(w_gpu=SimpleNamespace(currentData=lambda: gpu),
                                w_run_on=SimpleNamespace(currentData=lambda: run_on),
-                               win=SimpleNamespace(report=rep, s=sm.Settings()))
+                               win=SimpleNamespace(report=rep, s=s))
+
+    # ENV-1: with the GPU environment on Auto its helper runs the ML refinements on the GPU: not refused
+    assert JobDialog.gpu_problem(stub("on", recipes.LOCAL, report(), gpu_env="auto")) == ""
 
     assert JobDialog.gpu_problem(stub("on", recipes.LOCAL, report())).startswith('GPU "On (require it)": this')
     assert JobDialog.gpu_problem(stub("on", None, report())) != ""             # no choice yet: this computer

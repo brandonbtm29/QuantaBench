@@ -219,7 +219,8 @@ class SettingsDialog(QDialog):
         from .. import gpu_use
 
         self._gpu_adapter = gpu_use.display_gpu()
-        self.gpu_uses = gpu_use.local_uses(report, adapter=self._gpu_adapter, gpu_setting=r.gpu)
+        self.gpu_uses = gpu_use.local_uses(report, adapter=self._gpu_adapter, gpu_setting=r.gpu,
+                                           gpu_env=getattr(r, "gpu_env", "auto"))
         self.gpu_use_labels = {}
         for use in self.gpu_uses:
             label = QLabel(use.text)
@@ -245,6 +246,20 @@ class SettingsDialog(QDialog):
         self.gpu_index.setCurrentIndex(max(0, min(r.gpu_index, self.gpu_index.count() - 1)))
         self.gpu_index.setToolTip(self.gpu_uses[0].tip)
         gpu_form.addRow("PyTorch device", self.gpu_index)
+        # ENV-1: the checkout's GPU environment for ML refinements when this environment's PyTorch has no GPU
+        from .. import gpu_env
+
+        self.gpu_env = QComboBox()
+        self.gpu_env.addItem("Auto (when this environment has no GPU PyTorch)", "auto")
+        self.gpu_env.addItem("Off (this environment's PyTorch only)", "off")
+        self.gpu_env.setCurrentIndex(max(0, self.gpu_env.findData(gpu_env.mode(r))))
+        found = gpu_env.find()
+        self.gpu_env.setToolTip("ML refinements (AIMNet2; dxtb only with dxtb on the GPU = on) in a helper\n"
+                                "process started with the GPU environment's Python, when this environment's PyTorch\n"
+                                "has no GPU; the other steps stay here. "
+                                + (f"Found: {found.text()}." if found else "None found in this checkout.")
+                                + "\nNot used while an MD run is on this computer's GPU.")
+        gpu_form.addRow("GPU environment", self.gpu_env)
         self.mem = QDoubleSpinBox()
         self.mem.setRange(0.1, 1.0)
         self.mem.setSingleStep(0.05)
@@ -350,7 +365,7 @@ class SettingsDialog(QDialog):
         col.addStretch(1)
         for spin in (self.threads, self.free_threads, self.mem, self.memory_budget, self.molecule_timeout):
             spin.valueChanged.connect(self._update_compute_summaries)
-        for combo in (self.priority, self.gpu, self.gpu_index, self.dxtb_gpu, self.linalg):
+        for combo in (self.priority, self.gpu, self.gpu_index, self.dxtb_gpu, self.linalg, self.gpu_env):
             combo.currentIndexChanged.connect(self._update_compute_summaries)
         self.lanes.currentTextChanged.connect(self._update_compute_summaries)
         self.speed_aware.toggled.connect(self._update_compute_summaries)
@@ -368,7 +383,9 @@ class SettingsDialog(QDialog):
 
         sec["compute_gpu"].set_summary(f"{gpu_use.status_text(self._gpu_summary_uses(), self._gpu_adapter)} · "
                                        f"PyTorch GPU {self.gpu.currentText()}, cap {self.mem.value():.2f}")
-        sec["compute_gpu"].summary.setToolTip(gpu_use.tooltip(self._gpu_summary_uses()))
+        uses = self._gpu_summary_uses()
+        sec["compute_gpu"].summary.setToolTip(gpu_use.tooltip(uses))
+        self.gpu_use_labels["ml"].setText(uses[0].text)          # the GPU environment choice changes the ML line
         extras = [n for n, b in (("speed-aware", self.speed_aware), ("dynamic CREST threads", self.dynamic_threads))
                   if b.isChecked()]
         spec = self.lanes.currentText().strip() or "1"
@@ -385,15 +402,23 @@ class SettingsDialog(QDialog):
         sec["compute_limits"].set_summary(f"{mem} · {limit}")
 
     def _gpu_summary_uses(self) -> list:
-        """The GPU section's lines, with the ML line as the PyTorch GPU choice would make it ("off": the CPU)."""
+        """The GPU section's lines, with the ML line as the PyTorch GPU and GPU environment choices would make it
+        ("off": the CPU)."""
         from dataclasses import replace
 
+        from .. import gpu_use
+
         uses = list(self.gpu_uses)
-        ml = uses[0]
-        if self.gpu.currentText() == "off" and ml.state == "gpu":
-            uses[0] = replace(ml, state="off")
-        elif self.gpu.currentText() != "off" and ml.state == "off":
-            uses[0] = replace(ml, state="gpu")
+        try:
+            uses[0] = gpu_use.ml_use_report(self._report, gpu_use.torch_environments(), adapter=self._gpu_adapter,
+                                            gpu_setting=self.gpu.currentText(),
+                                            gpu_env=self.gpu_env.currentData() or "auto")
+        except Exception:  # noqa: BLE001 - only a label: keep the line the dialog opened with
+            ml = uses[0]
+            if self.gpu.currentText() == "off" and ml.state == "gpu":
+                uses[0] = replace(ml, state="off")
+            elif self.gpu.currentText() != "off" and ml.state == "off":
+                uses[0] = replace(ml, state="gpu")
         return uses
 
     def _simple_lanes(self, spec: str) -> bool:
@@ -1347,6 +1372,7 @@ class SettingsDialog(QDialog):
         s.resources.gpu_index = int(self.gpu_index.currentData() or 0)
         s.resources.gpu_memory_fraction = self.mem.value()
         s.resources.dxtb_gpu = self.dxtb_gpu.currentText()
+        s.resources.gpu_env = self.gpu_env.currentData() or "auto"
         s.resources.linalg = self.linalg.currentText()
         s.resources.speed_aware_lanes = self.speed_aware.isChecked()
         s.resources.dynamic_threads = self.dynamic_threads.isChecked()

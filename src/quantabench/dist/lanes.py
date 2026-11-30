@@ -716,10 +716,10 @@ def _child_env(threads: int):
 
 
 def lane_device(lane: Lane, cfg, memory_fraction: float) -> str:
-    from .. import resources
+    if lane.device == "auto":                  # "gpuenv:cuda:0" when the GPU environment gives it (ENV-1)
+        from .. import gpu_env
 
-    if lane.device == "auto":
-        return resources.select_device(cfg.gpu, cfg.gpu_index, cfg.gpu_memory_fraction)
+        return gpu_env.device_for(cfg)
     if lane.device.startswith("cuda") and memory_fraction:
         try:
             import torch

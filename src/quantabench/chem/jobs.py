@@ -1013,6 +1013,9 @@ def run_resumable(inputs: Sequence[MoleculeInput] | None, cfg: BuildConfig, run_
     finally:
         if handoff is not None:
             handoff.close()
+        from . import gpu_worker
+
+        gpu_worker.close_all()            # ENV-1: a GPU environment helper's GPU context ends with the run
 
 
 def _run_resumable(inputs, cfg, run_dir, progress, should_stop, log, on_result, retry_failed, chunk, force,
@@ -1215,8 +1218,10 @@ def _run_todo(store, todo, cfg, lanes, run_dir, tm, wide, cost_model, total, don
     else:
         threads = resources.apply_thread_limits(priority.budget_of(cfg))   # threads 0: all but the free ones
         cfg_run = cfg
-        device = resources.select_device(cfg.gpu, cfg.gpu_index, cfg.gpu_memory_fraction)
-        log(f"Resources: {threads} CPU threads, device {device}")
+        from .. import gpu_env
+
+        device = gpu_env.device_for(cfg)          # "gpuenv:cuda:0": ML refinements in the GPU environment (ENV-1)
+        log(f"Resources: {threads} CPU threads, device {gpu_env.describe(device)}")
     if todo:
         cfg_run = replace(cfg_run, memory_budget_gb=pipeline.resolved_budget(cfg_run, 1, log))
     lane_name = lanes[0].name if lanes else "main"

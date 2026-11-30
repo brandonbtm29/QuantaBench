@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 from rdkit import Chem
 
-from .. import priority, resources
+from .. import gpu_env, priority, resources
 from ..settings import Settings
 from . import batch_opt, engines, estimates, export, liquid, properties, telemetry
 from . import conformers as confs
@@ -135,6 +135,9 @@ class BuildConfig:
     gpu_memory_fraction: float = 0.9
     linalg: str = "auto"                  # torch_compat linear-algebra policy: "auto" | "cpu" | "device"
     dxtb_gpu: str = "auto"                # dxtb on a GPU: "auto" (where it is faster) | "on" | "off"
+    # the checkout's GPU environment (ENV-1, quantabench.gpu_env): "auto" = when this environment's PyTorch has no
+    # GPU, ML refinements run in a helper process with the GPU environment's PyTorch; "off" = never. A resource
+    gpu_env: str = "auto"
     output_dir: str = ""
     formats: tuple[str, ...] = export.DEFAULT_FORMATS
     write_files: bool = True
@@ -165,6 +168,7 @@ class BuildConfig:
                   seed=b.random_seed, batched=b.batched, frequencies=b.frequencies, threads=r.threads,
                   priority=s.priority_for(), free_threads=s.free_threads_for(), gpu=r.gpu, gpu_index=r.gpu_index,
                   gpu_memory_fraction=r.gpu_memory_fraction, linalg=r.linalg, dxtb_gpu=r.dxtb_gpu,
+                  gpu_env=getattr(r, "gpu_env", "auto"),
                   memory_budget_gb=r.memory_budget_gb, molecule_timeout_s=r.molecule_timeout_s,
                   output_dir=str(s.output_path()),
                   conformer_search=b.conformer_search, crest_min_rotors=b.crest_min_rotors,
@@ -555,6 +559,44 @@ def _refine(result: MoleculeResult, conf_set: confs.ConformerSet, cfg: BuildConf
                             f"(tblite mixer damping {RETRY_DAMPING:g}, up to {RETRY_MAX_ITERATIONS} cycles)")
         log(f"  {result.notes[-1]}")
     return out
+
+
+def _refine_in_gpu_env(result: MoleculeResult, cs: confs.ConformerSet, cfg: BuildConfig, device: str, threads: int,
+                       should_stop: Callable[[], bool], log: Callable[[str], None]) -> list[ConformerResult] | None:
+    """The refinement in the GPU environment's helper (ENV-1, ``chem.gpu_worker``), or None when it cannot run there
+    now: no GPU environment, an MD run on this computer's GPU, a helper that did not start or crashed. The caller then
+    refines here, on the CPU, with the note this adds. Raises the engine's own error (the caller tries the next
+    engine, as in-process) and ``Cancelled``; "On (require it)" without a usable GPU environment is an error."""
+    from . import gpu_worker
+
+    env = gpu_env.find()
+    if env is None:
+        return None
+    busy = gpu_env.md_on_gpu()
+    if busy:
+        result.notes.append(f"{result.method} refinement on the CPU here, not in the GPU environment ({env.name}): an "
+                            f"MD run ({busy}) is using the GPU")
+        log(f"  {result.notes[-1]}")
+        return None
+    h = gpu_worker.helper(env, device, threads)
+    try:
+        refined = h.refine(result, cs, cfg, should_stop, log)
+    except gpu_worker.HelperUnavailable as exc:
+        if cfg.gpu == "on":
+            raise RuntimeError(f'GPU "On (require it)": the GPU environment cannot be used: {exc}') from exc
+        result.notes.append(f"{result.method} refinement on the CPU here: the GPU environment could not be used "
+                            f"({exc})")
+        log(f"  {result.notes[-1]}")
+        return None
+    except gpu_worker.HelperCrashed as exc:
+        result.notes.append(f"{result.method}: {exc}; refined on the CPU here instead")
+        log(f"  {result.notes[-1]}")
+        return None
+    gpu = str(h.hello.get("gpu") or "")
+    result.notes.append(f"{result.method} refinement on {result.device}" + (f" ({gpu})" if gpu else "")
+                        + f" in the GPU environment {env.text()} (ENV-1); the other steps on the CPU here")
+    log(f"  {result.notes[-1]}")
+    return refined
 
 
 def _frequencies(result: MoleculeResult, conf_set: confs.ConformerSet, best: ConformerResult, cfg: BuildConfig,
@@ -1002,6 +1044,10 @@ def _rank_step(result: MoleculeResult, cs: confs.ConformerSet, refined: list[Con
 def run_molecule(inp: MoleculeInput, cfg: BuildConfig, device: str = "cpu", threads: int = 1,
                  should_stop: Callable[[], bool] = lambda: False,
                  log: Callable[[str], None] = _noop, stage: Callable[[str], None] = _noop) -> MoleculeResult:
+    # "gpuenv:cuda:0" (ENV-1): this process computes on the CPU, the refinement with an ML potential goes to the GPU
+    # environment's helper (chem.gpu_worker); ``remote`` is the device the helper used, for the result's record
+    device, helper_device = gpu_env.split(device)
+    remote = ""
     result = MoleculeResult(input=inp, multiplicity=inp.multiplicity, device=device)
     clock = telemetry.StageClock(result, threads)       # stage timings for the job table (never raises)
     t = time.perf_counter()
@@ -1068,7 +1114,9 @@ def run_molecule(inp: MoleculeInput, cfg: BuildConfig, device: str = "cpu", thre
         clock.stop()
         log(f"{inp.id}: {result.smiles} (charge {result.charge:+d}"
             + (f", multiplicity {result.multiplicity}" if result.multiplicity != 1 else "")
-            + f") -> {engines.ENGINES[method].label} on {result.device}"
+            + f") -> {engines.ENGINES[method].label} on "
+            + (f"{helper_device} (GPU environment)" if helper_device and gpu_env.wants_helper(method, cfg)
+               else result.device)
             + (f" in {result.solvent}" if result.solvent else ""))
         for n in notes:
             log(f"  {n}")
@@ -1121,12 +1169,18 @@ def run_molecule(inp: MoleculeInput, cfg: BuildConfig, device: str = "cpu", thre
                     if why not in result.notes:
                         result.notes.append(why)
                         log(f"  {why}")
-            refine = batch_opt.refine_batched if use_batched(cfg, candidate, result.device) else _refine
-            if refine is not _refine:
-                log(f"  batched refinement of {len(cs.refine_ids(cfg.refine_top))} conformers "
-                    f"on {result.device}")
             try:
-                refined = refine(result, cs, cfg, result.device, should_stop, log)
+                refined = None
+                if helper_device and gpu_env.wants_helper(candidate, cfg):     # ENV-1: in the GPU environment
+                    refined = _refine_in_gpu_env(result, cs, cfg, helper_device, threads, should_stop, log)
+                if refined is not None:
+                    remote, result.device = result.device, device   # the later steps compute here, on the CPU
+                else:
+                    refine = batch_opt.refine_batched if use_batched(cfg, candidate, result.device) else _refine
+                    if refine is not _refine:
+                        log(f"  batched refinement of {len(cs.refine_ids(cfg.refine_top))} conformers "
+                            f"on {result.device}")
+                    refined = refine(result, cs, cfg, result.device, should_stop, log)
                 break
             except Cancelled:
                 raise
@@ -1138,7 +1192,7 @@ def run_molecule(inp: MoleculeInput, cfg: BuildConfig, device: str = "cpu", thre
                 log(f"  {result.notes[-1]}")
         method = result.method
         result.timings["refine"] = time.perf_counter() - t
-        clock.stop(n_out=len(refined), engine=_engine_label(method, result.device, result.solvent))
+        clock.stop(n_out=len(refined), engine=_engine_label(method, remote or result.device, result.solvent))
         result.solvation_model = solvation_model(method, result.solvent)
         steps = result.phase_steps
         if solvent:                  # a solvent run: where each step was computed, and why a step was not
@@ -1238,6 +1292,8 @@ def run_molecule(inp: MoleculeInput, cfg: BuildConfig, device: str = "cpu", thre
             clock.stop(n_out=len(qm_done.get("conformers") or []),
                        engine=f"{qm_done.get('program') or cfg.qm_program or 'psi4'} "
                               f"{qm_done.get('program_version') or ''} {cfg.qm_method} {cfg.qm_task}".replace("  ", " "))
+        if remote:                       # the record says where the refinement ran (the notes say the rest)
+            result.device = remote
         result.status = "ok"
         log(f"  done: {len(kept)} conformer(s), best E = {kept[0].energy_ev:.5f} eV"
             + (f" (rank {kept[0].rank_energy_ev:.5f} eV)" if kept[0].rank_energy_ev is not None else ""))
@@ -1281,14 +1337,17 @@ def run(inputs: list[MoleculeInput], cfg: BuildConfig, progress: ProgressFn = _n
         run_dir: Path | None = None,
         on_result: Callable[[MoleculeResult], None] = _noop) -> tuple[list[MoleculeResult], Path | None]:
     threads = resources.apply_thread_limits(priority.budget_of(cfg))   # threads 0: all but the free ones
-    device = resources.select_device(cfg.gpu, cfg.gpu_index, cfg.gpu_memory_fraction)
-    log(f"Resources: {threads} CPU threads, device {device}")
+    device = gpu_env.device_for(cfg)                  # "gpuenv:cuda:0": ML refinements in the GPU environment
+    log(f"Resources: {threads} CPU threads, device {gpu_env.describe(device)}")
     cfg = replace(cfg, memory_budget_gb=resolved_budget(cfg, 1, log))
-    from . import salts
+    from . import gpu_worker, salts
 
     inputs = salts.expand(inputs, cfg, log)            # counter-ions as entries of their own (counterion_entries)
-    with priority.children_at(cfg.priority):          # xtb, CREST, Psi4 started here run at the run's priority
-        return _run_inputs(inputs, cfg, device, threads, progress, should_stop, log, run_dir, on_result)
+    try:
+        with priority.children_at(cfg.priority):      # xtb, CREST, Psi4 started here run at the run's priority
+            return _run_inputs(inputs, cfg, device, threads, progress, should_stop, log, run_dir, on_result)
+    finally:
+        gpu_worker.close_all()                        # a helper's GPU context ends with the run
 
 
 def _run_inputs(inputs, cfg, device, threads, progress, should_stop, log, run_dir, on_result):

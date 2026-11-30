@@ -94,7 +94,7 @@ FINAL_STATES = ("done", "failed", "cancelled")
 #: BuildConfig fields that only say how fast this machine runs a job. A client normally leaves them out and
 #: the worker uses its own settings; the science fields must be the same on every machine.
 BENCH_MODES = ("auto", "always", "never")
-RESOURCE_FIELDS = ("threads", "gpu", "gpu_index", "gpu_memory_fraction", "linalg", "dxtb_gpu", "priority",
+RESOURCE_FIELDS = ("threads", "gpu", "gpu_index", "gpu_memory_fraction", "linalg", "dxtb_gpu", "gpu_env", "priority",
                    "free_threads")
 TAILSCALE_NET4 = ipaddress.ip_network("100.64.0.0/10")
 TAILSCALE_NET6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
@@ -125,6 +125,7 @@ CHOICES: dict[str, tuple[str, ...]] = {
     "gpu": ("auto", "on", "off"),
     "linalg": ("auto", "cpu", "device"),
     "dxtb_gpu": ("auto", "on", "off"),
+    "gpu_env": ("auto", "off"),                                    # quantabench.gpu_env.MODES
     "radii_set": ("bondi", "spartan"),
     "priority": ("normal", "low", "background"),
     "rank_method": ("auto", "refine", "gxtb+cpcm", "gxtb", "aimnet2", "aimnet2+cpcm", "qm"),   # chem.rank
@@ -405,7 +406,7 @@ def build_config(config: dict, output_dir: Path, resources=None, *, priority: st
     r = resources if resources is not None else s.resources
     values = {"threads": r.threads, "gpu": r.gpu, "gpu_index": r.gpu_index,
               "gpu_memory_fraction": r.gpu_memory_fraction, "linalg": getattr(r, "linalg", "auto"),
-              "dxtb_gpu": getattr(r, "dxtb_gpu", "auto"),
+              "dxtb_gpu": getattr(r, "dxtb_gpu", "auto"), "gpu_env": getattr(r, "gpu_env", "auto"),
               "priority": priority or (s.priority_for(machine) if s is not None else getattr(r, "priority", "low")),
               "free_threads": free_threads if free_threads is not None else
               (s.free_threads_for(machine) if s is not None else getattr(r, "free_threads", 1))}

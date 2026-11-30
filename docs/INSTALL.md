@@ -333,7 +333,9 @@ allow the Python environment, or use WSL2/Linux.
 - AMD's wheel has a much slower CPU math library than PyPI's CPU build (52 vs 881 GFLOP/s matmul on
   the workstation). So keep the CPU build in `.venv` for CPU work (MMFF, dxtb, xtb) and the ROCm build in
   `.venv-rocm` for AIMNet2 on the GPU: `scripts\install_windows.ps1 -Gpu rocm` sets up both (backlog
-  PERF-1 tracks which should be the default).
+  PERF-1 tracks which should be the default). Started from `.venv` ("QuantaBench"), AIMNet2's refinements use
+  `.venv-rocm` by themselves, in a helper process (ENV-1; Settings > Compute > GPU environment), so one launcher
+  does both.
 
 ### What native Windows can't do yet
 
