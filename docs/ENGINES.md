@@ -1630,8 +1630,9 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   from a multi-conformer (ELF10) charge set. Rounded antechamber charges (±0.002 e on C6F14) are spread evenly
   so the molecule is exactly neutral, with a note.
 - **Hook for refits.** `--overrides FILE.json` (`{"lj": {"f": {"epsilon": .., "sigma": ..}}, "source": ".."}`)
-  replaces Lennard-Jones parameters by atom type and records the source, e.g. for Träg & Zahn's GAFF2
-  fluorocarbon refit (J. Mol. Model. 2019, 25, 39) once its numbers are taken from the paper.
+  replaces Lennard-Jones parameters by atom type and records the source. It carries Lennard-Jones refits only:
+  Träg & Zahn's GAFF2 fluorocarbon refit (J. Mol. Model. 2019, 25, 39) is a refit of the torsions, which needs
+  torsion overrides first (BACKLOG FF-1c).
 
 **Analysis** (`md.surface_tension`): σ = (Lz/2)·⟨Pzz − (Pxx + Pyy)/2⟩ over the production samples (Lz the whole
 box; 1 atm·Å = 0.0101325 mN/m), its standard error from 1 ns blocks (at least 4; shorter runs get 4 equal blocks

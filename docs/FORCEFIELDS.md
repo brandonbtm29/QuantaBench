@@ -15,7 +15,8 @@ carboxylate heads [9-11], all with OPLS-AA's
 own transferable charges and geometric mixing. This is the route our own pilots validated (C6F14: σ 12.46 ± 0.40 mN/m
 over four runs against Freire's 12.23 ± 0.14, +1.9 %) and the one the fluorinated-liquid literature validates for density, ΔHvap
 and σ (below). It is built as the `oplsaa-pf` force field (`md.oplsaa_pf`). It covers the perfluorinated and the
-simpler partly fluorinated molecules; it does not cover most functional PFAS (esters, ethers, amides, sulfonamides,
+simpler partly fluorinated molecules, and the open-chain perfluoroethers (Black et al.'s groups [12]); it does not
+cover most functional PFAS (esters, other ethers such as hydrofluoroethers and ring ethers, amides, sulfonamides,
 ketones, acids, CHF2 groups), because no published OPLS-AA group parameters exist for the CF2 next to those groups.
 For those the next step is a per-molecule charge route inside OPLS-AA (LigParGen's 1.14·CM1A-LBCC [17, 18] or
 1.2·CM5 [19]) with OPLS-AA Lennard-Jones and bonded terms, validated on the σ set's liquid densities before any σ
@@ -294,8 +295,8 @@ What this shows:
 7. Zubillaga et al. Surface tension of organic liquids using the OPLS/AA force field. J. Chem. Theory Comput. 2013, 9,
    1611-1615. doi:10.1021/ct300976t
 8. Pádua. Torsion energy profiles and force fields derived from ab initio calculations for simulations of
-   hydrocarbon-fluorocarbon diblocks and perfluorinated n-alkanes. J. Phys. Chem. A 2002, 106, 10116-10123.
-   doi:10.1021/jp025732n
+   hydrocarbon-fluorocarbon diblocks and perfluoroalkylbromides. J. Phys. Chem. A 2002, 106, 10116-10123.
+   doi:10.1021/jp025732n (title as Crossref has it, checked 2026-11-30)
 9. Canongia Lopes, Pádua. Molecular force field for ionic liquids composed of triflate or bistriflylimide anions.
    J. Phys. Chem. B 2004, 108, 16893-16898. doi:10.1021/jp0476545
 10. Shimizu et al. Molecular force field for ionic liquids V. J. Phys. Chem. B 2010, 114, 3592-3600.
