@@ -590,8 +590,11 @@ def test_lammps_smoke_run(hexane, tmp_path, dispersion):
     """A few hundred steps of every stage on a tiny box: the inputs parse and run, the slab opens with whole
     molecules, and the analysis gives a finite σ (not a result: far too short)."""
     pytest.importorskip("lammps")
+    # aligned (SLAB-START-1): a random-orientation lattice starts at about a fifth of the density, and the 0.2 ps
+    # compression below is too violent for it (the blow-up guard stops it; with the LAMMPS Python module its
+    # "quit 3" ends this process)
     cfg = L.LiquidSlabConfig(lateral=25.5, slab_thickness=18.0, packing="lattice", dispersion=dispersion,
-                             thermo_every=100, dump_every=0)
+                             thermo_every=100, dump_every=0, orientation="aligned")
     s = L.write_liquid_slab(hexane, tmp_path, cfg, density_estimate=0.66)
     L.run_liquid_slab(tmp_path, variables=dict(warmup_ps=0.1, compress_ps=0.2, bulk_ns=0.0003, settle_ns=0.0001,
                                                production_ns=0.0003, prof_every=10, prof_repeat=10, prof_freq=100))
