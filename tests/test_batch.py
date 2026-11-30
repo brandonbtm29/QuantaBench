@@ -226,6 +226,60 @@ def test_batch_run_on_this_machine_and_resume(tmp_path, local_settings, capsys):
     assert "gas      2/2 with a result, 1 attempt(s), done" in capsys.readouterr().out
 
 
+def test_the_default_run_folder_resumes_an_unfinished_batch_of_an_earlier_day(tmp_path):
+    """Without --run-dir the same command on another day continues the unfinished batch instead of starting over
+    (2026-11-30); a finished batch, other molecules, phases or method, or another name start a new folder."""
+    root, its, day = tmp_path / "runs", items(), datetime(2026, 11, 30, 9, 0)
+
+    def pick(*a, **kw):
+        return batch.default_run_dir(root, *a, today=day, **kw)[0]
+
+    assert batch.default_run_dir(root, "list", its, ["gas"], "mmff", today=day) == (root / "2026-11-30_list",
+                                                                                  "a new batch")
+
+    def make(name, **info):
+        f = root / name
+        f.mkdir(parents=True)
+        base = {"label": name, "molecules": len(its), "phases": ["gas"], "method": "mmff", "started": "earlier"}
+        (f / batch.BATCH_FILE).write_text(json.dumps({**base, **info}), encoding="utf-8")
+        return f
+
+    old = make("2026-11-27_list", inputs_key=batch.inputs_key(its), stopped="2026-11-28 07:00:00", exit=5)
+    assert pick("list", its, ["gas"], "mmff") == old
+    assert batch.inputs_key(list(reversed(its))) == batch.inputs_key(its)           # the order does not matter
+    newer = make("2026-11-28_list")                                    # written before inputs_key: the count decides
+    assert pick("list", its, ["gas"], "mmff") == newer
+    make("2026-11-29_list", inputs_key=batch.inputs_key(its), ended="2026-11-29 07:00:00", exit=0)   # finished
+    assert pick("list", its, ["gas"], "mmff") == newer
+    new = root / "2026-11-30_list"
+    assert pick("list", its[:3], ["gas"], "mmff") == new                # other molecules
+    assert pick("list", its, ["gas", "water"], "mmff") == new           # other phases
+    assert pick("list", its, ["gas"], "gfn2") == new                    # another method
+    assert pick("lis", its, ["gas"], "mmff") == root / "2026-11-30_lis"   # another name
+    make("2026-11-26_list_b", inputs_key=batch.inputs_key(its))
+    make("2026-11-30_list", inputs_key=batch.inputs_key(its), ended="2026-11-30 08:00:00", exit=0)
+    assert batch.default_run_dir(root, "list", its, ["gas"], "mmff", today=day) == (new, "resuming today's batch")
+
+
+def test_batch_run_without_run_dir_continues_an_earlier_days_folder(tmp_path, local_settings, capsys):
+    root = Path(local_settings.output_dir)
+    earlier = root / "2026-11-01_nightly"
+    argv = ["batch", "run", "CCO ethanol", "CCCO propanol", "--method", "mmff", "--max-confs", "2", "--refine-top",
+            "1", "--phases", "gas", "--machines", "local", "--no-review", "--rank", "refine", "--label", "nightly"]
+    assert cli.main([*argv, "--run-dir", str(earlier)]) == 0
+    info = json.loads((earlier / batch.BATCH_FILE).read_text(encoding="utf-8"))
+    assert len(info["inputs_key"]) == 16
+    info.pop("ended")                                                  # as if it had stopped at its deadline
+    (earlier / batch.BATCH_FILE).write_text(json.dumps(info), encoding="utf-8")
+    capsys.readouterr()
+    assert cli.main(argv) == 0
+    out = capsys.readouterr().out
+    assert f"Run folder: {earlier} (resuming the unfinished batch in 2026-11-01_nightly" in out
+    assert "gas: done in an earlier session (1 attempt(s))" in out
+    assert cli.main(argv) == 0                                         # finished now: today's folder, a new batch
+    assert "_nightly (a new batch;" in capsys.readouterr().out
+
+
 def test_batch_list_and_bad_options(tmp_path, local_settings, capsys):
     a, b = tmp_path / "a.csv", tmp_path / "b.csv"
     a.write_text("id,smiles\nethanol,CCO\n", encoding="utf-8")

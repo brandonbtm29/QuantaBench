@@ -7,6 +7,10 @@ CONTRACT:
         ``user_guide.get``; "" = the chapter shown, else the first) and its section ``anchor``.
         ``MainWindow.show_user_guide`` calls it, and so can Help search (UI-10) for a ``user_guide.search`` hit.
 
+    install(win)
+        Registers ``help_search_items`` with Help > Search (UI-10): every chapter and every ``##`` section of the
+        guide is a result of kind "user_guide"; Enter opens it with ``win.show_user_guide(chapter, anchor)``.
+
 The left side lists the chapters by order, each with its ``##`` sections. Typing in the search box keeps the chapters
 and sections that match (``user_guide.search``: titles, keywords and text) and lists the matches on the right with a
 line of their text; Enter opens the first. A chapter is its Markdown, rendered by ``QTextBrowser.setMarkdown``.
@@ -373,6 +377,40 @@ class UserGuideWindow(QWidget):
             self.find(backward=bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
             return True
         return super().eventFilter(obj, event)
+
+
+#: the most text of a section that Help > Search keeps for its lowest-ranked match (and the row's tooltip)
+SEARCH_DETAIL_CHARS = 300
+
+
+def _brief(markdown: str) -> str:
+    text = " ".join(ug.plain_text(markdown).split())
+    return text if len(text) <= SEARCH_DETAIL_CHARS else text[:SEARCH_DETAIL_CHARS].rsplit(" ", 1)[0] + " ..."
+
+
+def help_search_items(win) -> list:
+    """Help > Search's results for the User guide (UI-10's provider): each chapter (its title, keywords and opening
+    text) and each of its ``##`` sections (path: the chapter's title). Enter opens it in ``win``'s User guide."""
+    from .help_search import Item
+
+    out = []
+    for c in ug.list_chapters():
+        intro = next((s for s in c.sections if not s.anchor), None)
+        out.append(Item("user_guide", c.title, "", _brief(intro.markdown if intro else ""), keywords=c.keywords,
+                        target=c.key, opener=lambda c=c: win.show_user_guide(c.key)))
+        for s in c.sections:
+            if s.anchor and s.level == 2:
+                out.append(Item("user_guide", ug.plain_inline(s.title), c.title, _brief(s.markdown),
+                                target=f"{c.key}#{s.anchor}",
+                                opener=lambda c=c, s=s: win.show_user_guide(c.key, s.anchor)))
+    return out
+
+
+def install(win) -> None:
+    """Add the User guide to Help > Search (once; ``help_search.register`` keeps one copy of a provider)."""
+    from . import help_search
+
+    help_search.register(help_search_items)
 
 
 def show(win, chapter: str = "", anchor: str = "") -> UserGuideWindow:

@@ -353,7 +353,7 @@ def test_menus_are_found_with_their_place_key_and_state(window):
     assert show2d.checked() is True and "on" in show2d.line2()
     assert not menus[("Build", "Cancel")].enabled()                 # nothing is running
     kinds = {it.kind for it in items}
-    assert kinds == {"menu", "key", "guide"}
+    assert kinds == {"menu", "key", "guide", "user_guide"}                # the User guide: its provider
     keys = {it.target: it for it in items if it.kind == "key"}
     assert keys["help.search"].shortcut == km.native(km.seq("Ctrl+Shift+P"))
     assert keys["help.guide_find"].path == "Help"                   # the Methods guide's own key too
@@ -501,34 +501,68 @@ def test_enter_on_a_guide_entry_opens_the_methods_guide_there(window):
 
 
 @needs_display
+def test_the_user_guides_chapters_and_sections_are_found_and_opened(window):
+    """USER-GUIDE-1 through UI-10's hook (2026-11-30): every chapter and every ## section of the User guide is a result
+    ("User guide", the chapter as a section's place); Enter opens the guide at it."""
+    from quantabench import user_guide as ug
+    from quantabench.gui import help_search as hs
+    from quantabench.gui import user_guide_window as uw
+
+    app = _app()
+    assert uw.help_search_items in hs.PROVIDERS                         # installed with the window's panels
+    items = uw.help_search_items(window)
+    assert {it.target for it in items} >= {c.key for c in ug.list_chapters()}
+    sec = next(it for it in items if it.target == "10-getting-started#a-first-molecule")
+    assert (sec.kind, sec.title, sec.line2()) == ("user_guide", "A first molecule", "User guide · Getting started")
+    try:
+        sw = window.help_search.open("getting started")
+        assert _wait(app, lambda: sw.settings_loaded)
+        top = sw.current()
+        assert (top.kind, top.target, top.line2()) == ("user_guide", "10-getting-started", "User guide")
+        assert sw.activate()
+        assert _wait(app, lambda: getattr(window, "user_guide", None) is not None
+                     and window.user_guide.current_key == "10-getting-started")
+        sw = window.help_search.open("a first molecule")
+        assert _wait(app, lambda: sw.settings_loaded)
+        assert sw.current().target == "10-getting-started#a-first-molecule"
+        assert sw.activate()
+        assert _wait(app, lambda: window.user_guide.current_anchor == "a-first-molecule")
+        assert window.user_guide.isVisible()
+    finally:
+        guide = getattr(window, "user_guide", None)
+        if guide is not None:
+            guide.close()
+
+
+@needs_display
 def test_other_modules_add_items_with_what_enter_does(window):
-    """The hook for the User guide (USER-GUIDE-1): a provider's items are searched like the rest; Enter calls their
-    opener; a provider that fails is left out."""
+    """The hook (UI-10) the User guide uses: a provider's items are searched like the rest; Enter calls their
+    opener; a provider that fails is left out. (A made-up page here: the User guide's own chapters are found too.)"""
     from quantabench.gui import help_search as hs
 
     app = _app()
     opened = []
 
-    def chapters(win):
-        return [hs.Item("user_guide", "Your computers", "", "Workers, lanes and the Machines dock",
-                        keywords=("machines", "workers"), target="40-your-computers",
-                        opener=lambda: opened.append(("40-your-computers", win)))]
+    def pages(win):
+        return [hs.Item("user_guide", "A provider's own page", "", "Made up for this test",
+                        keywords=("zebrafish",), target="provider-page",
+                        opener=lambda: opened.append(("provider-page", win)))]
 
     def broken(win):
         raise RuntimeError("no guide here")
 
-    hs.register(chapters)
+    hs.register(pages)
     hs.register(broken)
     try:
-        sw = window.help_search.open("your computers")
+        sw = window.help_search.open("a provider's own page")
         assert _wait(app, lambda: sw.settings_loaded)
         top = sw.current()
-        assert (top.kind, top.title, top.line2()) == ("user_guide", "Your computers", "User guide")
+        assert (top.kind, top.title, top.line2()) == ("user_guide", "A provider's own page", "User guide")
         assert sw.activate()
-        assert _wait(app, lambda: opened == [("40-your-computers", window)])
-        assert "user_guide" in {it.kind for it in window.help_search.items(settings=False)}
+        assert _wait(app, lambda: opened == [("provider-page", window)])
+        assert "provider-page" in {it.target for it in window.help_search.items(settings=False)}
     finally:
-        hs.unregister(chapters)
+        hs.unregister(pages)
         hs.unregister(broken)
-    assert chapters not in hs.PROVIDERS
-    assert "user_guide" not in {it.kind for it in window.help_search.items(settings=False)}
+    assert pages not in hs.PROVIDERS
+    assert "provider-page" not in {it.target for it in window.help_search.items(settings=False)}

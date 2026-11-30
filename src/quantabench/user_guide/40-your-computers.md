@@ -445,9 +445,10 @@ quantabench-cli batch run --file pfas.csv --method gfn2-xtb --phases gas,water -
   this computer's QuantaBench version and commit, plus this computer. `--include-paused` keeps a paused machine in,
   so a machine with a time window joins when its hours begin.
 - `--deadline 07:00` means the next 07:00. At the deadline the shares stop after their current molecule.
-- The same command again resumes: only molecules without a result run. The default run folder,
-  `<output folder>/<date>_<label>`, carries the day's date, so to go on another day give the batch a folder of its
-  own with `--run-dir DIR` (the same one each time).
+- The same command again resumes: only molecules without a result run. Without `--run-dir` the run folder is
+  `<output folder>/<date>_<label>`; on another day the same command finds the newest unfinished folder of the same
+  molecules, phases and method and goes on there (it prints `Run folder: ... (resuming the unfinished batch in
+  ...)`). A finished batch is not reopened on another day. `--run-dir DIR` chooses the folder yourself.
 - `quantabench-cli batch status RUN_DIR` shows the phases; the run folder's `report.md` lists every attempt.
 
 ## When a computer closes its lid or goes offline
@@ -560,8 +561,9 @@ grid run `--exclude NAME`.
 
 ### Run a list overnight and stop by morning
 
-`quantabench-cli batch run --file list.csv --method gfn2-xtb --deadline 07:00 --run-dir DIR`. To go on the next
-night, run the same command again, with the same `--run-dir`: only the molecules without a result run.
+`quantabench-cli batch run --file list.csv --method gfn2-xtb --deadline 07:00`. To go on the next night, run the
+same command again: it continues the unfinished batch, and only the molecules without a result run (with
+`--run-dir DIR`, give the same folder each time).
 
 ### Let a laptop work on battery
 

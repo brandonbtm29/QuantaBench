@@ -7,7 +7,8 @@ window still runs a job as before (``MainWindow._start_worker``: one ``BuildWork
 run folder is like any other.
 
 Per job the queue keeps its status, progress, molecule counts, its own log and its times; the job monitor dock
-(``gui.job_monitor``) shows them. A queued job can be cancelled (it never starts) or moved; cancelling the running job
+(``gui.job_monitor``) shows them. The log keeps the last ``LOG_LINES`` lines for the dock (``JobLog``), and every line
+also goes to ``jobs.log`` in the app's log folder, with the time and the job (``app_log``), so it outlasts the window. A queued job can be cancelled (it never starts) or moved; cancelling the running job
 is the window's Cancel (the build stops after the current step and the next job starts).
 
 **Jobs on a worker** (``Job.run_on``: a worker's name or "auto"; DIST-3) do not wait in this queue: ``make_follower``
@@ -35,12 +36,28 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from .. import app_log
+
 #: job states; "cancelling": the running job was told to stop and has not ended yet (an MD job: pausing);
 #: "paused": an MD job that ended at a pause point, resumable
 STATES = ("queued", "running", "cancelling", "done", "failed", "cancelled", "paused")
 FINISHED = ("done", "failed", "cancelled", "paused")
 LOG_LINES = 2000            # per job (the window's Log keeps its own 5,000)
 MD_POLL_MS = 2000           # how often an MD job's run folder is read
+
+
+class JobLog(deque):
+    """A job's log: the last ``LOG_LINES`` lines for the Jobs dock, every line also written to the app's job log file
+    (``app_log.job_line``: ``jobs.log`` in the app's log folder, with the time and "#number name")."""
+
+    def __init__(self, iterable=(), maxlen: int | None = LOG_LINES, job=None):
+        super().__init__(iterable, maxlen)
+        self.job = job
+
+    def append(self, line) -> None:
+        super().append(line)
+        job = self.job
+        app_log.job_line(f"#{job.number} {job.name}" if job is not None else "job", line)
 
 
 @dataclass
@@ -65,7 +82,7 @@ class Job:
     submitted: float = field(default_factory=time.time)
     started: float = 0.0
     finished: float = 0.0
-    log: deque = field(default_factory=lambda: deque(maxlen=LOG_LINES))
+    log: deque = field(default_factory=JobLog)    # the last LOG_LINES lines; each also goes to the app's jobs.log
     current: str = ""                             # molecule and stage running now
     machine: str = ""                             # a job on a worker: the worker ("auto" until it is chosen)
     remote_id: str = ""                           # the worker's job id
@@ -78,6 +95,10 @@ class Job:
     md_threads: int | None = None
     md_proc: object = None                        # the supervisor's Popen, when this window started it
     md_segments_before: int = 0                   # an MD job: the run's segments when it started
+
+    def __post_init__(self):
+        if isinstance(self.log, JobLog):
+            self.log.job = self
 
     @property
     def is_remote(self) -> bool:

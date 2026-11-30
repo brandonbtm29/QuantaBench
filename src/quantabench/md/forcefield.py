@@ -40,9 +40,9 @@ hands the driver the molecule as a MOL block, so the atom order is QuantaBench's
     conda create -n qbmd -c conda-forge python=3.12 ambertools packmol openff-toolkit-base \\
         openff-interchange-base openff-forcefields
 
-Hook for refits: ``TypedMolecule.apply_overrides`` replaces Lennard-Jones parameters by atom type (for example
-Träg & Zahn's GAFF2 fluorocarbon refit, J. Mol. Model. 2019, 25, 39, once its numbers are sourced) and records the
-source; the setup JSON then lists the overridden types.
+Hook for refits: ``TypedMolecule.apply_overrides`` replaces Lennard-Jones parameters by atom type and records the
+source; the setup JSON then lists the overridden types. Lennard-Jones only: Träg & Zahn's GAFF2 fluorocarbon refit
+(J. Mol. Model. 2019, 25, 39) changes torsions, which need torsion overrides first (BACKLOG FF-1c).
 """
 
 from __future__ import annotations

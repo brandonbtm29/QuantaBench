@@ -1649,3 +1649,21 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   search ranking, the terminal text, the CLI, the window offscreen, the Help menu); with `test_gui_controls`,
   `test_gui_method_guide` and `test_method_guide`: 88 passed on the workstation; ruff clean.
 
+## 2026-11-30: the merge train (#77, #78, #82, #85, #80, #84, #83, #81) and the small fixes (branch `fix/small-fixes-2026-11-30`)
+- Brandon (2026-11-29/30): "Merge them all. Please do the small fix PR." The eight PRs were merged in order, each
+  after `main` was merged into its branch (signed merge commits; CHANGELOG sections and DEVLOG/BACKLOG entries all
+  kept) and its questions' answers were made as small commits (the PRs' bodies list them), with CI green on ubuntu,
+  windows and macOS.
+- The small fixes (this branch, BACKLOG FIX-10): the job dialog's Background label (a name in the UI, and "half
+  capacity" where `priority.py` leaves a quarter of the threads free); a resumable `batch run` default folder
+  (`dist.batch.default_run_dir`, `inputs_key` in `batch.json`); the job log written to `jobs.log` in the app's log
+  folder (`quantabench.app_log`, `gui.job_queue.JobLog`; `doctor` prints the folder); Help > Search finds the User
+  guide's chapters and sections (`gui.user_guide_window.help_search_items`, installed as a panel); Pádua 2002's title;
+  FORCEFIELDS.md's ethers; INSTALL.md's `.venv`; the GAFF2 `--overrides` text; BACKLOG items FF-1c, MD-WATER-1,
+  GUARD-2, DOCTOR-1.
+- `batch run`: the default folder keeps its date (existing folders and `--list` batches are unchanged); only an
+  unfinished folder of an earlier day with the same molecules, phases and method is continued, and the command says
+  which folder it uses. Considered and not done: a date-free name (it would merge unrelated batches of the same file
+  run months apart).
+- The job log: `platformdirs.user_log_dir`, this computer's own (never the synced settings folder); the tests point
+  `QUANTABENCH_LOG_DIR` at their temporary folder (conftest), so no test writes the real one.

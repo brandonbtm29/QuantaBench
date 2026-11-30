@@ -48,11 +48,11 @@ mkdir "$HOME\GitHub Projects" -Force | Out-Null; cd "$HOME\GitHub Projects"; git
 Start QuantaBench from the **Start Menu** ("QuantaBench"), or double-click `QuantaBench.bat`. Neither
 opens a console window.
 
-On the Windows workstation, `.venv` currently holds AMD's ROCm PyTorch. The script asks before it replaces it. Answering
-`y` installs PyPI's CPU build, which is much faster for CPU work (MMFF, dxtb, xtb). Add `-Gpu rocm` to keep a
-separate GPU environment, `.venv-rocm`, with AMD's wheels and its own Start Menu entry, "QuantaBench (AMD
-GPU)": AIMNet2 runs about 10x faster there on the RX 9060 XT. Which one should be the default is backlog
-PERF-1. Answering `n` keeps the ROCm build in `.venv`.
+On Windows, `.venv` holds PyPI's CPU build of PyTorch, which is much faster for CPU work (MMFF, dxtb, xtb) than
+AMD's ROCm build (PERF-1). Add `-Gpu rocm` for a separate GPU environment, `.venv-rocm`, with AMD's ROCm wheels and
+its own Start Menu entry, "QuantaBench (AMD GPU)": AIMNet2 runs about 10x faster there on an RX 9060 XT. A `.venv`
+that still holds the ROCm build from an older install is not replaced silently: the script asks first (answering
+`n` keeps it; `-ReplaceTorch` replaces it without asking).
 
 The Windows and macOS scripts also install the two packages PyPI cannot provide there: the dxtb fork with
 tad-libcint 0.4 (GFN2-xTB, polarizability and IR intensities in dxtb) and, on Windows, tblite from the

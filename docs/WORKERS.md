@@ -151,7 +151,10 @@ quantabench-cli batch status RUN_DIR
 ## Batches: phases, a deadline and resume (BATCH-1)
 
 `batch run` runs one molecule list as phases (`--phases gas,water`) on the machines that answer, into one run folder,
-and stops at a deadline. Running the same command again resumes it: only molecules without a result run. It is what
+and stops at a deadline. Running the same command again resumes it: only molecules without a result run. Without
+`--run-dir` the run folder is `<output folder>/<date>_<label>`; on a later day the same command finds the newest
+unfinished `<date>_<label>` folder of the same molecules, phases and method and goes on there (it prints `Run folder:
+... (resuming the unfinished batch in ...)`), so a batch stopped at its deadline continues the next night. It is what
 the QSAR tranches and the CREST rebuild ran through scripts on the workstation until 2026-11-18
 (`src/quantabench/dist/batch.py` has the details).
 

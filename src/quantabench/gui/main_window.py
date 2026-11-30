@@ -269,11 +269,12 @@ class MainWindow(QMainWindow):
             surface_panel,
             table_panel,
             update_action,
+            user_guide_window,
         )
 
         for panel in (spectra_panel, surface_panel, table_panel, plot_panel, project_actions, import_action,
-                      machines_panel, machine_monitor, job_monitor, update_action, help_search, clipboard,
-                      sketcher_dock, model_kit, clean_up, review_panel, results_fold, popout):
+                      machines_panel, machine_monitor, job_monitor, update_action, help_search, user_guide_window,
+                      clipboard, sketcher_dock, model_kit, clean_up, review_panel, results_fold, popout):
             try:
                 panel.install(self)
             except Exception as exc:  # a broken panel must not stop the app from starting

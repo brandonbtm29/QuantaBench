@@ -10,7 +10,9 @@ These were the QSAR runs' scripts on the workstation (``scratch/batches/run_tran
 15 tranches of 1,000 molecules and the CREST rebuild), now a command with tests.
 
 A **batch** is one molecule list run as phases (``gas``, then each solvent: ``--phases gas,water``) into its own run
-folder (``--run-dir``; default ``<output folder>/<date>_<label>``). Each phase runs as one or more **attempts**; an
+folder (``--run-dir``; default ``<output folder>/<date>_<label>``, where an unfinished batch of the same molecules,
+phases and method in a ``<date>_<label>`` folder of an earlier day is resumed rather than started over:
+``default_run_dir``). Each phase runs as one or more **attempts**; an
 attempt is a ``grid build --wait`` (``client.grid_build``, in this process) over the molecules that no run folder of
 the phase has finished yet (``finished_ids``: ok or failed, from job tables, merged tables and snapshots):
 
@@ -50,7 +52,9 @@ from __future__ import annotations
 import contextlib
 import csv
 import dataclasses
+import hashlib
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -93,6 +97,42 @@ def parse_deadline(text: str | None, now: datetime | None = None) -> float | Non
 
 def deadline_text(deadline: float | None) -> str:
     return datetime.fromtimestamp(deadline).strftime("%Y-%m-%d %H:%M") if deadline else "none"
+
+
+# ------------------------------------------------------------------------------------------ the run folder
+def inputs_key(items: Sequence) -> str:
+    """A short fingerprint of a batch's molecules (ids and SMILES, in any order), kept in ``batch.json``."""
+    rows = sorted(f"{getattr(it, 'id', '')}\t{getattr(it, 'smiles', '') or ''}" for it in items)
+    return hashlib.sha256("\n".join(rows).encode("utf-8")).hexdigest()[:16]
+
+
+def default_run_dir(out_root: str | Path, name: str, items: Sequence, phases: Sequence[str], method: str = "", *,
+                    today: datetime | None = None) -> tuple[Path, str]:
+    """``batch run``'s run folder without ``--run-dir``: the newest ``<YYYY-MM-DD>_<name>`` folder under ``out_root``
+    holding an unfinished batch (``batch.json`` without ``ended``) of the same molecules (``inputs_key``; a folder
+    written before the key: the same number of molecules), phases and method, so the same command on another day
+    resumes it; else ``<today>_<name>`` (today's folder resumes as before, finished or not). Returns (folder, why)."""
+    out_root = Path(out_root).expanduser()
+    today_dir = out_root / f"{(today or datetime.now()):%Y-%m-%d}_{name}"
+    pattern = re.compile(r"\d{4}-\d{2}-\d{2}_" + re.escape(name))
+    try:
+        found = sorted((p for p in out_root.iterdir() if p.is_dir() and pattern.fullmatch(p.name)),
+                       key=lambda p: p.name, reverse=True)
+    except OSError:
+        found = []
+    key = inputs_key(items)
+    for d in found:
+        if d == today_dir:
+            break                                          # today's folder is the default anyway
+        info = _read_json(d / BATCH_FILE, {})
+        if not info or info.get("ended"):
+            continue                                       # not a batch, or a finished one
+        same = (list(info.get("phases") or []) == list(phases) and (info.get("method") or "") == (method or "")
+                and (info.get("inputs_key") == key if info.get("inputs_key")
+                     else int(info.get("molecules") or -1) == len(items)))
+        if same:
+            return d, f"resuming the unfinished batch in {d.name} (started {info.get('started', '?')})"
+    return today_dir, ("resuming today's batch" if (today_dir / BATCH_FILE).is_file() else "a new batch")
 
 
 # ------------------------------------------------------------------------------------------ the phase tables
@@ -319,7 +359,8 @@ def run_batch(items: Sequence, cfg, run_dir: str | Path, opts: BatchOptions, *, 
     from ..chem import phases as phases_mod
     from . import profile
 
-    info.update({"label": label, "molecules": len(items), "phases": [phases_mod.phase_label(p) for p in opts.phases],
+    info.update({"label": label, "molecules": len(items), "inputs_key": inputs_key(items),
+                 "phases": [phases_mod.phase_label(p) for p in opts.phases],
                  "machines": opts.machines, "include_paused": opts.include_paused, "deadline": deadline_text(
                      opts.deadline), "method": getattr(cfg, "method", ""), "qb_version": __version__,
                  "commit": profile.git_commit() or ""})
@@ -524,8 +565,9 @@ def register_cli(subparsers) -> None:
     r = bs.add_parser("run", help="run or resume a batch (same inputs and science options as `grid build`)")
     _build_args(r)
     r.add_argument("--phases", default="gas", help="gas and/or solvents in order, e.g. gas,water (default gas)")
-    r.add_argument("--run-dir", help="the batch's run folder (default <output folder>/<date>_<label>; the same "
-                                     "folder resumes)")
+    r.add_argument("--run-dir", help="the batch's run folder (default <output folder>/<date>_<label>, or the newest "
+                                     "unfinished one of an earlier day for the same molecules, phases and method; "
+                                     "the same folder resumes)")
     r.add_argument("--list", metavar="FILE", help="several batches: one input file per line, each to "
                                                   "<root>/<file stem>")
     r.add_argument("--root", help="with --list: the folder of the batches' run folders (default the output folder)")
@@ -597,17 +639,28 @@ def _cli_run(args) -> int:
         except OSError as exc:
             print(exc, file=sys.stderr)
             return EXIT_USAGE
-        batches = [([str(f)], out_root / f.stem, f.stem) for f in files]
+        batches = [([str(f)], out_root / f.stem, f.stem, None) for f in files]
     else:
         name = args.label or (Path(args.file[0]).stem if args.file else "batch")
-        run_dir = Path(args.run_dir).expanduser() if args.run_dir else out_root / f"{datetime.now():%Y-%m-%d}_{name}"
-        batches = [(args.file or [], run_dir, args.label or "")]
+        todo = None
+        if args.run_dir:
+            run_dir = Path(args.run_dir).expanduser()
+        else:                                    # resumable: an unfinished batch of an earlier day is continued
+            try:
+                todo = cli_mod.read_inputs(args)
+            except (ValueError, OSError) as exc:
+                print(exc, file=sys.stderr)
+                return EXIT_USAGE
+            run_dir, why = default_run_dir(out_root, name, todo, [phases_mod.phase_label(p) for p in solvents],
+                                           getattr(cfg, "method", ""))
+            print(f"Run folder: {run_dir} ({why}; --run-dir chooses another)")
+        batches = [(args.file or [], run_dir, args.label or "", todo)]
     code = EXIT_OK
-    for files, run_dir, label in batches:
+    for files, run_dir, label, todo in batches:
         if args.list:
             args.file, args.molecules = files, []
         try:
-            items = cli_mod.read_inputs(args)
+            items = todo if todo is not None else cli_mod.read_inputs(args)
         except (ValueError, OSError) as exc:
             print(exc, file=sys.stderr)
             return EXIT_USAGE

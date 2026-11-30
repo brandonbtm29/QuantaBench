@@ -159,6 +159,9 @@ def _doctor(args) -> int:
     print(f"  Sketch dock   {sketcher_assets.status_text().split(': ', 1)[-1]}; Qt WebEngine "
           f"{'installed' if sketcher_web.webengine_installed() else 'not installed (pip install quantabench[editor])'}")
     print(f"  Settings      {settings_mod.settings_dir() / settings_mod.SETTINGS_FILE}")
+    from . import app_log
+
+    print(f"  Logs          {app_log.log_dir()} (the app's job log: {app_log.JOB_LOG})")
     from .dist import profile
 
     print(f"  Machine       {profile.machine_name()} (registry {profile.registry_dir()}: `quantabench-cli machines`)")

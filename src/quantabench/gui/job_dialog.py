@@ -60,11 +60,24 @@ QM_FUNCTIONALS = ("wb97x-d", "b3lyp-d3bj", "pbe0-d3bj", "r2scan", "m06-2x", "hf"
 QM_BASES = ("def2-svp", "def2-svpd", "def2-tzvp", "6-31g*", "6-31+g*", "6-311+g**", "aug-cc-pvdz")
 CREST_METHODS = (("gfnff", "GFN-FF (fast; the Nov 14 test's choice)"), ("gfn2", "GFN2-xTB"),
                  ("gfn2//gfnff", "GFN2-xTB // GFN-FF (needs xtb)"), ("gfn1", "GFN1-xTB"))
-PRIORITIES = (("normal", "Normal"), ("low", "Low"), ("background", "Background (Brandon's runs: half capacity)"))
+#: the run priority's choices; each item's tooltip is ``priority.DESCRIPTIONS``' line (``_priority_tip``)
+PRIORITIES = (("normal", "Normal"), ("low", "Low"),
+              ("background", "Background (idle; a quarter of the threads stay free)"))
 GPU_CHOICES = (("auto", "Auto (when PyTorch sees one)"), ("on", "On (require it)"), ("off", "Off (CPU only)"))
 FROM_STRUCTURE = "From the structure"
 ID_ROLE = Qt.ItemDataRole.UserRole
 REVIEW_TAB = 3
+
+
+def _priority_tip(level: str) -> str:
+    """What a run priority does (``priority.py``), for its item in the job dialog."""
+    from .. import priority
+
+    tip = priority.DESCRIPTIONS[level][0].upper() + priority.DESCRIPTIONS[level][1:] + "."
+    if level == "background":
+        tip += (f" With automatic CPU threads, at least {priority.BACKGROUND_FREE_FRACTION:.0%} of the logical threads "
+                f"(at least {priority.BACKGROUND_FREE_MIN}) stay free; an explicit thread count is used as given.")
+    return tip
 
 
 def _set(combo: QComboBox, value) -> bool:
@@ -397,6 +410,7 @@ class JobDialog(QDialog):
         self.w_priority = QComboBox()
         for k, label in PRIORITIES:
             self.w_priority.addItem(label, k)
+            self.w_priority.setItemData(self.w_priority.count() - 1, _priority_tip(k), Qt.ItemDataRole.ToolTipRole)
         self.w_priority.setToolTip("CPU and I/O priority of the work (never the window's)")
         form.addRow("Priority", self.w_priority)
         self.w_gpu = QComboBox()
