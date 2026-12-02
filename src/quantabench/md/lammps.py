@@ -149,6 +149,7 @@ class SMDSetup:
     net_charge: float
     box: tuple[tuple[float, float], tuple[float, float], tuple[float, float]]
     notes: list[str] = field(default_factory=list)
+    findings: list = field(default_factory=list)       # SIM-3: md.preflight's findings (also in run.json)
 
     @property
     def paths(self) -> list[Path]:
@@ -223,7 +224,7 @@ def write_smd_setup(system_atoms: Atoms, out_dir: str | Path, temperature: float
                     pull_velocity: float | None = None, spring_k: float | None = None,
                     gpu: bool | None = None, params: Mapping[str, tuple[float, float]] | None = None,
                     charges: Sequence[float] | None = None, config: SMDConfig | None = None,
-                    title: str = "") -> SMDSetup:
+                    title: str = "", force: bool = False) -> SMDSetup:
     """Write ``system.data``, ``in.smd``, ``README.txt`` and ``smd_setup.json`` into ``out_dir``.
 
     ``system_atoms``: tag 0 = surface, tag >= 1 = adsorbate (``place_on_surface`` output). Charges come
@@ -232,7 +233,12 @@ def write_smd_setup(system_atoms: Atoms, out_dir: str | Path, temperature: float
     (``"C_surf"``, ``"F"``) or adsorbate element: ``{"F": (0.061, 2.94)}`` (ε kcal/mol, σ Å).
     ``smd_steps`` overrides the step count derived from ``pull_distance / (v dt)`` (for quick tests).
     Keyword arguments override the matching ``config`` fields.
+
+    The pre-flight checks (SIM-3, ``md.preflight``) run before anything is written: an error raises
+    ``preflight.PreflightError`` unless ``force``; the findings go into ``run.json`` and ``SMDSetup.findings``.
     """
+    from . import preflight as PF
+
     cfg = config or SMDConfig()
     overrides = {k: v for k, v in dict(temperature=temperature, soft_steps=soft_steps, equil_steps=equil_steps,
                                         pull_distance=pull_distance, pull_velocity=pull_velocity,
@@ -340,11 +346,8 @@ def write_smd_setup(system_atoms: Atoms, out_dir: str | Path, temperature: float
     box = ((0.0, lx), (0.0, ly), (zmin - cfg.z_below, zhi))
 
     out = Path(out_dir)
-    out.mkdir(parents=True, exist_ok=True)
     masses = {lab: float(atomic_masses[atomic_numbers[element_of[lab]]]) for lab in labels}
     data_path = out / "system.data"
-    _write_data(data_path, title or "QuantaBench SMD system", labels, masses, box, mol_id,
-                [type_id[label_of_atom[k]] for k in range(n)], q, wrapped, image)
 
     pulled = molecules[cfg.pull_molecule]
     pulled_mass = float(sum(atomic_masses[atoms.numbers[k]] for k in pulled))
@@ -356,12 +359,8 @@ def write_smd_setup(system_atoms: Atoms, out_dir: str | Path, temperature: float
                pull_id=SURFACE_MOL_ID + 1 + cfg.pull_molecule, z_tether=z_surface_top, drag=drag,
                pulled_mass=pulled_mass, element_of=element_of)
     in_path = out / "in.smd"
-    in_path.write_text(_input_script(ctx), encoding="utf-8")
-    readme = out / "README.txt"
-    readme.write_text(_readme(ctx, n, len(surface), notes, box), encoding="utf-8")
-
-    meta = out / "smd_setup.json"
-    meta.write_text(json.dumps({
+    in_text = _input_script(ctx)
+    meta_d = {
         "generator": f"QuantaBench {__version__}", "created": datetime.now().isoformat(timespec="seconds"),
         "config": asdict(cfg), "smd_steps": n_smd, "types": {lab: {"id": type_id[lab], "element": element_of[lab],
                                                                     "mass": masses[lab], "epsilon_kcal_mol": lj[lab].epsilon,
@@ -371,14 +370,25 @@ def write_smd_setup(system_atoms: Atoms, out_dir: str | Path, temperature: float
         "pulled_molecule_mass_g_mol": pulled_mass, "langevin_drag_work_estimate_kcal_mol": drag,
         "langevin_drag_force_kcal_mol_A": drag / cfg.pull_distance if cfg.pull_distance else None,
         "box": box, "z_tether": z_surface_top, "notes": notes,
-    }, indent=2) + "\n", encoding="utf-8")
-    smd_run_record(cfg, n_smd, n, len(surface), molecules, net, box, title or "QuantaBench SMD system",
-                   [{"type": lab, "element": element_of[lab], "epsilon_kcal_mol": lj[lab].epsilon,
-                     "sigma_A": lj[lab].sigma, "source": lj[lab].source} for lab in labels],
-                   has_charge=bool(has_charge)).save(out)
+    }
+    run = smd_run_record(cfg, n_smd, n, len(surface), molecules, net, box, title or "QuantaBench SMD system",
+                         [{"type": lab, "element": element_of[lab], "epsilon_kcal_mol": lj[lab].epsilon,
+                           "sigma_A": lj[lab].sigma, "source": lj[lab].source} for lab in labels],
+                         has_charge=bool(has_charge))
+    findings = PF.check_smd(run, asdict(cfg), meta_d, inputs={"in.smd": in_text}, folder=out)   # SIM-3
+    PF.refuse(findings, force)
+    out.mkdir(parents=True, exist_ok=True)
+    _write_data(data_path, title or "QuantaBench SMD system", labels, masses, box, mol_id,
+                [type_id[label_of_atom[k]] for k in range(n)], q, wrapped, image)
+    in_path.write_text(in_text, encoding="utf-8")
+    readme = out / "README.txt"
+    readme.write_text(_readme(ctx, n, len(surface), notes, box, findings), encoding="utf-8")
+    meta = out / "smd_setup.json"
+    meta.write_text(json.dumps(meta_d, indent=2) + "\n", encoding="utf-8")
+    PF.store(run, findings).save(out)
     return SMDSetup(out_dir=out, data=data_path, input=in_path, readme=readme, metadata=meta, config=cfg,
                     type_labels=labels, lj=lj, n_surface=int(len(surface)), molecules=molecules, net_charge=net,
-                    box=box, notes=notes)
+                    box=box, notes=notes, findings=findings)
 
 
 def smd_protocol(cfg: SMDConfig, n_smd: int) -> sim.Protocol:
@@ -592,7 +602,7 @@ def _input_script(c: dict) -> str:
     return "\n".join(L) + "\n"
 
 
-def _readme(c: dict, n_atoms: int, n_surface: int, notes: list[str], box) -> str:
+def _readme(c: dict, n_atoms: int, n_surface: int, notes: list[str], box, findings=()) -> str:
     cfg: SMDConfig = c["cfg"]
     lj: dict[str, P.LJ] = c["lj"]
     ps = cfg.timestep * 1e-3
@@ -679,6 +689,12 @@ def _readme(c: dict, n_atoms: int, n_surface: int, notes: list[str], box) -> str
     if c["has_charge"] and abs(c["net"]) > 1e-3:
         lines.append("  'System is not charge neutral' / 'Using kspace solver on system with net charge': PPPM adds a")
         lines.append(f"    uniform neutralizing background for the {c['net']:+.3f} e; add a counter-ion to avoid it.")
+    if findings:                        # SIM-3: what the pre-flight checks found (all of them: run.json)
+        from . import preflight as PF
+
+        lines += ["", "PRE-FLIGHT CHECKS (md.preflight; every check in run.json, again with: quantabench-cli md check "
+                  "<this folder>)", *(PF.format_findings(findings)[1:] or ["  every check passed"]),
+                  "  " + PF.summary(findings)]
     return "\n".join(lines) + "\n"
 
 

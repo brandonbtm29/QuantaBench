@@ -2,6 +2,22 @@
 
 ## Unreleased (after 0.3.0)
 
+### Pre-flight checks for MD setups (SIM-3 PR 1, 2026-12-02)
+- **Before an MD run starts, its setup is checked** for the usual reasons a run fails or gives wrong numbers: missing
+  or guessed force-field parameters, charges and net charge, the cutoff against half the box, overlaps after packing,
+  the k-space settings, the time step against the fastest bond vibration, vacuum and slab thickness, thermostat and
+  barostat, one combining rule and one 1-4 scaling, units, the tail correction, and the disk space the outputs need.
+  Each finding is an error, a warning, a note or a pass, with what to change.
+- **Errors stop the run:** `md liquid-slab` and `md smd` refuse to write such a folder (`--force` writes it, the
+  errors recorded as overridden), `md run` refuses to start it (`--ignore-preflight`), and Simulate > Run MD folder...
+  shows the errors instead of submitting. **Warnings ask:** the dialog offers Run anyway or Cancel; the command line
+  prints them and goes on.
+- **`quantabench-cli md check DIR`** lists every check (`--all` with the passed ones, `--json`); `md status` and the
+  Jobs dock show the summary; README.txt and `run.json` record the findings.
+- **After the fact**, never stopping a run: the bulk NPT's density drift and equilibration when the bulk part ends,
+  the k-space meshes LAMMPS printed for a slab (pilot A's 2 x 2 x 8 dispersion mesh is an error), and `md
+  surface-tension`'s checks and whether σ's blocking curve levelled off; they appear as alerts in the Jobs dock.
+
 ### MD: LAMMPS runs stop when their energy jumps, and a bulk off its own plateau starts no slab (GUARD-2, OPENMM-2, 2026-12-02)
 - **LAMMPS liquid slabs:** the run supervisor now checks each thermo row as LAMMPS writes it and stops the run when
   the potential energy jumps by more than 100 kT per atom from the row before (`--guard-energy`), or a value is no

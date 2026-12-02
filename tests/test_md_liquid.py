@@ -218,7 +218,7 @@ def test_write_liquid_slab_lattice(hexane, tmp_path):
 
 def test_cutoff_variant_has_tail_in_bulk_only(c6f14, tmp_path):
     cfg = L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice", dispersion="cutoff16")
-    L.write_liquid_slab(c6f14, tmp_path, cfg, density_estimate=1.67)
+    L.write_liquid_slab(c6f14, tmp_path, cfg, density_estimate=1.67, force=True)
     bulk, slab = (tmp_path / "in.bulk").read_text(encoding="utf-8"), (tmp_path / "in.slab").read_text(encoding="utf-8")
     assert "lj/cut/coul/long ${rc}" in bulk and "variable rc             index 16" in bulk
     assert "pair_modify     mix geometric tail yes" in bulk
@@ -257,7 +257,7 @@ def test_coulomb_mesh_lines_and_old_folders(c6f14, tmp_path):
     with pytest.raises(ValueError, match="coul_grid"):
         L.LiquidSlabConfig(dispersion="cutoff12", coul_grid="iso").resolved()
     L.write_liquid_slab(c6f14, tmp_path, L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice",
-                                                            dispersion="cutoff16"), density_estimate=1.67)
+                                                            dispersion="cutoff16"), density_estimate=1.67, force=True)
     assert L.load_folder(tmp_path)[1].coul_grid == "spacing"
     p = tmp_path / "liquid_setup.json"
     meta = json.loads(p.read_text(encoding="utf-8"))
@@ -520,7 +520,7 @@ def test_cli_liquid_slab_and_surface_tension(tmp_path):
     out = tmp_path / "hex"
     assert cli.main(["md", "liquid-slab", "--smiles", HEXANE, "--name", "hexane", "-o", str(out), "--lateral", "26",
                      "--thickness", "20", "--packing", "lattice", "--dispersion", "cutoff12", "--sigma-ref", "17.9",
-                     "--engine", "lammps"]) == 0
+                     "--engine", "lammps", "--force"]) == 0
     meta = json.loads((out / "liquid_setup.json").read_text(encoding="utf-8"))
     assert (out / "in.slab").is_file() and meta["config"]["reference_sigma"] == 17.9
     lr = meta["long_range"]          # an explicit choice wins; the recommendation (whatever this machine) differs
@@ -542,6 +542,7 @@ def test_cli_long_range_options(tmp_path, capsys):
     # OpenMM has one)
     base = ["md", "liquid-slab", "--smiles", HEXANE, "--name", "hexane", "--lateral", "34", "--thickness", "16",
             "--packing", "lattice", "--engine", "lammps"]
+    base.append("--force")          # toy boxes: the cutoff reaches half the bulk box (SIM-3)
 
     def setup(name):
         return json.loads((tmp_path / name / "liquid_setup.json").read_text(encoding="utf-8"))
@@ -613,7 +614,7 @@ def test_lammps_smoke_run(hexane, tmp_path, dispersion):
     # "quit 3" ends this process)
     cfg = L.LiquidSlabConfig(lateral=25.5, slab_thickness=18.0, packing="lattice", dispersion=dispersion,
                              thermo_every=100, dump_every=0, orientation="aligned")
-    s = L.write_liquid_slab(hexane, tmp_path, cfg, density_estimate=0.66)
+    s = L.write_liquid_slab(hexane, tmp_path, cfg, density_estimate=0.66, force=True)    # a toy box (SIM-3)
     L.run_liquid_slab(tmp_path, variables=dict(warmup_ps=0.1, compress_ps=0.2, bulk_ns=0.0003, settle_ns=0.0001,
                                                production_ns=0.0003, prof_every=10, prof_repeat=10, prof_freq=100))
     for name in ("bulk_final.data", "slab_final.data", "pressure_tensor.txt", "density_profile.txt", "slab_box.txt"):

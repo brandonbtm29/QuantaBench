@@ -16,7 +16,9 @@ when it ends its molecules' rows in the Molecules list take the results (``apply
 
 An MD job (SIM-1: a run folder run by its own supervisor process) shows its progress in ns with ns/day and the ETA;
 Cancel pauses it at its next pause point (a checkpoint is written), and Resume queues the folder again to continue.
-Simulate > Run MD folder... (``run_md_folder``) submits one, or follows a run that is already going.
+Simulate > Run MD folder... (``run_md_folder``) submits one, or follows a run that is already going. Before it submits a
+run that has not started, it runs the folder's pre-flight checks (SIM-3, ``md.preflight``): an error stops it (the
+dialog lists the errors and their fixes), a warning asks first (Run anyway / Cancel).
 
 **Progress (JOBS-PROGRESS-1).** The Progress column draws a bar for every job whose fraction is known, with the
 rate and an ETA that says "estimating..." until there is enough data (``job_progress``: an MD run's ns/day, a build's
@@ -837,6 +839,9 @@ def md_detail_lines(job) -> list[str]:
                                + (f", ETA {prog['eta_text']}" if prog.get("eta_text") else "")))
     for a in prog.get("alerts") or []:
         out.append(f"<span style='color:#d35400'>{html.escape(a)}</span>")
+    pf = st.get("preflight") or {}
+    if pf.get("summary"):                      # SIM-3: the folder's stored pre-flight findings
+        out.append(html.escape(f"pre-flight checks: {pf['summary']}"))
     segs = st.get("segments") or []
     if segs:
         out.append(html.escape("segments: " + "; ".join(
@@ -869,6 +874,9 @@ def run_md_folder(win, folder=None):
         return None
     if choose_md_engine(win, folder) is None:
         return None
+    findings = preflight_findings(folder)
+    if findings and not confirm_preflight(win, folder, findings):
+        return None
     job = queue.submit(md_job(folder))
     dock = getattr(win, "jobs_dock", None)
     if dock is not None:
@@ -877,6 +885,76 @@ def run_md_folder(win, folder=None):
     if getattr(win, "job_monitor", None) is not None:
         win.job_monitor.select(job.number)
     return job
+
+
+def preflight_findings(folder) -> list | None:
+    """The pre-flight findings (SIM-3, ``md.preflight.check_folder``) of a run folder whose run has not started; None
+    for a run that has segments (it is resumed or followed) or when the checks could not run (the supervisor runs them
+    again before its first segment)."""
+    from ..md import preflight as PF
+    from ..md import supervisor as SV
+
+    try:
+        run = SV.load_run(folder, save=False)
+        if run.segments:
+            return None
+        return PF.check_folder(folder, run=run, after=False)
+    except Exception:  # noqa: BLE001 - the supervisor checks again; never stop the dialog on a failed check
+        return None
+
+
+def preflight_box(parent, folder, findings):
+    """The dialog of a folder's pre-flight findings (not shown: ``confirm_preflight`` runs it). With an error it has
+    only Close (the run cannot start here; ``md run --ignore-preflight`` can); with warnings, Run anyway and Cancel
+    (the default). Every check, passed or not, is under Show Details."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from ..md import preflight as PF
+
+    folder = Path(folder)
+    errs, warns = PF.errors(findings), PF.warnings(findings)
+    box = QMessageBox(parent)
+    box.setObjectName("preflight_box")
+    box.setWindowTitle("Pre-flight checks")
+    box.setIcon(QMessageBox.Icon.Critical if errs else QMessageBox.Icon.Warning)
+    box.setTextFormat(Qt.TextFormat.RichText)
+    head = (f"<b>{html.escape(folder.name)}</b> cannot run: {len(errs)} pre-flight error"
+            f"{'' if len(errs) == 1 else 's'}" if errs else
+            f"<b>{html.escape(folder.name)}</b>: {len(warns)} pre-flight warning{'' if len(warns) == 1 else 's'}")
+    items = []
+    for f in [*errs, *warns]:
+        tag = "Error" if f.severity == "error" else "Warning"
+        fix = f"<br><i>Fix:</i> {html.escape(f.fix)}" if f.fix else ""
+        items.append(f"<li><b>{tag}, {html.escape(f.title)}:</b> {html.escape(f.message)}{fix}</li>")
+    tail = ("Fix the setup and write the folder again (<code>quantabench-cli md check</code> lists every check; "
+            "<code>md run --ignore-preflight</code> runs it anyway from a terminal)." if errs else
+            "The run can go ahead; these are worth a look first.")
+    box.setText(f"{head}<ul>{''.join(items)}</ul>{tail}")
+    box.setDetailedText("\n".join(PF.format_findings(findings, passed=True)))
+    if errs:
+        box.setStandardButtons(QMessageBox.StandardButton.Close)
+        box.setDefaultButton(QMessageBox.StandardButton.Close)
+    else:
+        run = box.addButton("Run anyway", QMessageBox.ButtonRole.AcceptRole)
+        run.setObjectName("preflight_run_anyway")
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(cancel)
+    return box
+
+
+def confirm_preflight(win, folder, findings) -> bool:
+    """Whether a run with these pre-flight findings goes ahead: yes without errors or warnings; no with an error;
+    with warnings, as the user answers ``preflight_box``."""
+    from ..md import preflight as PF
+
+    if not PF.errors(findings) and not PF.warnings(findings):
+        return True
+    box = preflight_box(win, folder, findings)
+    box.exec()
+    if PF.errors(findings):
+        return False
+    clicked = box.clickedButton()
+    return clicked is not None and clicked.objectName() == "preflight_run_anyway"
 
 
 def choose_md_engine(win, folder) -> str | None:

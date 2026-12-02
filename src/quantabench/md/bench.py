@@ -778,7 +778,8 @@ def prepare_system(size: str, lammps: LammpsInfo, threads: int, *, log: Callable
         # random orientations the default for liquid slabs)
         cfg = L.LiquidSlabConfig(dispersion="cutoff12", packing="auto", seed=SEED, orientation="aligned",
                                  **SYSTEMS[size]["config"])
-        setup = L.write_liquid_slab(tm, tmp, cfg, density_estimate=rho, density_source=how)
+        setup = L.write_liquid_slab(tm, tmp, cfg, density_estimate=rho, density_source=how,
+                                    force=True)    # a box to time, not a run: SIM-3's checks do not apply
         for name in ("in.bulk", "in.slab", "in.run", "README.txt"):
             (tmp / name).unlink(missing_ok=True)
         shutil.rmtree(tmp / "packing", ignore_errors=True)

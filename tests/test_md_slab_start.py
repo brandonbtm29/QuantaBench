@@ -145,7 +145,7 @@ def test_conformer_ensemble_seeds_the_box(c4f10, tmp_path):
     other[:, 2] *= 1.05                                               # a different shape (stretched along z)
     two = L.ConformerEnsemble([flat, other], [0.0, 0.4], [0.75, 0.25], "test")
     cfg = L.LiquidSlabConfig(lateral=30.0, n_molecules=40, packing="lattice", seed=3)
-    s = L.write_liquid_slab(c4f10, tmp_path / "two", cfg, density_estimate=1.6, ensemble=two)
+    s = L.write_liquid_slab(c4f10, tmp_path / "two", cfg, density_estimate=1.6, ensemble=two, force=True)
     meta = json.loads((tmp_path / "two" / "liquid_setup.json").read_text(encoding="utf-8"))
     conf = meta["start"]["conformers"]
     assert conf["n"] == 2 and conf["molecules"] == [30, 10] and conf["method"] == "test"
@@ -206,7 +206,7 @@ def test_conformers_from_a_run_folder(c4f10, tmp_path):
     assert "tblite-gfn2" in ens.method and ens.weights[0] > ens.weights[1] > ens.weights[2]
     cfg = L.LiquidSlabConfig(lateral=30.0, n_molecules=30, packing="lattice", conformers=3,
                              conformers_from=str(tmp_path / "run"))
-    s = L.write_liquid_slab(c4f10, tmp_path / "slab", cfg, density_estimate=1.6)
+    s = L.write_liquid_slab(c4f10, tmp_path / "slab", cfg, density_estimate=1.6, force=True)
     assert s.start["conformers"]["n"] == 3 and sum(s.start["conformers"]["molecules"]) == 30
     with pytest.raises(ValueError, match="no molecule"):
         L.conformer_ensemble(F.type_molecule(C6F14, "C6F14", "oplsaa"), 2, source=tmp_path / "run")
@@ -218,7 +218,7 @@ def test_conformers_from_a_run_folder(c4f10, tmp_path):
 def test_melt_and_cool_in_the_lammps_inputs_and_the_protocol(c6f14, tmp_path):
     cfg = L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice", anneal_temperature=400.0,
                              anneal_ps=100.0, cool_ps=150.0)
-    L.write_liquid_slab(c6f14, tmp_path, cfg, density_estimate=1.67)
+    L.write_liquid_slab(c6f14, tmp_path, cfg, density_estimate=1.67, force=True)
     bulk = (tmp_path / "in.bulk").read_text(encoding="utf-8")
     for line in ("variable T_anneal       index 400", "variable anneal_ps      index 100",
                  "variable cool_ps        index 150", "variable anneal_end     equal v_compress_end+v_anneal_steps",
@@ -361,7 +361,7 @@ def test_the_guard_in_the_lammps_inputs_and_the_record(c6f14, tmp_path):
     writes none of it."""
     cfg = L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice", anneal_temperature=400.0,
                              guard_t_band=(0.6, 1.8), guard_pe_kt=50.0)
-    L.write_liquid_slab(c6f14, tmp_path / "g", cfg, density_estimate=1.67)
+    L.write_liquid_slab(c6f14, tmp_path / "g", cfg, density_estimate=1.67, force=True)
     bulk = (tmp_path / "g" / "in.bulk").read_text(encoding="utf-8")
     slab = (tmp_path / "g" / "in.slab").read_text(encoding="utf-8")
     for text in (bulk, slab):
@@ -398,7 +398,7 @@ def test_the_guard_in_the_lammps_inputs_and_the_record(c6f14, tmp_path):
     assert "fix             qb_guard all halt" in seg and seg.index("label           qb_after_warmup") < seg.index(
         "variable        qb_lo equal ${qb_g_tlo}") and "QB_ERROR: blow-up guard: the bulk end" in seg
     off = L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice", guard=False)
-    L.write_liquid_slab(c6f14, tmp_path / "off", off, density_estimate=1.67)
+    L.write_liquid_slab(c6f14, tmp_path / "off", off, density_estimate=1.67, force=True)
     for name in ("in.bulk", "in.slab"):
         assert "qb_guard" not in (tmp_path / "off" / name).read_text(encoding="utf-8")
     assert json.loads((tmp_path / "off" / "run.json").read_text(encoding="utf-8"))["protocol"]["guard"] == {"on": False}
@@ -433,7 +433,8 @@ def test_the_guard_stops_a_lammps_run(tmp_path):
     for name, kw in (("ok", {}), ("temperature", {"guard_t_band": (0.999, 1.001)}), ("energy", {"guard_pe_kt": 1e-6}),
                      ("density", {"guard_bulk_rho_band": (0.999, 1.001)})):
         f = tmp_path / name
-        L.write_liquid_slab(tm, f, L.LiquidSlabConfig(**base, **kw), density_estimate=0.66)
+        L.write_liquid_slab(tm, f, L.LiquidSlabConfig(**base, **kw), density_estimate=0.66,
+                            force=True)   # a toy box: its cutoff is over half the bulk box (SIM-3)
         cp = subprocess.run([info.path, "-nocite", "-in", "in.bulk"], cwd=f, capture_output=True, text=True,
                             timeout=900, env={**os.environ, "OMP_NUM_THREADS": "1"})
         log = (f / "log.bulk").read_text(encoding="utf-8", errors="replace")
@@ -458,6 +459,7 @@ def test_the_guard_stops_a_lammps_run(tmp_path):
 def test_cli_start_options(tmp_path, capsys):
     base = ["md", "liquid-slab", "--smiles", C4F10, "--name", "c4f10", "--lateral", "30", "--molecules", "40",
             "--packing", "lattice", "--engine", "lammps", "--long-range", "ewald", "--gpu", "no"]
+    base.append("--force")          # toy boxes: the cutoff reaches half the bulk box (SIM-3)
     assert cli.main([*base, "-o", str(tmp_path / "a"), "--orientation", "aligned", "--anneal-temperature", "380",
                      "--anneal-ps", "50", "--cool-ps", "60", "--conformers", "3", "--conformer-window", "2"]) == 0
     out = capsys.readouterr().out
