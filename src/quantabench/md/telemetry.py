@@ -51,6 +51,7 @@ class LogState:
     warnings: int = 0
     paused_step: int | None = None
     tags: list[str] = field(default_factory=list)         # QB_* lines (other than QB_PAUSED / QB_ERROR)
+    wall_time: str = ""                                   # LAMMPS' "Total wall time: ..." (its input ran to the end)
     grew: float = 0.0                                     # wall time the file last grew (time.time())
     size: int = 0
 
@@ -77,10 +78,12 @@ class LogState:
 
 
 class LogTail:
-    """Follow a LAMMPS log as it grows. ``poll()`` returns the number of new thermo rows."""
+    """Follow a LAMMPS log as it grows. ``poll()`` returns the number of new thermo rows. ``on_row(header, row)``, if
+    given, sees every thermo row with its own block's header as it is read (the supervisor's blow-up guard, GUARD-2)."""
 
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, on_row=None):
         self.path = Path(path)
+        self.on_row = on_row
         self.state = LogState()
         self._offset = 0
         self._partial = ""
@@ -92,7 +95,7 @@ class LogTail:
         except OSError:
             return 0
         if size < self._offset:             # rewritten (a rerun): start over
-            self.__init__(self.path)
+            self.__init__(self.path, self.on_row)
         if size == self._offset:
             return 0
         with open(self.path, "rb") as fh:
@@ -121,6 +124,8 @@ class LogTail:
             step = int(tok[0])
             st.first_step = step if st.first_step is None else st.first_step
             st.last_step = step
+            if self.on_row is not None:
+                self.on_row(st.header, row)
             return 1
         m = LOOP_RE.match(s)
         if m:
@@ -143,6 +148,9 @@ class LogTail:
         m = PAUSED_RE.match(s)
         if m:
             st.paused_step = int(m.group(2))
+            return 0
+        if s.startswith("Total wall time"):
+            st.wall_time = s[:80]
             return 0
         if s.startswith("QB_") and not s.startswith("QB_RUN0"):
             st.tags.append(s[:200])

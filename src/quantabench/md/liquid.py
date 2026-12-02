@@ -153,13 +153,16 @@ class LiquidSlabConfig:
     cool_ps: float = 200.0                   # ... ps of the linear cool to T
     # the blow-up guard (both engines; 2026-11-29, after a C8F18 control bulk ran 6.5 GPU-hours at 2.8e14 K with
     # finite energies): every thermo row's temperature within guard_t_band x the thermostat's and its potential energy
-    # within guard_pe_kt kT per atom (OpenMM: of the row before; LAMMPS: in size), and the bulk's end within
-    # guard_bulk_t_band x T and guard_bulk_rho_band x the packing density, or the run stops with QB_ERROR
+    # within guard_pe_kt kT per atom of the row before (LAMMPS: checked by the run supervisor from the log, GUARD-2),
+    # and the bulk's end within guard_bulk_t_band x T, guard_bulk_rho_band x the packing density and, before the slab
+    # starts, the NPT's last tenth within guard_bulk_plateau of its own density plateau (md.guard, OPENMM-2), or the
+    # run stops with QB_ERROR
     guard: bool = True
     guard_t_band: tuple[float, float] = (0.5, 2.0)
     guard_pe_kt: float = 100.0
     guard_bulk_t_band: tuple[float, float] = (0.8, 1.2)
     guard_bulk_rho_band: tuple[float, float] = (0.75, 1.25)
+    guard_bulk_plateau: float = 0.05
     bulk_ns: float = 1.0
     settle_ns: float = 2.0
     production_ns: float = 10.0
@@ -235,6 +238,8 @@ class LiquidSlabConfig:
                 raise ValueError(f"{name} {list(band)}: two factors, low < 1 < high (e.g. 0.5 2)")
         if float(self.guard_pe_kt) <= 0:
             raise ValueError(f"guard_pe_kt {self.guard_pe_kt:g}: more than 0 kT per atom")
+        if not 0.0 < float(self.guard_bulk_plateau) < 1.0:
+            raise ValueError(f"guard_bulk_plateau {self.guard_bulk_plateau:g}: a fraction between 0 and 1 (e.g. 0.05)")
         if self.anneal_temperature is not None:
             if float(self.anneal_temperature) <= float(self.temperature):
                 raise ValueError(f"anneal_temperature {float(self.anneal_temperature):g} K: above the run's temperature "
@@ -316,9 +321,10 @@ class LiquidSlabConfig:
         if not self.guard:
             return {"on": False}
         return {"on": True, "temperature_band": [float(x) for x in self.guard_t_band],
-                "energy_kt_per_atom": float(self.guard_pe_kt),
+                "energy_kt_per_atom": float(self.guard_pe_kt), "energy_check": "jump",
                 "bulk_end_temperature_band": [float(x) for x in self.guard_bulk_t_band],
                 "bulk_end_density_band": [float(x) for x in self.guard_bulk_rho_band],
+                "bulk_end_plateau_tolerance": float(self.guard_bulk_plateau),
                 "every_steps": int(self.thermo_every)}
 
     def guard_text(self) -> str:
@@ -329,8 +335,9 @@ class LiquidSlabConfig:
         blo, bhi = self.guard_bulk_t_band
         rlo, rhi = self.guard_bulk_rho_band
         return (f"on: every {self.thermo_every} steps T within {lo:g}-{hi:g} x the thermostat's and the potential energy "
-                f"within {self.guard_pe_kt:g} kT per atom (OpenMM: of the row before; LAMMPS: in size); the bulk's end "
-                f"within {blo:g}-{bhi:g} x T and {rlo:g}-{rhi:g} x the packing density; else QB_ERROR")
+                f"within {self.guard_pe_kt:g} kT per atom of the row before (LAMMPS: checked by the run supervisor); "
+                f"the bulk's end within {blo:g}-{bhi:g} x T, {rlo:g}-{rhi:g} x the packing density and "
+                f"{float(self.guard_bulk_plateau):.0%} of the NPT's own density plateau; else QB_ERROR")
 
 
 @dataclass
@@ -941,31 +948,27 @@ def _bulk_thermo() -> list[str]:
 
 
 # ------------------------------------------------------------------------------------- the blow-up guard (LAMMPS)
-GUARD_KT = 0.0019872043          # kcal/mol/K
-
-
 def guard_lines(cfg: LiquidSlabConfig, warmup: bool = False) -> list[str]:
     """The blow-up guard of a LAMMPS input (``LiquidSlabConfig.guard``): every thermo_every steps ``fix halt`` ends the
-    run when the temperature leaves qb_lo..qb_g_thi x the thermostat's target ``v_qb_target`` (set per stage) or
-    |pe| exceeds qb_g_pe kT per atom at the run's highest temperature (an input cannot keep the row before, so LAMMPS
-    bounds the energy's size; a blow-up is orders of magnitude beyond either), and ``guard_check`` after the run stops
-    with QB_ERROR. After the minimization: a minimized box has no temperature. ``warmup``: the bulk's warm-up follows,
-    where a minimized structure takes up to half its kinetic energy into the potential, so the lower bound qb_lo is 0
-    until ``guard_after_warmup``."""
+    run when the temperature leaves qb_lo..qb_g_thi x the thermostat's target ``v_qb_target`` (set per stage), and
+    ``guard_check`` after the run stops with QB_ERROR. The potential energy's jump from the row before is the run
+    supervisor's check, from the log (``md.guard.ThermoGuard``, GUARD-2: an input cannot keep the row before, and a
+    bound on the energy's size, as SLAB-START-1 had, stops a liquid whose energy is large, not one that blew up).
+    After the minimization: a minimized box has no temperature. ``warmup``: the bulk's warm-up follows, where a
+    minimized structure takes up to half its kinetic energy into the potential, so the lower bound qb_lo is 0 until
+    ``guard_after_warmup``."""
     if not cfg.guard:
         return []
     lo, hi = (float(x) for x in cfg.guard_t_band)
-    tmax = max(float(cfg.temperature), float(cfg.anneal_temperature or 0.0))
-    return ["# --- blow-up guard: every thermo_every steps T within qb_g_tlo..qb_g_thi x the thermostat's target and",
-            "# |pe| below qb_g_pe kT per atom, else the run ends and stops with QB_ERROR (md liquid-slab --no-guard) ---",
+    return ["# --- blow-up guard: every thermo_every steps T within qb_g_tlo..qb_g_thi x the thermostat's target, else",
+            "# the run ends and stops with QB_ERROR (md liquid-slab --no-guard); the run supervisor checks the",
+            f"# potential energy's jump between thermo rows (at most {float(cfg.guard_pe_kt):g} kT per atom), from the "
+            "log ---",
             f"variable qb_g_tlo        index {lo:g}",
             f"variable qb_g_thi        index {hi:g}",
-            f"variable qb_g_pe         index {float(cfg.guard_pe_kt):g}       # kT per atom",
-            f"variable qb_g_tmax       index {tmax:g}    # K: the energy bound's temperature",
             "variable        qb_target equal ${T}",
             "variable        qb_lo equal 0" if warmup else "variable        qb_lo equal ${qb_g_tlo}",
-            "variable        qb_bad equal (temp<v_qb_lo*v_qb_target)||(temp>v_qb_g_thi*v_qb_target)||"
-            f"(abs(pe)>v_qb_g_pe*atoms*{GUARD_KT}*v_qb_g_tmax)",
+            "variable        qb_bad equal (temp<v_qb_lo*v_qb_target)||(temp>v_qb_g_thi*v_qb_target)",
             "fix             qb_guard all halt ${thermo_every} v_qb_bad > 0.5 error soft", ""]
 
 

@@ -2,6 +2,19 @@
 
 ## Unreleased (after 0.3.0)
 
+### MD: LAMMPS runs stop when their energy jumps, and a bulk off its own plateau starts no slab (GUARD-2, OPENMM-2, 2026-12-02)
+- **LAMMPS liquid slabs:** the run supervisor now checks each thermo row as LAMMPS writes it and stops the run when
+  the potential energy jumps by more than 100 kT per atom from the row before (`--guard-energy`), or a value is no
+  longer finite, with a `QB_ERROR: blow-up guard: ...` line. The inputs no longer bound the energy's size, which would
+  have stopped a liquid whose energy is simply large; they still stop on a temperature far from the thermostat's.
+- **Both engines:** before the slab starts, the supervisor checks that the bulk NPT ended on its own density plateau
+  (the mean of its last tenth within 5 % of the median of its second half, `--guard-bulk-plateau`); otherwise the
+  segment fails and `bulk_final.data` is renamed `bulk_final.rejected.data`.
+- **After a blow-up,** `supervisor.log` and `md status` say to start the run over from a new folder instead of
+  suggesting `md resume`, which would continue from a checkpoint that can already hold the blow-up.
+- A LAMMPS run that ends with a signal after its input has run to the end (the PyPI wheel's MPI on macOS) now counts
+  as done.
+
 ### The test-area σ on the fly by default on GPUs with FP64 (TA-DEFAULT, 2026-12-01)
 - **OpenMM liquid slabs now sample the test area every 200 fs without being asked** wherever their σ samples are
   evaluated in double precision on a GPU with FP64 (`--sigma-precision auto` on such a GPU), so `md surface-tension`
