@@ -351,6 +351,31 @@ def choose_sigma_precision(folder: Path, info: OpenMMInfo, accel: str) -> str:
         raise sim.RunError(str(exc)) from None
 
 
+def choose_ta_every(folder: Path, accel: str, sigma: str | None, fresh: bool = True) -> dict:
+    """How often the slab segment about to start samples the test area on the fly (TA-DEFAULT;
+    ``md.openmm_engine.resolve_ta_every``): the folder's ``ta_every`` as set (0 = off), or the default for this
+    platform and where its σ samples go (``choose_sigma_precision``: every 200 fs in the double-precision context of a
+    GPU with FP64, else off). ``fresh``: the slab starts from its beginning; a resumed segment's default does not start
+    the samples mid-run. ``md.openmm_run`` makes the same decision from the same inputs (``Runner.ta_setting``)."""
+    from . import openmm_engine as OE
+
+    folder = Path(folder)
+    cfg = (sim.read_json(folder / "liquid_setup.json") or {}).get("config") or {}
+    started = None if fresh else (folder / "test_area.txt").is_file()
+    try:
+        return OE.resolve_ta_every(cfg.get("ta_every"), accel.partition(":")[0], sigma or "run",
+                                   float(cfg.get("timestep") or 1.0), started=started)
+    except (TypeError, ValueError) as exc:
+        raise sim.RunError(f"{folder}: {exc}") from None
+
+
+def ta_build_record(ta: dict) -> dict:
+    """The test-area fields of a slab segment's ``build`` in run.json (TA-DEFAULT): ``ta_every`` (steps, 0 = off),
+    ``ta_every_fs``, ``ta_source`` ("default" or "set") and ``ta_why``."""
+    return {"ta_every": int(ta["every"]), "ta_every_fs": float(ta["every_fs"]), "ta_source": ta["source"],
+            "ta_why": ta["why"]}
+
+
 def openmm_build_record(info: OpenMMInfo, accel: str, sigma: str | None = None, folder: Path | None = None) -> dict:
     """The segment's ``build``: OpenMM's version, platform, precision and device, and (``sigma``) where its σ samples
     are evaluated and how often: {"sigma_precision": "double" or the run's precision, "sigma_every": steps}."""
@@ -708,6 +733,11 @@ class Supervisor:
             has_log = _input_has_log(folder / input_name)
             cmd, used_threads, label = engine_command(info, input_name, accel, threads, None if has_log else log_name)
             variant = f"{accel}-{disp}" if disp and accel != "none" else accel
+        if openmm and run.template == "liquid-slab" and part.name == "slab":
+            # TA-DEFAULT: the test-area interval this segment takes (md.openmm_run decides the same), in its build
+            ta = choose_ta_every(folder, accel, self.sigma, fresh=ckpt.kind == "start")
+            build = {**build, **ta_build_record(ta)}
+            self.log(f"Test-area samples ({ta['source']}): {ta['why']}")
         seg = sim.Segment(n=n, part=part.name, machine=self.machine, platform=sys.platform, build=build,
                           variant=variant, threads=used_threads,
                           command=[Path(cmd[0]).name, *cmd[1:]], input=input_name, log=log_name,

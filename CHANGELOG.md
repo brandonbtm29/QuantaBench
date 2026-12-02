@@ -2,6 +2,24 @@
 
 ## Unreleased (after 0.3.0)
 
+### The test-area σ on the fly by default on GPUs with FP64 (TA-DEFAULT, 2026-12-01)
+- **OpenMM liquid slabs now sample the test area every 200 fs without being asked** wherever their σ samples are
+  evaluated in double precision on a GPU with FP64 (`--sigma-precision auto` on such a GPU), so `md surface-tension`
+  reports a second, independent σ with a usable error bar. It costs about 14 % more wall time on a 10,000-atom slab
+  (one sample is about 36 ms on a Radeon RX 9060 XT); every 200 fs is about as precise per ns as every 100 fs at half
+  the cost, and every 1 ps is 25-65 % less precise (docs/SURFACE_TENSION.md, "On the fly by default on a GPU with
+  FP64").
+- **Off by default on GPUs without FP64** (Apple's: keep the 1-ps frames and use `md test-area`) **and on the CPU
+  platform** (not measured). `md liquid-slab --ta-every N` (steps) and `--ta-every 0` (off) always win, on any
+  platform; `--ta-every auto` is the default, and `md liquid-slab --help`, README.txt and the build's printout say
+  what it means.
+- **Recorded where a reader looks:** each slab segment's `build` in `run.json` (`ta_every`, `ta_every_fs`,
+  `ta_source` "default" or "set", `ta_why`), a `# ta_every ...` line at the top of `test_area.txt` (and at each
+  resumed segment's start), `supervisor.log`, and the report's row "σ by test-area (second estimate; every 200 fs,
+  the default on a GPU with FP64)" (`sigma_test_area.setting` in `surface_tension.json`). A slab resumed on a
+  computer without FP64 stops sampling there, and the default never starts the samples in the middle of a slab.
+- Folders written before keep `ta_every` 0 (off).
+
 ### The Jobs dock opens for every job you submit (2026-11-30)
 - Run (F5), Run selected, Resume run folder and Run MD folder now bring the Jobs dock into view, in any workspace, as
   the job dialog's Submit already did; it stays open after the job ends.
