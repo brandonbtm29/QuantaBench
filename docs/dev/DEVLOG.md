@@ -1853,3 +1853,29 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - #76 was 78 commits behind `main`, so `main` was merged into its branch. Conflicts only in BACKLOG and this file:
   TEST-WIN-1's memory-guard bullet kept beside GPU-LABEL-1's OpenMM-probe bullet, and this branch's 2026-11-29 entry
   kept before `main`'s. `main` has no memory-guard fixture of its own, so the change still applies; CI reruns it.
+
+## 2026-12-02: USER-GUIDE-1, chapters 20 (a tour of the workspaces) and 50 (the settings reference)
+- **Chapter 20** (`20-workspaces.md`): the activity bar, what every workspace shares (views, playback bar, mouse modes,
+  the views' keys, the Molecules and Results docks, menus, toolbars, status bar), the five workspaces with their docks
+  and commands, arranging the docks, and a typical task through them. Checked against a dump of an offscreen
+  `MainWindow` (every menu item with its key, every toolbar, every dock with its buttons and tabs, each workspace's
+  docks; no event loop, so no hardware probe), `gui/keymap.py`, `gui/workspaces.py` and the panels' docstrings. The
+  workspace keys on macOS are ⌥⌘1 to ⌥⌘5 (`keymap._ws`: "Ctrl+Alt+N", Ctrl being Command), as chapter 10 says.
+- **Chapter 50** (`50-settings-reference.md`) is written by `scripts/write_settings_doc.py` (`--check` as
+  `write_methods_doc.py`). It builds `SettingsDialog(Settings(), None)` offscreen with the settings, cache and
+  window-state folders in a temporary folder, walks it with `help_search.settings_index` (so it sees what Help > Search
+  sees, in the dialog's order) and writes each page, section and field: label, tooltip and ⓘ text (Qt rich text to
+  Markdown), choices, default, where it is stored and the command line. `FIELDS` says what a field stores
+  (shared / this computer's entry in a `PER_MACHINE_TABLES` table / window settings / `settings_location.json`), the
+  commands, and a text where a tooltip is missing or names the computer (the PyTorch device, the GPU environment's
+  "Found:", the MD engine's "Saved for <name> only", the notification tooltip's no-tray line). `ELSEWHERE` says where
+  the settings.py values the dialog does not set are set (the Pipeline dock, the Machines dock, `machines set`,
+  `monitor --set`, `worker`, `grid build`, or settings.json only). The text down to the marker line is hand-written
+  and kept.
+- **The checks** (`tests/test_settings_doc.py`): the chapter equals what the script writes; a dialog field that
+  `FIELDS` does not describe, a settings.py value in neither table, a `FIELDS` widget the dialog lacks and a command or
+  option `quantabench-cli` lacks are each reported (the test adds one of each); the chapter never names the computer
+  it was written on; `--check` from the command line.
+- Found on the way (not changed here): `build --twist-boat-seeds`' help says "default 5" while Settings and
+  `BuildDefaults` say 20; `Settings.recent_files` is not used (Open recent project keeps its list in the window
+  settings); `quantabench-cli settings` prints the whole file, the worker token included (the chapter says so).
