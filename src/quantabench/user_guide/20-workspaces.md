@@ -10,8 +10,8 @@ what each one is for, with its docks and main commands, how to arrange the docks
 one workspace to the next.
 
 Keys are written as on Windows and Linux. On macOS, Ctrl is ⌘ (Command); the few keys that differ more are given
-where they come up. Settings > Controls lists every key and lets you change it
-([Settings reference](50-settings-reference.md#controls)).
+where they come up. Settings > Controls lists every key and lets you change it (see
+[its page in the settings reference](50-settings-reference.md#controls)).
 
 ## Switching workspaces
 
