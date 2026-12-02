@@ -518,7 +518,8 @@ class Runner:
         req = OE.ta_requested(self.cfg.get("ta_every"))
         mode = self.sigma_mode() if req is None and self.platform in OE.GPU_PLATFORMS else "run"
         started = None if fresh else (self.folder / "test_area.txt").is_file()
-        return OE.resolve_ta_every(req, self.platform, mode, float(self.cfg.get("timestep", 1.0)), started=started)
+        return OE.resolve_ta_every(req, self.platform, mode, float(self.cfg.get("timestep", 1.0)), started=started,
+                                   precision=self.precision)
 
     def kb_interval(self, ev, fresh: bool = True) -> int:
         """Steps between σ samples: ``kb_every_double`` for samples in a separate double-precision context, else

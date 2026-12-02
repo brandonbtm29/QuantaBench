@@ -76,6 +76,33 @@ def test_the_default_is_every_200_fs_only_where_sigma_samples_are_double():
     assert r(50, "OpenCL", "run", started=False)["every"] == 50
 
 
+def test_the_default_is_on_for_a_gpu_run_already_in_double_precision():
+    """Brandon (2026-12-02): a GPU run that is itself in double precision samples the test area by default too
+    (its own σ samples are double); mixed and single precision runs without the second context stay off, and the
+    CPU and Reference platforms stay off (not measured)."""
+    r = OE.resolve_ta_every
+    for plat in ("OpenCL", "CUDA", "HIP"):
+        d = r(None, plat, "run", precision="double")
+        assert (d["every"], d["source"]) == (200, "default") and "runs this slab in double precision" in d["why"]
+    for prec in ("mixed", "single", ""):
+        assert r(None, "OpenCL", "run", precision=prec)["every"] == 0
+    for plat in ("CPU", "Reference"):
+        assert r(None, plat, "run", precision="double")["every"] == 0
+    assert r(None, "OpenCL", "run", precision="double", started=False)["every"] == 0     # never mid-run
+    assert r(0, "OpenCL", "run", precision="double")["every"] == 0                     # an explicit 0 wins
+    assert r(None, "OpenCL", "double", precision="mixed")["why"] == r(None, "OpenCL", "double")["why"]
+
+
+def test_the_supervisor_passes_the_run_precision(tmp_path):
+    from quantabench.md import supervisor as SV
+
+    auto = _folder(tmp_path / "auto")
+    sigma = SV.choose_sigma_precision(auto, SV.OpenMMInfo("python", "test", FP64_GPU), "OpenCL:double")
+    t = SV.choose_ta_every(auto, "OpenCL:double", sigma)
+    assert (t["every"], t["source"]) == (200, "default")
+    assert SV.choose_ta_every(auto, "OpenCL:single", "run")["every"] == 0
+
+
 def test_the_config_keeps_auto_and_the_explicit_values():
     cfg = L.LiquidSlabConfig(engine="openmm")
     assert cfg.ta_every is None and cfg.resolved().ta_every is None and cfg.ta_steps == 200

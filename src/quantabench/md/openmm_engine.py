@@ -702,14 +702,15 @@ def ta_requested(value) -> int | None:
 
 
 def resolve_ta_every(requested, platform: str, sigma_mode: str, dt_fs: float = 1.0, *,
-                     started: bool | None = None) -> dict:
+                     started: bool | None = None, precision: str = "") -> dict:
     """How often a slab segment samples the test area on the fly (TA-DEFAULT): {"every": steps (0 = off),
     "every_fs", "source": "set" or "default", "why"}.
 
     ``requested``: the folder's ``ta_every`` (None or "auto": the default; a number as set, 0 = off, always used as
     is). ``platform`` and ``sigma_mode`` ("double" or "run", ``sigma_precision``'s choice for the segment) decide the
-    default: every ``TA_DEFAULT_FS`` fs on a GPU platform whose σ samples go to the double-precision context, else
-    off. ``started``: None at the slab's start; for a resumed segment, whether the run has test-area samples so far
+    default: every ``TA_DEFAULT_FS`` fs on a GPU platform whose σ samples go to the double-precision context, or
+    whose run is itself in double precision (``precision`` "double": the samples are then the run's own, in double
+    precision; Brandon, 2026-12-02), else off. ``started``: None at the slab's start; for a resumed segment, whether the run has test-area samples so far
     (``test_area.txt``): the default does not start them in the middle of a run (another machine began it without
     them), and it stops them where this machine has no double-precision context (the file keeps the samples up to
     there)."""
@@ -723,17 +724,20 @@ def resolve_ta_every(requested, platform: str, sigma_mode: str, dt_fs: float = 1
     off = {"every": 0, "every_fs": 0.0, "source": "default"}
     if not gpu:
         return {**off, "why": f"off by default on OpenMM's {platform} platform (not measured; --ta-every N turns it on)"}
-    if sigma_mode != "double":
+    double_run = str(precision or "").strip().lower() == "double"
+    if sigma_mode != "double" and not double_run:
         return {**off, "why": f"off by default: {platform} takes its σ samples at the run's precision here (no FP64, "
-                              "as Apple GPUs, or sigma_precision run, or a run already in double precision); the "
-                              "saved frames give the test area (md test-area), or --ta-every N samples it anyway"}
+                              "as Apple GPUs, or sigma_precision run); the saved frames give the test area "
+                              "(md test-area), or --ta-every N samples it anyway"}
     if started is False:
         return {**off, "why": "off by default: the slab started without test-area samples (on a machine without a "
                               "double-precision σ context), and the default does not start them mid-run"}
     n = ta_default_steps(dt)
+    where = ("evaluates the σ samples in double precision" if sigma_mode == "double" else
+             "runs this slab in double precision, so its own σ samples are double")
     return {"every": n, "every_fs": n * dt, "source": "default",
-            "why": f"every {n} steps ({n * dt:g} fs) by default: {platform} has FP64 and evaluates the σ samples in "
-                   "double precision (TA-DEFAULT; --ta-every 0 turns it off)"}
+            "why": f"every {n} steps ({n * dt:g} fs) by default: {platform} has FP64 and {where} "
+                   "(TA-DEFAULT; --ta-every 0 turns it off)"}
 
 
 def describe_platforms(timeout_note: bool = False) -> dict:

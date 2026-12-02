@@ -378,8 +378,9 @@ def choose_ta_every(folder: Path, accel: str, sigma: str | None, fresh: bool = T
     cfg = (sim.read_json(folder / "liquid_setup.json") or {}).get("config") or {}
     started = None if fresh else (folder / "test_area.txt").is_file()
     try:
-        return OE.resolve_ta_every(cfg.get("ta_every"), accel.partition(":")[0], sigma or "run",
-                                   float(cfg.get("timestep") or 1.0), started=started)
+        plat, _, prec = accel.partition(":")
+        return OE.resolve_ta_every(cfg.get("ta_every"), plat, sigma or "run",
+                                   float(cfg.get("timestep") or 1.0), started=started, precision=prec)
     except (TypeError, ValueError) as exc:
         raise sim.RunError(f"{folder}: {exc}") from None
 
