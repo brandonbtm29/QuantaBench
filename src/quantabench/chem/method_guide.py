@@ -2352,20 +2352,22 @@ _ENTRIES: tuple[Entry, ...] = (
         "Test-area: a second, independent estimate of σ from the same run, which reviewers ask for. Pulls and "
         "free-energy profiles: what σ does not give, such as the free energy of a PFAS molecule moving from water to "
         "the air-water interface.",
-        "In QuantaBench, OpenMM runs can sample the test-area σ on the fly (`--ta-every N`, off by default; ε = "
+        "In QuantaBench, OpenMM runs sample the test-area σ on the fly (`--ta-every`: by default every 200 fs "
+        "where the GPU has FP64 and the samples are evaluated in double precision, off elsewhere; ε = "
         "2e-4; the nonbonded energy, molecules moved as wholes), reported beside the pressure-tensor σ: on a C6F14 "
         "slab with a 16 Å cutoff, 9.39 ± 0.49 against 8.95 ± 0.53 mN/m, both without the tail (docs/ENGINES.md). "
         "`quantabench-cli md test-area DIR` (SIGMA-TA) computes it afterwards on the frames any run saved, in double "
         "precision, for both engines, with 1-ns block errors and checks (the increase and the decrease agree, σ "
         "does not depend on ε, test area against pressure tensor); `md surface-tension` then shows it beside its σ. "
         "Its error bar is set by the number of independent frames, so for a precise value sample it on the fly in "
-        "double precision on a GPU with FP64 (`--ta-every 200`). The steered MD of today (`md smd`, the Surface "
+        "double precision on a GPU with FP64 (the default there). The steered MD of today (`md smd`, the Surface "
         "builder) pulls one rigid molecule off a frozen graphite slab in vacuum and reports the work and peak force "
         "of each pull. Jarzynski averages, umbrella sampling, and pulls of several molecules at once from both faces "
         "of a liquid slab (spaced farther apart than they interact, so one run gives several pulls) belong to the "
         "free-energy add-in on the roadmap (docs/ROADMAP.md).",
-        "Test-area on the fly: two extra energy evaluations per sample; afterwards (`md test-area`): a rerun of the "
-        "saved frames on the CPU. A free energy from pulls: tens of pulls, or "
+        "Test-area on the fly: three energies of the nonbonded terms per sample (about 36 ms for 10,000 atoms in "
+        "double precision on a consumer GPU: about 14 % more run time every 200 fs); afterwards (`md test-area`): a "
+        "rerun of the saved frames on the CPU. A free energy from pulls: tens of pulls, or "
         "tens of umbrella windows, for one molecule.",
         "Each route needs the same long-range treatment as the slab ([[st-long-range]]).",
         "A molecule pulled out of water needs an explicit water box; QuantaBench's slabs today are pure liquids.",

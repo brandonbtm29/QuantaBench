@@ -75,6 +75,7 @@ import numpy as np
 
 from .. import __version__
 from . import long_range as LR
+from . import openmm_engine as OE
 from . import sim
 from .forcefield import AVOGADRO, ForceFieldError, TypedMolecule, choice_lines
 
@@ -90,8 +91,9 @@ SIZES: dict[str, tuple[float, float]] = {
 ENGINES = ("lammps", "openmm")
 ENGINE_NOTE = ("OpenMM runs much faster on GPUs, at reduced arithmetic precision: single precision on Apple GPUs "
                "(no FP64), mixed on most others. On a GPU with FP64 its σ samples are evaluated in double precision "
-               "(a second context; GPU-SCREEN-2); elsewhere at the run's precision. A double-precision rerun of the "
-               "saved frames checks them afterwards. LAMMPS stays the reference engine.")
+               "(a second context; GPU-SCREEN-2), and a test-area σ is sampled there too, every 200 fs by default; "
+               "elsewhere the σ samples are at the run's precision. A double-precision rerun of the saved frames "
+               "checks them afterwards. LAMMPS stays the reference engine.")
 DISPERSION_HELP = ("ewald (lj/long/coul/long + pppm/disp), cutoff12 / cutoff16 / cutoff18 (lj/cut/coul/long + "
                    "pppm, plain LJ truncation at 12/16/18 Å, any cutoffN for 8-30 Å)")
 
@@ -198,7 +200,11 @@ class LiquidSlabConfig:
     sigma_precision: str = "auto"
     kb_every_double: int = 40                # steps between σ samples evaluated in double precision (~38 ms each on
                                              # the RX 9060 XT): as precise per ns as every 20 for C6F14 (GPU-SCREEN-2)
-    ta_every: int = 0                        # OpenMM: steps between test-area samples (a second σ estimate); 0 = off
+    # OpenMM: steps between on-the-fly test-area samples (a second σ estimate). None = the default (TA-DEFAULT,
+    # Brandon 2026-12-01), decided per slab segment where it runs (``openmm_engine.resolve_ta_every``): every 200 fs
+    # where the σ samples go to the double-precision context of a GPU with FP64 (~14 % wall time on a 10,000-atom
+    # slab), else off. A number is used as given; 0 = off (the default before TA-DEFAULT, so older folders keep it).
+    ta_every: int | None = None
     ta_strain: float = 2.0e-4                # ... their ε, the relative change of each interface's area: 2e-4, as
                                              # md test-area's EPSILON (SIGMA-TA's ε test; Brandon 2026-11-30: lowered
                                              # from 5e-4, which read ~1 % high on C6F14). Older folders keep theirs.
@@ -219,6 +225,7 @@ class LiquidSlabConfig:
             raise ValueError(f"sigma_precision {self.sigma_precision!r}: auto, double or run")
         if int(self.kb_every_double) < 0:
             raise ValueError(f"kb_every_double {self.kb_every_double}: 0 (as kb_every) or more")
+        ta = OE.ta_requested(self.ta_every)              # None (auto), or 0 or more; "auto" in a JSON becomes None
         if self.orientation not in ORIENTATIONS:
             raise ValueError(f"orientation {self.orientation!r}: {' or '.join(ORIENTATIONS)}")
         if int(self.conformers) < 1:
@@ -250,7 +257,26 @@ class LiquidSlabConfig:
         return replace(self, cutoff=s["cutoff"], kspace_accuracy=s["kspace_accuracy"],
                        disp_gewald=s.get("disp_gewald"), disp_spacing=s.get("disp_spacing"),
                        lateral=self.lateral or lat, slab_thickness=self.slab_thickness or thick,
-                       pause_every=self._pause_every())
+                       ta_every=ta, pause_every=self._pause_every())
+
+    @property
+    def ta_steps(self) -> int:
+        """Steps between test-area samples when they are taken: ``ta_every`` as set, or the default's interval
+        (``openmm_engine.ta_default_steps``, 200 at 1 fs) for "auto"; 0 when set off."""
+        ta = OE.ta_requested(self.ta_every)
+        return OE.ta_default_steps(self.timestep) if ta is None else ta
+
+    def ta_text(self) -> str:
+        """The test-area setting in words (README.txt, run.json, the build's printout)."""
+        ta = OE.ta_requested(self.ta_every)
+        if ta is None:
+            n = self.ta_steps
+            return (f"auto (the default, TA-DEFAULT): every {n} steps ({n * float(self.timestep):g} fs) where the "
+                    "run's GPU has FP64 and takes the sigma samples in double precision, else off (GPUs without "
+                    "FP64, as Apple's; the CPU platform); decided per slab segment, recorded in run.json")
+        if ta:
+            return f"every {ta} steps ({ta * float(self.timestep):g} fs), as set (--ta-every {ta})"
+        return "off (--ta-every 0)"
 
     def _pause_every(self) -> int:
         """Pauses land on output-block boundaries (SIM-1): ``pause_every`` is a multiple of every averaging period
@@ -260,7 +286,7 @@ class LiquidSlabConfig:
         if min(periods) <= 0 or int(self.restart_every) <= 0:
             raise ValueError("pressure_every, profile_freq and restart_every must be positive")
         if self.engine == "openmm":          # the OpenMM run's own outputs: frames and on-the-fly σ samples
-            periods += [int(p) for p in (self.frame_every, self.kb_every, self.ta_every) if p and int(p) > 0]
+            periods += [int(p) for p in (self.frame_every, self.kb_every, self.ta_steps) if p and int(p) > 0]
             if self.kb_every and self.kb_every_double:
                 periods.append(int(self.kb_every_double))
         base = 1
@@ -1276,8 +1302,8 @@ def _openmm_protocol(cfg: LiquidSlabConfig, bulk: sim.Part, slab_steps: int) -> 
         outs.append(sim.OutputFile("slab.dcd", "dcd", cfg.frame_every, rewrites_start=True))
     if cfg.kb_every:
         outs.append(sim.OutputFile("sigma_kb.txt", "ave/time", cfg.kb_every, rewrites_start=True))
-    if cfg.ta_every:
-        outs.append(sim.OutputFile("test_area.txt", "ave/time", cfg.ta_every, rewrites_start=True))
+    if cfg.ta_steps:                         # set, or the default (TA-DEFAULT: decided per segment, so it may be on)
+        outs.append(sim.OutputFile("test_area.txt", "ave/time", cfg.ta_steps, rewrites_start=True))
     slab = sim.Part("slab", "liquid_setup.json", "log.slab", stages=[
         sim.Stage("open-box", "open-box", 0, 0, dt, f"{cfg.vacuum:g} Å of vacuum on each side"),
         sim.Stage("nvt", "production", 0, slab_steps, dt,
@@ -1351,6 +1377,10 @@ def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legac
                                        if cfg.kb_every else
                                        "rerun of the frames in double precision (md surface-tension)"),
                              "sigma_precision": cfg.sigma_precision,
+                             # TA-DEFAULT: as asked ("auto" = the default); each slab segment's build records the
+                             # interval it used (ta_every, ta_source, ta_why)
+                             "ta_every": "auto" if cfg.ta_every is None else int(cfg.ta_every),
+                             "test_area": cfg.ta_text(),
                              "note": ENGINE_NOTE}
         notes.append("OpenMM engine: " + ENGINE_NOTE)
     return sim.Run("liquid-slab", name=tm.name, system=system, parameterization=par, protocol=proto,
@@ -1546,7 +1576,7 @@ def sigma_samples_text(cfg: LiquidSlabConfig) -> str:
 
 def openmm_section(cfg: LiquidSlabConfig) -> list[str]:
     """README lines of a folder written for the OpenMM engine (OPENMM-1)."""
-    fe, ke, te = int(cfg.frame_every or 0), int(cfg.kb_every or 0), int(cfg.ta_every or 0)
+    fe, ke = int(cfg.frame_every or 0), int(cfg.kb_every or 0)
     keep = int(cfg.frame_keep_every or 0)
     return ["ENGINE: OpenMM (OPENMM-1)",
             f"  {ENGINE_NOTE}",
@@ -1563,7 +1593,8 @@ def openmm_section(cfg: LiquidSlabConfig) -> list[str]:
             f"  sigma_kb.txt: Kirkwood-Buff sigma on the fly (finite difference of the energy over the area), "
             f"{sigma_samples_text(cfg)} (sigma_precision {cfg.sigma_precision})" if ke else
             "  No on-the-fly sigma samples.",
-            f"  test_area.txt: test-area samples every {te} steps (a second sigma estimate)" if te else "",
+            f"  test_area.txt: on-the-fly test-area samples (a second sigma estimate): {cfg.ta_text()}"
+            if cfg.ta_steps else "  No on-the-fly test-area samples (--ta-every 0); md test-area can use the frames.",
             "  quantabench-cli md surface-tension <this folder> first evaluates the frames in double precision (LAMMPS",
             "  rerun, else OpenMM's CPU platform) into pressure_tensor.txt, checks the on-the-fly samples against them,",
             "  and reports sigma as for a LAMMPS run."]

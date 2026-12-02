@@ -274,7 +274,8 @@ def test_set_engine_rewrites_an_unstarted_folder(molecules, tmp_path):
                                                                                       "slab.state.b.xml"]
     kinds = {o.name: (o.kind, o.every, o.rewrites_start) for o in slab.outputs}
     assert kinds["slab.dcd"] == ("dcd", 500, True) and kinds["sigma_kb.txt"] == ("ave/time", 50, True)
-    assert "pressure_tensor.txt" not in kinds and "test_area.txt" not in kinds
+    assert "pressure_tensor.txt" not in kinds
+    assert kinds["test_area.txt"] == ("ave/time", 200, True)   # TA-DEFAULT: auto, decided per segment, may be written
     assert run.protocol.pause_every % 500 == 0 and run.protocol.pause_every % 50 == 0
     _tm, cfg2, _meta = L.load_folder(tmp_path)
     assert cfg2.engine == "openmm" and cfg2.kb_every == 50

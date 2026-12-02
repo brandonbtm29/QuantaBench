@@ -1886,8 +1886,11 @@ QuantaBench's SyncThing folder, so each stays on the computer that ran it.
 
 With `ta_every` the run also samples the test-area method (Gloor et al.
 2005; ΔU(±ε) of the nonbonded energy with molecules moved as wholes; ε = `ta_strain`, 2e-4 since 2026-11-30, 5e-4
-before), a second estimate in the report. For a precise test area this is the recommended way on a GPU with FP64
-(`--ta-every 200`, evaluated in double precision there), rather than keeping every frame. The LJ tail
+before), a second estimate in the report. Since TA-DEFAULT (2026-12-01) it does so by default every 200 fs wherever
+the σ samples go to the double-precision context of a GPU with FP64 (about +14 % wall time on a 10,000-atom slab), and
+not by default on GPUs without FP64 or the CPU platform; `--ta-every N` and `--ta-every 0` always win, and each slab
+segment's `build` in `run.json` records what it used (`ta_every`, `ta_source`, `ta_why`; docs/SURFACE_TENSION.md, "On
+the fly by default on a GPU with FP64"). For a precise test area this beats keeping every frame. The LJ tail
 for a cutoff is added afterwards as for LAMMPS runs. The same estimator on the saved frames, in double precision and
 for any run (no `ta_every` needed): `quantabench-cli md test-area DIR` (SIGMA-TA; docs/SURFACE_TENSION.md, "Surface
 tension by the test-area method").

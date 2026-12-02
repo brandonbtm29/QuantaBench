@@ -15,6 +15,45 @@
 - A LAMMPS run that ends with a signal after its input has run to the end (the PyPI wheel's MPI on macOS) now counts
   as done.
 
+### The test-area σ on the fly by default on GPUs with FP64 (TA-DEFAULT, 2026-12-01)
+- **OpenMM liquid slabs now sample the test area every 200 fs without being asked** wherever their σ samples are
+  evaluated in double precision on a GPU with FP64 (`--sigma-precision auto` on such a GPU), so `md surface-tension`
+  reports a second, independent σ with a usable error bar. It costs about 14 % more wall time on a 10,000-atom slab
+  (one sample is about 36 ms on a Radeon RX 9060 XT); every 200 fs is about as precise per ns as every 100 fs at half
+  the cost, and every 1 ps is 25-65 % less precise (docs/SURFACE_TENSION.md, "On the fly by default on a GPU with
+  FP64").
+- **Off by default on GPUs without FP64** (Apple's: keep the 1-ps frames and use `md test-area`) **and on the CPU
+  platform** (not measured). `md liquid-slab --ta-every N` (steps) and `--ta-every 0` (off) always win, on any
+  platform; `--ta-every auto` is the default, and `md liquid-slab --help`, README.txt and the build's printout say
+  what it means.
+- **Recorded where a reader looks:** each slab segment's `build` in `run.json` (`ta_every`, `ta_every_fs`,
+  `ta_source` "default" or "set", `ta_why`), a `# ta_every ...` line at the top of `test_area.txt` (and at each
+  resumed segment's start), `supervisor.log`, and the report's row "σ by test-area (second estimate; every 200 fs,
+  the default on a GPU with FP64)" (`sigma_test_area.setting` in `surface_tension.json`). A slab resumed on a
+  computer without FP64 stops sampling there, and the default never starts the samples in the middle of a slab.
+- Folders written before keep `ta_every` 0 (off).
+
+### User guide: a tour of the workspaces and the settings reference (USER-GUIDE-1, 2026-12-02)
+- **Chapter 20, A tour of the workspaces:** the activity bar and its keys; what every workspace shares (the 2D and 3D
+  views, the playback bar, the mouse modes and the keys of the views, the Molecules and Results docks, the menus,
+  toolbars and status bar); Build, Calculate, Simulate, Analyze and Library, each with its docks and commands;
+  arranging, popping out and resetting the docks; and how a typical task moves from one workspace to the next.
+- **Chapter 50, Settings reference:** every page and field of Tools > Settings with what it does, its default, where
+  it is stored (settings.json for every computer, this computer's own entry in it, or this computer's window settings)
+  and the command line that sets the same value, then the settings.json values the dialog does not show and where
+  they are set. It is written from the dialog itself and `settings.py` by `scripts/write_settings_doc.py`;
+  `tests/test_settings_doc.py` fails when the chapter is out of date, when a new field or value is not described, or
+  when a command it names does not exist.
+
+### User guide: "Files and formats" (USER-GUIDE-1, 2026-11-30)
+- **User guide, chapter 70 (Files and formats):** what QuantaBench reads (lists, tables, structure files, other
+  programs' results, spectra), the run folder file by file (`summary.csv` and `descriptors.csv` column by column, each
+  molecule's files), the export formats, the files of batches, grids and workers, MD run folders, projects, each
+  computer's own folders on Windows, macOS and Linux, keeping a synced results folder safe, and the units in the
+  files. Chapter 10's "Where files live" links to it.
+- A test keeps home folders with a name in them (`C:\Users\NAME`, `/Users/NAME`, `/home/NAME`) and Tailscale
+  addresses out of the User guide; it shows each OS's own locations (`%APPDATA%`, `~`) instead.
+
 ### The Jobs dock opens for every job you submit (2026-11-30)
 - Run (F5), Run selected, Resume run folder and Run MD folder now bring the Jobs dock into view, in any workspace, as
   the job dialog's Submit already did; it stays open after the job ends.

@@ -461,6 +461,38 @@ def read_kb_precision(folder: str | Path, name: str = "sigma_kb.txt") -> dict | 
     return {"precision": kinds[0] if len(kinds) == 1 else "mixed segments: " + ", ".join(kinds), "segments": segs}
 
 
+def read_ta_setting(folder: str | Path) -> dict | None:
+    """How often the run sampled the test area on the fly, and why (TA-DEFAULT): the ``# ta_every ...`` lines that
+    ``md.openmm_run.TestArea`` writes at the top of ``test_area.txt`` and at each resumed segment's start. {"every",
+    "every_fs", "source": "default" or "set", "why"} of the slab's start, with "segments" (each line, with its
+    "from_step") when there is more than one. None for a file from before TA-DEFAULT (or no file)."""
+    import re
+
+    p = Path(folder) / "test_area.txt"
+    if not p.is_file():
+        return None
+    segs: list[dict] = []
+    start = 0
+    with open(p, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            if not line.startswith("#"):
+                continue
+            m = re.match(r"# segment from step (\d+)", line)
+            if m:
+                start = int(m.group(1))
+                continue
+            m = re.match(r"# ta_every (\d+) steps \(([^ ]+) fs\); (\w+); (.*)$", line.rstrip("\n"))
+            if m:
+                segs.append({"from_step": start, "every": int(m.group(1)), "every_fs": float(m.group(2)),
+                             "source": m.group(3), "why": m.group(4).strip()})
+    if not segs:
+        return None
+    out = {k: segs[0][k] for k in ("every", "every_fs", "source", "why")}
+    if len(segs) > 1:
+        out["segments"] = segs
+    return out
+
+
 def compare_series(kb: np.ndarray, rerun_sigma: dict[int, float], skip_steps: int) -> dict | None:
     """The on-the-fly samples against the double-precision rerun at the steps both have (production only):
     {"n", "mean_diff_mN_m" (on-the-fly − rerun), "sem_diff_mN_m", "rms_diff_mN_m", "max_abs_diff_mN_m", "ok"}.
@@ -489,11 +521,15 @@ def test_area_sigma(folder: str | Path, T: float, skip_steps: int, block: int) -
     if len(a) < 8:
         return None
     est = TA.estimate(a, eps, T, 1.0, n_blocks=min(max(4, len(a) // max(1, block)), len(a)))
-    return {"mean_mN_m": est["mean_mN_m"], "sem_mN_m": est["sem_mN_m"], "n_blocks": est["n_blocks"],
-            "n_samples": est["n_frames"], "strain": eps, "sigma_plus_mN_m": est["sigma_plus_mN_m"],
-            "sigma_minus_mN_m": est["sigma_minus_mN_m"], "diff_mN_m": est["diff_mN_m"],
-            "diff_sem_mN_m": est["diff_sem_mN_m"],
-            "method": "test-area (Gloor et al. 2005), molecules moved as wholes, nonbonded energy (on the fly)"}
+    out = {"mean_mN_m": est["mean_mN_m"], "sem_mN_m": est["sem_mN_m"], "n_blocks": est["n_blocks"],
+           "n_samples": est["n_frames"], "strain": eps, "sigma_plus_mN_m": est["sigma_plus_mN_m"],
+           "sigma_minus_mN_m": est["sigma_minus_mN_m"], "diff_mN_m": est["diff_mN_m"],
+           "diff_sem_mN_m": est["diff_sem_mN_m"],
+           "method": "test-area (Gloor et al. 2005), molecules moved as wholes, nonbonded energy (on the fly)"}
+    setting = read_ta_setting(folder)              # TA-DEFAULT: how often, and whether it was the default
+    if setting:
+        out["setting"] = setting
+    return out
 
 
 def thinning_table(steps: np.ndarray, sigma: np.ndarray, dt_fs: float, factors: Sequence[int] = (1, 2, 5, 10, 20,
