@@ -1854,7 +1854,7 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   TEST-WIN-1's memory-guard bullet kept beside GPU-LABEL-1's OpenMM-probe bullet, and this branch's 2026-11-29 entry
   kept before `main`'s. `main` has no memory-guard fixture of its own, so the change still applies; CI reruns it.
 
-## 2026-12-02: GUARD-2 + OPENMM-2, the blow-up guard's checks in the run supervisor (branch `fix/guard-2-openmm-2`)
+## 2026-12-02: GUARD-2 + OPENMM-2, the blow-up guard's checks in the run supervisor (branch `fix/guard-2-openmm-2`, PR #97)
 - **Why:** Brandon picked GUARD-2 and OPENMM-2 (2026-12-01). SLAB-START-1 (#77) had put the guard into both engines:
   OpenMM's runner checks every thermo row itself (the temperature band and the potential energy's jump); LAMMPS' `fix
   halt` bounded the energy's size (|PE| within 100 kT per atom), which stops a liquid whose energy is large, not one

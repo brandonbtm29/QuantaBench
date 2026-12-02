@@ -212,7 +212,7 @@ a water model matched to each force field (OPLS-AA's ions were fitted with TIP3P
 `md-water-ions` gives the plan; SIMULATE_DESIGN.md §9's builder has the water and ion-set nodes), a solvated box with Packmol, counter-ions, and the Methods guide's `md-water-ions`
 entry updated.
 
-## GUARD-2: LAMMPS' blow-up guard checks the energy's size, not its jumps · done 2026-12-02 (branch `fix/guard-2-openmm-2`, with OPENMM-2's blow-up bullet)
+## GUARD-2: LAMMPS' blow-up guard checks the energy's size, not its jumps · done 2026-12-02 (PR #97, with OPENMM-2's blow-up bullet)
 SLAB-START-1 (#77) bounds LAMMPS' potential energy in size (|PE| within `guard_pe_kt` kT per atom), because a LAMMPS
 input cannot keep the previous thermo row; OpenMM bounds the jump between rows. A liquid with more than 100 kT per atom
 of potential energy would trip LAMMPS' guard. Brandon (2026-11-30) accepted it as it is; a jump check would be the run
@@ -3170,7 +3170,7 @@ selection process (MD Engine: OpenMM, LAMMPS etc) and explain that OpenMM runs m
   poll failed (default nic=en0)" in MPI_Finalize (exit −15, even for a one-line input), and SIM-1's supervisor marks a
   segment done only on exit 0. Done 2026-11-24: the Mac's own LAMMPS path is the `qb-lammps` conda `lmp`. Left: fix
   MPICH's netmod in the wheel, and/or let the supervisor accept a complete log (done tag + "Total wall time") with a
-  signal exit, as `md.openmm_sigma`'s rerun does. Done 2026-12-02 (GUARD-2's branch): the supervisor accepts it (a
+  signal exit, as `md.openmm_sigma`'s rerun does. Done 2026-12-02 (PR #97): the supervisor accepts it (a
   negative return code, POSIX only, after the done tag and "Total wall time"; the log says so). Left: the netmod.
 - The on-the-fly σ error bar of the validation run was 0.53 mN/m against pilot B's 0.30 for the same number of
   samples (white noise 0.45 in both): longer production or 10-fs samples if 0.3 is the target.
@@ -3184,7 +3184,7 @@ selection process (MD Engine: OpenMM, LAMMPS etc) and explain that OpenMM runs m
   `md/supervisor.py`, which SLAB-START-1 has open (2026-11-29). Details: the run folder's `FAILED_2026-11-29.md`.
   **Done:** SLAB-START-1 (#77) gave OpenMM's runner the thermo-row checks (temperature outside 0.5-2 x the
   thermostat's, a potential-energy jump over 100 kT per atom) and the bulk's end against T and the packing density;
-  2026-12-02 (GUARD-2's branch, `md.guard`): the run supervisor checks the bulk NPT's last tenth against its own
+  2026-12-02 (PR #97, `md.guard`): the run supervisor checks the bulk NPT's last tenth against its own
   density plateau before the slab starts (both engines; `--guard-bulk-plateau`, 0.05; a bulk off it fails the segment
   and its `bulk_final.data` is renamed `bulk_final.rejected.data`; l4x's would have been 0.865 x), and after a blow-up
   `supervisor.log` and `md status` say to start the run over from a new folder instead of `md resume`.
