@@ -424,8 +424,9 @@ now; its report gets the line later (BACKLOG SIGMA-TA).
 
 **How it is computed** (`md.test_area`):
 
-- **The deformation** is the one OpenMM runs already use when they sample the test area on the fly (`--ta-every N`, off
-  by default; `md.openmm_run.TestArea` writes `test_area.txt`, and `md surface-tension` reports it as "σ by test-area"):
+- **The deformation** is the one OpenMM runs already use when they sample the test area on the fly (`--ta-every`, by
+  default every 200 fs on a GPU with FP64, below; `md.openmm_run.TestArea` writes `test_area.txt`, and
+  `md surface-tension` reports it as "σ by test-area"):
   each interface's area A = Lx·Ly grows or shrinks by the factor (1 ± ε) at constant volume (x and y by √(1 ± ε), z by
   1/(1 ± ε)), so ΔA(±) = ±2εA for the slab's two interfaces (Gloor et al. call ε ΔA*). **Molecules move as rigid
   bodies**: each molecule's centre of mass is scaled with the box and its atoms are translated with it (Gloor et al. keep
@@ -452,8 +453,8 @@ now; its report gets the line later (BACKLOG SIGMA-TA).
 
 **On the fly and afterwards.** Both use the same deformation (`md.openmm_run.strained`, `molecule_com`), the same meaning
 of ε and the same estimator (`md.test_area.estimate`, which `md.openmm_sigma.test_area_sigma` now calls). The on-the-fly
-samples are cheap and frequent (every 200 fs in GPU-SCREEN-1's run) but at the run's precision unless the run takes its
-σ samples in double precision (GPU-SCREEN-2); the post-hoc ones are in double precision with LAMMPS, for any run, but
+samples are frequent (every 200 fs by default on a GPU with FP64 since TA-DEFAULT, below) but at the run's precision
+unless the run takes its σ samples in double precision (GPU-SCREEN-2); the post-hoc ones are in double precision with LAMMPS, for any run, but
 only at the saved frames (every 1 ps in an OpenMM run, every 10 ps once `md surface-tension` has thinned them, every
 100 ps in the LAMMPS pilots).
 
@@ -543,12 +544,67 @@ pressure-tensor σ; it is not precise enough on thinned frames to rank the chain
 **What sets the error bar, and what to do about it.** A frame's molecular-virial σ scatters by 67-84 mN/m on these
 slabs, so the error is about 70/√(independent frames) mN/m, a little more with 1-ns blocks (slow fluctuations): 0.9
 with 10,001 frames every 1 ps, 2-3 with 1,001 every 10 ps. **For a precise test area, sample it on the fly in double
-precision on a GPU with FP64** (`md liquid-slab --engine openmm --ta-every 200`; Brandon, 2026-11-30): with
+precision on a GPU with FP64** (Brandon, 2026-11-30; the default there since 2026-12-01, below): with
 `--sigma-precision auto` the samples are evaluated in the double-precision context, every 200 fs is 5 times more often
 than frames every 1 ps, and nothing has to be stored. Keeping every frame instead (`--frame-keep-every 0`, or
 `md surface-tension --keep-frames`) works on any machine but costs about 1.2 GB per 10 ns for 10,000 atoms and gives
 fewer samples. Once `md test-area` has written `test_area.json`, `md surface-tension`'s report shows its σ beside the
 headline, with the difference.
+
+**On the fly by default on a GPU with FP64** (TA-DEFAULT; Brandon, 2026-12-01: "Yes, please make that default"). An
+OpenMM slab samples the test area every 200 fs without being asked wherever its σ samples are evaluated in the
+double-precision context of a GPU with FP64 (`--sigma-precision auto` on a GPU whose FP64 passes `fp64_check`; the
+same test that sends the Kirkwood-Buff samples there). It is off by default on GPUs without FP64 (Apple's: the samples
+would be at the run's single precision, which was not measured; there the test area comes from saved frames: keep the
+1-ps frames with `--frame-keep-every 0` and run `md test-area`), and on OpenMM's CPU platform (not measured). An
+explicit `--ta-every N` (steps) is used as given on any platform, and `--ta-every 0` turns it off; `--ta-every auto` is
+the default. Folders written before keep `ta_every` 0 (off).
+
+The run supervisor decides it for each slab segment on the machine that runs it (`md.openmm_engine.resolve_ta_every`;
+`md.openmm_run` decides the same from the same inputs) and records it: in the segment's `build` in `run.json`
+(`ta_every` in steps, `ta_every_fs`, `ta_source` "default" or "set", `ta_why`), in `test_area.txt` (a
+`# ta_every 200 steps (200 fs); default; ...` line at the top and at each resumed segment's start), in the log
+(`QB_TA`) and in `supervisor.log`; `md surface-tension` puts it in `surface_tension.json` (`sigma_test_area.setting`)
+and in the report's row ("σ by test-area (second estimate; every 200 fs, the default on a GPU with FP64)"). A slab
+resumed on a machine without FP64 stops sampling there (the file keeps the samples up to then), and the default never
+starts the samples in the middle of a slab that began without them.
+
+What it costs and why every 200 fs (`Runs/ta-timing-2026-12-01`, `summary.md`): C8F18, 388 molecules (10,088 atoms),
+OPLS-AA/PF, OpenMM LJ-PME at 12 Å, OpenCL mixed precision on the workstation's RX 9060 XT with the σ samples in a
+double-precision context every 40 steps; three runs from the same start (0.5 ns bulk NPT, then 0.2 ns settle and 0.8 ns
+of production), the test area off, every 200 fs and every 100 fs; errors from 0.1-ns blocks, scaled to one ns of
+production:
+
+| test-area samples | slab ns/day | extra wall time | TA error per ns (mN/m) |
+|---|---:|---:|---:|
+| off | 66.5 | | |
+| every 100 fs | 52.0 | +28.3 % | 2.94 |
+| every 200 fs (the 100-fs run, thinned) | | +14.0 % | 3.19 |
+| every 200 fs (its own run) | 58.6 | +13.9 % | 1.19 |
+| every 500 fs (the 100-fs run, thinned) | | +5.6 % | 3.74 |
+| every 1 ps (the 100-fs run / the 200-fs run, thinned) | | +2.8 % | 3.97 / 1.99 |
+
+- **One sample costs about 36 ms** here: three energies of the nonbonded groups in the double-precision context
+  (U(0), U(+ε), U(−ε)) and the CPU work around them (molecule centres, the strained copies). That is +14 % wall time
+  every 200 fs, +28 % every 100 fs, and, from the same cost, +5.6 % every 500 fs and +2.8 % every 1 ps. It grows with
+  the box as the Kirkwood-Buff samples do.
+- **Every 200 fs: more often buys little, less often loses precision.** Thinned on the same trajectory, every 200 fs
+  gives an error per ns within 10 % of every 100 fs (3.19 against 2.94 mN/m): the test-area samples are correlated
+  over the molecules' motion (integrated autocorrelation time 135-235 fs), not over the bonds' vibrations as the
+  Kirkwood-Buff samples are (20 fs). Every 1 ps, which is what `md test-area` gets from frames saved every 1 ps, is
+  25-65 % worse (3.97 against 3.19, 1.99 against 1.19).
+- **Projected to a full run** (1 ns bulk, 2 ns settle, 10 ns production): the slab takes about 4.9 h instead of 4.3 h,
+  and the test area's error comes to about ±0.4 mN/m (the 200-fs run; ±0.9 from the 100-fs one), as precise as the
+  same run's Kirkwood-Buff σ (±0.41 and ±1.00): a second estimate at the first one's precision, where the saved frames
+  give ±0.9 (every 1 ps) to ±2-3 mN/m (every 10 ps).
+- The study's own rule counted at most 10 % extra wall time as modest, so its summary suggested keeping the samples
+  opt-in or sampling less often; Brandon chose every 200 fs as the default, since a longer interval gives up much of
+  the precision. The σ values agree with each other and with experiment within their errors: test area 13.84 ± 1.33
+  and 14.41 ± 3.30 mN/m, test area − Kirkwood-Buff on the same blocks +1.04 ± 0.88 and +0.74 ± 0.72, measured
+  14.47 ± 0.18 (ThermoML).
+- Caveats: 0.8 ns of production with 0.1-ns blocks misses slower fluctuations (the 10-ns runs use 1-ns blocks), and the
+  two runs' error levels differ by 2.5 times; the cost was measured on one box and one GPU, and Apple GPUs and the CPU
+  platform not at all.
 
 **Caveats.**
 - A plain LJ cutoff: the test area is the raw σ of the truncated, shifted potential, like the pressure tensor's raw σ;

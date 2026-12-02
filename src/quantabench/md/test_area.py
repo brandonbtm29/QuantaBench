@@ -13,10 +13,12 @@ where ΔU(±) is the energy change of a configuration when the box, with the mol
 (+) or the smaller (−) area. σ is the mean of the two (Gloor et al.'s central difference, their Eq. 64: the terms of
 first order in ε cancel), and the two must agree within the error bar (a check line).
 
-**Two ways to sample it, one convention.** An OpenMM run can sample it as it goes (``ta_every`` > 0, off by default:
-``md.openmm_run.TestArea`` writes ``test_area.txt``, and ``md surface-tension`` reports it as "σ by test-area" through
-``md.openmm_sigma.test_area_sigma``). This module evaluates it afterwards on the frames the run saved (``slab.dcd`` of an
-OpenMM run, ``slab.lammpstrj`` of a LAMMPS run), with no new MD, in double precision, for any run. Both use the same
+**Two ways to sample it, one convention.** An OpenMM run can sample it as it goes (``ta_every``; by default every
+200 fs where the run's GPU has FP64 and takes its σ samples in double precision, else off: TA-DEFAULT,
+``md.openmm_engine.resolve_ta_every``; ``md.openmm_run.TestArea`` writes ``test_area.txt``, and ``md surface-tension``
+reports it as "σ by test-area" through ``md.openmm_sigma.test_area_sigma``). This module evaluates it afterwards on
+the frames the run saved (``slab.dcd`` of an OpenMM run, ``slab.lammpstrj`` of a LAMMPS run), with no new MD, in
+double precision, for any run. Both use the same
 deformation (``md.openmm_run.strained`` and ``molecule_com``), the same meaning of ε and the same estimator
 (``estimate`` here, which ``test_area_sigma`` calls), so at the same ε on the steps both have they must agree
 (``analyze`` compares them when a folder has both: on the GPU-SCREEN-1 run the on-the-fly samples were in mixed
@@ -495,7 +497,7 @@ def read_energies(path: str | Path) -> dict[float, np.ndarray]:
 
 def read_on_the_fly(folder: str | Path) -> tuple[float, np.ndarray] | None:
     """(ε, rows (step, A, ΔU(+), ΔU(−)) sorted and one per step) of the on-the-fly samples ``test_area.txt`` that an
-    OpenMM run with ``ta_every`` > 0 writes (``md.openmm_run.TestArea``: step, ΔU(+), ΔU(−), A), or None."""
+    OpenMM run that samples the test area writes (``md.openmm_run.TestArea``: step, ΔU(+), ΔU(−), A), or None."""
     p = Path(folder) / "test_area.txt"
     if not p.is_file():
         return None

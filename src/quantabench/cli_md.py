@@ -8,12 +8,12 @@ LAMMPS and their surface tension.
         [--disp-gewald G]
         [--disp-spacing H] [--disp-accuracy REAL KSPACE] [--dispersion ewald|cutoff12|cutoff16|...]
         [--size pilot|full] [--molecules N] [--sigma-ref 12.23 --density-ref 1.67] [--run]
-        [--engine lammps|openmm] [--frame-every N] [--kb-every N] [--ta-every N] (OPENMM-1)
+        [--engine lammps|openmm] [--frame-every N] [--kb-every N] [--ta-every auto|N] (OPENMM-1, TA-DEFAULT)
         [--sigma-precision auto|double|run] [--kb-every-double N] (GPU-SCREEN-2)
         [--orientation random|aligned] [--conformers N] [--conformer-window KCAL] [--conformers-from RUN_FOLDER]
         [--anneal-temperature K] [--anneal-ps PS] [--cool-ps PS] (the start: SLAB-START-1)
         [--no-guard] [--guard-temperature LO HI] [--guard-energy KT] [--guard-bulk-temperature LO HI]
-        [--guard-bulk-density LO HI] (the blow-up guard, both engines)
+        [--guard-bulk-density LO HI] [--guard-bulk-plateau TOL] (the blow-up guard, both engines)
         (the long-range options and their recommendation: md.long_range, MD-LR)
     quantabench-cli md liquid-slab --list-ff
     quantabench-cli md surface-tension DIR [--skip-ns 2] [--block-ns 1] [--json] [--no-isotropy]
@@ -115,8 +115,13 @@ def register(msub) -> None:
     en.add_argument("--sigma-precision", default=None, choices=["auto", "double", "run"],
                     help="openmm: where σ samples are evaluated: auto (default: a second double-precision context "
                          "where the GPU has FP64, else the run's precision), double (refused without FP64) or run")
-    en.add_argument("--ta-every", type=int, metavar="STEPS",
-                    help="openmm: steps between test-area samples, a second σ estimate (default 0 = off)")
+    en.add_argument("--ta-every", type=_ta_every_arg, metavar="auto|STEPS",
+                    help="openmm: steps between on-the-fly test-area samples, a second σ estimate. Default auto: "
+                         "every 200 fs (200 steps at the 1 fs time step) where the run's GPU has FP64 and evaluates "
+                         "the σ samples in double precision (--sigma-precision auto; about 36 ms a sample, +14 %% "
+                         "wall time on a 10,000-atom slab), off on GPUs without FP64 (Apple) and on the CPU "
+                         "platform; decided per slab segment where it runs and recorded in run.json. A number is "
+                         "used as given on any platform; 0 = off")
     en.add_argument("--openmm-platform", default=None, metavar="P",
                     help="openmm: auto (default), OpenCL, CUDA, HIP or CPU")
     en.add_argument("--openmm-precision", default=None, metavar="P",
@@ -156,13 +161,16 @@ def register(msub) -> None:
     gg.add_argument("--guard-temperature", type=float, nargs=2, metavar=("LO", "HI"),
                     help="thermo rows: the temperature within LO-HI x the thermostat's (default 0.5 2)")
     gg.add_argument("--guard-energy", type=float, metavar="KT",
-                    help="thermo rows: the potential energy within KT kT per atom, OpenMM of the row before, LAMMPS "
-                         "in size (default 100)")
+                    help="thermo rows: the potential energy within KT kT per atom of the row before (LAMMPS: checked "
+                         "by the run supervisor from the log) (default 100)")
     gg.add_argument("--guard-bulk-temperature", type=float, nargs=2, metavar=("LO", "HI"),
                     help="the bulk's end: the temperature within LO-HI x T, or no slab (default 0.8 1.2)")
     gg.add_argument("--guard-bulk-density", type=float, nargs=2, metavar=("LO", "HI"),
                     help="the bulk's end: the density within LO-HI x the packing density, or no slab (default 0.75 "
                          "1.25)")
+    gg.add_argument("--guard-bulk-plateau", type=float, metavar="TOL",
+                    help="the bulk's end: the mean density of the NPT's last tenth within TOL (a fraction) of the "
+                         "NPT's own plateau, or no slab; checked by the run supervisor (default 0.05)")
     ls.add_argument("--bulk-ns", type=float, default=1.0)
     ls.add_argument("--settle-ns", type=float, default=2.0)
     ls.add_argument("--production-ns", type=float, default=10.0)
@@ -447,6 +455,7 @@ def _liquid_slab(args) -> int:
     _runtime_estimate(s)
     if s.config.engine == "openmm":
         print(f"  Engine: OpenMM. {L.ENGINE_NOTE}")
+        print(f"  Test-area samples (test_area.txt): {s.config.ta_text()}")
         print(f"  Run: quantabench-cli md run {s.out_dir} [--detach]   (needs the OpenMM environment, envs/openmm.yml)")
     else:
         print(f"  Run: cd {s.out_dir} && lmp -in in.bulk && lmp -in in.slab   (OpenMP, MPI and GPU commands: README.txt)")
@@ -513,6 +522,8 @@ def _start_kwargs(args) -> dict:
             out[key] = (float(v[0]), float(v[1]))
     if getattr(args, "guard_energy", None) is not None:
         out["guard_pe_kt"] = float(args.guard_energy)
+    if getattr(args, "guard_bulk_plateau", None) is not None:
+        out["guard_bulk_plateau"] = float(args.guard_bulk_plateau)
     return out
 
 
@@ -537,14 +548,33 @@ def _start_lines(s) -> list[str]:
     return out
 
 
+def _ta_every_arg(text: str):
+    """``--ta-every``: "auto" (the default, TA-DEFAULT) or a number of steps, 0 or more (0 = off)."""
+    import argparse
+
+    t = str(text).strip().lower()
+    if t == "auto":
+        return "auto"
+    try:
+        n = int(t)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r}: auto, 0 (off) or a number of steps") from None
+    if n < 0:
+        raise argparse.ArgumentTypeError(f"{text!r}: auto, 0 (off) or a number of steps")
+    return n
+
+
 def _engine_kwargs(args) -> dict:
     out: dict = {"engine": getattr(args, "engine", None) or default_engine()}
-    for key in ("frame_every", "frame_keep_every", "kb_every", "kb_every_double", "ta_every"):
+    for key in ("frame_every", "frame_keep_every", "kb_every", "kb_every_double"):
         v = getattr(args, key, None)
         if v is not None:
             if v < 0:
                 raise SystemExit(f"--{key.replace('_', '-')} must be 0 or more")
             out[key] = v
+    ta = getattr(args, "ta_every", None)
+    if ta is not None:                         # "auto" is the config's default (None); a number is used as given
+        out["ta_every"] = None if ta == "auto" else int(ta)
     for key in ("openmm_platform", "openmm_precision", "sigma_precision"):
         v = getattr(args, key, None)
         if v:

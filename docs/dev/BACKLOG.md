@@ -212,11 +212,18 @@ a water model matched to each force field (OPLS-AA's ions were fitted with TIP3P
 `md-water-ions` gives the plan; SIMULATE_DESIGN.md §9's builder has the water and ion-set nodes), a solvated box with Packmol, counter-ions, and the Methods guide's `md-water-ions`
 entry updated.
 
-## GUARD-2: LAMMPS' blow-up guard checks the energy's size, not its jumps · ready (SLAB-START-1 follow-up)
+## GUARD-2: LAMMPS' blow-up guard checks the energy's size, not its jumps · done 2026-12-02 (PR #97, with OPENMM-2's blow-up bullet)
 SLAB-START-1 (#77) bounds LAMMPS' potential energy in size (|PE| within `guard_pe_kt` kT per atom), because a LAMMPS
 input cannot keep the previous thermo row; OpenMM bounds the jump between rows. A liquid with more than 100 kT per atom
 of potential energy would trip LAMMPS' guard. Brandon (2026-11-30) accepted it as it is; a jump check would be the run
 supervisor's, from `log.bulk` / `log.slab` thermo rows as they are written, stopping the engine with a QB_ERROR.
+- **Done (Brandon picked it, 2026-12-01):** `md.guard.ThermoGuard` checks each LAMMPS thermo row as the supervisor
+  reads the log (`LogTail`'s `on_row`): a potential energy that moves by more than `guard_pe_kt` kT per atom (at the
+  thermostat's temperature) from the row before, or a temperature or energy that is not finite, stops LAMMPS and fails
+  the segment with `QB_ERROR: blow-up guard: ... (the run supervisor, from the log)`. The inputs' size term is gone;
+  their `fix halt` keeps the temperature band (temperatures far from the target were already LAMMPS' own check).
+  No false trip on the real LAMMPS and OpenMM logs of 2026-11-27 to 11-30 (largest healthy jump 1.6 kT per atom); l4x
+  trips at its step 248,000. DEVLOG 2026-12-02.
 
 ## DOCTOR-1: `doctor` does not check the Psi4 environment's pint/qcelemental break or dftd3/dftd4 · ready
 `quantabench-cli doctor` does not probe the Psi4 environment for the pint >= 0.25 / qcelemental break or for missing
@@ -1551,6 +1558,16 @@ area at constant volume: σ = −(kT/ΔA) ln⟨exp(−ΔU/kT)⟩, from both a sm
     C6F14's slab); folders written before keep theirs.
   - Decided (Brandon, 2026-11-30): for a precise test area, sample it on the fly in double precision on a GPU with FP64
     (`--ta-every 200`) rather than keeping every frame (`--frame-keep-every 0`); docs/SURFACE_TENSION.md says so.
+  - Done (2026-12-01, TA-TIMING then TA-DEFAULT, branch `feat/ta-default-fp64`): the cost was timed on the
+    workstation's GPU (`Runs/ta-timing-2026-12-01`: C8F18, 10,088 atoms; one sample ~36 ms, +14 % wall time every
+    200 fs, +28 % every 100 fs, +2.8 % every 1 ps; every 200 fs within 10 % of every 100 fs in error per ns, every 1 ps
+    25-65 % worse), and Brandon made it the default ("Yes, please make that default"): `ta_every` None (`--ta-every
+    auto`) = every 200 fs where the slab segment's σ samples go to the double-precision context of a GPU with FP64,
+    else off (Apple GPUs, the CPU platform); an explicit value, 0 included, always wins.
+    `md.openmm_engine.resolve_ta_every` decides per slab segment (the supervisor's `choose_ta_every`,
+    `md.openmm_run.Runner.ta_setting`), and the segment's `build` in `run.json` (`ta_every`, `ta_every_fs`,
+    `ta_source`, `ta_why`), `test_area.txt`'s `# ta_every` line and the report record it. Folders written before keep
+    0. docs/SURFACE_TENSION.md, "On the fly by default on a GPU with FP64"; tests `tests/test_md_ta_default.py`.
   - The real-space terms that LAMMPS cannot shift at rc (the Coulomb erfc term, `lj/long`'s 1.8 % of r⁻⁶) add an
     impulsive part; measure it on a slab against OpenMM's Reference platform (its LJ-PME is shifted) if it matters.
 
@@ -1796,7 +1813,7 @@ Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields
 - Next: update `oplsaa` / `oplsaa-pf` with the SLAB-START-1 reruns, the C8F18 `--fccf-torsion wj2001` slab and the
   C8F18 controls, `md-water-ions` when an aqueous setup lands.
 
-## USER-GUIDE-1: A task-oriented User guide in Help · in progress (the format, the viewer and chapters 00 and 10: PR #84; chapter 60: PR #83; chapter 40: PR #81; all merged 2026-11-30)
+## USER-GUIDE-1: A task-oriented User guide in Help · in progress (the format, the viewer and chapters 00 and 10: PR #84; chapter 60: PR #83; chapter 40: PR #81; chapter 30: PR #89; chapter 70: PR #92; all merged 2026-11-30; chapters 20 and 50: PR #96, 2026-12-02; left: pictures)
 Brandon (2026-11-29) agreed to a User guide beside the Methods guide (DOC-1): the Methods guide says what the methods
 are, the User guide how to use the app.
 - **Format** (fixed, so chapters can be written in parallel): one Markdown file per chapter in
@@ -1814,13 +1831,16 @@ are, the User guide how to use the app.
   (Ctrl+F: `help.guide_find`, now shared by both guide windows). `quantabench-cli guide [CHAPTER] [--search TEXT]`.
 - **Chapters planned:**
   - 00 about this guide (done) and 10 getting started (done in this PR);
-  - 20 a tour of the workspaces;
-  - 30 running jobs (the job dialog, the queue, resuming, the review; JOBS-PROGRESS-2);
+  - 20 a tour of the workspaces (done, PR #96);
+  - 30 running jobs (the job dialog, the queue, resuming, the review; JOBS-PROGRESS-2; done, PR #89);
   - 40 your computers: machines, workers, budgets (PR #81);
   - 50 settings reference, generated from the Settings dialog and `settings.py` (a script and a staleness test, as
-    `scripts/write_methods_doc.py`);
-  - 60 troubleshooting (being written);
-  - 70 files and formats (what QuantaBench reads and writes, the run folder and project layouts).
+    `scripts/write_methods_doc.py`; done, PR #96: `scripts/write_settings_doc.py`, `tests/test_settings_doc.py`);
+  - 60 troubleshooting (done, PR #83);
+  - 70 files and formats (what QuantaBench reads and writes, the run folder and project layouts; done, PR #92).
+    Follow-up (2026-11-30): chapter 10's Where files live links to it, and `test_public_text.py` keeps home folders
+    with a name in them and Tailscale addresses out of every chapter (Brandon: no exact paths of his system in the
+    guide; the chapters give each OS's own locations, `%APPDATA%` and `~`).
 - Left for later: pictures (screenshots of each workspace under `img/`, taken offscreen); a default key for Help > User
   guide... (needs-Brandon: F1 stays the Methods guide's).
 
@@ -3191,7 +3211,8 @@ selection process (MD Engine: OpenMM, LAMMPS etc) and explain that OpenMM runs m
   poll failed (default nic=en0)" in MPI_Finalize (exit −15, even for a one-line input), and SIM-1's supervisor marks a
   segment done only on exit 0. Done 2026-11-24: the Mac's own LAMMPS path is the `qb-lammps` conda `lmp`. Left: fix
   MPICH's netmod in the wheel, and/or let the supervisor accept a complete log (done tag + "Total wall time") with a
-  signal exit, as `md.openmm_sigma`'s rerun does.
+  signal exit, as `md.openmm_sigma`'s rerun does. Done 2026-12-02 (PR #97): the supervisor accepts it (a
+  negative return code, POSIX only, after the done tag and "Total wall time"; the log says so). Left: the netmod.
 - The on-the-fly σ error bar of the validation run was 0.53 mN/m against pilot B's 0.30 for the same number of
   samples (white noise 0.45 in both): longer production or 10-fs samples if 0.3 is the target.
 - **A run that blows up with finite energies runs on (found 2026-11-29).** A 40,352-atom C8F18 bulk NPT (OpenCL mixed,
@@ -3202,6 +3223,12 @@ selection process (MD Engine: OpenMM, LAMMPS etc) and explain that OpenMM runs m
   energy jumps by orders of magnitude, with a message that says to start over rather than resume; and a bulk-end check
   (temperature, density against the NPT's own plateau) before the slab starts. Touches `md/openmm_run.py` and
   `md/supervisor.py`, which SLAB-START-1 has open (2026-11-29). Details: the run folder's `FAILED_2026-11-29.md`.
+  **Done:** SLAB-START-1 (#77) gave OpenMM's runner the thermo-row checks (temperature outside 0.5-2 x the
+  thermostat's, a potential-energy jump over 100 kT per atom) and the bulk's end against T and the packing density;
+  2026-12-02 (PR #97, `md.guard`): the run supervisor checks the bulk NPT's last tenth against its own
+  density plateau before the slab starts (both engines; `--guard-bulk-plateau`, 0.05; a bulk off it fails the segment
+  and its `bulk_final.data` is renamed `bulk_final.rejected.data`; l4x's would have been 0.865 x), and after a blow-up
+  `supervisor.log` and `md status` say to start the run over from a new folder instead of `md resume`.
 
 ### GPU-SCREEN-1: OpenMM LJ-PME on the GPU as the σ screen? · done (PR #63, merged 2026-11-27); Brandon chose option 2 (2026-11-27): GPU-SCREEN-2
 Brandon approved (2026-11-25) the check: make OpenMM LJ-PME (full long-range dispersion) + PME Coulomb on the GPU the

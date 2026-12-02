@@ -43,7 +43,8 @@ FP64 (GPU-SCREEN-2): ``describe_platforms`` marks a GPU platform ``fp64`` only w
 opens and computes an energy that single or mixed precision cannot get right (``fp64_check``); ``has_fp64`` reads
 it, and ``sigma_precision`` decides from it where a run's σ samples are evaluated: in a second double-precision
 context where the GPU has FP64 (mixed precision reads LJ-PME's σ ~0.3 mN/m high: GPU-SCREEN-1), else at the run's
-own precision (Apple GPUs).
+own precision (Apple GPUs). Where they go there, on-the-fly test-area samples are on by default too, every
+``TA_DEFAULT_FS`` fs (``resolve_ta_every``, TA-DEFAULT).
 
 The readers are numpy only; ``build_system`` and the platform helpers import ``openmm`` when called, so the rest
 of QuantaBench imports this module without OpenMM installed. ``python -m quantabench.md.openmm_engine energies
@@ -671,6 +672,68 @@ def sigma_precision(requested: str | None, platform: str, precision: str, fp64: 
 def sigma_platform(platform: str) -> str:
     """The platform of a run's double-precision σ context: the run's own GPU platform, else Reference (double)."""
     return platform if platform in ("CUDA", "HIP", "OpenCL") else "Reference"
+
+
+#: TA-DEFAULT (Brandon, 2026-12-01): an OpenMM slab samples the test area on the fly every this many fs by default
+#: where its σ samples are evaluated in a second double-precision context on a GPU with FP64 (``sigma_precision``
+#: "double"). Measured on the workstation's RX 9060 XT (OpenCL; C8F18, 10,088 atoms, LJ-PME;
+#: Runs/ta-timing-2026-12-01): one sample (three double-precision energies of the nonbonded groups) takes ~36 ms,
+#: +14 % wall time every 200 fs, +28 % every 100 fs, +2.8 % every 1 ps; every 200 fs gave an error per ns within 10 %
+#: of every 100 fs (the samples are correlated over the molecules' motion), every 1 ps a 25-65 % larger one. Off by
+#: default elsewhere: without FP64 (Apple GPUs) the samples would be at the run's single precision (the test area then
+#: comes from saved frames: ``md test-area``), and the CPU platform was not measured.
+TA_DEFAULT_FS = 200.0
+GPU_PLATFORMS = ("CUDA", "HIP", "OpenCL")
+
+
+def ta_default_steps(dt_fs: float = 1.0) -> int:
+    """``TA_DEFAULT_FS`` in steps of ``dt_fs`` (200 at the slab's 1 fs)."""
+    return max(1, int(round(TA_DEFAULT_FS / float(dt_fs or 1.0))))
+
+
+def ta_requested(value) -> int | None:
+    """A folder's ``ta_every`` as asked: None for the default (None, "", "auto"), else the steps (0 = off)."""
+    if value is None or (isinstance(value, str) and value.strip().lower() in ("", "auto")):
+        return None
+    n = int(value)
+    if n < 0:
+        raise ValueError(f"ta_every {value!r}: auto, 0 (off) or a number of steps")
+    return n
+
+
+def resolve_ta_every(requested, platform: str, sigma_mode: str, dt_fs: float = 1.0, *,
+                     started: bool | None = None) -> dict:
+    """How often a slab segment samples the test area on the fly (TA-DEFAULT): {"every": steps (0 = off),
+    "every_fs", "source": "set" or "default", "why"}.
+
+    ``requested``: the folder's ``ta_every`` (None or "auto": the default; a number as set, 0 = off, always used as
+    is). ``platform`` and ``sigma_mode`` ("double" or "run", ``sigma_precision``'s choice for the segment) decide the
+    default: every ``TA_DEFAULT_FS`` fs on a GPU platform whose σ samples go to the double-precision context, else
+    off. ``started``: None at the slab's start; for a resumed segment, whether the run has test-area samples so far
+    (``test_area.txt``): the default does not start them in the middle of a run (another machine began it without
+    them), and it stops them where this machine has no double-precision context (the file keeps the samples up to
+    there)."""
+    dt = float(dt_fs or 1.0)
+    req = ta_requested(requested)
+    if req is not None:
+        why = (f"every {req} steps ({req * dt:g} fs), as set (ta_every)" if req else
+               "off, as set (ta_every 0: md liquid-slab --ta-every 0, or a folder written before TA-DEFAULT)")
+        return {"every": req, "every_fs": req * dt, "source": "set", "why": why}
+    gpu = platform in GPU_PLATFORMS
+    off = {"every": 0, "every_fs": 0.0, "source": "default"}
+    if not gpu:
+        return {**off, "why": f"off by default on OpenMM's {platform} platform (not measured; --ta-every N turns it on)"}
+    if sigma_mode != "double":
+        return {**off, "why": f"off by default: {platform} takes its σ samples at the run's precision here (no FP64, "
+                              "as Apple GPUs, or sigma_precision run, or a run already in double precision); the "
+                              "saved frames give the test area (md test-area), or --ta-every N samples it anyway"}
+    if started is False:
+        return {**off, "why": "off by default: the slab started without test-area samples (on a machine without a "
+                              "double-precision σ context), and the default does not start them mid-run"}
+    n = ta_default_steps(dt)
+    return {"every": n, "every_fs": n * dt, "source": "default",
+            "why": f"every {n} steps ({n * dt:g} fs) by default: {platform} has FP64 and evaluates the σ samples in "
+                   "double precision (TA-DEFAULT; --ta-every 0 turns it off)"}
 
 
 def describe_platforms(timeout_note: bool = False) -> dict:
