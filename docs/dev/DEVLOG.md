@@ -2113,3 +2113,27 @@ Brandon picked SIM-3 on 2026-12-01. Design: `docs/SIMULATE_DESIGN.md` §15.2; bu
   Radeon: `test_gpu_worker`, `test_rank`, `test_launchers`, `test_gpu_use`, `test_gpu_env`, `test_install_scripts` 98
   passed, 16 skipped (POSIX); `test_pipeline`, `test_vibrations`, `test_user_guide`, `test_gui_help_search`,
   `test_cli` (not its `doctor`) 86 passed.
+
+## 2026-12-02: follow-ups to #94-#99 (Brandon's answers), branch `fix/followups-2026-12-02`
+- **#95 Q1 yes:** `resolve_ta_every(..., precision=)`: a GPU run in double precision samples the test area every
+  200 fs by default (its own σ samples are double); the supervisor passes its accel string's precision,
+  `md.openmm_run` its own. Q2 (single precision) answered in chat: only mixed was measured for the test area
+  (+0.029 ± 0.009 mN/m, GPU-SCREEN-1); single was not, so the default stays off on Apple GPUs. Q3 keep, Q4 accept.
+- **#96 Q7-9:** the twist-boat help says 20; `Settings.recent_files` removed (`from_dict` ignores unknown keys);
+  `settings` prints `dist.worker_token` as `<hidden: N characters; --show-token prints it>` (`cli.shown_settings`).
+  Q5 the code's ⌥⌘1-5 stay, Q6 the list stays.
+- **#97 Q10-11:** `liquid.GUARD_PE_BACKSTOP_KT` = 1e4 kT per atom at the highest temperature back in the inputs'
+  `fix halt` (recorded as `lammps_energy_backstop_kt_per_atom`); `supervisor.blowup_error` is the one check for
+  `md status`, `md resume` (refuses without `--after-blowup`, which logs that it continued) and the Jobs dock
+  (`job_monitor.confirm_resume_after_blowup`: Cancel the default, Resume anyway passes the flag through
+  `Job.md_after_blowup`). A bulk rejected off its plateau counts as a blow-up here too. Q12-14 as built.
+- **#98 Q19/24:** `STEPS_PER_PERIOD_NOTE` = 9: 9-10 steps is a note. **Q20:** `Supervisor._after_part` returns why
+  the run stops: an error after the bulk stops a liquid slab before its slab (state stopped; `md resume` continues
+  with the slab; `--ignore-preflight` logs them as overridden). Q15-18, 21-22 as built; Q23 (longer bulk NPT or
+  melt-and-cool by default) waits for the C9F20 and box-size runs.
+- **#94/#99 Q26:** `profile.measured_in(device)` → `benchmarks[key]["env"]`. **Q28:** `pipeline.GpuRequired`, raised
+  by the refinement, the rank step's single points and the frequencies under "On (require it)" when the GPU
+  environment cannot be used; the rank step's fallback re-raises it. Q25, 27, 29 as built; Q30-31 explained.
+- **#81-#84:** chapter 60 links GitHub issues and five developer documents; screenshots for chapters 20 and 40 in
+  BACKLOG USER-GUIDE-1; the rest as built.
+- Tests on the workstation used `QUANTABENCH_LAMMPS` = the .venv's CPU-only lmp (an MD run had its GPU).

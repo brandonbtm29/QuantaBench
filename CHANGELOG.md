@@ -2,6 +2,22 @@
 
 ## Unreleased (after 0.3.0)
 
+### Follow-ups to the 2 December PRs (Brandon's answers, 2026-12-02)
+- **Test area by default also on a GPU run that is itself in double precision** (its own σ samples are double).
+- **`quantabench-cli settings` hides the workers' token** (`--show-token` prints it); the unused
+  `Settings.recent_files` is gone (an old settings.json still loads); `build --twist-boat-seeds`' help says 20.
+- **LAMMPS inputs keep a loose backstop on the potential energy's size** (|pe| over 1e4 kT per atom at the run's
+  highest temperature), for a run started by hand; the run supervisor's jump check stays the guard.
+- **`md resume` refuses a run that blew up**; `md resume --after-blowup` continues it anyway, and the Jobs dock's
+  Resume asks first (Cancel is the default).
+- **Pre-flight:** a time step with 9-10 steps per period of the fastest bond is a note, not a warning (an alcohol at
+  1 fs no longer makes Run MD folder... ask); an error in the checks after the bulk stops the run before the slab
+  (`md resume` continues; `--ignore-preflight` does not stop).
+- **GPU "On (require it)"** now fails the rank step's AIMNet2 single points and the frequencies too when the GPU
+  environment cannot be used, as the refinement does.
+- **Each benchmark records the Python environment that measured it** (`benchmarks[key]["env"]`).
+- **User guide chapter 60** names GitHub issues as the place to report problems and links the developer documents.
+
 ### One app: the rank step and frequencies in the GPU environment, no "QuantaBench (AMD GPU)" (ENV-1 PR 2b, 2026-12-02)
 - **The rank step's AIMNet2 single points and AIMNet2 frequencies run on the GPU too**, from the "QuantaBench"
   launcher: in the same helper as the refinement, with the GPU environment's PyTorch. The notes say where each ran;
