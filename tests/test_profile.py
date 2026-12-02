@@ -174,6 +174,55 @@ def test_benchmark_is_cancellable_and_rejects_fallbacks(monkeypatch):
     assert details["mmff@cpu"]["error"] == "cancelled" and "gfn1-xtb@cpu" not in details
 
 
+def test_the_gpu_environment_s_benchmark(monkeypatch):
+    """ENV-1 PR 2a: without a GPU here, ``machines --bench`` times the GPU environment's GPU through the helper
+    ("<method>@gpuenv:cuda:0"); a lane there reads that number, else the environment's own "<method>@cuda:0"."""
+    from quantabench import gpu_env
+    from quantabench.chem import engines, gpu_worker, torch_compat
+
+    p = full_profile()
+    p.throughput.update({"aimnet2@cpu": 2000.0, "aimnet2@cuda:0": 20000.0})
+    assert profile.throughput_for(p, "aimnet2", "gpuenv:cuda:0") == 20000.0              # measured in that environment
+    assert profile.throughput_key(p, "aimnet2", "gpuenv:cuda:0") == "aimnet2@cuda:0"
+    p.throughput["aimnet2@gpuenv:cuda:0"] = 15000.0                                         # through the helper: first
+    assert profile.throughput_for(p, "aimnet2", "gpuenv:cuda:0") == 15000.0
+    assert profile.throughput_for(p, "aimnet2", "cuda:0") == 20000.0
+    assert profile.throughput_for(p, "aimnet2", "gpuenv:cuda:1") is None
+    assert profile.throughput_key(p, "aimnet2") == "aimnet2@cuda:0"                         # auto: the fastest
+    # the devices a benchmark times when this PyTorch has no GPU
+    monkeypatch.delenv(torch_compat.DXTB_GPU_ENV, raising=False)
+    monkeypatch.setattr(gpu_env, "find", lambda *a, **k: gpu_env.GpuEnv(".venv-rocm", "x", "python", "", "rocm"))
+    res = settings_mod.Settings().resources
+    assert profile.bench_devices("aimnet2", [], res) == ["cpu", "gpuenv:cuda:0"]
+    assert profile.bench_devices("gfn1-xtb", [], res) == ["cpu"]                 # dxtb stays on the CPU here
+    res.dxtb_gpu = "on"
+    assert profile.bench_devices("gfn1-xtb", [], res) == ["cpu", "gpuenv:cuda:0"]
+    res.gpu_env = "off"
+    assert profile.bench_devices("aimnet2", [], res) == ["cpu"]
+    assert profile.bench_devices("mmff", [], None) == ["cpu"]
+    assert profile.bench_devices("aimnet2", [resources.GPUInfo(0, "Radeon", "rocm", 16.0)], None) == ["cpu", "cuda:0"]
+    assert profile._device_policy("gpuenv:cuda:1") == {"gpu": "on", "gpu_index": 1}
+    # timed through the helper: the result records the helper's device; the CPU (an MD run on the GPU) is no number
+    ran_on, seen, closed = ["cuda:0"], [], []
+
+    def fake(inp, cfg, device="cpu", threads=1, should_stop=lambda: False, *a, **k):
+        seen.append((device, cfg.gpu, cfg.gpu_index))
+        return pipeline.MoleculeResult(input=inp, status="ok", method=cfg.method, device=ran_on[0],
+                                       notes=["aimnet2 refinement on the CPU here, not in the GPU environment"])
+
+    monkeypatch.setattr(pipeline, "run_molecule", fake)
+    monkeypatch.setattr(engines, "available", lambda key: (True, ""))
+    monkeypatch.setattr(profile, "MIN_SECONDS", 0.0)
+    monkeypatch.setattr(gpu_worker, "close_all", lambda: closed.append(1))
+    details = {}
+    assert set(profile.benchmark(["aimnet2"], ["gpuenv:cuda:0"], details=details)) == {"aimnet2@gpuenv:cuda:0"}
+    assert seen[0] == ("gpuenv:cuda:0", "on", 0) and closed and not details["aimnet2@gpuenv:cuda:0"]["error"]
+    ran_on[0] = "cpu"
+    details = {}
+    assert profile.benchmark(["aimnet2"], ["gpuenv:cuda:0"], details=details) == {}
+    assert details["aimnet2@gpuenv:cuda:0"]["error"].startswith("fell back to cpu: aimnet2 refinement on the CPU")
+
+
 def test_benchmark_with_lanes_goes_through_the_job_table(monkeypatch):
     from quantabench.chem import engines
     from quantabench.dist.lanes import Lane

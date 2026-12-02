@@ -186,6 +186,43 @@ def test_parse_explicit_lists(cores):
         L.describe(L.parse_lanes("gpu:1x4,cpu:5x2", c, report(gpus=1)))
 
 
+def _gpu_env(monkeypatch, found=True):
+    """A GPU environment beside this one (ENV-1), as the workstation's .venv-rocm; ``found`` False: none."""
+    from quantabench import gpu_env
+
+    env = gpu_env.GpuEnv(".venv-rocm", "QuantaBench (AMD GPU)", "python", "2.9.1+rocm7.2.1", "rocm")
+    monkeypatch.setattr(gpu_env, "find", lambda *a, **k: env if found else None)
+    return env
+
+
+def test_gpu_items_without_a_gpu_here_are_lanes_in_the_gpu_environment(cores, monkeypatch):
+    """ENV-1 PR 2a: this environment's PyTorch has no GPU (PyPI's CPU build), the GPU environment's has: a "gpu" item
+    is a lane that computes on the CPU and sends its ML refinements to a helper there."""
+    _gpu_env(monkeypatch)
+    c = pipeline.BuildConfig(threads=12, gpu_index=0)
+    cpu_here = report(gpus=0)
+    lanes = L.parse_lanes("gpu:1x4,cpu:4x2", c, cpu_here)
+    assert lanes == [Lane("gpu0", "gpuenv:cuda:0", 4)] + [Lane(f"cpu{i}", "cpu", 2) for i in range(1, 5)]
+    assert L.describe(lanes) == ("1 GPU lane (cuda:0 in the GPU environment, 4 threads) + 4 CPU lanes (2 threads "
+                                 "each) = 12 threads")
+    assert [(x.name, x.device) for x in L.parse_lanes("cpu:2x2,gpu1:2x2", c, cpu_here)] == [
+        ("gpu1", "gpuenv:cuda:1"), ("gpu1.2", "gpuenv:cuda:1"), ("cpu1", "cpu"), ("cpu2", "cpu")]
+    assert L.parse_lanes("gpu", c, cpu_here) == [Lane("gpu0", "gpuenv:cuda:0", 12)]
+    assert "cuda:0 in the GPU environment" in L.plan_text("gpu:1x4,cpu:4x2", c, cpu_here)
+    with pytest.raises(ValueError, match="no usable GPU"):
+        L.parse_lanes("mps", c, cpu_here)                                 # an Apple GPU is never a helper's
+    with pytest.raises(ValueError, match="the GPU environment is off"):
+        L.parse_lanes("gpu:1x4", pipeline.BuildConfig(threads=12, gpu_env="off"), cpu_here)
+    with pytest.raises(ValueError, match="switched off"):
+        L.parse_lanes("gpu:1x4", pipeline.BuildConfig(threads=12, gpu="off"), cpu_here)
+    # the GPU of this environment comes first; not detected yet stays an error (the settings dialog before detection)
+    assert L.parse_lanes("gpu:1x4", c, report(gpus=1))[0].device == "cuda:0"
+    assert L.plan_text("gpu:1x4", c).startswith("Not usable here")
+    _gpu_env(monkeypatch, found=False)
+    with pytest.raises(ValueError, match="no usable GPU"):
+        L.parse_lanes("gpu:1x4", c, cpu_here)
+
+
 @pytest.mark.parametrize("hw", [report(), report(gpus=1), report(physical=4, logical=8, ram=8), report(1, 2, 7),
                                 report(physical=16, logical=16, ram=4.0, gpus=1), report(**M3_MAX),
                                 report(**M3_MAX, gpus=1, backend="mps"), report(8, 8, 16.0, perf=4)])
@@ -923,6 +960,73 @@ def test_auto_gpu_lane_only_where_the_benchmark_says_it_is_faster(monkeypatch):
     lanes, reason = L.plan_auto(pipeline.BuildConfig(method="aimnet2", threads=0, solvent="water"), tower,
                                 profile=water)
     assert lanes[0].device == "cuda:0" and "no benchmark aimnet2@cuda:0 and aimnet2@cpu" in reason, reason
+
+
+def test_auto_gpu_lane_in_the_gpu_environment(cores, monkeypatch):
+    """ENV-1 PR 2a: the workstation's one launcher (PyPI's CPU PyTorch) plans its GPU lane in the GPU environment, judged
+    by that environment's benchmark: through the helper (``@gpuenv:cuda:0``), else measured there (``@cuda:0``)."""
+    from quantabench.chem.torch_compat import DXTB_GPU_ENV
+    from quantabench.dist import profile as profile_mod
+
+    monkeypatch.delenv(DXTB_GPU_ENV, raising=False)
+    _gpu_env(monkeypatch)
+    cpu_here = report(gpus=0)
+    aimnet = pipeline.BuildConfig(method="aimnet2", threads=0)
+    lanes, reason = L.plan_auto(aimnet, cpu_here, profile=None)
+    assert lanes[0] == Lane("gpu0", "gpuenv:cuda:0", 4) and {x.device for x in lanes[1:]} == {"cpu"}, lanes
+    assert reason.startswith("aimnet2 on cuda:0 in the GPU environment: 1 GPU lane with 4 threads"), reason
+    there = profile_mod.MachineProfile(name="tower", throughput={"aimnet2@cpu": 4100.0, "aimnet2@cuda:0": 41000.0})
+    lanes, reason = L.plan_auto(aimnet, cpu_here, profile=there)
+    assert lanes[0].device == "gpuenv:cuda:0" and "(benchmark aimnet2@cuda:0 41,000/h vs @cpu 4,100/h)" in reason
+    # the number measured through the helper wins over the environment's own; slower than a CPU lane: CPU lanes only
+    slow = profile_mod.MachineProfile(name="tower", throughput={"aimnet2@cpu": 4100.0, "aimnet2@cuda:0": 41000.0,
+                                                                "aimnet2@gpuenv:cuda:0": 3000.0})
+    lanes, reason = L.plan_auto(aimnet, cpu_here, profile=slow)
+    assert {x.device for x in lanes} == {"cpu"}, lanes
+    assert "no GPU lane: benchmark aimnet2@gpuenv:cuda:0 3,000/h vs @cpu 4,100/h" in reason, reason
+    lanes, reason = L.plan_auto(aimnet, cpu_here, profile=profile_mod.MachineProfile(
+        name="tower", throughput={"aimnet2@cpu": 4100.0}))
+    assert lanes[0].device == "gpuenv:cuda:0"
+    assert "no benchmark aimnet2@gpuenv:cuda:0 or aimnet2@cuda:0 on this machine: GPU lane by default" in reason
+    # dxtb stays on the CPU here unless dxtb GPU = on, which puts the whole run in one lane
+    xtb, reason = L.plan_auto(pipeline.BuildConfig(method="gfn1-xtb", threads=12), cpu_here)
+    assert {x.device for x in xtb} == {"cpu"} and "only dxtb GPU = on sends it to the GPU environment" in reason
+    on, reason = L.plan_auto(pipeline.BuildConfig(method="gfn2-xtb", threads=12, dxtb_gpu="on"), cpu_here)
+    assert on == [Lane("main", "auto", 12)] and "one lane on cuda:0 in the GPU environment" in reason
+    # the GPU environment off, or none: CPU lanes, as before
+    lanes, reason = L.plan_auto(pipeline.BuildConfig(method="aimnet2", threads=0, gpu_env="off"), cpu_here,
+                                profile=None)
+    assert {x.device for x in lanes} == {"cpu"} and "no usable GPU" in reason
+    _gpu_env(monkeypatch, found=False)
+    assert {x.device for x in L.plan_auto(aimnet, cpu_here, profile=None)[0]} == {"cpu"}
+
+
+def test_a_gpu_lane_in_the_gpu_environment_runs_its_refinements_in_a_helper(tmp_path, monkeypatch):
+    """ENV-1 PR 2a, end to end: two lanes "gpuenv:cpu" (the GPU environment stood in for by this interpreter, its
+    "GPU" the CPU) refine AIMNet2 conformers in helpers of their own, which end with the lanes. Beside an MD run on this
+    computer's GPU the helpers are not used, and the notes say so instead."""
+    pytest.importorskip("torch")
+    import sys
+
+    from quantabench.chem import engines
+
+    if not engines.available("aimnet2")[0]:
+        pytest.skip("AIMNet2 is not installed")
+    monkeypatch.setenv("QUANTABENCH_GPU_ENV_PYTHON", sys.executable)          # the lanes inherit it
+    c = cfg(tmp_path, method="aimnet2", gpu="auto", batched="off")
+    lanes = [Lane("gpu0", "gpuenv:cpu", 1), Lane("gpu0.2", "gpuenv:cpu", 1)]
+    logs = []
+    results, _ = jobs.run_resumable(inputs(MOLS[:3]), c, tmp_path / "run", log=logs.append, lanes=lanes,
+                                    speed_aware=False)
+    assert [r.status for r in results] == ["ok"] * 3, [r.error for r in results]
+    assert "Lanes: 2 GPU lanes (cpu in the GPU environment, 1 thread each)" in "\n".join(logs)
+    for r in results:
+        note = next(n for n in r.notes if "GPU environment" in n)
+        assert "(ENV-1)" in note or "an MD run" in note, r.notes
+    deadline = time.time() + 10                     # a Windows venv launcher's interpreter ends a moment later
+    while lane_processes() and time.time() < deadline:
+        time.sleep(0.1)
+    assert lane_processes() == []                   # the helpers ended with their lanes
 
 
 def test_auto_reads_this_machines_registry(monkeypatch):

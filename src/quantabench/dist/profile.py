@@ -375,17 +375,37 @@ def best_throughput(p: MachineProfile, method: str) -> tuple[str, float] | None:
     return max(hits, key=lambda kv: kv[1]) if hits else None
 
 
-def throughput_for(p: MachineProfile, method: str, device: str = "auto") -> float | None:
-    """Measured molecules/hour for ``method`` (a ``bench_method``) on ``device``; "auto" = the machine's
-    fastest device."""
+def device_keys(method: str, device: str) -> list[str]:
+    """The throughput keys that measure ``method`` (a ``bench_method``) on ``device``, best first. A GPU lane in the
+    GPU environment (ENV-1, "gpuenv:cuda:0") has two: ``<method>@gpuenv:cuda:0``, measured from this environment
+    through the helper (``machines --bench`` in an environment whose PyTorch has no GPU), and ``<method>@cuda:0``,
+    the GPU environment's own number (measured in it, from its own launcher)."""
+    from .. import gpu_env
+
+    keys = [f"{method}@{device}"]
+    helper = gpu_env.split(device)[1]
+    if helper:
+        keys.append(f"{method}@{helper}")
+    return keys
+
+
+def throughput_key(p: MachineProfile, method: str, device: str = "auto") -> str:
+    """The key ``throughput_for`` reads for ``method`` on ``device`` (``device_keys``; "auto": the fastest device's),
+    "" when none is measured."""
     if device == "auto":
         hit = best_throughput(p, method)
-        return hit[1] if hit else None
-    for key, value in p.throughput.items():
-        m, dev = _split_key(key)
-        if m == method and dev == device:
-            return float(value)
-    return None
+        return hit[0] if hit else ""
+    for key in device_keys(method, device):
+        if p.throughput.get(key) is not None:
+            return key
+    return ""
+
+
+def throughput_for(p: MachineProfile, method: str, device: str = "auto") -> float | None:
+    """Measured molecules/hour for ``method`` (a ``bench_method``) on ``device``; "auto" = the machine's
+    fastest device. A "gpuenv:" device reads the GPU environment's numbers (``device_keys``)."""
+    key = throughput_key(p, method, device)
+    return float(p.throughput[key]) if key else None
 
 
 # --------------------------------------------------------------------------------- local machine
@@ -606,9 +626,12 @@ def set_of_key(p: MachineProfile, key: str) -> str:
     return name if name in BENCH_SETS else "pfas"
 
 
-def bench_devices(method: str, gpus=None) -> list[str]:
-    """CPU, plus every GPU torch sees when the engine can use one."""
-    from .. import resources
+def bench_devices(method: str, gpus=None, resources_settings=None) -> list[str]:
+    """CPU, plus every GPU torch sees when the engine can use one. Without one here, the GPU environment's GPU
+    ("gpuenv:cuda:N", ENV-1) when ``method``'s refinement would go to its helper (``gpu_env.wants_helper``: AIMNet2;
+    dxtb only with dxtb GPU = on) and the GPU and the GPU environment are not off (``resources_settings``: default
+    this computer's)."""
+    from .. import gpu_env, resources
     from ..chem import engines as engines_mod
 
     info = engines_mod.all_engines().get(method)
@@ -616,12 +639,29 @@ def bench_devices(method: str, gpus=None) -> list[str]:
         return ["cpu"]
     if gpus is None:
         _, _, gpus = resources.torch_gpus()
+    if not gpus:
+        res = resources_settings if resources_settings is not None else _resources_settings()
+        helper = gpu_env.lane_device(res) if gpu_env.wants_helper(method, res) else ""
+        return ["cpu"] + ([helper] if helper else [])
     return ["cpu"] + ["mps" if g.backend == "mps" else f"cuda:{g.index}" for g in gpus]
 
 
+def _resources_settings():
+    """This computer's ``settings.resources`` (None when the settings cannot be read: the defaults then)."""
+    try:
+        from .. import settings as settings_mod
+
+        return settings_mod.load().resources
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _device_policy(device: str) -> dict:
+    from .. import gpu_env
+
     if device == "cpu":
         return {"gpu": "off"}
+    device = gpu_env.split(device)[1] or device          # the GPU environment's GPU (ENV-1): the same policy
     if device.startswith("cuda"):
         _, _, idx = device.partition(":")
         return {"gpu": "on", "gpu_index": int(idx or 0)}
@@ -695,6 +735,7 @@ def benchmark(methods: Sequence[str], devices: Sequence[str] | None = None, mole
 def _benchmark_methods(methods, devices, mols, lanes, max_seconds, n_threads, user_stop, log, details, gpus, solvent,
                        out: dict, counter) -> None:
     """``benchmark``'s loop over the methods and devices (``counter``: its progress record)."""
+    from .. import gpu_env
     from ..chem import engines as engines_mod
     from ..chem import pipeline
 
@@ -727,7 +768,8 @@ def _benchmark_methods(methods, devices, mols, lanes, max_seconds, n_threads, us
             if device != "cpu" and not engines_mod.all_engines()[method].gpu_capable:
                 continue
             key = f"{name}@{device}"
-            if device != "cpu" and method in DXTB_METHODS:
+            in_helper = gpu_env.is_helper(device)     # ENV-1: the refinements in the GPU environment's helper
+            if device != "cpu" and method in DXTB_METHODS and not in_helper:   # the helper decides for itself
                 from ..chem import torch_compat
 
                 run_on, why = torch_compat.dxtb_device(device)
@@ -737,7 +779,13 @@ def _benchmark_methods(methods, devices, mols, lanes, max_seconds, n_threads, us
                     continue
             cfg = pipeline.BuildConfig(method=method, threads=n_threads,
                                        **{**BENCH_PROTOCOL, "solvent": solvent}, **_device_policy(device))
-            rate = _bench_one(pipeline, cfg, mols, device, n_threads, key, max_seconds, details, user_stop, log)
+            try:
+                rate = _bench_one(pipeline, cfg, mols, device, n_threads, key, max_seconds, details, user_stop, log)
+            finally:
+                if in_helper:               # its GPU context ends with the measurement
+                    from ..chem import gpu_worker
+
+                    gpu_worker.close_all()
             if rate:
                 out[key] = rate
 
@@ -756,6 +804,11 @@ def _bench_one(pipeline, cfg, mols, device: str, threads: int, key: str, max_sec
         except Exception as exc:  # run_molecule records most errors itself; this is the rest
             return pipeline.MoleculeResult(input=inp, status="failed", error=f"{type(exc).__name__}: {exc}")
 
+    from .. import gpu_env
+
+    # a "gpuenv:" device (ENV-1): the result records the helper's device, "cuda:0"; the CPU when the helper was not used
+    expected = gpu_env.split(device)[1] or device
+
     def problem(res) -> str:
         if res.status != "ok":
             return res.error or res.status
@@ -763,8 +816,8 @@ def _bench_one(pipeline, cfg, mols, device: str, threads: int, key: str, max_sec
             return f"ran {res.method} instead of {cfg.method}"
         if (res.solvent or "") != (cfg.solvent or ""):
             return f"ran in {res.solvent or 'gas phase'} instead of {cfg.solvent or 'gas phase'}"
-        if res.device != device:
-            why = next((n for n in reversed(res.notes) if "fell back" in n), "")
+        if res.device != expected:
+            why = next((n for n in reversed(res.notes) if "fell back" in n or "GPU environment" in n), "")
             return f"fell back to {res.device}" + (f": {why}" if why else "")
         return ""
 

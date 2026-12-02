@@ -13,18 +13,28 @@ run is as before.
     find(repo=None) -> GpuEnv | None      the checkout's environment with a GPU build of PyTorch that is not this
                                           one (``launchers.find_variants``, PyTorch read from ``torch/version.py``:
                                           nothing is imported or run), or the interpreter QUANTABENCH_GPU_ENV_PYTHON
-                                          names (a conda environment, tests)
+                                          names (a conda environment, tests; "off": none, which the test suite sets
+                                          so that no test starts a helper on a real GPU)
     device_for(cfg) -> str                the run's device: ``resources.select_device``'s, or "gpuenv:cuda:N" when
                                           that is the CPU only because this environment's PyTorch has no GPU, the
                                           GPU is not off, ``cfg.gpu_env`` is "auto" and a GPU environment exists
+    lane_device(cfg, index) -> str        a GPU lane's device when this environment's PyTorch has no GPU (PR 2a): a
+                                          "gpu" item of a lane spec and ``plan_auto``'s GPU lane, "gpuenv:cuda:N"
+                                          or "" (no GPU environment, or the GPU or the GPU environment off)
     split(device) -> (local, helper)      "gpuenv:cuda:0" -> ("cpu", "cuda:0"); any other -> (device, "")
     wants_helper(method, cfg) -> bool     whether the refinement with ``method`` goes to the helper
     md_on_gpu() -> str                    an MD engine running on this computer ("" if none): the helper is not used
                                           beside one (sharing the GPU is the device ledger's, SCHED-3 PR 2)
     describe(device) -> str               the device for a log line
+    label(device) -> str                  "cuda:0 in the GPU environment" for a "gpuenv:" device, else the device
 
-Not yet (ENV-1 PR 2): GPU lanes ("gpu:1x4" in a lane spec) in the GPU environment, the rank step and the frequencies
-there, the device planner's GPU option from the GPU environment's benchmark, one Start-menu entry.
+GPU lanes (PR 2a): a lane spec's "gpu" items and ``plan_auto``'s GPU lane get a "gpuenv:cuda:N" device when this
+environment's PyTorch has no GPU; the lane computes on the CPU and sends its ML refinements to a helper of its own.
+``plan_auto`` decides whether that lane pays from the GPU environment's benchmark (``machines --bench``: the key
+``<method>@gpuenv:cuda:N``, measured through the helper, else ``<method>@cuda:N``, measured in that environment
+itself, from its own launcher).
+Not yet: the rank step and the frequencies in the helper (ENV-1 PR 2b), the device planner's GPU option from the GPU
+environment's benchmark, one Start-menu entry.
 No torch import here.
 """
 
@@ -69,6 +79,8 @@ def find(repo: str | Path | None = None, *, prefix: str | Path | None = None,
     """The GPU environment for this process, or None. ``repo``: the checkout (default ``settings.repo_root()``);
     ``prefix``: this process's environment (default ``sys.prefix``)."""
     override = os.environ.get(PYTHON_ENV, "").strip()
+    if override.lower() == "off":                    # the test suite: never a helper on a real GPU
+        return None
     if override:
         p = Path(override).expanduser()
         if not p.is_file():
@@ -122,6 +134,26 @@ def device_for(cfg, *, select=None, find_env=None) -> str:
     if dev != "cpu" or policy == "off" or mode(cfg) != "auto":
         return dev
     return f"{PREFIX}cuda:{index}" if find_env() is not None else dev
+
+
+def lane_device(cfg, index: int | None = None, *, find_env=None) -> str:
+    """The device of a GPU lane (a lane spec's "gpu"/"gpuK" item, ``plan_auto``'s GPU lane) when this environment's
+    PyTorch has no GPU: "gpuenv:cuda:N" (N: ``index``, else ``cfg.gpu_index``) when the GPU is not off, the GPU
+    environment is on Auto and one exists; "" otherwise. The lane computes on the CPU and sends its ML refinements
+    to its own helper; which GPUs the GPU environment has is not known without starting one, so N is not checked
+    here (a GPU that is not there: the helper takes GPU 0, ``resources.select_device``)."""
+    if str(getattr(cfg, "gpu", "auto") or "auto") == "off" or mode(cfg) != "auto":
+        return ""
+    if (find_env or find)() is None:
+        return ""
+    n = int(getattr(cfg, "gpu_index", 0) or 0) if index is None else int(index)
+    return f"{PREFIX}cuda:{n}"
+
+
+def label(device: str) -> str:
+    """'cuda:0 in the GPU environment' for "gpuenv:cuda:0"; any other device as it is (lane descriptions, plans)."""
+    _, helper = split(device)
+    return f"{helper} in the GPU environment" if helper else str(device)
 
 
 def split(device: str) -> tuple[str, str]:

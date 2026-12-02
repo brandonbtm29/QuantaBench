@@ -2,6 +2,17 @@
 
 ## Unreleased (after 0.3.0)
 
+### GPU lanes in the GPU environment (ENV-1 PR 2a, 2026-12-02)
+- **A "gpu" lane works from the "QuantaBench" launcher:** when this environment's PyTorch has no GPU (PyPI's CPU
+  build), a lane spec such as `gpu:1x4,cpu:4x2` and Automatic's GPU lane now give a lane that computes on the CPU and
+  sends its ML refinements (AIMNet2; dxtb only with dxtb GPU = on) to a helper with the GPU environment's PyTorch,
+  instead of "no usable GPU". The plan says "cuda:0 in the GPU environment"; the helper ends with the lane.
+- **Automatic decides from the GPU environment's benchmark:** `<method>@gpuenv:cuda:0`, which `machines --bench` now
+  measures through the helper when this environment has no GPU, else `<method>@cuda:0` measured in the GPU
+  environment itself, against `<method>@cpu`. dxtb still gets CPU lanes unless dxtb GPU = on.
+- With the GPU environment off (Settings > Compute), a "gpu" item is still refused, and the message says so.
+- Not yet: the rank step's AIMNet2 single points and the frequencies in the helper; one Start-menu entry (ENV-1 PR 2b).
+
 ### The Jobs dock opens for every job you submit (2026-11-30)
 - Run (F5), Run selected, Resume run folder and Run MD folder now bring the Jobs dock into view, in any workspace, as
   the job dialog's Submit already did; it stays open after the job ends.

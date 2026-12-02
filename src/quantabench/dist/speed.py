@@ -169,7 +169,8 @@ def bench_size(bench_set: str = "pfas") -> float:
 def registry_seeds(lanes: Sequence, method: str, profile=None, solvent: str = "") -> dict[str, float | None]:
     """{lane name: benchmark seconds per size unit} from this machine's registry profile (``machines
     --refresh --bench <method>``) for the lane's device, None where the method was not measured there.
-    ``solvent``: the run's; a run in water only uses ``<method>+water`` keys (``profile.bench_method``)."""
+    ``solvent``: the run's; a run in water only uses ``<method>+water`` keys (``profile.bench_method``). A lane in the
+    GPU environment ("gpuenv:cuda:0", ENV-1) reads that environment's numbers (``profile.device_keys``)."""
     from . import profile as profile_mod
 
     out: dict[str, float | None] = {x.name: None for x in lanes}
@@ -179,9 +180,10 @@ def registry_seeds(lanes: Sequence, method: str, profile=None, solvent: str = ""
             return out
         name = profile_mod.bench_method(method, solvent)
         for x in lanes:
-            rate = profile_mod.throughput_for(p, name, x.device)
+            key = profile_mod.throughput_key(p, name, x.device)
+            rate = float(p.throughput[key]) if key else None
             if rate and rate > 0:
-                unit = bench_size(profile_mod.set_of_key(p, f"{name}@{x.device}"))
+                unit = bench_size(profile_mod.set_of_key(p, key))
                 out[x.name] = 3600.0 / float(rate) / unit
     except Exception:  # noqa: BLE001 - a missing or unreadable registry means unknown speeds
         return {x.name: None for x in lanes}
