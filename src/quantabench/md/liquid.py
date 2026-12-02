@@ -323,6 +323,7 @@ class LiquidSetup:
     notes: list[str] = field(default_factory=list)
     long_range: dict = field(default_factory=dict)   # the choice and the recommendation (md.long_range), if any
     start: dict = field(default_factory=dict)        # SLAB-START-1: orientations, conformers, melt-and-cool, order
+    findings: list = field(default_factory=list)     # SIM-3: md.preflight's findings (also in run.json)
 
 
 # ---------------------------------------------------------------------------------------------- the box
@@ -1714,6 +1715,12 @@ def _readme(tm: TypedMolecule, cfg: LiquidSlabConfig, s: LiquidSetup, counts: di
     if cfg.reference_sigma or cfg.reference_density:
         L += ["", "REFERENCE VALUES (for the analysis)",
               f"  sigma {cfg.reference_sigma} mN/m, density {cfg.reference_density} g/cm3. {cfg.reference_note}"]
+    if s.findings:                      # SIM-3: what the pre-flight checks found (all of them: run.json)
+        from . import preflight as PF
+
+        L += ["", "PRE-FLIGHT CHECKS (md.preflight; every check in run.json, again with: quantabench-cli md check "
+              "<this folder>)", *(PF.format_findings(s.findings)[1:] or ["  every check passed"]),
+              "  " + PF.summary(s.findings)]
     L += ["", f"Counts: {counts}"]
     return "\n".join(x for x in L if x is not None) + "\n"
 
@@ -1734,7 +1741,8 @@ def start_order(tm: TypedMolecule, positions: np.ndarray, n: int) -> dict | None
 
 def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlabConfig | None = None, *,
                       density_estimate: float | None = None, density_source: str = "",
-                      long_range: Mapping | None = None, ensemble: ConformerEnsemble | None = None) -> LiquidSetup:
+                      long_range: Mapping | None = None, ensemble: ConformerEnsemble | None = None,
+                      force: bool = False) -> LiquidSetup:
     """Write a runnable liquid-slab folder for the typed molecule ``tm`` (see the module docstring).
 
     ``long_range``: optional record of how the long-range settings were chosen, written to README.txt and
@@ -1742,7 +1750,13 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
     "differences": [...], "warnings": [...]}`` (the CLI's; the Simulate panel passes the same).
 
     ``ensemble`` (SLAB-START-1): the conformers to start from; None = ``conformer_ensemble`` when ``config.conformers``
-    > 1 or ``config.conformers_from`` is set, else ``tm.positions`` in every molecule."""
+    > 1 or ``config.conformers_from`` is set, else ``tm.positions`` in every molecule.
+
+    The pre-flight checks (SIM-3, ``md.preflight``) run before anything is written and again after packing; an error
+    raises ``preflight.PreflightError`` (nothing written but the packing's work folder) unless ``force``. The findings
+    are in ``run.json`` and ``LiquidSetup.findings``."""
+    from . import preflight as PF
+
     cfg = (config or LiquidSlabConfig()).resolved()
     tm.check()
     if abs(tm.net_charge) > 1e-6:
@@ -1752,6 +1766,9 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
         raise ValueError("no density to pack at: pass config.density or density_estimate")
     how = "given" if cfg.density else (density_source or "estimate")
     n, target = plan_box(tm, rho, cfg)
+    PF.refuse(PF.check_liquid(tm, cfg, {"n_molecules": n, "n_atoms": n * tm.n_atoms, "box_target_A": list(target),
+                                        "density_pack_g_cm3": float(rho), "long_range": dict(long_range or {})},
+                              folder=out_dir), force)
     if ensemble is None and (int(cfg.conformers) > 1 or cfg.conformers_from):
         ensemble = conformer_ensemble(tm, int(cfg.conformers), temperature=cfg.temperature,
                                       window_kcal=cfg.conformer_window, seed=cfg.seed, source=cfg.conformers_from)
@@ -1798,27 +1815,34 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
     if contact < 0.8:
         raise RuntimeError(f"packing left atoms of different molecules {contact:.2f} Å apart")
     title = f"{tm.name} liquid ({tm.forcefield})"
-    counts = write_data(out / "system.data", tm, pos, n, box, title)
-    write_ff_params(out / "ff.params", tm)
     elements_by_type = [t.element for t in tm.lj_types.values()]
-    (out / "in.bulk").write_text(bulk_input(tm, cfg, compress_to, rho_ref=float(rho)), encoding="utf-8")
-    (out / "in.slab").write_text(slab_input(tm, cfg, elements_by_type), encoding="utf-8")
-    (out / "in.run").write_text(RUN_INPUT, encoding="utf-8")
-    setup = LiquidSetup(out_dir=out, files=[], config=cfg, n_molecules=n, n_atoms=n * tm.n_atoms, box=tuple(box),
-                        target_box=tuple(target), density_estimate=float(rho), density_source=how, packing=packing,
-                        min_contact=contact, notes=notes, long_range=dict(long_range or {}), start=start)
-    (out / "README.txt").write_text(_readme(tm, cfg, setup, counts), encoding="utf-8")
+    inputs = {"in.bulk": bulk_input(tm, cfg, compress_to, rho_ref=float(rho)),
+              "in.slab": slab_input(tm, cfg, elements_by_type)}
     meta = {"generator": f"QuantaBench {__version__}", "created": datetime.now().isoformat(timespec="seconds"),
             "kind": "liquid-slab", "config": asdict(cfg), "long_range": {**cfg.long_range, **dict(long_range or {})},
             "n_molecules": n, "n_atoms": n * tm.n_atoms,
-            "counts": counts, "box_packed_A": list(box), "box_target_A": list(target),
+            "counts": {}, "box_packed_A": list(box), "box_target_A": list(target),
             "density_pack_g_cm3": float(rho), "density_source": how, "packing": packing,
             "min_intermolecular_contact_A": contact, "notes": notes, "start": start,
             "forcefield": {"key": tm.forcefield, "label": tm.label, **dict(tm.ff_choice), "options": dict(tm.options)},
             "molecule": tm.to_dict(),
             "type_ids": _type_maps(tm), "commands": _commands(cfg)}
+    run = run_record(tm, cfg, meta)
+    findings = PF.check_liquid(tm, cfg, meta, inputs=inputs, run=run, folder=out)    # SIM-3, with the packing
+    PF.refuse(findings, force)
+    counts = write_data(out / "system.data", tm, pos, n, box, title)
+    meta["counts"] = counts
+    write_ff_params(out / "ff.params", tm)
+    for name, text in inputs.items():
+        (out / name).write_text(text, encoding="utf-8")
+    (out / "in.run").write_text(RUN_INPUT, encoding="utf-8")
+    setup = LiquidSetup(out_dir=out, files=[], config=cfg, n_molecules=n, n_atoms=n * tm.n_atoms, box=tuple(box),
+                        target_box=tuple(target), density_estimate=float(rho), density_source=how, packing=packing,
+                        min_contact=contact, notes=notes, long_range=dict(long_range or {}), start=start,
+                        findings=findings)
+    (out / "README.txt").write_text(_readme(tm, cfg, setup, counts), encoding="utf-8")
     (out / "liquid_setup.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
-    run_record(tm, cfg, meta).save(out)
+    PF.store(run, findings).save(out)
     setup.files = [out / f for f in ("system.data", "ff.params", "in.bulk", "in.slab", "in.run", "README.txt",
                                      "liquid_setup.json", sim.RUN_FILE)]
     return setup

@@ -1004,7 +1004,9 @@ class MainWindow(QMainWindow):
             "<b>Run MD folder...</b> runs a folder written by <code>md liquid-slab</code>, <code>md smd</code> or "
             "the Surface builder as a job: one LAMMPS segment at a time in a process of its own, with its progress in "
             "ns, ns/day and the ETA in the Jobs dock, Pause (a checkpoint) and Resume. Closing the window leaves it "
-            "running; <code>quantabench-cli md status</code> follows it too.<br><br>"
+            "running; <code>quantabench-cli md status</code> follows it too. Before a run starts, its setup goes "
+            "through the pre-flight checks (box against the cutoff, charges, time step, vacuum, parameters, ...): an "
+            "error stops it, a warning asks first; <code>quantabench-cli md check</code> lists them.<br><br>"
             "<b>Surface tension from MD:</b> how a liquid slab is built, how its σ is computed and how to read the "
             'result, in the <a href="guide:st-overview">Methods guide</a>.<br><br>'
             "<b>MD force fields and basics:</b> which force field a run uses and why, ensembles, thermostats, the "

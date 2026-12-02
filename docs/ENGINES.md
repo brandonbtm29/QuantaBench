@@ -1738,6 +1738,49 @@ keeps binary restart files and trajectory dumps on the machine that wrote them (
 build), while logs, data files (`*.pause.data`, `bulk_final.data`), the pressure tensor, the profiles and `run.json`
 sync, so a run can be analyzed, and resumed from its data file, on another machine.
 
+### Pre-flight checks (`md check`; SIM-3)
+
+Before an MD setup runs, `md.preflight` checks it for the usual reasons a run fails or gives wrong numbers
+(docs/SIMULATE_DESIGN.md §15.2). Each finding is an **error** (the run is refused), a **warning** (shown; the GUI
+asks first), a **note**, or **ok** (passed: the folder records what was checked).
+
+```
+quantabench-cli md check DIR [--all] [--json] [--no-after] [--lammps EXE]   # exit 1 when there is an error
+quantabench-cli md liquid-slab ... [--force]      # refuses to write a setup with an error; --force writes it
+quantabench-cli md smd ... [--force]
+quantabench-cli md run DIR [--ignore-preflight]   # refuses to start a folder with an error
+```
+
+| Check | Error | Warning |
+|---|---|---|
+| Force-field coverage | an atom type without Lennard-Jones parameters, a bonded term without parameters | |
+| Missing or guessed parameters | | a term transferred by analogy (OPLS-AA/PF's `TRANSFER`), marked guessed (parmchk2's ATTN), or matched by a fully generic SMIRKS; a composed recipe or an automatic force-field switch is a note |
+| Charges and net charge | a molecule whose charges do not sum to its formal charge (1e-4 e); a charged liquid; a rigid-pull cell without an integral charge | a charged rigid-pull cell (PPPM's neutralizing background) |
+| Symmetry-equivalent charges | | equivalent atoms (same element and environment) more than 0.01 e apart |
+| Cutoff against half the box | rc not below half the bulk box's smallest width; a slab's lateral edge not over 2 rc + 1 Å | rc + the 2 Å skin reaching half the box; the box the barostat may reach (25 % denser, the blow-up guard's limit); a molecule longer than half the box; for the rigid pull, a surface cell under 2 rc (the adsorbate meets its images) |
+| Overlaps after packing | a contact below 0.8 Å | below 0.75 x the packing tolerance (1.5 Å at 2 Å) |
+| k-space accuracy and mesh | a charged `p p f` cell without `kspace_modify slab` | MD-LR's `check_settings` (a 12 Å cutoff slab, loose pppm/disp, Coulomb looser than 1e-6, ...) |
+| Time step against bond vibrations | fewer than 7 steps per period of the fastest free bond (2 fs with free C-H: 5.7) | fewer than 10 (1 fs with free O-H: 9) |
+| Vacuum and slab thickness | | vacuum under max(3 rc, 40 Å), a slab under 50 Å, a lateral edge under 40 Å |
+| Thermostat and barostat | a barostat on a liquid-vapour slab | Nosé-Hoover Tdamp outside 20-1000 steps or Pdamp outside 200-10,000 (LAMMPS advises ~100 and ~1000); OpenMM friction outside 0.1-10/ps; Berendsen or rescale |
+| Combining rule and 1-4 scaling | two mixing rules or two 1-4 scalings in one system | |
+| Units | an input not in `real` units | |
+| Cutoff and its tail correction | LAMMPS' homogeneous tail in the slab | a cutoff run without it in the bulk |
+| Disk space | outputs larger than the free space | outputs over half of it |
+| Engine review (`md run`) | | the LAMMPS build lacks a package the inputs' styles need |
+
+The writers run the checks before anything is written (and again after packing) and store every finding in
+`run.json` (`parameterization.checks`, with `overridden: true` for an error run past) and in README.txt. `md run`
+checks the folder again before its first segment, then reviews the LAMMPS build it found. After the fact, never
+stopping a run: when the bulk part ends, its NPT density (`bulk_density.txt`: the halves within 3 standard errors
+unless under 0.2 % apart, and the equilibrated start that keeps the most uncorrelated samples, Chodera 2016, in the
+first half); during a LAMMPS slab, the meshes LAMMPS printed in its log once the production run has set up (an error
+when the largest spacing x G is over 0.47 for Coulomb, MD-LR-2's rule, or 0.6 for dispersion, the mesh check's
+validated range: pilot A's 2 x 2 x 8); after `md surface-tension`, its failed checks and whether σ's blocking curve
+levelled off. These go into `progress.json`'s alerts (the Jobs dock, `md status`) and `run.json`. Simulate > **Run MD
+folder...** runs the setup checks before it submits a run that has not started: an error stops it (the dialog lists
+the errors and their fixes), warnings ask (Run anyway / Cancel). A check that cannot run gives a note, never a stop.
+
 ## OpenMM, the second MD engine (`--engine openmm`; OPENMM-1)
 
 A liquid-slab folder runs on **LAMMPS** (the reference engine) or on **OpenMM**. OpenMM runs much faster on GPUs, at

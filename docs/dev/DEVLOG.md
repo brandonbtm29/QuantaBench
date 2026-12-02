@@ -1853,3 +1853,47 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - #76 was 78 commits behind `main`, so `main` was merged into its branch. Conflicts only in BACKLOG and this file:
   TEST-WIN-1's memory-guard bullet kept beside GPU-LABEL-1's OpenMM-probe bullet, and this branch's 2026-11-29 entry
   kept before `main`'s. `main` has no memory-guard fixture of its own, so the change still applies; CI reruns it.
+
+## 2026-12-02: SIM-3 PR 1, pre-flight checks for MD setups (branch `feat/sim-3-preflight`)
+Brandon picked SIM-3 on 2026-12-01. Design: `docs/SIMULATE_DESIGN.md` §15.2; built as `md.preflight`.
+- **The module:** `check(system, parameterization, protocol, molecules=, config=, setup=, inputs=, folder=) ->
+  [Finding]` over 14 setup checks (ids in `SETUP_CHECKS`), `check_liquid` / `check_smd` for the writers,
+  `check_folder` for a run folder (the setup checks from `run.json` and the setup JSON, the engine review with a
+  LAMMPS build, and the after-the-fact checks of whatever outputs exist). A check that raises gives a note, never a
+  stop. Pure Python but the bulk-density statistics (numpy, lazily).
+- **Where it runs:** the two writers before writing (and again after packing); `md run` before the first segment
+  (refuses on an error; `--ignore-preflight`), the LAMMPS build's packages against the inputs' styles, each part's
+  outputs when it ends, a LAMMPS slab's k-space meshes from its log once the production run has set up (alerts in
+  `progress.json`); `md check`; `md status`; Simulate > Run MD folder... (`job_monitor.preflight_box`: an error has
+  Close only, warnings Run anyway / Cancel); the Surface builder's status line. `md.bench` builds its boxes with
+  `force=True`.
+- **Choices made where the design did not settle them** (questions in the PR):
+  - rc + the neighbour skin over half the box is a warning, not an error (LAMMPS handles several images; OpenMM's
+    own limit, rc < L/2, is the error);
+  - the rigid pull's cutoff against its surface cell is a warning (the adsorbate meets its images; LAMMPS runs it),
+    and a charged cell with an integral charge a warning (PPPM's background), as the writer's note was;
+  - the overlap warning is below 0.75 x the packing tolerance, not below it (Packmol meets its 2 Å only
+    approximately: 1.97-2.06 Å in the pilots; a lattice start left C7F14 at 1.88 Å and ran fine);
+  - the time step: an error below 7 steps per period of the fastest free bond (2 fs with free C-H: 5.7), a warning
+    below 10 (1 fs with free O-H: 9.0);
+  - after-the-fact errors (the log's k-space mesh) never stop a run;
+  - the GUI cannot run past an error (only `md run --ignore-preflight` can).
+- **The real run folders** (`check_folder` over every liquid-slab and SMD folder in the Runs folder on the
+  workstation, read-only, `scratch/check_runs.py`):
+  - **no setup error in any folder**; the current ones (slab-start, ff-chain, ff1-slabs, the C8F18 controls,
+    ta-timing: OpenMM LJ-PME) have no setup warning either;
+  - setup warnings where expected: the legacy pilots' pre-MD-LR k-space records, the 12 Å cutoff and Coulomb 1e-5 of
+    FF-1's bulk-only validation folders (and their 28-32 Å boxes as slabs), FTOH 3:1's transferred torsion and its
+    9.0 steps per O-H period at 1 fs;
+  - the log check flags the known-biased pilots and nothing else: A (dispersion 2 x 2 x 8, h·G 4.29; Coulomb 0.58),
+    B (Coulomb 12 x 12 x 45, 0.69), C (18 x 18 x 60, 0.71) and the GAFF2 pilot (dispersion 4 x 4 x 24, 1.82); A-fine
+    passes (18 x 18 x 90, 0.52);
+  - the bulk check finds the NPT density still falling in 7 C8F18/C9F20/C7F16 runs (-0.6 to -1.2 % between the
+    halves, 3-6 standard errors: lattice starts compressed to an estimated density above the force field's) and an
+    equilibrated start past the middle of the NPT in 11 runs (4 of them FF-1's 200 ps validation NPTs); the
+    SLAB-START-1 starts (melt-and-cool, conformer ensemble) pass.
+- Tests: `tests/test_md_preflight.py` (28), `tests/test_gui_md_jobs.py` (the dialog). Thirteen tests that write toy
+  slabs (a cutoff over half the bulk box) now pass `force=True` / `--force`. `python -m quantabench` now makes its
+  console streams safe as `quantabench-cli` does (the supervisor's log lines carry σ and Å).
+- Left: the Simulate panel's review (SIM-1 PR 2), SIM-2's templates, ring spearing and the force after the
+  minimization, the run time against a time window (BACKLOG SIM-3).

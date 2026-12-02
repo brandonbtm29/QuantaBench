@@ -6,7 +6,9 @@ import sys
 def main() -> int:
     if len(sys.argv) > 1:
         from .cli import main as cli_main
+        from .cli import safe_console_streams
 
+        safe_console_streams()          # as quantabench-cli: σ or Å never fails on a cp1252 stdout (md run's log lines)
         return cli_main()
     from .gui.app import main as gui_main
 

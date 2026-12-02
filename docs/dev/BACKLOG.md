@@ -1149,7 +1149,7 @@ Brandon (2026-11-23): "For the MD, I would like to eventually have some default 
 - Acceptance per template: a folder that runs under `md run` in the cloud (tiny smoke run) and its analysis; the
   bulk liquid against the measured density and ΔHvap of hexane and C6F14 and the force field's published values.
 
-## SIM-3: Pre-flight checks for MD setups · ready (after SIM-1 PR 1)
+## SIM-3: Pre-flight checks for MD setups · PR 1 built 2026-12-02 (branch `feat/sim-3-preflight`); the rest waits for SIM-1 PR 2 and SIM-2
 Design: `docs/SIMULATE_DESIGN.md` §15.2. `md.preflight.check(system, parameterization, protocol) -> [Finding(id,
 severity, message, fix)]`, run by the writers (refuse on an error, `--force`), by the supervisor between parts (the
 after-the-fact checks, into `progress.json`) and by the Simulate panel's review (ADV-1 style). Findings stored in
@@ -1162,6 +1162,34 @@ after-the-fact checks, into `progress.json`) and by the Simulate panel's review 
 - With the checks §9.1 lists (combining rule, 1-4 scaling, units, a cutoff without its tail), the engine review
   (styles in the build, GPU switches), disk space and run time against the time window.
 - Acceptance: a test per check with a deliberately broken setup; the C6F14 pilots' folders pass.
+- **PR 1 (2026-12-02, Brandon picked it 2026-12-01):** `md.preflight` (pure Python but the after-the-fact checks):
+  `check(system, parameterization, protocol, ...) -> [Finding(id, severity, message, fix, title, when, values)]`,
+  severities error / warning / note / ok, `check_liquid`, `check_smd`, `check_folder`.
+  - *Checks:* force-field coverage; guessed parameters (OPLS-AA/PF's TRANSFER, parmchk2's ATTN, generic SMIRKS;
+    composed recipes and the automatic switch as notes); charges per molecule and net (the rigid pull: an integral
+    charge, a charged cell a warning); symmetry-equivalent charges; rc against half the bulk box (also the skin, the
+    box at the guard's 1.25 x density, a molecule's length); overlaps (0.8 Å, 0.75 x the tolerance); MD-LR's
+    `check_settings`, the slab correction of a charged `p p f` cell; the time step against the fastest free bond (7 and
+    10 steps per period); vacuum, slab thickness, lateral edge; Nosé-Hoover damping, OpenMM's friction and barostat,
+    no barostat on the slab, weak coupling; one mixing rule and one 1-4 scaling; real units; the tail (in the bulk,
+    never in the slab); disk space for the outputs; the LAMMPS build's packages against the inputs' styles.
+  - *After the fact (never stop a run):* the bulk NPT density's halves and the equilibrated start (Chodera 2016);
+    a LAMMPS slab's Coulomb and dispersion meshes read back from its log (h·G over 0.47 / 0.6 is an error); after
+    `md surface-tension`, its failed checks and whether σ's blocking curve levelled off.
+  - *Where:* `md liquid-slab` and `md smd` refuse an error (`--force`, recorded as overridden; `md.bench`'s boxes
+    pass `force=True`); `md run` checks before the first segment and refuses (`--ignore-preflight`), reviews the
+    LAMMPS build, checks each part's outputs and the slab's log, and puts them in `progress.json`'s alerts; `md
+    check DIR`; `md status` prints the summary; findings in `run.json` (`parameterization.checks`) and README.txt;
+    Simulate > Run MD folder... shows a dialog before submitting an unstarted run (an error: Close only; warnings:
+    Run anyway / Cancel); the Surface builder's status line has the summary.
+  - Tests: `tests/test_md_preflight.py` (a broken setup per check, the C6F14 pilot setups, the writers, `md check`,
+    `md run`, the after-the-fact checks, the supervisor's record), `tests/test_gui_md_jobs.py` (the dialog). Thirteen
+    tests that write toy slabs (a cutoff over half the bulk box) now pass `force=True` / `--force`.
+  - **Left:** the checks in the Simulate panel's review (SIM-1 PR 2, ADV-1 style, with Apply for a fix); SIM-2's
+    templates calling `check` (the solvation box's counter-ions, water models with their ion sets, the
+    liquid-liquid interface's z-only barostat); ring spearing and the largest force after the minimization (no
+    polymer builder yet); the run time against a time window (no window setting yet; `md estimate` has the hours);
+    the slab's plateau and drift stay in `md surface-tension` (the `analysis` check reads its report).
 
 ## BUILD-CLEAN: "Clean up" for a molecule's 2D layout and 3D structure · done 2026-11-28 (PR #66)
 Brandon (2026-11-22): "When a molecule is built, do we currently have an option where we can 'clean up' the structure

@@ -145,6 +145,10 @@ def test_run_md_folder_runs_a_real_tiny_slab(tmp_path, monkeypatch):
     L.write_liquid_slab(tm, folder, cfg, density_estimate=0.66)
     asked = []
     monkeypatch.setattr(QInputDialog, "getItem", staticmethod(lambda *a, **k: (asked.append(a[3]) or a[3][0], True)))
+    from quantabench.gui import job_monitor as JM
+
+    checked = []                         # SIM-3: a tiny box has pre-flight warnings; the dialog's Run anyway
+    monkeypatch.setattr(JM, "confirm_preflight", lambda win, f, found: checked.append(found) or True)
     app = _app()
     w = _window(tmp_path)
     try:
@@ -159,6 +163,7 @@ def test_run_md_folder_runs_a_real_tiny_slab(tmp_path, monkeypatch):
         job = w.run_md_folder(str(folder))
         assert job is not None and job.is_md and job.status == "running"
         assert asked and asked[0][0].startswith("LAMMPS")          # OPENMM-1: the engine asked, the folder's first
+        assert checked and not [f for f in checked[0] if f.severity == "error"]
         assert w.run_md_folder(str(folder)) is None                       # the same folder is not submitted twice
         assert _wait(app, lambda: job.status in ("done", "failed"), 240), (job.status, list(job.log))
         assert job.status == "done", (job.error, list(job.log))
@@ -208,5 +213,71 @@ def test_run_md_folder_asks_the_engine_and_switches_to_openmm(tmp_path, monkeypa
         monkeypatch.setattr(QInputDialog, "getItem", pick("LAMMPS"))
         seen.clear()
         assert JM.choose_md_engine(w, folder) == "openmm" and not seen      # started: not asked, not switched
+    finally:
+        _close(app, w)
+
+
+def test_run_md_folder_runs_the_preflight_checks_first(tmp_path, monkeypatch):
+    """SIM-3: Run MD folder... checks an unstarted folder first. An error: the dialog lists it with its fix and only
+    Close, nothing is submitted. Warnings: Run anyway submits, Cancel (the default) does not. A clean folder or a
+    started run: no dialog."""
+    from PySide6.QtWidgets import QInputDialog, QMessageBox, QPushButton
+
+    from quantabench.gui import job_monitor as JM
+    from quantabench.md import forcefield as F
+    from quantabench.md import liquid as L
+    from quantabench.md import preflight as PF
+    from quantabench.md import sim
+
+    tm = F.type_molecule("CCCCCC", "hexane", "oplsaa")
+    small = dict(packing="lattice", dispersion="cutoff8", dump_every=0, vacuum=20.0)
+    warn = tmp_path / "warn"                       # an 18 Å box, 20 Å of vacuum: warnings only
+    L.write_liquid_slab(tm, warn, L.LiquidSlabConfig(lateral=18.0, slab_thickness=18.0, **small),
+                        density_estimate=0.66)
+    bad = tmp_path / "bad"                         # 12 Å thick with an 8 Å cutoff: an error, written with force
+    L.write_liquid_slab(tm, bad, L.LiquidSlabConfig(lateral=18.0, slab_thickness=12.0, **small),
+                        density_estimate=0.66, force=True)
+    monkeypatch.setattr(QInputDialog, "getItem", staticmethod(lambda *a, **k: (a[3][0], True)))
+    shown = []
+
+    def answer(click):
+        def fake_exec(box):
+            shown.append((box.windowTitle(), box.text(), [b.text() for b in box.buttons()
+                                                          if box.buttonRole(b) != QMessageBox.ButtonRole.ActionRole]))
+            btn = box.findChild(QPushButton, "preflight_run_anyway")
+            if click and btn is not None:
+                btn.click()
+            return 0
+        return fake_exec
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        q = w.job_queue
+        started = []
+        q.md_start = lambda job: started.append(job.output_dir.name) or None     # "already running": just follow
+        q.md_status = lambda folder: {"state": "written", "segments": []}
+        monkeypatch.setattr(QMessageBox, "exec", answer(click=True))
+        assert w.run_md_folder(str(bad)) is None and not started
+        title, text, buttons = shown[-1]
+        assert title == "Pre-flight checks" and "cannot run: 1 pre-flight error" in text
+        assert "Cutoff against half the box" in text and "<i>Fix:</i>" in text and "--ignore-preflight" in text
+        assert buttons == ["Close"]
+        monkeypatch.setattr(QMessageBox, "exec", answer(click=False))            # Cancel
+        assert w.run_md_folder(str(warn)) is None and not started
+        assert "pre-flight warning" in shown[-1][1] and "Run anyway" in shown[-1][2]
+        monkeypatch.setattr(QMessageBox, "exec", answer(click=True))             # Run anyway
+        job = w.run_md_folder(str(warn))
+        assert job is not None and job.is_md and started == ["warn"]
+        found = JM.preflight_findings(warn)
+        box = JM.preflight_box(w, warn, found)
+        assert box.defaultButton().text() == "Cancel" and "Units" in box.detailedText()
+        assert not PF.errors(found) and PF.warnings(found)
+        assert JM.confirm_preflight(w, warn, [f for f in found if f.severity == "ok"])     # nothing to ask
+        run = sim.Run.load(bad)                                                  # a started run: no checks
+        run.segments.append(sim.Segment(n=1, part="bulk", status="paused"))
+        run.state = "paused"
+        run.save(bad)
+        assert JM.preflight_findings(bad) is None
     finally:
         _close(app, w)

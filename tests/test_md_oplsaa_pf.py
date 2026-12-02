@@ -301,7 +301,7 @@ def _folder(path):
 def test_fccf_option_is_written_down(tmp_path):
     tm = F.type_molecule(C6F14, "c6f14", fccf_torsion="wj2001")        # the default force field types C6F14
     assert tm.forcefield == "oplsaa" and tm.ff_choice["requested"] == "default" and not tm.ff_choice["automatic"]
-    L.write_liquid_slab(tm, tmp_path, L.LiquidSlabConfig(**SMALL), density_estimate=1.6)
+    L.write_liquid_slab(tm, tmp_path, L.LiquidSlabConfig(**SMALL), density_estimate=1.6, force=True)
     meta, comp, readme, params = _folder(tmp_path)
     assert "# Option fccf_torsion = wj2001 (F-C-C-F torsion; 24 per molecule)." in params
     assert "-2.5 0 0.25 0  # F-CT-CT-F W&J 2001" in params
@@ -332,7 +332,7 @@ def test_default_switches_to_oplsaa_pf_with_a_note(tmp_path):
     _same_model(tm, explicit)
     assert explicit.ff_choice == {"requested": "oplsaa-pf", "used": "oplsaa-pf", "automatic": False,
                                   "reason": "chosen explicitly"}
-    L.write_liquid_slab(tm, tmp_path, L.LiquidSlabConfig(**SMALL), density_estimate=1.6)
+    L.write_liquid_slab(tm, tmp_path, L.LiquidSlabConfig(**SMALL), density_estimate=1.6, force=True)
     meta, comp, readme, params = _folder(tmp_path)
     assert "Force field: oplsaa-pf, chosen automatically. Requested: the default (oplsaa). Why: oplsaa refused it" \
         in readme and "--ff oplsaa keeps the strict behaviour" in readme
@@ -354,6 +354,7 @@ def test_default_keeps_oplsaa_where_it_types_and_refuses_what_neither_types():
 def test_cli_default_ff_switch_is_printed_and_recorded(tmp_path, capsys):
     base = ["md", "liquid-slab", "--name", "toluene", "--lateral", "25.5", "--thickness", "18", "--packing", "lattice",
             "--dispersion", "cutoff12", "--engine", "lammps", "--gpu", "no"]
+    base.append("--force")          # toy boxes: the cutoff reaches half the bulk box (SIM-3)
     assert cli.main([*base, "--smiles", "Cc1ccccc1", "-o", str(tmp_path / "auto")]) == 0
     io = capsys.readouterr()
     assert "NOTE: force field oplsaa-pf, not the default oplsaa: oplsaa refused it" in io.out
