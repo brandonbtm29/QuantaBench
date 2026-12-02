@@ -1854,6 +1854,45 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   TEST-WIN-1's memory-guard bullet kept beside GPU-LABEL-1's OpenMM-probe bullet, and this branch's 2026-11-29 entry
   kept before `main`'s. `main` has no memory-guard fixture of its own, so the change still applies; CI reruns it.
 
+## 2026-11-30: USER-GUIDE-1 chapter 70's follow-up, and #76 merged (branch `docs/user-guide-ch70-followup`)
+- Brandon (2026-11-30): "Merge 76 please." #76 (TEST-WIN-1) merged after its CI passed on all three OSes with `main`
+  merged in.
+- #92 (chapter 70) left BACKLOG, DEVLOG and CHANGELOG alone while #76 and #91 edited them. Here: USER-GUIDE-1 lists
+  chapters 30 (PR #89), 60 (PR #83) and 70 (PR #92) as done; a CHANGELOG entry for chapter 70.
+- #92's questions, Brandon's answers: (1) the synced-folder ignore list: "I'm not sure. I don't want the exact paths of
+  my system in the guide." Chapter 70 has none: its folders are each OS's standard locations written with `%APPDATA%`
+  and `~`, and the ignore list is file patterns (`*.sqlite-wal`, `*.restart`, ...) that any synced results folder
+  needs, so the list stays. New `test_public_text.py::test_no_home_folder_paths_in_the_user_guide` fails on a home
+  folder with a name in it (`C:\Users\NAME`, `/Users/NAME`, `/home/NAME`; `<...>` and `...` stand-ins pass) or a
+  Tailscale address in any chapter; today's chapters pass (chapter 60's `wsl:/home/...` is a stand-in).
+  (2) "Sure": chapter 10's Where files live ends with a link to chapter 70.
+
+## 2026-12-02: USER-GUIDE-1, chapters 20 (a tour of the workspaces) and 50 (the settings reference)
+- **Chapter 20** (`20-workspaces.md`): the activity bar, what every workspace shares (views, playback bar, mouse modes,
+  the views' keys, the Molecules and Results docks, menus, toolbars, status bar), the five workspaces with their docks
+  and commands, arranging the docks, and a typical task through them. Checked against a dump of an offscreen
+  `MainWindow` (every menu item with its key, every toolbar, every dock with its buttons and tabs, each workspace's
+  docks; no event loop, so no hardware probe), `gui/keymap.py`, `gui/workspaces.py` and the panels' docstrings. The
+  workspace keys on macOS are ⌥⌘1 to ⌥⌘5 (`keymap._ws`: "Ctrl+Alt+N", Ctrl being Command), as chapter 10 says.
+- **Chapter 50** (`50-settings-reference.md`) is written by `scripts/write_settings_doc.py` (`--check` as
+  `write_methods_doc.py`). It builds `SettingsDialog(Settings(), None)` offscreen with the settings, cache and
+  window-state folders in a temporary folder, walks it with `help_search.settings_index` (so it sees what Help > Search
+  sees, in the dialog's order) and writes each page, section and field: label, tooltip and ⓘ text (Qt rich text to
+  Markdown), choices, default, where it is stored and the command line. `FIELDS` says what a field stores
+  (shared / this computer's entry in a `PER_MACHINE_TABLES` table / window settings / `settings_location.json`), the
+  commands, and a text where a tooltip is missing or names the computer (the PyTorch device, the GPU environment's
+  "Found:", the MD engine's "Saved for <name> only", the notification tooltip's no-tray line). `ELSEWHERE` says where
+  the settings.py values the dialog does not set are set (the Pipeline dock, the Machines dock, `machines set`,
+  `monitor --set`, `worker`, `grid build`, or settings.json only). The text down to the marker line is hand-written
+  and kept.
+- **The checks** (`tests/test_settings_doc.py`): the chapter equals what the script writes; a dialog field that
+  `FIELDS` does not describe, a settings.py value in neither table, a `FIELDS` widget the dialog lacks and a command or
+  option `quantabench-cli` lacks are each reported (the test adds one of each); the chapter never names the computer
+  it was written on; `--check` from the command line.
+- Found on the way (not changed here): `build --twist-boat-seeds`' help says "default 5" while Settings and
+  `BuildDefaults` say 20; `Settings.recent_files` is not used (Open recent project keeps its list in the window
+  settings); `quantabench-cli settings` prints the whole file, the worker token included (the chapter says so).
+
 ## 2026-12-01: TA-DEFAULT: the test-area σ on the fly by default on GPUs with FP64 (branch `feat/ta-default-fp64`)
 - Brandon (2026-12-01), after TA-TIMING (`Runs/ta-timing-2026-12-01/summary.md`: C8F18, 10,088 atoms, OpenCL mixed on
   the RX 9060 XT with double-precision σ samples; one test-area sample ~36 ms, +13.9 % wall time every 200 fs, +28.3 %
