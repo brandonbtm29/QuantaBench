@@ -1786,11 +1786,11 @@ are, the User guide how to use the app.
   (Ctrl+F: `help.guide_find`, now shared by both guide windows). `quantabench-cli guide [CHAPTER] [--search TEXT]`.
 - **Chapters planned:**
   - 00 about this guide (done) and 10 getting started (done in this PR);
-  - 20 a tour of the workspaces;
+  - 20 a tour of the workspaces (done, PR #96);
   - 30 running jobs (the job dialog, the queue, resuming, the review; JOBS-PROGRESS-2);
   - 40 your computers: machines, workers, budgets (PR #81);
   - 50 settings reference, generated from the Settings dialog and `settings.py` (a script and a staleness test, as
-    `scripts/write_methods_doc.py`);
+    `scripts/write_methods_doc.py`; done, PR #96: `scripts/write_settings_doc.py`, `tests/test_settings_doc.py`);
   - 60 troubleshooting (being written);
   - 70 files and formats (what QuantaBench reads and writes, the run folder and project layouts).
 - Left for later: pictures (screenshots of each workspace under `img/`, taken offscreen); a default key for Help > User
