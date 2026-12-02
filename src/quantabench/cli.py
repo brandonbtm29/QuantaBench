@@ -792,6 +792,10 @@ def _slab(args) -> int:
             print(f"LAMMPS setup refused: {exc}", file=sys.stderr)
             return 1
         print(f"LAMMPS steered-MD setup in {setup.out_dir} (see README.txt)")
+        from .md import preflight as PF
+
+        for line in PF.format_findings(setup.findings):                 # SIM-3
+            print(f"  {line}")
     return 0
 
 
@@ -804,7 +808,8 @@ def _md_smd(args) -> int:
     try:
         setup = write_smd_setup(atoms, args.out, temperature=args.temperature, pull_velocity=args.velocity,
                                 spring_k=args.spring, pull_distance=args.distance, gpu=args.gpu,
-                                config=SMDConfig(graphite=args.graphite), title=Path(args.system).stem)
+                                config=SMDConfig(graphite=args.graphite), title=Path(args.system).stem,
+                                force=args.force)
     except ValueError as exc:
         print(f"Refused: {exc}", file=sys.stderr)
         return 2
@@ -813,6 +818,10 @@ def _md_smd(args) -> int:
           f"net charge {setup.net_charge:+.3f} e")
     for n in setup.notes:
         print(f"  note: {n}")
+    from .md import preflight as PF
+
+    for line in PF.format_findings(setup.findings, indent="    "):       # SIM-3
+        print(f"  {line}")
     print(f"  Run: cd {setup.out_dir} && lmp -in in.smd   (GPU and MPI commands: README.txt)")
     if args.run:
         if not resources.has_package("lammps"):
@@ -1420,6 +1429,8 @@ def build_parser() -> argparse.ArgumentParser:
     sm.add_argument("--graphite", choices=["amber", "steele"], default="amber", help="graphite LJ parameters")
     sm.add_argument("--gpu", action="store_true", help="LAMMPS GPU package (package gpu ... neigh no)")
     sm.add_argument("--run", action="store_true", help="run it now with the LAMMPS Python module (blocks)")
+    sm.add_argument("--force", action="store_true",
+                    help="write the folder even when a pre-flight check finds an error (SIM-3; recorded as overridden)")
     sm.set_defaults(func=_md_smd)
     mp = msub.add_parser("parse", help="summarize log.lammps and pull_force.txt (detachment work, peak force)")
     mp.add_argument("dir")
