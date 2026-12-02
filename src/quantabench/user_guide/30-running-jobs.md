@@ -56,8 +56,8 @@ level, task and conformer settings as a recipe of your own, offered on the Job p
 
 The **GPU** choice is for the engines that run on PyTorch: ML potentials (AIMNet2, MACE) and dxtb. Auto uses a GPU
 when PyTorch sees one, Off keeps them on the CPU, and **On (require it)** stops the job if there is none. The line
-under the choice says what PyTorch can use in the environment the app was started from, and which launcher can use
-the GPU when this one cannot ([the launchers](10-getting-started.md#starting-quantabench-the-launchers-and-the-python-environments)).
+under the choice says what PyTorch can use in the environment the app was started from, and whether the GPU
+environment runs the ML stages on the GPU instead ([the launchers](10-getting-started.md#starting-quantabench-the-launchers-and-the-python-environments)).
 For a job on this computer the dialog refuses On (require it) when this environment's PyTorch sees no GPU, instead of
 letting the job fail at its start; a job for a worker uses that worker's GPU. The MD engines (OpenMM, LAMMPS) find the
 GPU on their own, whatever this choice says.

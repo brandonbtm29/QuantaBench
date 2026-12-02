@@ -1886,3 +1886,39 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   `doctor` tests: they open GPU contexts), `test_speed`, `test_lanes` 249 passed, 1 skipped (POSIX); `test_gpu_use`,
   `test_jobs`, `test_priority`, `test_scheduler`, `test_worker`, `test_telemetry` 163 passed, 10 skipped (POSIX).
   Nothing ran on the Radeon: MD runs had it.
+
+## 2026-12-02: ENV-1 PR 2b, the rank step and frequencies in the GPU environment; one app
+- **The rank step:** `_rank_step` gets the run's helper device; for an AIMNet2 level (gas `aimnet2`, or
+  `aimnet2+cpcm`'s gas part) after a refinement that was not AIMNet2, `rank.compute` takes `remote_energies`
+  (`pipeline._rank_energies_in_gpu_env`): one "energies" request with every pooled geometry, one calculator for all
+  of them in the helper (`gpu_worker.energies_here`), energies or a per-geometry error back. A failed geometry is
+  noted and left out as before (`rank.RemoteSinglePointError`); an answer that does not fit, or no answer, means the
+  single points run here. The CPCM term stays in this process (tblite). The engine record takes the helper's `aimnet`
+  version.
+- **The frequencies:** `_frequencies` gets the helper device; an engine without a plugin whose work goes to the helper
+  (`gpu_env.wants_helper`: AIMNet2; dxtb with dxtb GPU = on) sends the atoms, the RDKit molecule and the same
+  `vibrations.analyze` options ("frequencies" request, `gpu_worker.frequencies_here`); the `VibrationalResult` comes
+  back pickled and is recorded by `_keep_frequencies` (split out of `_frequencies`, so both paths record the same).
+- **`pipeline._in_gpu_env`** (both steps): no GPU environment (silent), an MD run on the GPU (`close_all`, a note), a
+  helper that cannot start, crashed, or failed the step (a note): None, and the step runs here on the CPU. Unlike the
+  refinement, "On (require it)" falls back too: in-process these steps fall back to the CPU when the GPU fails.
+- **One app (Brandon, 2026-11-30):** `launchers.gpu_environments` / `app_variants`: a `.venv-*` whose PyTorch is a ROCm
+  or CUDA build (read from `torch/version.py`) beside an environment that is not one gets no launcher; `plan()`
+  defaults to the app variants. `quantabench-cli shortcuts` lists the GPU environment as "no launcher" and removes
+  launchers made for it before (Start menu and Desktop, a second PowerShell call), so the setup script's next run
+  takes "QuantaBench (AMD GPU)" away. `QuantaBench.bat rocm` is gone; `-Gpu rocm` still makes `.venv-rocm`. When every
+  environment is a GPU one, none is left out. The ML line's hint, `resources.cpu_build_note` and the "On (require
+  it)" message now name "the GPU environment (.venv-rocm) ... (Settings > Compute > GPU environment: Auto)" instead
+  of a launcher (an MPS `.venv-*`, not a helper's, keeps the launcher wording). User guide ch. 10, 30, 60 and INSTALL
+  follow.
+- **Found on the way:** the Windows shortcut script checked `remove` before `dryrun`, so `shortcuts --remove
+  --dry-run` removed the shortcuts; it now only lists them (the new stale removal runs in dry runs too).
+- Tests: `test_gpu_worker` (frequencies in the helper equal in-process, MMFF; the energies request's error; `rank.compute`
+  with a stand-in `remote_energies`; `_in_gpu_env`'s fallbacks and notes; with AIMNet2 installed, a run on
+  "gpuenv:cpu" whose AIMNet2 rank energies and AIMNet2 frequencies equal in-process: 1e-6 eV and ~0.01 cm-1 apart,
+  float noise of another process), `test_launchers` (no launcher for a ROCm `.venv-rocm`; the CLI removes the old one;
+  a Windows dry-run removal keeps the shortcut), `test_gpu_use` (the new hint and note texts), `test_rank` (a stand-in
+  `_frequencies` takes the new arguments). On the workstation, offscreen at below-normal priority, nothing on the
+  Radeon: `test_gpu_worker`, `test_rank`, `test_launchers`, `test_gpu_use`, `test_gpu_env`, `test_install_scripts` 98
+  passed, 16 skipped (POSIX); `test_pipeline`, `test_vibrations`, `test_user_guide`, `test_gui_help_search`,
+  `test_cli` (not its `doctor`) 86 passed.

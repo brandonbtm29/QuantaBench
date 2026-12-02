@@ -4,10 +4,11 @@ dialog, the Machines dock, ``doctor`` and ``machines``.
 QuantaBench's engines reach a GPU in three separate ways, so "is there a GPU?" has three answers:
 
 * **ML potentials** (AIMNet2, MACE) **and dxtb** use the PyTorch of the Python environment the app was started from.
-  On Windows the "QuantaBench" launcher's ``.venv`` has PyPI's CPU build (faster for CPU work, PERF-1) and the
-  "QuantaBench (AMD GPU)" launcher's ``.venv-rocm`` has AMD's ROCm build (``launchers.py``). With Settings > Compute
-  > GPU environment on Auto (ENV-1, ``gpu_env``), the ML refinements of a CPU environment run in a helper process
-  with the GPU environment's PyTorch; the line says so (``ml_use(gpu_env="auto")``).
+  On Windows the "QuantaBench" launcher's ``.venv`` has PyPI's CPU build (faster for CPU work, PERF-1) and the GPU
+  environment ``.venv-rocm`` AMD's ROCm build (no launcher of its own since ENV-1 PR 2b, ``launchers.app_variants``).
+  With Settings > Compute > GPU environment on Auto (ENV-1, ``gpu_env``), the ML refinements, the rank step's AIMNet2
+  single points and the frequencies of a CPU environment run in a helper process with the GPU environment's PyTorch;
+  the line says so (``ml_use(gpu_env="auto")``).
 * **OpenMM** (MD) runs in its own conda environment and reaches the GPU through its CUDA, HIP, Metal or OpenCL
   platform, whichever launcher started the app. FP64 is ``md.openmm_engine.fp64_check``'s verdict.
 * **LAMMPS** (MD) reaches it through its GPU package (OpenCL or CUDA) or KOKKOS, as ``lmp -h`` lists them.
@@ -228,11 +229,20 @@ def _launchers(envs: Sequence[TorchEnv]) -> str:
 
 
 def _gpu_hint(envs: Iterable[TorchEnv], adapter: str = "") -> tuple[str, str]:
-    """(";"-clause for the ML line, tooltip lines) naming the other environments with a GPU build of PyTorch."""
+    """(";"-clause for the ML line, tooltip lines) naming the other environments with a GPU build of PyTorch. A ROCm or
+    CUDA one beside this environment is the GPU environment (ENV-1 PR 2b): it has no launcher, the app uses its GPU
+    through a helper with Settings > Compute > GPU environment on Auto, so the clause names that setting; any other
+    (an MPS build) still has its own launcher."""
     others = [e for e in envs if not e.current and e.gpu_build]
     if not others:
         return "", ""
     gpu = f"the {adapter}" if adapter and all(_fits(adapter, e.build) for e in others) else "the GPU"
+    helper = _helper_env(others)
+    if helper is not None:
+        tip = "\n".join((f"{e.name} (the GPU environment, no launcher)" if e is helper else f'"{e.label}" ({e.name})')
+                        + f": PyTorch {e.torch}, {BUILD_WORDS.get(e.build, e.build)}." for e in others)
+        return (f"; the GPU environment ({helper.name}) can use {gpu} through a helper (Settings > Compute > GPU "
+                "environment: Auto)"), tip
     verb = "launcher can" if len(others) == 1 else "launchers can"
     tip = "\n".join(f'"{e.label}" ({e.name}): PyTorch {e.torch}, {BUILD_WORDS.get(e.build, e.build)}.' for e in others)
     return f"; the {_launchers(others)} {verb} use {gpu}", tip

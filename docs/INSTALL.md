@@ -49,8 +49,10 @@ Start QuantaBench from the **Start Menu** ("QuantaBench"), or double-click `Quan
 opens a console window.
 
 On Windows, `.venv` holds PyPI's CPU build of PyTorch, which is much faster for CPU work (MMFF, dxtb, xtb) than
-AMD's ROCm build (PERF-1). Add `-Gpu rocm` for a separate GPU environment, `.venv-rocm`, with AMD's ROCm wheels and
-its own Start Menu entry, "QuantaBench (AMD GPU)": AIMNet2 runs about 10x faster there on an RX 9060 XT. A `.venv`
+AMD's ROCm build (PERF-1). Add `-Gpu rocm` for the GPU environment, `.venv-rocm`, with AMD's ROCm wheels: started
+from "QuantaBench", the app runs its AIMNet2 refinements, rank-step single points and frequencies there by itself, in
+a helper process (ENV-1), about 10x faster on an RX 9060 XT. It has no Start Menu entry of its own (the "QuantaBench
+(AMD GPU)" entry of earlier versions is removed by `quantabench-cli shortcuts`). A `.venv`
 that still holds the ROCm build from an older install is not replaced silently: the script asks first (answering
 `n` keeps it; `-ReplaceTorch` replaces it without asking).
 
@@ -97,7 +99,7 @@ top of the Windows checkout's `.venv`.
    plus `envs/psi4.yml`. Each environment is updated only when its file changed. `--conda PATH` picks the
    tool.
 7. **Launchers that hide the terminal window, with the QuantaBench icon** (`quantabench-cli shortcuts`, one per
-   environment of the checkout: `.venv` is "QuantaBench", `.venv-rocm` "QuantaBench (AMD GPU)"):
+   environment of the checkout: `.venv` is "QuantaBench"; the GPU environment `.venv-rocm` gets none, ENV-1):
    - Windows: Start Menu shortcuts to the environment's `pythonw.exe -m quantabench`, with the icon and the app's
      taskbar ID, so the running window groups with a pinned shortcut. `-DesktopShortcut` adds them on the
      Desktop, `-NoShortcut` skips them.
@@ -333,9 +335,9 @@ allow the Python environment, or use WSL2/Linux.
 - AMD's wheel has a much slower CPU math library than PyPI's CPU build (52 vs 881 GFLOP/s matmul on
   the workstation). So keep the CPU build in `.venv` for CPU work (MMFF, dxtb, xtb) and the ROCm build in
   `.venv-rocm` for AIMNet2 on the GPU: `scripts\install_windows.ps1 -Gpu rocm` sets up both (backlog
-  PERF-1 tracks which should be the default). Started from `.venv` ("QuantaBench"), AIMNet2's refinements use
-  `.venv-rocm` by themselves, in a helper process (ENV-1; Settings > Compute > GPU environment), so one launcher
-  does both.
+  PERF-1 tracks which should be the default). Started from `.venv` ("QuantaBench"), AIMNet2's refinements, the
+  rank step's AIMNet2 single points, AIMNet2 frequencies and GPU lanes use `.venv-rocm` by themselves, in a helper
+  process (ENV-1; Settings > Compute > GPU environment), so one launcher does both and `.venv-rocm` has none.
 
 ### What native Windows can't do yet
 

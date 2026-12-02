@@ -403,10 +403,15 @@ def cpu_build_note(version: str) -> str:
         others = []
     if others:
         e = others[0]
-        return (f'{head} For ML potentials on the GPU, start the "{e.label}" launcher ({e.name}: PyTorch {e.torch}); '
-                "backlog ENV-1 will run those stages there by themselves.")
-    return (f"{head} For an AMD Radeon on Windows, scripts\\install_windows.ps1 -Gpu rocm adds a second environment "
-            "with AMD's ROCm build (the \"QuantaBench (AMD GPU)\" launcher); see docs/INSTALL.md.")
+        if e.build in ("rocm", "cuda"):         # the GPU environment (ENV-1): no launcher, a helper uses its GPU
+            return (f"{head} The GPU environment ({e.name}: PyTorch {e.torch}) runs the ML refinements, the rank "
+                    "step's AIMNet2 single points and the frequencies on the GPU in a helper process while Settings > "
+                    "Compute > GPU environment is Auto (ENV-1).")
+        return (f'{head} For ML potentials on the GPU, start the "{e.label}" launcher ({e.name}: PyTorch '
+                f"{e.torch}).")
+    return (f"{head} For an AMD Radeon on Windows, scripts\\install_windows.ps1 -Gpu rocm adds the GPU environment "
+            "(.venv-rocm, AMD's ROCm build), where QuantaBench runs its ML stages on the GPU by itself; see "
+            "docs/INSTALL.md.")
 
 
 def detect_light(note: str = "") -> HardwareReport:

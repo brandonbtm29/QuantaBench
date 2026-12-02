@@ -27,7 +27,8 @@ its ``rank`` record has the level used. A conformer whose single point fails is 
 molecule is ranked at the refinement level.
 
 Single points: g-xTB runs as a program with the molecule's threads (``OMP_NUM_THREADS``), tblite in this process
-with the OpenMP threads the process started with (the lane's), AIMNet2 on the run's device. The g-xTB and tblite
+with the OpenMP threads the process started with (the lane's), AIMNet2 on the run's device (on a "gpuenv:cuda:N" run,
+in the GPU environment's helper, ENV-1 PR 2b: ``compute``'s ``remote_energies``). The g-xTB and tblite
 energies are cached per conformer (``SinglePointCache``: the geometry rounded to 1e-6 Å, the charge, spin, solvent and
 the engine's build), so a molecule computed again after an interruption, a time limit or a crashed lane does not
 redo them. The cache is a SQLite file in QuantaBench's per-machine cache folder (``QUANTABENCH_CACHE_DIR``), never in
@@ -354,6 +355,10 @@ class Ranked:
     cache_misses: int = 0
 
 
+class RemoteSinglePointError(RuntimeError):
+    """A single point that failed in the GPU environment's helper (its error text as the message)."""
+
+
 def _positions(mol, conf_id: int) -> np.ndarray:
     return np.asarray(mol.GetConformer(int(conf_id)).GetPositions(), float)
 
@@ -361,9 +366,13 @@ def _positions(mol, conf_id: int) -> np.ndarray:
 def compute(level: str, mol, conformers, *, charge: int = 0, multiplicity: int = 1, solvent: str = "",
             refine_method: str = "", device: str = "cpu", threads: int = 1, cache: SinglePointCache | None = None,
             should_stop: Callable[[], bool] = lambda: False, log: Callable[[str], None] = lambda _m: None,
-            job_name: str = "rank") -> Ranked:
+            job_name: str = "rank", remote_energies: Callable[[list], dict | None] | None = None) -> Ranked:
     """Rank energies of ``conformers`` (objects with ``conf_id`` and ``energy_ev``, the refinement's) of ``mol`` at
-    ``level`` (not 'refine' or 'qm': those are the pipeline's). Single points that fail leave None and a note."""
+    ``level`` (not 'refine' or 'qm': those are the pipeline's). Single points that fail leave None and a note.
+
+    ``remote_energies`` (ENV-1 PR 2b): a function that takes the conformers' geometries (Å) and returns the AIMNet2
+    single points computed elsewhere, {"energies": [eV or None], "errors": {index: text}, "version"} (the GPU
+    environment's helper, ``pipeline._rank_energies_in_gpu_env``), or None to compute them here on ``device``."""
     from . import external
     from .optimize import Cancelled
 
@@ -376,6 +385,7 @@ def compute(level: str, mol, conformers, *, charge: int = 0, multiplicity: int =
     if with_cpcm(level):
         out.engines["tblite"] = f"tblite {_tblite_version()} GFN1-xTB CPCM (ddX, {solvent})"
     gxtb_prog = calc = None
+    remote: dict | None = None
     cpcm = CpcmTerm(numbers, charge, multiplicity, solvent, cache, threads=threads) if with_cpcm(level) else None
     if gas == "gxtb":
         from . import eng_gxtb
@@ -388,17 +398,24 @@ def compute(level: str, mol, conformers, *, charge: int = 0, multiplicity: int =
         from . import engines
 
         out.engines["aimnet2"] = _package_version("aimnet")
-        dev = device if engines.ENGINES["aimnet2"].gpu_capable else "cpu"
-        try:
-            calc = engines.make_calculator("aimnet2", numbers, charge, multiplicity, dev)
-        except Exception:
-            if dev == "cpu":
-                raise
-            calc = engines.make_calculator("aimnet2", numbers, charge, multiplicity, "cpu")
-            out.notes.append(f"rank: AIMNet2 failed on {dev}; single points on the CPU")
+        if remote_energies is not None:         # the GPU environment's helper (ENV-1), all geometries at once
+            remote = remote_energies([_positions(mol, int(c.conf_id)) for c in conformers])
+            if remote is not None and len(remote.get("energies") or []) != len(conformers):
+                remote = None                   # an answer that does not fit: here instead
+            if remote is not None and remote.get("version"):
+                out.engines["aimnet2"] = str(remote["version"])
+        if remote is None:
+            dev = device if engines.ENGINES["aimnet2"].gpu_capable else "cpu"
+            try:
+                calc = engines.make_calculator("aimnet2", numbers, charge, multiplicity, dev)
+            except Exception:
+                if dev == "cpu":
+                    raise
+                calc = engines.make_calculator("aimnet2", numbers, charge, multiplicity, "cpu")
+                out.notes.append(f"rank: AIMNet2 failed on {dev}; single points on the CPU")
     with contextlib.ExitStack() as stack:
         folder = stack.enter_context(external.work_dir(f"gxtb_{job_name}")) if gxtb_prog is not None else None
-        for c in conformers:
+        for k, c in enumerate(conformers):
             if should_stop():
                 raise Cancelled()
             cid = int(c.conf_id)
@@ -419,6 +436,12 @@ def compute(level: str, mol, conformers, *, charge: int = 0, multiplicity: int =
                     e_ev = e_gas * HARTREE_EV
                 elif out.reused_refinement:
                     e_ev = float(c.energy_ev)
+                    terms["aimnet2_ev"] = e_ev
+                elif remote is not None:
+                    e = remote["energies"][k]
+                    if e is None:
+                        raise RemoteSinglePointError((remote.get("errors") or {}).get(k) or "no energy there")
+                    e_ev = float(e)
                     terms["aimnet2_ev"] = e_ev
                 else:
                     from ase import Atoms

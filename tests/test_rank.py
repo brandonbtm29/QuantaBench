@@ -383,7 +383,7 @@ def test_descriptors_follow_the_rank_pick(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "_xtb_properties",
                         lambda result, mol, best, cfg, solvated, log: got.setdefault("xtb", best.conf_id) and True)
     monkeypatch.setattr(pipeline, "_frequencies",
-                        lambda result, cs, best, cfg, stop, log: got.setdefault("freq", best.conf_id) and True)
+                        lambda result, cs, best, cfg, stop, log, *gpu_env: got.setdefault("freq", best.conf_id) and True)
     monkeypatch.setattr(pipeline, "_qm_stage", lambda result, cs, cfg, threads, stop, log: got.setdefault(
         "qm", [c.conf_id for c in result.conformers][:cfg.qm_top]))
     from quantabench.chem import properties

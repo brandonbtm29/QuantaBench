@@ -1853,7 +1853,7 @@ Brandon approved honest labels, one per engine:
   says to install AMD's wheels over `.venv`; it names the GPU launcher when there is one. The machine profile records
   `torch_environments` and `gpu_adapter` (older files load without them).
 
-## ENV-1: One launcher; GPU machine-learning stages run in the GPU environment by themselves · in progress (PR 1 done 2026-11-30, PR #90; PR 2a, GPU lanes, in review 2026-12-02; PR 2b next; Brandon 2026-11-29, asked to build it 2026-11-30)
+## ENV-1: One launcher; GPU machine-learning stages run in the GPU environment by themselves · in progress (PR 1 done 2026-11-30, PR #90; PR 2a, GPU lanes, and PR 2b, the rank step, frequencies and one app, in review 2026-12-02; Brandon 2026-11-29, asked to build it 2026-11-30)
 Brandon (2026-11-29) agreed that having to choose between the "QuantaBench" and "QuantaBench (AMD GPU)" launchers is
 awkward, and asked for this item.
 - Today, on the Windows workstation: `.venv` holds PyPI's CPU build of PyTorch (faster for CPU work: MMFF, xTB, dxtb;
@@ -1906,12 +1906,24 @@ awkward, and asked for this item.
   (`profile.device_keys`/`throughput_key`; the speed-aware lanes' seeds read the same keys). The test suite sets
   `QUANTABENCH_GPU_ENV_PYTHON=off` (conftest), so no test starts a helper on a real GPU from a checkout with a
   `.venv-rocm`.
-- **Not yet (PR 2b):** the rank step's AIMNet2 single points and AIMNet2 frequencies in the helper; dropping the
-  second Start-menu entry (the setup script still makes `.venv-rocm`, as the helper's). Later: the device planner
-  (SCHED-3) and the job dialog's device times with the GPU environment; Linux (a CUDA/ROCm env beside the CPU one)
-  untested. Open from PR 2a: `aimnet2@cpu` in the workstation's registry may have been measured in `.venv-rocm`, whose
-  CPU math is ~17x slower (PERF-1); re-run `machines --refresh --bench aimnet2` from "QuantaBench" (when no MD run is
-  on the GPU) so both numbers come from the one launcher.
+- **PR 2b (2026-12-02, stacked on 2a; the rank step, frequencies, one app):** on a "gpuenv:" run the rank step's
+  AIMNet2 single points (`rank.compute`'s `remote_energies`: all the pool's geometries in one request, the helper's
+  `aimnet` version in the engine record; not when the refinement was AIMNet2, whose energies are the ranks) and the
+  vibrational analysis of an engine without a plugin (AIMNet2; dxtb with dxtb GPU = on: `vibrations.analyze` with the
+  same options, its `VibrationalResult` back, `pipeline._keep_frequencies`) go to the same helper (requests
+  "energies" and "frequencies", `gpu_worker.energies_here`/`frequencies_here`). `pipeline._in_gpu_env`: no GPU
+  environment, an MD run on the GPU (the helper ends too), a helper that cannot start or crashed, or a step that
+  failed there: a note naming the step, and it runs here on the CPU (also with "On (require it)", as these steps fall
+  back in-process when the GPU fails). One app: `launchers.app_variants` leaves out the GPU environment (a `.venv-*`
+  with a ROCm or CUDA build beside one without), so `quantabench-cli shortcuts` (and so the setup script) makes no
+  "QuantaBench (AMD GPU)" launcher and removes the one an earlier version made (Start menu and Desktop);
+  `QuantaBench.bat rocm` is gone. The texts that named that launcher (the ML line's hint, `resources.cpu_build_note`,
+  the install script, the user guide, INSTALL) name the GPU environment and its setting instead. Also fixed: the
+  Windows shortcut script removed shortcuts on `shortcuts --remove --dry-run`.
+- **Not yet:** the device planner (SCHED-3) and the job dialog's device times with the GPU environment; Linux (a
+  CUDA/ROCm env beside the CPU one) untested. Open from PR 2a: `aimnet2@cpu` in the workstation's registry may have
+  been measured in `.venv-rocm`, whose CPU math is ~17x slower (PERF-1); re-run `machines --refresh --bench aimnet2`
+  from "QuantaBench" (when no MD run is on the GPU) so both numbers come from the one launcher.
 
 ## TEST-WIN-1: The full suite on the workstation: failures that are not the code's · ready (the first bullet done 2026-11-27, PR #64; the memory-guard bullet done 2026-11-30, PR #76)
 Found 2026-11-22 (ENG-3), each also on `main`:

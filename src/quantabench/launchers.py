@@ -2,8 +2,11 @@
 
     quantabench-cli shortcuts [--desktop] [--remove] [--dry-run]
 
-One launcher per Python environment of the checkout (``.venv``: "QuantaBench"; ``.venv-rocm``: "QuantaBench (AMD
-GPU)"; any other ``.venv-NAME``: "QuantaBench (NAME)"), or for the running interpreter when the checkout has none:
+One launcher per Python environment of the checkout (``.venv``: "QuantaBench"; any other ``.venv-NAME``: "QuantaBench
+(NAME)"), or for the running interpreter when the checkout has none. The GPU environment (``.venv-rocm``, ``.venv-cuda``
+with a ROCm or CUDA build of PyTorch beside a ``.venv`` without one) gets none: the app reaches its GPU through a
+helper process (ENV-1, ``gpu_env``), so there is one app (``app_variants``); ``quantabench-cli shortcuts`` removes the
+"QuantaBench (AMD GPU)" launcher an earlier version made:
 
 - **Windows:** a Start menu shortcut (and one on the Desktop with ``--desktop``) to the environment's
   ``pythonw.exe -m quantabench``, started in the checkout, with ``quantabench.ico``. It carries the app's
@@ -106,6 +109,24 @@ def find_variants(repo: Path | None, platform: str | None = None) -> list[Varian
     return found
 
 
+def gpu_environments(variants: list[Variant], platform: str | None = None) -> list[Variant]:
+    """The environments of ``variants`` that are only the GPU environment (ENV-1, ``gpu_env``): a ``.venv-*`` whose
+    PyTorch is a ROCm or CUDA build, beside one that is not. The app starts from the others and reaches their GPU
+    through a helper, so they get no launcher (Brandon, 2026-11-30: one app; ``.venv-rocm`` only as the helper's
+    environment). When every environment is one (no other to start from), none is left out."""
+    from . import gpu_env, gpu_use
+
+    helpers = [v for v in variants
+               if v.suffix and gpu_use.installed_torch(v.prefix, platform)[1] in gpu_env.HELPER_BUILDS]
+    return helpers if len(helpers) < len(variants) else []
+
+
+def app_variants(variants: list[Variant], platform: str | None = None) -> list[Variant]:
+    """The environments that get a launcher: ``variants`` without the GPU environments (``gpu_environments``)."""
+    helpers = gpu_environments(variants, platform)
+    return [v for v in variants if v not in helpers]
+
+
 # ------------------------------------------------------------------------------------- the app's own side
 def set_app_id(platform: str | None = None) -> bool:
     """Windows: tell the taskbar this process is QuantaBench (the variant of its environment), not Python. Call
@@ -170,7 +191,7 @@ def plan(repo: Path | None, desktop: bool = False, platform: str | None = None, 
          variants: list[Variant] | None = None) -> list[Launcher]:
     platform = platform or sys.platform
     home = Path(home) if home is not None else Path.home()
-    variants = variants if variants is not None else find_variants(repo, platform)
+    variants = variants if variants is not None else app_variants(find_variants(repo, platform), platform)
     out: list[Launcher] = []
     for v in variants:
         if platform == "win32":
@@ -334,7 +355,10 @@ foreach ($it in $items) {
   if ($it.dir) { $folder = $it.dir } else { $folder = [Environment]::GetFolderPath($it.place) }
   $lnk = Join-Path $folder $it.name
   if ($it.remove) {
-    if (Test-Path -LiteralPath $lnk) { Remove-Item -LiteralPath $lnk; Write-Output $lnk }
+    if (Test-Path -LiteralPath $lnk) {
+      if (-not $it.dryrun) { Remove-Item -LiteralPath $lnk }
+      Write-Output $lnk
+    }
     continue
   }
   if ($it.dryrun) { Write-Output $lnk; continue }

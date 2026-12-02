@@ -13,8 +13,11 @@ the end of its stdin elsewhere).
 Protocol: frames of an 8-byte little-endian length and a pickle, on the helper's stdin and stdout (anything a library
 prints goes to its stderr, which goes to ``gpu_worker.log`` in the app's log folder). The first frame from the helper
 is its hello: {"ok", "python", "rdkit", "torch", "quantabench", "device", "gpu", "pid"} or {"ok": False, "error"}.
-Requests: {"op": "ping"} and {"op": "refine", "result", "cs", "cfg"}; replies {"log": line} (any number), then
-{"ok": True, ...} or {"ok": False, "error", "traceback"}. Pickles cross between this checkout's two environments
+Requests: {"op": "ping"}, {"op": "refine", "result", "cs", "cfg"}, and (PR 2b) {"op": "energies", "method",
+"numbers", "charge", "multiplicity", "positions", "cfg"} (the rank step's AIMNet2 single points, ``energies_here``)
+and {"op": "frequencies", "atoms", "method", "charge", "multiplicity", "options", "cfg"} (``vibrations.analyze``,
+``frequencies_here``); replies {"log": line} (any number), then {"ok": True, ...} or {"ok": False, "error",
+"traceback"}. Pickles cross between this checkout's two environments
 only: the helper runs this same code (its PYTHONPATH starts with this process's ``quantabench`` folder) and refuses
 to start when its Python, RDKit or QuantaBench version differs from the caller's.
 
@@ -35,6 +38,8 @@ import sys
 import threading
 import time
 import traceback
+
+import numpy as np
 
 HEADER = struct.Struct("<Q")
 IDLE_S = 900.0                 # the helper ends after this long without a request (a GPU context left open costs
@@ -115,6 +120,60 @@ def refine_here(result, cs, cfg, device: str, log) -> list:
     return refine(result, cs, cfg, result.device, lambda: False, log)
 
 
+def energies_here(req: dict, device: str, log) -> dict:
+    """Single points of one molecule at several geometries on ``device`` (PR 2b: the rank step's AIMNet2 energies,
+    ``rank.compute``): {"energies": [eV or None], "errors": {index: text}, "device", "version"}. One calculator for
+    all the geometries, as ``rank.compute`` uses in-process."""
+    from ase import Atoms
+
+    from . import engines, torch_compat
+
+    method = str(req.get("method") or "aimnet2")
+    if device != "cpu" and req.get("cfg") is not None:
+        torch_compat.apply_settings(req["cfg"])
+    dev = device if engines.ENGINES[method].gpu_capable else "cpu"
+    numbers = [int(z) for z in req["numbers"]]
+    calc = engines.make_calculator(method, numbers, int(req.get("charge", 0)), int(req.get("multiplicity", 1)), dev)
+    energies: list = []
+    errors: dict[int, str] = {}
+    for i, pos in enumerate(req.get("positions") or []):
+        try:
+            atoms = Atoms(numbers=numbers, positions=pos)
+            atoms.calc = calc
+            energies.append(float(atoms.get_potential_energy()))
+        except Exception as exc:  # noqa: BLE001 - one geometry's single point: noted by the caller, the others go on
+            first = str(exc).splitlines()[0][:200] if str(exc) else ""
+            energies.append(None)
+            errors[i] = f"{type(exc).__name__}: {first}"
+    return {"energies": energies, "errors": errors, "device": dev, "version": _package_version(method)}
+
+
+def frequencies_here(req: dict, device: str, log):
+    """The vibrational analysis of one geometry on ``device`` (PR 2b: ``pipeline._frequencies`` for an engine without a
+    plugin, AIMNet2): ``vibrations.analyze`` with the caller's options; returns its ``VibrationalResult``."""
+    from . import pipeline, torch_compat, vibrations
+
+    if device != "cpu" and req.get("cfg") is not None:
+        torch_compat.apply_settings(req["cfg"])
+    if req["method"] in pipeline.DXTB_METHODS and device != "cpu":
+        device = torch_compat.dxtb_device(device)[0]     # as the refinement here: dxtb where it is not slower
+    return vibrations.analyze(req["atoms"], req["method"], int(req.get("charge", 0)), int(req.get("multiplicity", 1)),
+                              device=device, log=log, **dict(req.get("options") or {}))
+
+
+def _package_version(method: str) -> str:
+    """'aimnet 0.1.2' for AIMNet2 (the rank step's engine record: the helper's package, not the caller's)."""
+    name = {"aimnet2": "aimnet"}.get(method, "")
+    if not name:
+        return ""
+    try:
+        from importlib import metadata
+
+        return f"{name} {metadata.version(name)}"
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _gpu_name(device: str) -> str:
     try:
         import torch
@@ -171,13 +230,27 @@ def serve(inp, out, device_arg: str) -> None:
         if op == "ping":
             write_frame(out, {"ok": True, "pid": os.getpid()})
             continue
+
+        def log(line: str, _out=out) -> None:
+            write_frame(_out, {"log": str(line)})
+
+        if op in ("energies", "frequencies"):           # PR 2b: the rank step's single points, the frequencies
+            try:
+                if op == "energies":
+                    reply = {"ok": True, **energies_here(req, device, log)}
+                else:
+                    vr = frequencies_here(req, device, log)
+                    reply = {"ok": True, "result": vr, "device": str(getattr(vr, "device", "") or device)}
+                write_frame(out, reply)
+            except Exception as exc:  # noqa: BLE001 - the caller runs the step on its CPU instead
+                write_frame(out, {"ok": False, "error": f"{type(exc).__name__}: {exc}", "type": type(exc).__name__,
+                                  "traceback": traceback.format_exc(limit=8)})
+            last[0] = time.time()
+            continue
         if op != "refine":
             write_frame(out, {"ok": False, "error": f"unknown request {op!r}"})
             continue
         result, cs, cfg = req["result"], req["cs"], req["cfg"]
-
-        def log(line: str, _out=out) -> None:
-            write_frame(_out, {"log": str(line)})
 
         try:
             refined = refine_here(result, cs, cfg, device, log)
@@ -399,6 +472,29 @@ class GpuHelper:
         result.notes[:] = list(reply.get("notes") or result.notes)
         result.device = str(reply.get("device") or self.hello.get("device") or self.device)
         return list(reply.get("refined") or [])
+
+    def energies(self, method: str, numbers, charge: int, multiplicity: int, positions, cfg, should_stop,
+                 log) -> dict:
+        """Single points at ``positions`` (a list of (N, 3) arrays, Å) in the helper (``energies_here``):
+        {"energies": [eV or None], "errors": {index: text}, "device", "version"}. RuntimeError when the helper could
+        not run them at all (the caller runs them here)."""
+        reply = self._request({"op": "energies", "method": method, "numbers": [int(z) for z in numbers],
+                               "charge": int(charge), "multiplicity": int(multiplicity),
+                               "positions": [np.asarray(p, float) for p in positions], "cfg": cfg}, should_stop, log)
+        if not reply.get("ok"):
+            raise RuntimeError(reply.get("error") or "the single points failed in the GPU environment")
+        return reply
+
+    def frequencies(self, atoms, method: str, charge: int, multiplicity: int, options: dict, cfg, should_stop,
+                    log):
+        """``vibrations.analyze`` of ``atoms`` in the helper (``frequencies_here``) with ``options``; its
+        ``VibrationalResult``. RuntimeError when it failed there (the caller runs it here)."""
+        reply = self._request({"op": "frequencies", "atoms": atoms, "method": method, "charge": int(charge),
+                               "multiplicity": int(multiplicity), "options": dict(options), "cfg": cfg},
+                              should_stop, log)
+        if not reply.get("ok"):
+            raise RuntimeError(reply.get("error") or "the frequencies failed in the GPU environment")
+        return reply["result"]
 
     def close(self) -> None:
         with self.lock:
