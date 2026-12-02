@@ -433,7 +433,8 @@ def test_the_guard_stops_a_lammps_run(tmp_path):
     for name, kw in (("ok", {}), ("temperature", {"guard_t_band": (0.999, 1.001)}), ("energy", {"guard_pe_kt": 1e-6}),
                      ("density", {"guard_bulk_rho_band": (0.999, 1.001)})):
         f = tmp_path / name
-        L.write_liquid_slab(tm, f, L.LiquidSlabConfig(**base, **kw), density_estimate=0.66)
+        L.write_liquid_slab(tm, f, L.LiquidSlabConfig(**base, **kw), density_estimate=0.66,
+                            force=True)   # a toy box: its cutoff is over half the bulk box (SIM-3)
         cp = subprocess.run([info.path, "-nocite", "-in", "in.bulk"], cwd=f, capture_output=True, text=True,
                             timeout=900, env={**os.environ, "OMP_NUM_THREADS": "1"})
         log = (f / "log.bulk").read_text(encoding="utf-8", errors="replace")
