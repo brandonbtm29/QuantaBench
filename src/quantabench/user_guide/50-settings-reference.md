@@ -470,11 +470,12 @@ runs a Linux build inside WSL. The paths and the MD engine are saved for this co
 - **MD engine**: The engine new liquid-slab folders are written for on this computer (quantabench-cli md liquid-slab; md
   run `--engine` switches a folder that has not started). OpenMM runs much faster on GPUs, at reduced arithmetic
   precision: single precision on Apple GPUs (no FP64), mixed on most others. On a GPU with FP64 its σ samples are
-  evaluated in double precision (a second context; GPU-SCREEN-2); elsewhere at the run's precision. A double-precision
-  rerun of the saved frames checks them afterwards. LAMMPS stays the reference engine. *Choices:* Automatic: OpenMM
-  where this computer has a usable GPU, else LAMMPS; LAMMPS (the reference engine); OpenMM (fast on GPUs, reduced
-  precision). *Default:* Automatic: OpenMM where this computer has a usable GPU, else LAMMPS. *Stored:* this computer's
-  own entry in `engines.machine_md_engine` (settings.json). *Command line:* `settings --md-engine ENGINE`.
+  evaluated in double precision (a second context; GPU-SCREEN-2), and a test-area σ is sampled there too, every 200 fs
+  by default; elsewhere the σ samples are at the run's precision. A double-precision rerun of the saved frames checks
+  them afterwards. LAMMPS stays the reference engine. *Choices:* Automatic: OpenMM where this computer has a usable GPU,
+  else LAMMPS; LAMMPS (the reference engine); OpenMM (fast on GPUs, reduced precision). *Default:* Automatic: OpenMM
+  where this computer has a usable GPU, else LAMMPS. *Stored:* this computer's own entry in `engines.machine_md_engine`
+  (settings.json). *Command line:* `settings --md-engine ENGINE`.
 
 ## Folders
 
