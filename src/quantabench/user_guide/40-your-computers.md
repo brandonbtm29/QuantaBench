@@ -297,6 +297,12 @@ budget box's *Lanes*, or `machines set NAME --lanes SPEC`.
 - `N`: N CPU lanes sharing the threads;
 - a full spec such as `gpu:1x4,cpu:5x2`: one GPU lane with 4 threads and five CPU lanes with 2 threads each.
 
+A GPU lane works from the "QuantaBench" launcher too, whose PyTorch is a CPU build: when a GPU environment
+(`.venv-rocm`) is beside it and Settings > Compute > GPU environment is Auto, the lane runs on the CPU and sends its ML
+refinements to a helper with that environment's PyTorch. The plan then says "cuda:0 in the GPU environment". `auto`
+judges such a lane by the GPU environment's benchmark: `aimnet2@gpuenv:cuda:0` (Benchmark this computer measures it
+through the helper), else `aimnet2@cuda:0` (measured from that environment itself).
+
 ### When a change takes effect
 
 A running worker reads its machine's values every 15 s, once SyncThing has brought the settings file to that

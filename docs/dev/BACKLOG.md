@@ -1901,7 +1901,7 @@ Brandon approved honest labels, one per engine:
   says to install AMD's wheels over `.venv`; it names the GPU launcher when there is one. The machine profile records
   `torch_environments` and `gpu_adapter` (older files load without them).
 
-## ENV-1: One launcher; GPU machine-learning stages run in the GPU environment by themselves · in progress (PR 1 done 2026-11-30, PR #90; PR 2 next; Brandon 2026-11-29, asked to build it 2026-11-30)
+## ENV-1: One launcher; GPU machine-learning stages run in the GPU environment by themselves · in progress (PR 1 done 2026-11-30, PR #90; PR 2a, GPU lanes, in review 2026-12-02; PR 2b next; Brandon 2026-11-29, asked to build it 2026-11-30)
 Brandon (2026-11-29) agreed that having to choose between the "QuantaBench" and "QuantaBench (AMD GPU)" launchers is
 awkward, and asked for this item.
 - Today, on the Windows workstation: `.venv` holds PyPI's CPU build of PyTorch (faster for CPU work: MMFF, xTB, dxtb;
@@ -1942,11 +1942,24 @@ awkward, and asked for this item.
   math than the ROCm build (PERF-1). PR 2's order: GPU lanes first, then the rank step and frequencies in the helper.
   Beside an MD run: the helper is not used, and (with JOBS-PROGRESS-2's follow-up) a helper left from earlier
   molecules ends as soon as an MD run is found, so its GPU context and memory go back to the MD run.
-- **Not yet (PR 2):** GPU lanes in the GPU environment (a spec with "gpu" items on a CPU environment still says "no
-  usable GPU"; `plan_auto`'s GPU lane and the GPU benchmark verdict from the GPU environment's benchmark); the rank
-  step's AIMNet2 single points and AIMNet2 frequencies there; the device planner (SCHED-3) and the job dialog's
-  device times with the GPU environment; dropping the second Start-menu entry (the setup script still makes
-  `.venv-rocm`, as the helper's); Linux (a CUDA/ROCm env beside the CPU one) untested.
+- **PR 2a (2026-12-02, GPU lanes):** when this environment's PyTorch has no GPU, a lane spec's "gpu"/"gpuK" items
+  and `plan_auto`'s GPU lane are lanes in the GPU environment (device "gpuenv:cuda:N", `gpu_env.lane_device`): the
+  lane computes on the CPU and sends its ML refinements to a helper of its own, which ends with the lane's work
+  (`lanes._close_gpu_helpers`; a lane may end with a hard exit, which skips atexit). Lane texts say "cuda:0 in the
+  GPU environment". With the GPU environment off (or none) a "gpu" item is still an error, now saying why; "not
+  detected yet" is unchanged. dxtb gets CPU lanes unless dxtb GPU = on (then one lane, as before). The GPU lane's
+  verdict reads the GPU environment's benchmark: `<method>@gpuenv:cuda:N` (new: `machines --bench` in an
+  environment without a GPU times the GPU environment's GPU through the helper, `profile.bench_devices`), else
+  `<method>@cuda:N` (measured in `.venv-rocm` from its own launcher), against `<method>@cpu`
+  (`profile.device_keys`/`throughput_key`; the speed-aware lanes' seeds read the same keys). The test suite sets
+  `QUANTABENCH_GPU_ENV_PYTHON=off` (conftest), so no test starts a helper on a real GPU from a checkout with a
+  `.venv-rocm`.
+- **Not yet (PR 2b):** the rank step's AIMNet2 single points and AIMNet2 frequencies in the helper; dropping the
+  second Start-menu entry (the setup script still makes `.venv-rocm`, as the helper's). Later: the device planner
+  (SCHED-3) and the job dialog's device times with the GPU environment; Linux (a CUDA/ROCm env beside the CPU one)
+  untested. Open from PR 2a: `aimnet2@cpu` in the workstation's registry may have been measured in `.venv-rocm`, whose
+  CPU math is ~17x slower (PERF-1); re-run `machines --refresh --bench aimnet2` from "QuantaBench" (when no MD run is
+  on the GPU) so both numbers come from the one launcher.
 
 ## TEST-WIN-1: The full suite on the workstation: failures that are not the code's · ready (the first bullet done 2026-11-27, PR #64; the memory-guard bullet done 2026-11-30, PR #76)
 Found 2026-11-22 (ENG-3), each also on `main`:

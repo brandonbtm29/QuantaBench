@@ -85,6 +85,9 @@ def pytest_configure(config):
     _SESSION_ROOT.append(root)
     for var, name in _SESSION_DIRS.items():
         os.environ[var] = os.path.join(root, name)
+    # ENV-1: no GPU environment, so no test starts a helper on a real GPU (in a checkout with a .venv-rocm beside the
+    # .venv, an AIMNet2 test or a GPU lane would otherwise use it); tests of it set a stand-in (tests/test_gpu_*.py)
+    os.environ["QUANTABENCH_GPU_ENV_PYTHON"] = "off"
     if os.environ.get("QB_TEST_SKETCHER_CHILD") == "1" and HAS_DISPLAY:
         from quantabench.gui import sketcher_web
 
@@ -139,6 +142,8 @@ def isolated_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("QUANTABENCH_SCRATCH_DIR", str(tmp_path / "scratch_root"))
     # the app's log folder (quantabench.app_log: the job log file), never the real one
     monkeypatch.setenv("QUANTABENCH_LOG_DIR", str(tmp_path / "logs"))
+    # no GPU environment (ENV-1, quantabench.gpu_env.find): never a helper on a real GPU; see pytest_configure
+    monkeypatch.setenv("QUANTABENCH_GPU_ENV_PYTHON", "off")
     yield tmp_path
     app_log = sys.modules.get("quantabench.app_log")
     if app_log is not None:

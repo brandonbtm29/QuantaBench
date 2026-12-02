@@ -1209,7 +1209,9 @@ def _run_todo(store, todo, cfg, lanes, run_dir, tm, wide, cost_model, total, don
         threads = resources.apply_thread_limits(lanes[0].threads)
         cfg_run = replace(cfg, threads=threads)
         device = lanes_mod.lane_device(lanes[0], cfg, cfg.gpu_memory_fraction)
-        log(f"Resources: {threads} CPU threads, device {device} (lane {lanes[0].name})")
+        from .. import gpu_env
+
+        log(f"Resources: {threads} CPU threads, device {gpu_env.describe(device)} (lane {lanes[0].name})")
         if wide > threads and len(todo) == 1:
             # one molecule left for a plan of several lanes: its CREST search gets their threads (dist.threads)
             cfg_run = replace(cfg_run, crest_threads=wide)

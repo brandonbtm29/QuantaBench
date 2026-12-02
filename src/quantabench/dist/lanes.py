@@ -4,7 +4,8 @@ One small molecule cannot keep 12 cores busy: RDKit's embedding, dxtb's small ma
 all scale poorly past a few threads for a PFAS-sized molecule. A batch therefore runs faster as several
 **lanes**, each a worker process with its own device and thread budget, each working on its own molecule.
 
-    Lane(name, device, threads)            one worker process; device "cpu" | "cuda:N" | "mps" | "auto"
+    Lane(name, device, threads)            one worker process; device "cpu" | "cuda:N" | "mps" | "auto" |
+                                           "gpuenv:cuda:N" (ENV-1: the GPU environment's GPU, below)
                                            ("auto": the device the GPU setting selects; only the single
                                            lane of spec "1" uses it)
     parse_lanes(spec, cfg, report=None) -> list[Lane]
@@ -14,7 +15,11 @@ all scale poorly past a few threads for a PFAS-sized molecule. A batch therefore
         "gpu:1x4,cpu:5x2"    explicit: 1 GPU lane with 4 threads + 5 CPU lanes with 2 threads. Items are
                              cpu|gpu|gpuK|mps[:count[xthreads]] or countxthreads (CPU); an item without
                              threads shares what the others leave. "gpu" is the GPU the settings select
-                             (cuda:N or mps), "gpuK" is cuda:K; a GPU item without a usable GPU is an error.
+                             (cuda:N or mps), "gpuK" is cuda:K. When this environment's PyTorch has no GPU,
+                             a GPU item is a lane in the GPU environment ("gpuenv:cuda:N", ENV-1: it computes
+                             on the CPU and sends its ML refinements to a helper with that environment's
+                             PyTorch, ``quantabench.gpu_env``); without one (or with the GPU environment off)
+                             a GPU item is an error.
         "auto"               from the hardware and the method, see plan_auto()
     jobs.run_resumable(..., lanes=list[Lane] | None)
         None or one lane: the single-process loop. More: run_parallel() below.
@@ -144,7 +149,9 @@ acids, 4:2-8:2 FTOH and FTSA, FBSA, FOSA, HFPO-DA, ADONA (24); wall times includ
   lane slower than a CPU lane only takes threads from the CPU lanes. The MacBook (AIMNet2: 6,387/h on the
   14-core CPU, 2,978/h on MPS) gets CPU lanes only; the workstation (AIMNet2 about 10x faster on the RX 9060 XT) gets
   its GPU lane. Without both numbers the GPU lane is planned as before, and the reason says so
-  (``gpu_benchmark_verdict``). Not for dxtb (GFN1/GFN2):
+  (``gpu_benchmark_verdict``). When this environment's PyTorch has no GPU (the workstation's ``.venv``, PyPI's CPU
+  build) the GPU lane is one in the GPU environment ("gpuenv:cuda:0", ENV-1), judged by that environment's benchmark
+  (``<method>@gpuenv:cuda:0``, else ``<method>@cuda:0``) against ``<method>@cpu``. Not for dxtb (GFN1/GFN2):
   it computes in float32 on a GPU and float64 on the CPU, and a GPU lane next to CPU lanes would mix both in
   one table, molecule by molecule as timing decides. ``auto`` gives dxtb CPU lanes only, or with dxtb GPU =
   on (``BuildConfig.dxtb_gpu``) one lane on the GPU. It was not faster either: on the workstation's ROCm wheels (no
@@ -278,7 +285,16 @@ def _gpu_device(cfg, report, index: int | None = None, want: str = "") -> str:
     if not gpus and backend == "unknown":
         raise ValueError("the lane spec asks for a GPU lane; the GPU has not been detected yet")
     if not gpus:
-        raise ValueError("the lane spec asks for a GPU lane, but PyTorch sees no usable GPU (`quantabench-cli "
+        # ENV-1: this environment's PyTorch has no GPU, the GPU environment's may: the lane sends its ML refinements
+        # to a helper there ("gpuenv:cuda:N")
+        from .. import gpu_env
+
+        helper = gpu_env.lane_device(cfg, index) if want != "mps" else ""
+        if helper:
+            return helper
+        why = ("; the GPU environment is off (GPU environment in the Compute settings)"
+               if gpu_env.mode(cfg) != "auto" else "")
+        raise ValueError("the lane spec asks for a GPU lane, but PyTorch sees no usable GPU" + why + " (`quantabench-cli "
                          "doctor` shows why); use CPU lanes, e.g. '4' or 'cpu:4x2'")
     if backend == "mps":
         return "mps"
@@ -291,6 +307,9 @@ def _gpu_device(cfg, report, index: int | None = None, want: str = "") -> str:
 
 
 def _gpu_lane_name(device: str, j: int) -> str:
+    from .. import gpu_env
+
+    device = gpu_env.split(device)[1] or device          # "gpuenv:cuda:0" is lane gpu0 too
     base = "mps" if device == "mps" else "gpu" + device.partition(":")[2]
     return base if j == 1 else f"{base}.{j}"
 
@@ -372,9 +391,11 @@ def gpu_benchmark_verdict(method: str, device: str, profile, solvent: str = "") 
     Both benchmarks run one molecule at a time in one process with the same threads, i.e. as one lane each,
     so the comparison is per lane: a GPU lane slower than a CPU lane only takes threads from the CPU lanes.
     Rates come from ``speed.registry_seeds`` (solvent-specific keys, per-set molecule sizes). The text is
-    the clause for the plan's reason."""
+    the clause for the plan's reason. A lane in the GPU environment ("gpuenv:cuda:0", ENV-1) is judged by that
+    environment's benchmark: ``<method>@gpuenv:cuda:0`` (measured through the helper), else ``<method>@cuda:0``
+    (measured in that environment itself); the CPU lanes by ``<method>@cpu``."""
     from . import speed
-    from .profile import bench_method
+    from .profile import bench_method, device_keys, throughput_key
 
     if profile is None:
         return None, f"no benchmark of {method} on this machine: GPU lane by default"
@@ -382,12 +403,14 @@ def gpu_benchmark_verdict(method: str, device: str, profile, solvent: str = "") 
     seeds = speed.registry_seeds([Lane("gpu", device), Lane("cpu", "cpu")], name, profile)
     gpu, cpu = seeds.get("gpu"), seeds.get("cpu")
     if gpu is None or cpu is None:
-        missing = " and ".join(k for k, v in ((f"{name}@{device}", gpu), (f"{name}@cpu", cpu)) if v is None)
+        missing = " and ".join(k for k, v in ((" or ".join(device_keys(name, device)), gpu), (f"{name}@cpu", cpu))
+                               if v is None)
         return None, f"no benchmark {missing} on this machine: GPU lane by default"
     from .profile import _fmt_rate, throughput_for
 
     rg, rc = throughput_for(profile, name, device) or 0.0, throughput_for(profile, name, "cpu") or 0.0
-    numbers = f"benchmark {name}@{device} {_fmt_rate(rg)}/h vs @cpu {_fmt_rate(rc)}/h"
+    gkey = throughput_key(profile, name, device) or f"{name}@{device}"
+    numbers = f"benchmark {gkey} {_fmt_rate(rg)}/h vs @cpu {_fmt_rate(rc)}/h"
     if gpu < cpu:                     # seconds per size unit: smaller is faster
         return True, numbers
     return False, f"no GPU lane: {numbers}, so a GPU lane would be slower than a CPU lane"
@@ -412,7 +435,7 @@ def plan_auto(cfg=None, report=None, parallel_molecules: int = 0, profile=_THIS_
     one. ``profile``: the registry profile whose benchmark decides whether a GPU lane pays
     (``gpu_benchmark_verdict``); default this machine's, None = no benchmark. See the module docstring for
     the rules and the measurements behind them."""
-    from .. import priority
+    from .. import gpu_env, priority
 
     cfg = _cfg(cfg)
     total = priority.budget_of(cfg)       # threads 0: all but the free ones; an explicit count as given
@@ -439,9 +462,14 @@ def plan_auto(cfg=None, report=None, parallel_molecules: int = 0, profile=_THIS_
         from ..chem.torch_compat import DXTB_GPU_ENV
 
         if (os.environ.get(DXTB_GPU_ENV, "").strip().lower() or getattr(cfg, "dxtb_gpu", "auto")) == "on":
-            return [Lane("main", "auto", total)], (f"{method} with dxtb GPU = on: one lane on {device}, so every "
-                                                    "molecule of the run is computed in the same precision")
-        if device.startswith("cuda") and not gpu_linalg_available():
+            return [Lane("main", "auto", total)], (f"{method} with dxtb GPU = on: one lane on "
+                                                    f"{gpu_env.label(device)}, so every molecule of the run is "
+                                                    "computed in the same precision")
+        if gpu_env.is_helper(device):
+            # ENV-1: without dxtb GPU = on, dxtb never goes to the GPU environment (gpu_env.wants_helper)
+            why_gpu = ("no GPU lane: dxtb runs on the CPU here; only dxtb GPU = on sends it to the GPU environment "
+                       "(one lane, one precision per run)")
+        elif device.startswith("cuda") and not gpu_linalg_available():
             why_gpu = "no GPU lane: this torch build has no GPU linear algebra (MAGMA), which dxtb needs"
         else:
             why_gpu = ("no GPU lane: dxtb would compute its molecules in float32 next to float64 CPU lanes; "
@@ -521,7 +549,7 @@ def plan_auto(cfg=None, report=None, parallel_molecules: int = 0, profile=_THIS_
         extra = max(0, min(n, budget - n * per)) if spread and n >= 1 else 0
         lanes += [Lane(f"cpu{i + 1}", "cpu", per + (1 if i < extra else 0)) for i in range(n)]
         if lanes[0].device != "cpu":
-            reason = f"{method} on {device}: 1 GPU lane with {lanes[0].threads} threads; " + reason
+            reason = f"{method} on {gpu_env.label(device)}: 1 GPU lane with {lanes[0].threads} threads; " + reason
     if why_gpu:
         reason += f" ({why_gpu})"
     if bench_why:
@@ -641,6 +669,8 @@ def describe(lanes: list[Lane]) -> str:
     def threads(n: int) -> str:
         return f"{n} thread{'s' if n != 1 else ''}"
 
+    from .. import gpu_env
+
     if len(lanes) == 1 and lanes[0].device == "auto":
         return f"1 lane (one process), {threads(lanes[0].threads)}, device from the GPU setting"
     groups: dict[tuple[str, int], int] = {}
@@ -649,7 +679,7 @@ def describe(lanes: list[Lane]) -> str:
     parts = []
     for (device, t), n in groups.items():
         kind = "CPU" if device == "cpu" else "GPU"
-        where = f"{device}, " if device != "cpu" else ""
+        where = f"{gpu_env.label(device)}, " if device != "cpu" else ""     # "cuda:0 in the GPU environment"
         parts.append(f"{n} {kind} lane{'s' if n > 1 else ''} ({where}{threads(t)}{' each' if n > 1 else ''})")
     return " + ".join(parts) + f" = {threads(sum(x.threads for x in lanes))}"
 
@@ -761,6 +791,15 @@ def _test_crashes() -> dict[str, float]:
     return out
 
 
+def _close_gpu_helpers() -> None:
+    """End this lane's GPU environment helper, if it started one (ENV-1, ``chem.gpu_worker``): the lane process may end
+    with a hard exit (``resources.hard_exit_if_needed``), which skips atexit."""
+    with contextlib.suppress(Exception):
+        from ..chem import gpu_worker
+
+        gpu_worker.close_all()
+
+
 def _lane_main(*args, **kwargs) -> None:
     """Entry of one lane process (``_lane_loop``), with a hard exit where the GPU runtime would hang at
     shutdown (``resources.hard_exit_if_needed``: Windows ROCm). Module level, for the spawn start method."""
@@ -815,8 +854,10 @@ def _lane_loop(lane: Lane, cfg_dict: dict, run_dir: str, conn, stop_event, memor
         try:
             task = conn.recv()
         except (EOFError, OSError):       # the parent went away
+            _close_gpu_helpers()
             return
         if task is None:
+            _close_gpu_helpers()          # ENV-1: a GPU lane's helper (and its GPU context) ends with the lane's work
             return
         k, mol_id, text, *more = task
         # more[0]: threads the parent lends this molecule's CREST call (dist.threads); 0 = the lane's own

@@ -90,6 +90,30 @@ def test_device_for():
         gpu_env.device_for(cfg(gpu="on", gpu_env="off"), select=none, find_env=has)
 
 
+def test_a_gpu_lane_s_device_and_its_label():
+    """PR 2a: a lane spec's "gpu" items and plan_auto's GPU lane, when this environment's PyTorch has no GPU."""
+    has, no = (lambda: ENV), (lambda: None)
+    assert gpu_env.lane_device(cfg(), find_env=has) == "gpuenv:cuda:0"
+    assert gpu_env.lane_device(cfg(gpu_index=1), find_env=has) == "gpuenv:cuda:1"
+    assert gpu_env.lane_device(cfg(gpu_index=1), 2, find_env=has) == "gpuenv:cuda:2"          # "gpu2" in a spec
+    assert gpu_env.lane_device(cfg(gpu="on"), find_env=has) == "gpuenv:cuda:0"
+    assert gpu_env.lane_device(cfg(), find_env=no) == ""
+    assert gpu_env.lane_device(cfg(gpu="off"), find_env=has) == ""
+    assert gpu_env.lane_device(cfg(gpu_env="off"), find_env=has) == ""
+    assert gpu_env.lane_device(None, find_env=has) == "gpuenv:cuda:0"                         # the defaults
+    assert gpu_env.label("gpuenv:cuda:1") == "cuda:1 in the GPU environment"
+    assert gpu_env.label("cuda:0") == "cuda:0" and gpu_env.label("cpu") == "cpu"
+
+
+def test_off_means_no_gpu_environment(checkout, monkeypatch):
+    """The test suite sets QUANTABENCH_GPU_ENV_PYTHON=off (conftest): no test starts a helper on a real GPU."""
+    root, cpu = checkout
+    monkeypatch.setenv(gpu_env.PYTHON_ENV, "off")
+    assert gpu_env.find(root, prefix=cpu, platform="linux") is None
+    monkeypatch.setenv(gpu_env.PYTHON_ENV, "")
+    assert gpu_env.find(root, prefix=cpu, platform="linux") is not None
+
+
 def test_split_describe_and_the_methods_that_go_there(monkeypatch):
     assert gpu_env.split("gpuenv:cuda:0") == ("cpu", "cuda:0") and gpu_env.split("cuda:0") == ("cuda:0", "")
     assert gpu_env.split("gpuenv:") == ("cpu", "cuda:0") and gpu_env.split("") == ("cpu", "")

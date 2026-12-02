@@ -108,7 +108,10 @@ numbers:
   (6 x 2 threads with the default 13 of 14 threads), "no GPU lane: benchmark aimnet2@mps 5,305/h vs @cpu
   8,249/h, so a GPU lane would be slower than a CPU lane".
 - The workstation (AIMNet2 about 10x faster on the RX 9060 XT): 1 GPU lane with 4 threads + CPU lanes on the other cores,
-  "(benchmark aimnet2@cuda:0 ... vs @cpu ...)".
+  "(benchmark aimnet2@cuda:0 ... vs @cpu ...)". From the "QuantaBench" launcher (`.venv`, PyPI's CPU PyTorch) that
+  lane is one in the GPU environment (ENV-1, "aimnet2 on cuda:0 in the GPU environment: 1 GPU lane ..."): it runs on
+  the CPU and sends its AIMNet2 refinements to a helper with `.venv-rocm`'s PyTorch. Its benchmark is
+  `aimnet2@gpuenv:cuda:0` (measured through the helper by `machines --bench` in `.venv`), else `aimnet2@cuda:0`.
 - No benchmark of the method on both devices: the GPU lane as before, "(no benchmark ... on this machine: GPU
   lane by default)".
 

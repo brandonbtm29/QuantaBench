@@ -2044,3 +2044,36 @@ Brandon picked SIM-3 on 2026-12-01. Design: `docs/SIMULATE_DESIGN.md` §15.2; bu
   console streams safe as `quantabench-cli` does (the supervisor's log lines carry σ and Å).
 - Left: the Simulate panel's review (SIM-1 PR 2), SIM-2's templates, ring spearing and the force after the
   minimization, the run time against a time window (BACKLOG SIM-3).
+
+## 2026-12-02: ENV-1 PR 2a, GPU lanes in the GPU environment
+- **What:** from the "QuantaBench" launcher (`.venv`, PyPI's CPU PyTorch) a lane spec's "gpu"/"gpuK" items and
+  `plan_auto`'s GPU lane were refused or dropped ("no usable GPU"). Now, when this environment's PyTorch has no GPU,
+  the GPU environment is on Auto and one exists, such a lane gets the device "gpuenv:cuda:N"
+  (`gpu_env.lane_device`), which `pipeline.run_molecule` already understood (PR 1): the lane computes on the CPU and
+  sends its ML refinements to a helper of its own. The lane ends its helper when its work ends
+  (`lanes._close_gpu_helpers`), since a lane process may leave through `resources.hard_exit_if_needed`, which skips
+  atexit. Lane names stay "gpu0"; `describe` and the plan's reason say "cuda:0 in the GPU environment".
+- **The verdict:** `gpu_benchmark_verdict` reads `profile.device_keys`: for "gpuenv:cuda:0", first
+  `<method>@gpuenv:cuda:0`, then `<method>@cuda:0` (the GPU environment's own number, from when it was benchmarked
+  from its own launcher); `throughput_for`, `throughput_key` and `speed.registry_seeds` use the same keys.
+  `profile.bench_devices` adds "gpuenv:cuda:N" when this environment has no GPU and the method's refinement would go
+  to the helper (AIMNet2; dxtb only with dxtb GPU = on); the measurement compares the result's device with the
+  helper's ("cuda:0") and ends the helper after it. A run that fell back to the CPU (an MD run on the GPU) gives no
+  number, with the note as the reason.
+- **dxtb:** a "gpuenv" device with dxtb and dxtb GPU not on gets CPU lanes with its own reason (dxtb never goes to the
+  helper then); with dxtb GPU = on, one lane as before.
+- **Kept as it was:** "GPU not detected yet" (a report from `cpu_report`, the settings dialog before detection) stays an
+  error for a GPU item; the GPU index of a "gpuenv" lane is not checked here (the helper takes GPU 0 for one it does
+  not have, `resources.select_device`); the GPU memory fraction is not passed to the helper.
+- **Tests never use a real GPU environment:** conftest sets `QUANTABENCH_GPU_ENV_PYTHON=off` for the session and every
+  test (`gpu_env.find` returns None for "off"); before, a test run from a checkout with a `.venv-rocm` beside its
+  `.venv` (the workstation's main checkout) could have started the helper on the Radeon from any AIMNet2 test with
+  GPU auto. Tests that want one patch `gpu_env.find` or set the variable to a stand-in interpreter.
+- Tests: `test_gpu_env` (`lane_device`, `label`, "off"), `test_lanes` (GPU items in the GPU environment and the
+  errors; `plan_auto` with the GPU environment's benchmark: `@cuda:0`, `@gpuenv:cuda:0` winning, none, dxtb, off; two
+  "gpuenv:cpu" lanes end to end with this interpreter as the helper, no process left), `test_profile` (the keys,
+  `bench_devices`, a benchmark through a stand-in helper and its fallback). On the workstation, offscreen at
+  below-normal priority: `test_gpu_env`, `test_gpu_worker`, `test_profile` (not its `local_profile`, `machines` and
+  `doctor` tests: they open GPU contexts), `test_speed`, `test_lanes` 249 passed, 1 skipped (POSIX); `test_gpu_use`,
+  `test_jobs`, `test_priority`, `test_scheduler`, `test_worker`, `test_telemetry` 163 passed, 10 skipped (POSIX).
+  Nothing ran on the Radeon: MD runs had it.
