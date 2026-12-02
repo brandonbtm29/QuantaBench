@@ -271,7 +271,6 @@ class Settings:
     sensors: SensorSettings = field(default_factory=SensorSettings)
     lookups: LookupSettings = field(default_factory=LookupSettings)
     jobs: JobsSettings = field(default_factory=JobsSettings)
-    recent_files: list[str] = field(default_factory=list)
     # the job dialog's own recipes (UI-5, chem.recipes): {"name", "description", "task", "changes": {BuildConfig field:
     # value}}; entries that are not recipes are skipped when read
     recipes: list[dict] = field(default_factory=list)

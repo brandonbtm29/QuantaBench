@@ -38,7 +38,7 @@ summary while it is folded, and an ⓘ next to a field explains more.
   the keymap (Controls), which folding sections are open, and the recent projects.
 
 On the command line, `quantabench-cli settings` prints the settings file and this computer's run priority and free
-threads. It prints the whole file, the workers' token included, so keep that output to yourself. `--init` writes a
+threads. It prints the whole file with the workers' token hidden (`--show-token` prints it). `--init` writes a
 settings.json with the defaults where there is none.
 
 ## Reading this reference
@@ -544,7 +544,7 @@ is set nowhere else is changed by editing settings.json.
 - `dist.worker_bind` (default `"tailscale"`): Where a worker listens: tailscale (this computer's Tailscale address),
   localhost or an address. *Command line:* for one worker: `worker --bind ADDRESS`.
 - `dist.worker_token` (default `""`): The workers' shared secret, made the first time a worker starts.
-  `quantabench-cli settings` prints it with the rest of the file: keep that output to yourself.
+  `quantabench-cli settings` hides it; `--show-token` prints it: keep that output to yourself.
 - `dist.workers` (default `{}`): Worker addresses by computer name, for computers the machine registry has none for.
   *Command line:* for one grid run: `grid build --worker NAME=URL`.
 - `dist.machine_control` (default `{}`): Each computer's part of a grid split, its manual weight, whether its worker
@@ -568,6 +568,4 @@ is set nowhere else is changed by editing settings.json.
   Windows. *Command line:* `monitor --set lhm_url=URL`.
 - `sensors.machine` (default `{}`): Each computer's own sensor values. One entry per computer. *Command line:*
   `monitor --set KEY=VALUE`.
-- `recent_files` (default `[]`): Not used by this version: File > Open recent project keeps its list in the window
-  settings.
 - `recipes` (default `[]`): Your own recipes, saved with the job dialog's Save as recipe... (Build > New job...).
