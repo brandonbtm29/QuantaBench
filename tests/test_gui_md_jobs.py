@@ -281,3 +281,43 @@ def test_run_md_folder_runs_the_preflight_checks_first(tmp_path, monkeypatch):
         assert JM.preflight_findings(bad) is None
     finally:
         _close(app, w)
+
+
+def test_resume_after_a_blowup_asks_first_and_passes_the_override(tmp_path, monkeypatch):
+    """Brandon (2026-12-02, #97 question 11): the Jobs dock's Resume on a run that blew up says to start it over,
+    Cancel the default; Resume anyway queues it with md resume --after-blowup."""
+    from PySide6.QtWidgets import QMessageBox, QPushButton
+
+    from quantabench.gui import job_monitor as JM
+    from quantabench.gui import job_queue as JQ
+    from quantabench.md import sim
+    from quantabench.md import supervisor as SV
+
+    _app()
+    err = "QB_ERROR: blow-up guard: potential energy jumped (the run supervisor, from the log)"
+    shown = []
+
+    def answer(click):
+        def fake_exec(box):
+            shown.append((box.objectName(), box.defaultButton() is box.button(QMessageBox.StandardButton.Cancel),
+                          box.text()))
+            if click:
+                box.findChild(QPushButton, "blowup_resume_anyway").click()
+            return 0
+        return fake_exec
+
+    monkeypatch.setattr(QMessageBox, "exec", answer(click=False))
+    assert JM.confirm_resume_after_blowup(None, err) is False
+    assert shown[-1][0] == "blowup_box" and shown[-1][1] and "start it over" in shown[-1][2]
+    monkeypatch.setattr(QMessageBox, "exec", answer(click=True))
+    assert JM.confirm_resume_after_blowup(None, err) is True
+    monkeypatch.setattr(SV, "read_status", lambda folder: {"state": "failed",
+                                                         "segments": [{"status": "failed", "error": err}]})
+    assert JM.blowup_error(tmp_path) == err and JM.blowup_error(None) == ""
+    job = JQ.md_job(tmp_path, name="x", resume=True, after_blowup=True)
+    assert job.md_after_blowup and not JQ.md_job(tmp_path, name="x", resume=True).md_after_blowup
+    seen = {}
+    monkeypatch.setattr(sim, "is_run_folder", lambda folder: True)
+    monkeypatch.setattr(SV, "lock_holder", lambda folder: None)
+    monkeypatch.setattr(SV, "start_detached", lambda folder, **kw: seen.update(kw) or "proc")
+    assert JQ._start_md_supervisor(job) == "proc" and seen["after_blowup"] is True and seen["resume"] is True

@@ -564,14 +564,23 @@ def read_status(folder: str | Path) -> dict:
     return out
 
 
+def blowup_error(st: dict) -> str:
+    """A failed run's last failed segment's error when it was a blow-up (``md.guard.is_blowup``), else "" (``st``:
+    ``read_status``). ``md status`` then says to start it over, ``md resume`` refuses it without ``--after-blowup``
+    and the Jobs dock's Resume asks first (Brandon, 2026-12-02)."""
+    if st.get("state") != "failed":
+        return ""
+    err = next((s.get("error") for s in reversed(st.get("segments") or []) if s.get("status") == "failed"), "") or ""
+    return err if G.is_blowup(err) else ""
+
+
 def format_status(st: dict) -> str:
     if st.get("state") == "unknown":
         return st.get("error", "unknown")
     L = [f"{st.get('name') or st['folder']}: {st['state']}"
          + (" (no supervisor is running it: md resume continues)" if st.get("stale") else "")]
-    if st.get("state") == "failed" and G.is_blowup(next((s.get("error") for s in reversed(st.get("segments") or [])
-                                                         if s.get("status") == "failed"), "")):
-        L.append(f"  {G.START_OVER}")
+    if blowup_error(st):
+        L.append(f"  {G.START_OVER} (md resume --after-blowup continues anyway)")
     p = st.get("progress") or {}
     done, total = st.get("ns_done") or 0.0, st.get("ns_total") or 0.0
     line = f"  {done:.3g} / {total:.3g} ns"
@@ -612,7 +621,7 @@ class Supervisor:
                  lammps: str | None = None, priority: str | None = None, resume: bool = False,
                  echo: Callable[[str], None] | None = print, should_stop: Callable[[], bool] | None = None,
                  grace_s: float = GRACE_S, progress_every_s: float = PROGRESS_EVERY_S, force: bool = False,
-                 ignore_preflight: bool = False):
+                 ignore_preflight: bool = False, after_blowup: bool = False):
         self.folder = Path(folder).resolve()
         self.variant = variant
         self.threads = threads
@@ -625,6 +634,7 @@ class Supervisor:
         self.progress_every_s = float(progress_every_s)
         self.force = force
         self.ignore_preflight = bool(ignore_preflight)
+        self.after_blowup = bool(after_blowup)    # md resume --after-blowup: continue a run that blew up anyway
         self.check_alerts: list[str] = []      # SIM-3: the after-the-fact checks' errors and warnings (progress.json)
         self.machine = machine_name()
         self.run_record: sim.Run | None = None
@@ -649,6 +659,13 @@ class Supervisor:
             if run.segments and not self.resume and run.state not in ("written", "queued"):
                 raise sim.RunError(f"{folder}: this run was started before ({run.state}); continue it with "
                                    "quantabench-cli md resume")
+            if self.resume and run.state == "failed":
+                err = next((s.error for s in reversed(run.segments) if s.status == "failed"), "") or ""
+                if G.is_blowup(err):
+                    if not self.after_blowup:
+                        raise sim.RunError(f"{folder}: {G.START_OVER}. md resume --after-blowup continues anyway")
+                    self.log("Resuming a run that blew up (--after-blowup): from its newest checkpoint, which can "
+                             f"already hold the blow-up ({err})")
             if clear_stop(folder):
                 self.log("Removed a STOP file left from before.")
             if not run.segments:
@@ -1122,10 +1139,12 @@ def _engine_pid(exe: str) -> int | None:
 # ------------------------------------------------------------------------------------------- detached start
 def supervisor_command(folder: str | Path, *, resume: bool = False, variant: str | None = None,
                        threads: int | None = None, lammps: str | None = None, priority: str | None = None,
-                       ignore_preflight: bool = False) -> list[str]:
+                       ignore_preflight: bool = False, after_blowup: bool = False) -> list[str]:
     cmd = [sys.executable, "-m", "quantabench", "md", "resume" if resume else "run", str(Path(folder).resolve())]
     if ignore_preflight:
         cmd.append("--ignore-preflight")
+    if after_blowup and resume:
+        cmd.append("--after-blowup")
     if variant:
         cmd += ["--variant", variant]
     if threads:
@@ -1139,13 +1158,13 @@ def supervisor_command(folder: str | Path, *, resume: bool = False, variant: str
 
 def start_detached(folder: str | Path, *, resume: bool = False, variant: str | None = None,
                    threads: int | None = None, lammps: str | None = None, priority: str | None = None,
-                   ignore_preflight: bool = False) -> subprocess.Popen:
+                   ignore_preflight: bool = False, after_blowup: bool = False) -> subprocess.Popen:
     """Start the supervisor as a process of its own that outlives the caller (the GUI, a terminal): no console
     window, its own process group, out of the caller's job object where Windows allows it; its output is appended to
     ``supervisor.log`` in the folder."""
     folder = Path(folder).resolve()
     cmd = supervisor_command(folder, resume=resume, variant=variant, threads=threads, lammps=lammps, priority=priority,
-                             ignore_preflight=ignore_preflight)
+                             ignore_preflight=ignore_preflight, after_blowup=after_blowup)
     out = open(folder / sim.SUPERVISOR_LOG, "a", encoding="utf-8")  # noqa: SIM115 - handed to the child
     env = {**os.environ, "PYTHONUNBUFFERED": "1", DETACHED_ENV: "1"}   # its own lines go to the log once
     kwargs: dict = {"cwd": str(folder), "stdin": subprocess.DEVNULL, "stdout": out, "stderr": subprocess.STDOUT,

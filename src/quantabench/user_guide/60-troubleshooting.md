@@ -449,8 +449,10 @@ against the packing density): the energy jump and the plateau are the supervisor
 **Start a run that blew up over; don't resume it.** After a blow-up `supervisor.log` and `md status` say `the run blew
 up: start it over from a new folder (quantabench-cli md liquid-slab ... -o NEWDIR), not with md resume, ...`: `md
 resume` continues from the last checkpoint, and that can already hold the blow-up (in the run that prompted the
-guard, every checkpoint after the blow-up did). Write the folder again (`md liquid-slab ... -o NEWDIR`), after
-looking for the cause (the thermo rows in the log, the force field, the time step). Watch `md status` for `alert:
+guard, every checkpoint after the blow-up did), so `md resume` refuses such a run, and the Jobs dock's Resume asks
+first; `md resume --after-blowup` (Resume anyway) continues it all the same. Write the folder again
+(`md liquid-slab ... -o NEWDIR`), after looking for the cause (the thermo rows in the log, the force field, the
+time step). Watch `md status` for `alert:
 temperature off target: ...` (shown in the NPT and production stages), and `alert: the log has not grown for N min
 while LAMMPS runs` for a run that hangs; pause such a run (`md pause DIR --now`) and look at the thermo rows in its
 log.

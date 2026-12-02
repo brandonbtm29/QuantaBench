@@ -276,6 +276,42 @@ def test_the_supervisor_stops_a_lammps_run_whose_energy_jumps(hexane, tmp_path, 
     assert "the run blew up: start it over" in capsys.readouterr().out
 
 
+def test_md_resume_refuses_a_run_that_blew_up_without_after_blowup(hexane, tmp_path, monkeypatch, capsys):
+    """Brandon (2026-12-02, #97 question 11): md resume refuses a run whose last segment blew up; --after-blowup
+    continues anyway and says so in supervisor.log; md status names the override."""
+    folder = tmp_path / "jump"
+    L.write_liquid_slab(hexane, folder, _config(), density_estimate=0.66)
+    last = sim.Run.load(folder).protocol.part("bulk").last_step
+    fake = FakeLammps({"bulk": _bulk_chunks(last, bad_at=2500), "slab": _slab_script()}, _series(100))
+    assert _run(folder, monkeypatch, fake).state == "failed"
+    st = SV.read_status(folder)
+    assert SV.blowup_error(st).startswith("QB_ERROR: blow-up guard: potential energy ")
+    assert "md resume --after-blowup continues anyway" in SV.format_status(st)
+    with pytest.raises(sim.RunError, match="md resume --after-blowup continues anyway"):
+        SV.Supervisor(folder, variant="cpu", threads=1, echo=None, resume=True).run()
+    from quantabench import cli
+
+    capsys.readouterr()
+    assert cli.main(["md", "resume", str(folder)]) == 2
+    assert "the run blew up: start it over" in capsys.readouterr().err
+
+    class Past(Exception):
+        pass
+
+    def past(_folder):                                # the step right after the check: it was passed
+        raise Past
+
+    monkeypatch.setattr(SV, "clear_stop", past)
+    with pytest.raises(Past):
+        SV.Supervisor(folder, variant="cpu", threads=1, echo=None, resume=True, after_blowup=True).run()
+    assert "Resuming a run that blew up (--after-blowup)" in (folder / sim.SUPERVISOR_LOG).read_text(encoding="utf-8")
+    cmd = SV.supervisor_command(folder, resume=True, after_blowup=True)
+    assert cmd[3:5] == ["md", "resume"] and "--after-blowup" in cmd
+    assert "--after-blowup" not in SV.supervisor_command(folder, resume=False, after_blowup=True)
+    assert SV.blowup_error({**st, "state": "paused"}) == ""
+    assert SV.blowup_error({"state": "failed", "segments": [{"status": "failed", "error": "ERROR: Lost atoms"}]}) == ""
+
+
 def test_the_supervisor_reads_the_last_rows_after_lammps_ended(hexane, tmp_path, monkeypatch):
     """A jump in the rows LAMMPS wrote just before it ended normally fails the segment too."""
     folder = tmp_path / "late"
