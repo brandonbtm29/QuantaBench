@@ -212,11 +212,18 @@ a water model matched to each force field (OPLS-AA's ions were fitted with TIP3P
 `md-water-ions` gives the plan; SIMULATE_DESIGN.md §9's builder has the water and ion-set nodes), a solvated box with Packmol, counter-ions, and the Methods guide's `md-water-ions`
 entry updated.
 
-## GUARD-2: LAMMPS' blow-up guard checks the energy's size, not its jumps · ready (SLAB-START-1 follow-up)
+## GUARD-2: LAMMPS' blow-up guard checks the energy's size, not its jumps · done 2026-12-02 (branch `fix/guard-2-openmm-2`, with OPENMM-2's blow-up bullet)
 SLAB-START-1 (#77) bounds LAMMPS' potential energy in size (|PE| within `guard_pe_kt` kT per atom), because a LAMMPS
 input cannot keep the previous thermo row; OpenMM bounds the jump between rows. A liquid with more than 100 kT per atom
 of potential energy would trip LAMMPS' guard. Brandon (2026-11-30) accepted it as it is; a jump check would be the run
 supervisor's, from `log.bulk` / `log.slab` thermo rows as they are written, stopping the engine with a QB_ERROR.
+- **Done (Brandon picked it, 2026-12-01):** `md.guard.ThermoGuard` checks each LAMMPS thermo row as the supervisor
+  reads the log (`LogTail`'s `on_row`): a potential energy that moves by more than `guard_pe_kt` kT per atom (at the
+  thermostat's temperature) from the row before, or a temperature or energy that is not finite, stops LAMMPS and fails
+  the segment with `QB_ERROR: blow-up guard: ... (the run supervisor, from the log)`. The inputs' size term is gone;
+  their `fix halt` keeps the temperature band (temperatures far from the target were already LAMMPS' own check).
+  No false trip on the real LAMMPS and OpenMM logs of 2026-11-27 to 11-30 (largest healthy jump 1.6 kT per atom); l4x
+  trips at its step 248,000. DEVLOG 2026-12-02.
 
 ## DOCTOR-1: `doctor` does not check the Psi4 environment's pint/qcelemental break or dftd3/dftd4 · ready
 `quantabench-cli doctor` does not probe the Psi4 environment for the pint >= 0.25 / qcelemental break or for missing
@@ -3163,7 +3170,8 @@ selection process (MD Engine: OpenMM, LAMMPS etc) and explain that OpenMM runs m
   poll failed (default nic=en0)" in MPI_Finalize (exit −15, even for a one-line input), and SIM-1's supervisor marks a
   segment done only on exit 0. Done 2026-11-24: the Mac's own LAMMPS path is the `qb-lammps` conda `lmp`. Left: fix
   MPICH's netmod in the wheel, and/or let the supervisor accept a complete log (done tag + "Total wall time") with a
-  signal exit, as `md.openmm_sigma`'s rerun does.
+  signal exit, as `md.openmm_sigma`'s rerun does. Done 2026-12-02 (GUARD-2's branch): the supervisor accepts it (a
+  negative return code, POSIX only, after the done tag and "Total wall time"; the log says so). Left: the netmod.
 - The on-the-fly σ error bar of the validation run was 0.53 mN/m against pilot B's 0.30 for the same number of
   samples (white noise 0.45 in both): longer production or 10-fs samples if 0.3 is the target.
 - **A run that blows up with finite energies runs on (found 2026-11-29).** A 40,352-atom C8F18 bulk NPT (OpenCL mixed,
@@ -3174,6 +3182,12 @@ selection process (MD Engine: OpenMM, LAMMPS etc) and explain that OpenMM runs m
   energy jumps by orders of magnitude, with a message that says to start over rather than resume; and a bulk-end check
   (temperature, density against the NPT's own plateau) before the slab starts. Touches `md/openmm_run.py` and
   `md/supervisor.py`, which SLAB-START-1 has open (2026-11-29). Details: the run folder's `FAILED_2026-11-29.md`.
+  **Done:** SLAB-START-1 (#77) gave OpenMM's runner the thermo-row checks (temperature outside 0.5-2 x the
+  thermostat's, a potential-energy jump over 100 kT per atom) and the bulk's end against T and the packing density;
+  2026-12-02 (GUARD-2's branch, `md.guard`): the run supervisor checks the bulk NPT's last tenth against its own
+  density plateau before the slab starts (both engines; `--guard-bulk-plateau`, 0.05; a bulk off it fails the segment
+  and its `bulk_final.data` is renamed `bulk_final.rejected.data`; l4x's would have been 0.865 x), and after a blow-up
+  `supervisor.log` and `md status` say to start the run over from a new folder instead of `md resume`.
 
 ### GPU-SCREEN-1: OpenMM LJ-PME on the GPU as the σ screen? · done (PR #63, merged 2026-11-27); Brandon chose option 2 (2026-11-27): GPU-SCREEN-2
 Brandon approved (2026-11-25) the check: make OpenMM LJ-PME (full long-range dispersion) + PME Coulomb on the GPU the

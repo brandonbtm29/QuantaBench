@@ -2610,9 +2610,10 @@ steps): 2 ns to settle, then 10 ns of production that record the pressure tensor
   in each production block, against the value for as many randomly turned molecules (`--no-isotropy` skips
   it); the interfacial layers are reported, never judged. A blow-up guard (on by default, both engines;
   `--no-guard`) stops a run whose temperature leaves 0.5-2 times the thermostat's, whose potential energy
-  moves by more than 100 kT per atom (OpenMM: from one thermo row to the next; LAMMPS: in size), or whose bulk
-  ends outside 0.8-1.2 times T or 0.75-1.25 times the packing density (`--guard-temperature`,
-  `--guard-energy`, `--guard-bulk-temperature`, `--guard-bulk-density`).
+  moves by more than 100 kT per atom from one thermo row to the next (for LAMMPS the run supervisor reads it
+  in the log), or whose bulk ends outside 0.8-1.2 times T, 0.75-1.25 times the packing density or 5 % of the
+  NPT's own density plateau (`--guard-temperature`, `--guard-energy`, `--guard-bulk-temperature`,
+  `--guard-bulk-density`, `--guard-bulk-plateau`); a run that blew up is started over, not resumed.
 - **Cost:** Writing the folder takes seconds (Packmol: up to minutes); about 3 of the run's 13 ns come before
   the production, 0.4 ns more with a melt-and-cool.
 - **Dispersion:** The bulk NPT uses the folder's long-range setting; with a plain cutoff it adds the tail

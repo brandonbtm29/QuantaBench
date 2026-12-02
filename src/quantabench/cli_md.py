@@ -13,7 +13,7 @@ LAMMPS and their surface tension.
         [--orientation random|aligned] [--conformers N] [--conformer-window KCAL] [--conformers-from RUN_FOLDER]
         [--anneal-temperature K] [--anneal-ps PS] [--cool-ps PS] (the start: SLAB-START-1)
         [--no-guard] [--guard-temperature LO HI] [--guard-energy KT] [--guard-bulk-temperature LO HI]
-        [--guard-bulk-density LO HI] (the blow-up guard, both engines)
+        [--guard-bulk-density LO HI] [--guard-bulk-plateau TOL] (the blow-up guard, both engines)
         (the long-range options and their recommendation: md.long_range, MD-LR)
     quantabench-cli md liquid-slab --list-ff
     quantabench-cli md surface-tension DIR [--skip-ns 2] [--block-ns 1] [--json] [--no-isotropy]
@@ -150,13 +150,16 @@ def register(msub) -> None:
     gg.add_argument("--guard-temperature", type=float, nargs=2, metavar=("LO", "HI"),
                     help="thermo rows: the temperature within LO-HI x the thermostat's (default 0.5 2)")
     gg.add_argument("--guard-energy", type=float, metavar="KT",
-                    help="thermo rows: the potential energy within KT kT per atom, OpenMM of the row before, LAMMPS "
-                         "in size (default 100)")
+                    help="thermo rows: the potential energy within KT kT per atom of the row before (LAMMPS: checked "
+                         "by the run supervisor from the log) (default 100)")
     gg.add_argument("--guard-bulk-temperature", type=float, nargs=2, metavar=("LO", "HI"),
                     help="the bulk's end: the temperature within LO-HI x T, or no slab (default 0.8 1.2)")
     gg.add_argument("--guard-bulk-density", type=float, nargs=2, metavar=("LO", "HI"),
                     help="the bulk's end: the density within LO-HI x the packing density, or no slab (default 0.75 "
                          "1.25)")
+    gg.add_argument("--guard-bulk-plateau", type=float, metavar="TOL",
+                    help="the bulk's end: the mean density of the NPT's last tenth within TOL (a fraction) of the "
+                         "NPT's own plateau, or no slab; checked by the run supervisor (default 0.05)")
     ls.add_argument("--bulk-ns", type=float, default=1.0)
     ls.add_argument("--settle-ns", type=float, default=2.0)
     ls.add_argument("--production-ns", type=float, default=10.0)
@@ -452,6 +455,8 @@ def _start_kwargs(args) -> dict:
             out[key] = (float(v[0]), float(v[1]))
     if getattr(args, "guard_energy", None) is not None:
         out["guard_pe_kt"] = float(args.guard_energy)
+    if getattr(args, "guard_bulk_plateau", None) is not None:
+        out["guard_bulk_plateau"] = float(args.guard_bulk_plateau)
     return out
 
 

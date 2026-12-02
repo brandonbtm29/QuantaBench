@@ -1853,3 +1853,63 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - #76 was 78 commits behind `main`, so `main` was merged into its branch. Conflicts only in BACKLOG and this file:
   TEST-WIN-1's memory-guard bullet kept beside GPU-LABEL-1's OpenMM-probe bullet, and this branch's 2026-11-29 entry
   kept before `main`'s. `main` has no memory-guard fixture of its own, so the change still applies; CI reruns it.
+
+## 2026-12-02: GUARD-2 + OPENMM-2, the blow-up guard's checks in the run supervisor (branch `fix/guard-2-openmm-2`)
+- **Why:** Brandon picked GUARD-2 and OPENMM-2 (2026-12-01). SLAB-START-1 (#77) had put the guard into both engines:
+  OpenMM's runner checks every thermo row itself (the temperature band and the potential energy's jump); LAMMPS' `fix
+  halt` bounded the energy's size (|PE| within 100 kT per atom), which stops a liquid whose energy is large, not one
+  whose energy jumps. Still open: LAMMPS' jump check, the bulk's end against the NPT's own plateau (it was checked
+  against the packing density only: l4x's 1.98 g/cm3 bulk was 1.12 x it, inside 0.75-1.25), and the supervisor's
+  message after a blow-up, which still said `continue with: md resume` (l4x's FAILED note: don't).
+- **`md.guard`** (new, pure Python, as `md.supervisor`): `ThermoGuard` checks each LAMMPS thermo row as
+  `md.telemetry.LogTail` reads it (new `on_row` hook, with the row's own block header): a temperature or energy that is
+  not finite, or a potential energy that moved by more than the folder's `guard_pe_kt` (100) kT per atom at the
+  thermostat's temperature (`thermostat_T`: the anneal's and the cool's ramp) since the row before. Rows without
+  dynamics (minimization, a `run 0` before the velocities: T 0) are passed over; a step counter that goes back
+  (`reset_timestep`, the slab's start) starts the comparison again. The supervisor polls every 2 s; on a trip it stops
+  LAMMPS (`should_stop`), fails the segment with `QB_ERROR: blow-up guard: ... (the run supervisor, from the log)` and
+  appends that line to the log; rows read after LAMMPS ended are checked too. LAMMPS only: OpenMM's runner has the
+  same check in-process. `md.openmm_run` is untouched (another branch edits it).
+- **LAMMPS inputs:** `guard_lines` keeps `fix halt` on the temperature and drops the size term (`qb_g_pe`,
+  `qb_g_tmax`, `abs(pe)`); the comment names the supervisor's jump check. `lmp -in in.bulk` by hand has the input's
+  own checks only (T, the bulk's end against the packing density). SLAB-START-1's LAMMPS folders keep their inputs'
+  size term and get the supervisor's checks on top.
+- **The bulk's end against its plateau** (`plateau_problem`, OPENMM-2): after a liquid slab's bulk part (both engines,
+  before the slab), the mean density of the NPT's last tenth of `bulk_density.txt` blocks against the median of its
+  second half before that; more than `guard_bulk_plateau` (0.05) off fails the segment and renames
+  `bulk_final.data` to `bulk_final.rejected.data` (so neither the slab nor `md resume`'s next part starts from it; the
+  bulk part is not done). Fewer than 50 blocks (test protocols): not checked, and the log says so.
+- **Start over, don't resume:** after a blow-up (`md.guard.is_blowup`: the guard's errors in either engine and
+  OpenMM's "the energy is not finite ... (the run blew up)"), `supervisor.log` and `md status` say `the run blew up:
+  start it over from a new folder (... -o NEWDIR), not with md resume, which continues from the last checkpoint, and
+  that can already hold the blow-up`, instead of `continue with: md resume`. `md resume` itself is not refused
+  (question in the PR).
+- **Thresholds:** `LiquidSlabConfig.guard_bulk_plateau` (0.05, validated 0-1), `md liquid-slab --guard-bulk-plateau
+  TOL`; run.json's `protocol.guard` gains `energy_check: "jump"` and `bulk_end_plateau_tolerance`; README.txt and the
+  build's printout say the jump is checked by the supervisor for LAMMPS. Folders without a record: OpenMM gets the
+  defaults (as its runner does), LAMMPS none (as its inputs have none).
+- **Calibrated on the real runs** (read-only; a scratch script ran the branch's `ThermoGuard` and `plateau_problem` on
+  their logs and `bulk_density.txt`): FF-1/FF-1b's ten LAMMPS bulks (2,000-2,100 atoms; hexane and toluene with a
+  resumed `log.bulk.seg2`) and the OpenMM C8F18 controls, chain and slab-start runs (10,005-40,352 atoms; bulks and 12-ns slabs): no trip anywhere. Largest
+  jump 1.33-1.55 kT per atom (the warm-up's first ps), everything else below 0.11; the NPT's last tenth within 0.989-
+  1.012 x its plateau. l4x: the jump check trips at step 248,000 (6,394 -> 4.8e20 kcal/mol, ~2e16 kT per atom), and its
+  slab's first rows too; its plateau check gives 0.865 x (refused). The 0.05 tolerance is 4x the healthy worst; the
+  1-ps blocks' scatter (rel. SD 0.3-1.8 %) is averaged over the last tenth.
+- **Also from OPENMM-2 (small):** a segment whose LAMMPS ends with a signal (negative return code, POSIX only) after
+  its done tag and "Total wall time" is done, as `md.openmm_sigma`'s rerun already decides (the PyPI wheel's MPICH
+  on macOS: exit -15 in MPI_Finalize); `LogState.wall_time` keeps the line.
+- Docs: User guide ch. 60 ("A run blew up", "Start a run that blew up over"), ENGINES.md (the guard's table and text),
+  the Methods guide's `st-slab-build` (METHODS.md rewritten), `md/__init__`'s module list.
+- **Tests:** `tests/test_md_guard.py` (13: the rows of a real hexane LAMMPS log and of l4x's blow-up as fixtures, the
+  plateau on synthetic series, the settings, and the supervisor with a stand-in LAMMPS that writes its log in chunks:
+  a jump stops it, a jump in the last rows, a bulk off its plateau, a healthy run, the guard off, an OpenMM bulk, a
+  signal after the input's end); `test_md_slab_start.py` updated (the inputs' guard, the record, the CLI option; the
+  real-LAMMPS test now trips on a tight T band and checks that the energy is the supervisor's). On the workstation,
+  offscreen at below-normal priority: `test_md_guard`, `test_md_slab_start`, `test_md_sim`, `test_progress` 64 passed;
+  `test_method_guide`, `test_user_guide`, `test_gui_md_jobs`, `test_gui_job_progress`, `test_gui_method_guide` 90
+  passed; with the `.venv`'s PyPI `lmp` (CPU only, `QUANTABENCH_LAMMPS`): the real-LAMMPS guard test, the four
+  `test_md_supervisor` runs (not the GPU one) and `test_lammps`'s steered pull as a job, all passed. Not run there:
+  `test_md_openmm` (its OpenMM probes open GPU contexts while the workstation's GPU runs MD). Ruff clean.
+- **Left (OPENMM-2):** the GAFF2 LJ-PME comparison and the Metal platform (runs, upstream); frames only in the
+  production part (touches `openmm_run`/`openmm_sigma`, which another branch edits); the cost of Coulomb 1e-6 on the
+  GPU package (a GPU measurement); MPICH's netmod in the PyPI wheel; the on-the-fly σ error bar (a decision).

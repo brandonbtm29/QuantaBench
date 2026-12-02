@@ -387,7 +387,8 @@ of a failed one.
 
 **A segment failed.** The supervisor marks a segment failed when the engine's log has an `ERROR` or `QB_ERROR` line,
 the engine exits with a non-zero code, or its input ends without the part's done tag. `supervisor.log` ends with
-`Segment N (part) failed: <reason>; continue with: quantabench-cli md resume DIR`. Fix the cause, then resume:
+`Segment N (part) failed: <reason>; continue with: quantabench-cli md resume DIR` (a run that blew up says to start
+it over instead: see "A run blew up" below). Fix the cause, then resume:
 
 ```powershell
 quantabench-cli md resume DIR [--variant cpu] [--threads 6]
@@ -417,26 +418,39 @@ with quantabench-cli md resume": use `md resume`, not `md run`, for a folder tha
 **A run blew up.** Liquid-slab folders have a blow-up guard, on by default in both engines (LAMMPS and OpenMM).
 Every thermo row (every 1,000 steps) must have its temperature within 0.5-2 times the thermostat's target (no lower
 bound during the warm-up, when a minimized box takes up kinetic energy) and its potential energy within 100 kT per
-atom: in OpenMM of the row before (a jump), in LAMMPS in size (a LAMMPS input cannot keep the previous row). At the
-end of the bulk NPT the temperature must be within 0.8-1.2 times the run's temperature and the density within
-0.75-1.25 times the packing density, or no `bulk_final.data` is written and the slab does not start. A trip stops the
-run with a `QB_ERROR` line, which `md status` and `supervisor.log` show as the segment's error:
+atom of the row before (a jump; OpenMM checks it itself, and for LAMMPS the run supervisor checks it in the log as
+LAMMPS writes it, since a LAMMPS input cannot keep the previous row). At the end of the bulk NPT the temperature must
+be within 0.8-1.2 times the run's temperature and the density within 0.75-1.25 times the packing density, or no
+`bulk_final.data` is written and the slab does not start; and before the slab starts the supervisor checks that the
+mean density of the NPT's last tenth lies within 5 % of the NPT's own plateau (the median of its second half), or it
+renames `bulk_final.data` to `bulk_final.rejected.data`. A trip stops the run with a `QB_ERROR` line, which `md
+status` and `supervisor.log` show as the segment's error:
 
 - OpenMM: `QB_ERROR: RunFailed: temperature ... K, outside 0.5-2 x the thermostat's ... K at step N: the run blew up
   (blow-up guard)` (or the potential-energy jump, or `the bulk's end: ...; not handed to the slab`);
 - LAMMPS: `QB_ERROR: blow-up guard: T ... K against a thermostat target of ... K, pe ... kcal/mol at step N`, and
-  `lmp` exits with code 3.
+  `lmp` exits with code 3; or, from the supervisor, `QB_ERROR: blow-up guard: potential energy ... -> ... kcal/mol
+  between steps N and M (more than 100 kT per atom) (the run supervisor, from the log)`, and LAMMPS is stopped;
+- either engine: `QB_ERROR: blow-up guard: the bulk's end: its density over the NPT's last ... density blocks averaged
+  ... g/cm3, ... x the NPT's own plateau ...; not handed to the slab (bulk_final.data renamed bulk_final.rejected.data)`.
 
 The thresholds are options of `md liquid-slab`: `--guard-temperature LO HI` (0.5 2), `--guard-energy KT` (100),
-`--guard-bulk-temperature LO HI` (0.8 1.2) and `--guard-bulk-density LO HI` (0.75 1.25); `--no-guard` turns the
-guard off. A liquid with more than 100 kT per atom of potential energy would need `--guard-energy` raised for LAMMPS.
-The folder records the setting (`liquid_setup.json`, `run.json`'s `protocol.guard`, README.txt). LAMMPS folders
-written before the guard have none, and OpenMM ones get the defaults; an OpenMM run also stops when its energy is no
-longer finite (`QB_ERROR: RunFailed: the energy is not finite at step N (the run blew up)`). Watch `md status` for
-`alert: temperature off target: ...` (shown in the NPT and production stages), and `alert: the log has not grown for
-N min while LAMMPS runs` for a run that hangs. Pause such a run (`md pause DIR --now`) and look at the thermo rows in
-its log. If it went wrong before the last checkpoint, a resume continues from a bad state: write the folder again
-instead (`md liquid-slab ... -o NEWDIR`).
+`--guard-bulk-temperature LO HI` (0.8 1.2), `--guard-bulk-density LO HI` (0.75 1.25) and `--guard-bulk-plateau TOL`
+(0.05); `--no-guard` turns the guard off. The folder records the setting (`liquid_setup.json`, `run.json`'s
+`protocol.guard`, README.txt). LAMMPS folders written before the guard have none, and OpenMM ones get the defaults;
+an OpenMM run also stops when its energy is no longer finite (`QB_ERROR: RunFailed: the energy is not finite at step
+N (the run blew up)`), and a LAMMPS run when the supervisor reads a temperature or energy that is not finite. A run
+you start with `lmp -in in.bulk` yourself has only the input's own checks (the temperature, and the bulk's end
+against the packing density): the energy jump and the plateau are the supervisor's.
+
+**Start a run that blew up over; don't resume it.** After a blow-up `supervisor.log` and `md status` say `the run blew
+up: start it over from a new folder (quantabench-cli md liquid-slab ... -o NEWDIR), not with md resume, ...`: `md
+resume` continues from the last checkpoint, and that can already hold the blow-up (in the run that prompted the
+guard, every checkpoint after the blow-up did). Write the folder again (`md liquid-slab ... -o NEWDIR`), after
+looking for the cause (the thermo rows in the log, the force field, the time step). Watch `md status` for `alert:
+temperature off target: ...` (shown in the NPT and production stages), and `alert: the log has not grown for N min
+while LAMMPS runs` for a run that hangs; pause such a run (`md pause DIR --now`) and look at the thermo rows in its
+log.
 
 **Pause and stop.** `md pause DIR` stops at the next pause point (every 10 ps of simulated time with the defaults)
 and writes a checkpoint. `md pause DIR --now` gives the run 30 s to reach one, then stops the engine; the next

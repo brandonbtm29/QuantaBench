@@ -1801,19 +1801,34 @@ the run went on for 6.5 GPU-hours, wrote a `bulk_final.data` at 1.98 g/cm³ and 
 | option (`md liquid-slab`) | what | default |
 |---|---|---|
 | `--guard-temperature LO HI` | every thermo row (every 1000 steps): the temperature within LO-HI times the thermostat's target (the anneal's and the cool's ramp included; no lower bound in the warm-up, where a minimized box takes up kinetic energy) | 0.5 2 |
-| `--guard-energy KT` | the potential energy within KT kT per atom: OpenMM of the row before (a jump), LAMMPS in size (an input cannot keep the previous row; a blow-up is orders of magnitude beyond both; 6e5 kcal/mol for 10,000 atoms at 298 K) | 100 |
+| `--guard-energy KT` | the potential energy within KT kT per atom of the row before (a jump; 6e5 kcal/mol for 10,000 atoms at 298 K, a blow-up is orders of magnitude beyond it). OpenMM checks it itself; for LAMMPS the run supervisor checks it in the log as it is written (GUARD-2; SLAB-START-1 bounded LAMMPS' energy in size, which would stop a liquid whose energy is large) | 100 |
 | `--guard-bulk-temperature LO HI`, `--guard-bulk-density LO HI` | the bulk's end: the temperature within LO-HI times T and the density within LO-HI times the packing density, or no `bulk_final.data` and no slab | 0.8 1.2, 0.75 1.25 |
+| `--guard-bulk-plateau TOL` | before the slab starts (the run supervisor, both engines; OPENMM-2): the mean density of the NPT's last tenth of `bulk_density.txt` blocks within TOL of the NPT's own plateau (the median of its second half before that), or the segment fails and `bulk_final.data` is renamed `bulk_final.rejected.data` | 0.05 |
 | `--no-guard` | none of it | |
 
 OpenMM (`md.openmm_run.thermo_problem`, `bulk_end_problem`) writes the row to the log and stops with `QB_ERROR:
 RunFailed: ... (blow-up guard)`. LAMMPS (`md.liquid.guard_lines`): `fix halt ${thermo_every} v_qb_bad > 0.5 error soft`
-on an equal-style variable of `temp` against the stage's `v_qb_target` and of `pe`, defined after the minimization;
-after each `run` a check prints `QB_ERROR: blow-up guard: T ... K against a thermostat target of ... K, pe ...` and
-quits with exit code 3 before the pause check (which would take the early end for a pause); the bulk's end is an `if`
-before `write_data bulk_final.data`. The supervisor reports the QB_ERROR line as the segment's error. The settings are
-in `liquid_setup.json` (`guard`, `guard_t_band`, `guard_pe_kt`, `guard_bulk_t_band`, `guard_bulk_rho_band`), in
-run.json (`protocol.guard`) and README.txt; folders written before the guard get the defaults in OpenMM and none in
-their LAMMPS inputs. MD run defaults do not live in Settings (only the MD engine does), so there is no Settings entry.
+on an equal-style variable of `temp` against the stage's `v_qb_target`, defined after the minimization; after each
+`run` a check prints `QB_ERROR: blow-up guard: T ... K against a thermostat target of ... K, pe ...` and quits with exit
+code 3 before the pause check (which would take the early end for a pause); the bulk's end is an `if` before
+`write_data bulk_final.data`. The run supervisor (`md.guard`) reads each LAMMPS thermo row as the log grows
+(`ThermoGuard`, through `md.telemetry.LogTail`'s `on_row`): a temperature or energy that is not finite, or a potential
+energy that moved by more than KT kT per atom (at the thermostat's temperature, the melt-and-cool's ramp included)
+since the row before, stops LAMMPS within a poll (2 s) and fails the segment with `QB_ERROR: blow-up guard: ... (the run
+supervisor, from the log)`, which is appended to the log. Rows without dynamics (the minimization, a `run 0` before the
+velocities: temperature 0) are passed over, and a step counter that starts again starts the comparison again. On the
+healthy runs of 2026-11-27 to 2026-11-30 (FF-1's 2,000-atom LAMMPS bulks, the OpenMM C8F18 controls and chain slabs,
+read-only) the largest jump was 1.3-1.6 kT per atom (the warm-up's first ps) and every other one below 0.11; the last
+tenth's mean density was within 1.2 % of the plateau. On `l4x`'s log (an OpenMM run, whose runner has the same
+check) the jump check trips at step 248,000 (~2e16 kT per atom), and the plateau check would have refused its bulk's
+end (0.865 x). The supervisor reports the QB_ERROR line as the
+segment's error, and after any blow-up (the guard's, or OpenMM's non-finite energy) it says to start the run over
+from a new folder rather than `md resume` it (`md.guard.START_OVER`; `md status` says it too): a resume continues
+from the last checkpoint, and `l4x`'s were all past its blow-up. The settings are in `liquid_setup.json` (`guard`,
+`guard_t_band`, `guard_pe_kt`, `guard_bulk_t_band`, `guard_bulk_rho_band`, `guard_bulk_plateau`), in run.json
+(`protocol.guard`, with `energy_check: jump` and `bulk_end_plateau_tolerance`) and README.txt; folders written before
+the guard get the defaults in OpenMM and none in LAMMPS (inputs or supervisor), and SLAB-START-1's LAMMPS folders keep
+their inputs' energy bound and get the supervisor's checks too. MD run defaults do not live in Settings (only the MD engine does), so there is no Settings entry.
 With the LAMMPS Python module (`md.liquid.run_liquid_slab`, for short checks) the guard's `quit 3`, like the pair-energy
 guard's, ends or hangs the calling Python process (seen on Windows); `lmp` and the run supervisor are not affected.
 Use `guard=False` for deliberately violent test protocols (the smoke tests' 0.2 ps compression heats a box to ~670 K).

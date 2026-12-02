@@ -356,8 +356,9 @@ def test_openmm_blow_up_guard(tmp_path):
 
 
 def test_the_guard_in_the_lammps_inputs_and_the_record(c6f14, tmp_path):
-    """The blow-up guard in LAMMPS' inputs (fix halt on T and pe, QB_ERROR before the pause check, the bulk's end),
-    its options, and its record in run.json and README.txt; --no-guard writes none of it."""
+    """The blow-up guard in LAMMPS' inputs (fix halt on T, QB_ERROR before the pause check, the bulk's end; the
+    energy's jump is the supervisor's, GUARD-2), its options, and its record in run.json and README.txt; --no-guard
+    writes none of it."""
     cfg = L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice", anneal_temperature=400.0,
                              guard_t_band=(0.6, 1.8), guard_pe_kt=50.0)
     L.write_liquid_slab(c6f14, tmp_path / "g", cfg, density_estimate=1.67)
@@ -366,8 +367,11 @@ def test_the_guard_in_the_lammps_inputs_and_the_record(c6f14, tmp_path):
     for text in (bulk, slab):
         assert "fix             qb_guard all halt ${thermo_every} v_qb_bad > 0.5 error soft" in text
         assert "variable qb_g_tlo        index 0.6" in text and "variable qb_g_thi        index 1.8" in text
-        assert "variable qb_g_pe         index 50" in text and "variable qb_g_tmax       index 400" in text
-        assert "(abs(pe)>v_qb_g_pe*atoms*0.0019872043*v_qb_g_tmax)" in text
+        # GUARD-2: no bound on the energy's size (it stopped liquids whose energy is large); the jump is the
+        # supervisor's, from the log
+        assert "abs(pe)" not in text and "qb_g_pe" not in text
+        assert "variable        qb_bad equal (temp<v_qb_lo*v_qb_target)||(temp>v_qb_g_thi*v_qb_target)\n" in text
+        assert "potential energy's jump between thermo rows (at most 50 kT per atom)" in text
         for run in re.finditer(r"^run\s+\$\{\w+_end\} upto.*$", text, re.M):     # every run: the guard, then the pause
             after = text[run.end():].lstrip("\n").splitlines()
             assert after[0].startswith('if "${qb_bad} > 0.5" then "print \'QB_ERROR: blow-up guard') and \
@@ -382,10 +386,13 @@ def test_the_guard_in_the_lammps_inputs_and_the_record(c6f14, tmp_path):
     assert "variable        qb_lo equal ${qb_g_tlo}" in slab and "qb_lo equal 0" not in slab
     run = json.loads((tmp_path / "g" / "run.json").read_text(encoding="utf-8"))
     g = run["protocol"]["guard"]
-    assert g == {"on": True, "temperature_band": [0.6, 1.8], "energy_kt_per_atom": 50.0,
-                 "bulk_end_temperature_band": [0.8, 1.2], "bulk_end_density_band": [0.75, 1.25], "every_steps": 1000}
-    assert "Blow-up guard: on: every 1000 steps T within 0.6-1.8" in (tmp_path / "g" / "README.txt").read_text(
-        encoding="utf-8")
+    assert g == {"on": True, "temperature_band": [0.6, 1.8], "energy_kt_per_atom": 50.0, "energy_check": "jump",
+                 "bulk_end_temperature_band": [0.8, 1.2], "bulk_end_density_band": [0.75, 1.25],
+                 "bulk_end_plateau_tolerance": 0.05, "every_steps": 1000}
+    readme = (tmp_path / "g" / "README.txt").read_text(encoding="utf-8")
+    assert "Blow-up guard: on: every 1000 steps T within 0.6-1.8" in readme
+    assert "50 kT per atom of the row before (LAMMPS: checked by the run supervisor)" in readme
+    assert "5% of the NPT's own density plateau" in readme
     seg = L.resume_input(c6f14, L.load_folder(tmp_path / "g")[1], "bulk", "bulk.pause.restart", seg=2,
                          compress_to=[34.0, 34.0, 20.0], rho_ref=1.67)
     assert "fix             qb_guard all halt" in seg and seg.index("label           qb_after_warmup") < seg.index(
@@ -396,19 +403,23 @@ def test_the_guard_in_the_lammps_inputs_and_the_record(c6f14, tmp_path):
         assert "qb_guard" not in (tmp_path / "off" / name).read_text(encoding="utf-8")
     assert json.loads((tmp_path / "off" / "run.json").read_text(encoding="utf-8"))["protocol"]["guard"] == {"on": False}
     assert "Blow-up guard: off" in (tmp_path / "off" / "README.txt").read_text(encoding="utf-8")
-    for bad in (dict(guard_t_band=(1.2, 2.0)), dict(guard_bulk_rho_band=(0.5,)), dict(guard_pe_kt=0.0)):
+    for bad in (dict(guard_t_band=(1.2, 2.0)), dict(guard_bulk_rho_band=(0.5,)), dict(guard_pe_kt=0.0),
+                dict(guard_bulk_plateau=0.0), dict(guard_bulk_plateau=1.5)):
         with pytest.raises(ValueError, match="guard"):
             L.LiquidSlabConfig(**bad).resolved()
 
 
 def test_the_guard_stops_a_lammps_run(tmp_path):
     """A tiny hexane bulk in LAMMPS (the lmp QuantaBench finds; skipped without one): the default guard lets it through
-    the warm-up, compression, a melt-and-cool and the NPT; a tight energy bound stops it with QB_ERROR and exit 3; a
-    tight density band at the bulk's end leaves no bulk_final.data."""
+    the warm-up, compression, a melt-and-cool and the NPT; a tight temperature band stops it with QB_ERROR and exit 3;
+    a tight density band at the bulk's end leaves no bulk_final.data. The energy's jump is not the input's (GUARD-2):
+    a tiny energy bound runs to the end in lmp, and the supervisor's check of its log (md.guard.ThermoGuard) trips."""
     import os
     import subprocess
 
     from quantabench.md import bench
+    from quantabench.md import guard as G
+    from quantabench.md import telemetry as T
 
     info, why = bench.find_lammps()
     if info is None:
@@ -419,7 +430,8 @@ def test_the_guard_stops_a_lammps_run(tmp_path):
                 profile_freq=100, restart_every=1000, dump_every=0, vacuum=20.0, engine="lammps",
                 anneal_temperature=360.0, anneal_ps=0.3, cool_ps=0.3, orientation="aligned")
     out = {}
-    for name, kw in (("ok", {}), ("energy", {"guard_pe_kt": 1e-6}), ("density", {"guard_bulk_rho_band": (0.999, 1.001)})):
+    for name, kw in (("ok", {}), ("temperature", {"guard_t_band": (0.999, 1.001)}), ("energy", {"guard_pe_kt": 1e-6}),
+                     ("density", {"guard_bulk_rho_band": (0.999, 1.001)})):
         f = tmp_path / name
         L.write_liquid_slab(tm, f, L.LiquidSlabConfig(**base, **kw), density_estimate=0.66)
         cp = subprocess.run([info.path, "-nocite", "-in", "in.bulk"], cwd=f, capture_output=True, text=True,
@@ -427,14 +439,20 @@ def test_the_guard_stops_a_lammps_run(tmp_path):
         log = (f / "log.bulk").read_text(encoding="utf-8", errors="replace")
         out[name] = (cp.returncode, [x for x in log.splitlines() if x.startswith("QB_")], (f / "bulk_final.data").is_file())
     assert out["ok"][0] == 0 and out["ok"][2] and any(x.startswith("QB_BULK done") for x in out["ok"][1])
-    assert out["energy"][0] == 3 and not out["energy"][2]
-    assert any(x.startswith("QB_ERROR: blow-up guard: T") for x in out["energy"][1])
+    assert out["temperature"][0] == 3 and not out["temperature"][2]
+    assert any(x.startswith("QB_ERROR: blow-up guard: T") for x in out["temperature"][1])
+    assert out["energy"][0] == 0 and out["energy"][2]                      # no energy bound in the input any more
     assert out["density"][0] == 3 and not out["density"][2]
     assert any("the bulk end" in x for x in out["density"][1])
-    from quantabench.md import telemetry as T
-
-    st = T.summarize_log(tmp_path / "energy" / "log.bulk")
+    st = T.summarize_log(tmp_path / "temperature" / "log.bulk")
     assert any("blow-up guard" in e for e in st.errors)                   # what the supervisor reports
+    for name, kt, trips in (("ok", G.PE_JUMP_KT, False), ("energy", 1e-6, True)):
+        run = sim.Run.load(tmp_path / name)
+        part = run.protocol.part("bulk")
+        cfg = json.loads((tmp_path / name / "liquid_setup.json").read_text(encoding="utf-8"))["config"]
+        g = G.ThermoGuard(run.system.n_atoms, kt, lambda s, p=part, c=cfg: G.thermostat_T(p.stage_at(s), s, c))
+        T.LogTail(tmp_path / name / "log.bulk", on_row=g.row).poll()
+        assert g.rows > 10 and bool(g.problem) is trips, g.problem
 
 
 def test_cli_start_options(tmp_path, capsys):
@@ -451,12 +469,17 @@ def test_cli_start_options(tmp_path, capsys):
     assert (c["guard"], c["guard_t_band"], c["guard_pe_kt"]) == (True, [0.5, 2.0], 100.0)       # the defaults
     assert "blow-up guard: on: every 1000 steps T within 0.5-2 x the thermostat's" in out
     assert cli.main([*base, "-o", str(tmp_path / "b"), "--guard-temperature", "0.6", "1.8", "--guard-energy", "50",
-                     "--guard-bulk-temperature", "0.9", "1.1", "--guard-bulk-density", "0.8", "1.2"]) == 0
+                     "--guard-bulk-temperature", "0.9", "1.1", "--guard-bulk-density", "0.8", "1.2",
+                     "--guard-bulk-plateau", "0.1"]) == 0
     out = capsys.readouterr().out
     assert "start: lattice, random orientations" in out and "T within 0.6-1.8" in out
+    assert "10% of the NPT's own density plateau" in out
     c = json.loads((tmp_path / "b" / "liquid_setup.json").read_text(encoding="utf-8"))["config"]
-    assert (c["guard_t_band"], c["guard_pe_kt"], c["guard_bulk_t_band"], c["guard_bulk_rho_band"]) == (
-        [0.6, 1.8], 50.0, [0.9, 1.1], [0.8, 1.2])
+    assert (c["guard_t_band"], c["guard_pe_kt"], c["guard_bulk_t_band"], c["guard_bulk_rho_band"],
+            c["guard_bulk_plateau"]) == ([0.6, 1.8], 50.0, [0.9, 1.1], [0.8, 1.2], 0.1)
+    assert json.loads((tmp_path / "b" / "run.json").read_text(encoding="utf-8"))["protocol"]["guard"][
+        "bulk_end_plateau_tolerance"] == 0.1
+    assert cli.main([*base, "-o", str(tmp_path / "g"), "--guard-bulk-plateau", "2"]) == 2
     assert cli.main([*base, "-o", str(tmp_path / "e"), "--no-guard"]) == 0
     assert "blow-up guard: off" in capsys.readouterr().out
     assert json.loads((tmp_path / "e" / "liquid_setup.json").read_text(encoding="utf-8"))["config"]["guard"] is False
