@@ -2610,9 +2610,10 @@ steps): 2 ns to settle, then 10 ns of production that record the pressure tensor
   in each production block, against the value for as many randomly turned molecules (`--no-isotropy` skips
   it); the interfacial layers are reported, never judged. A blow-up guard (on by default, both engines;
   `--no-guard`) stops a run whose temperature leaves 0.5-2 times the thermostat's, whose potential energy
-  moves by more than 100 kT per atom (OpenMM: from one thermo row to the next; LAMMPS: in size), or whose bulk
-  ends outside 0.8-1.2 times T or 0.75-1.25 times the packing density (`--guard-temperature`,
-  `--guard-energy`, `--guard-bulk-temperature`, `--guard-bulk-density`).
+  moves by more than 100 kT per atom from one thermo row to the next (for LAMMPS the run supervisor reads it
+  in the log), or whose bulk ends outside 0.8-1.2 times T, 0.75-1.25 times the packing density or 5 % of the
+  NPT's own density plateau (`--guard-temperature`, `--guard-energy`, `--guard-bulk-temperature`,
+  `--guard-bulk-density`, `--guard-bulk-plateau`); a run that blew up is started over, not resumed.
 - **Cost:** Writing the folder takes seconds (Packmol: up to minutes); about 3 of the run's 13 ns come before
   the production, 0.4 ns more with a melt-and-cool.
 - **Dispersion:** The bulk NPT uses the folder's long-range setting; with a plain cutoff it adds the tail
@@ -2844,21 +2845,23 @@ gives the free energy itself.
 - **Good for:** Test-area: a second, independent estimate of σ from the same run, which reviewers ask for.
   Pulls and free-energy profiles: what σ does not give, such as the free energy of a PFAS molecule moving from
   water to the air-water interface.
-- **Watch out:** In QuantaBench, OpenMM runs can sample the test-area σ on the fly (`--ta-every N`, off by
-  default; ε = 2e-4; the nonbonded energy, molecules moved as wholes), reported beside the pressure-tensor σ:
-  on a C6F14 slab with a 16 Å cutoff, 9.39 ± 0.49 against 8.95 ± 0.53 mN/m, both without the tail
-  (docs/ENGINES.md). `quantabench-cli md test-area DIR` (SIGMA-TA) computes it afterwards on the frames any
-  run saved, in double precision, for both engines, with 1-ns block errors and checks (the increase and the
-  decrease agree, σ does not depend on ε, test area against pressure tensor); `md surface-tension` then shows
-  it beside its σ. Its error bar is set by the number of independent frames, so for a precise value sample it
-  on the fly in double precision on a GPU with FP64 (`--ta-every 200`). The steered MD of today (`md smd`, the
-  Surface builder) pulls one rigid molecule off a frozen graphite slab in vacuum and reports the work and peak
-  force of each pull. Jarzynski averages, umbrella sampling, and pulls of several molecules at once from both
-  faces of a liquid slab (spaced farther apart than they interact, so one run gives several pulls) belong to
-  the free-energy add-in on the roadmap (docs/ROADMAP.md).
-- **Cost:** Test-area on the fly: two extra energy evaluations per sample; afterwards (`md test-area`): a
-  rerun of the saved frames on the CPU. A free energy from pulls: tens of pulls, or tens of umbrella windows,
-  for one molecule.
+- **Watch out:** In QuantaBench, OpenMM runs sample the test-area σ on the fly (`--ta-every`: by default every
+  200 fs where the GPU has FP64 and the samples are evaluated in double precision, off elsewhere; ε = 2e-4;
+  the nonbonded energy, molecules moved as wholes), reported beside the pressure-tensor σ: on a C6F14 slab
+  with a 16 Å cutoff, 9.39 ± 0.49 against 8.95 ± 0.53 mN/m, both without the tail (docs/ENGINES.md).
+  `quantabench-cli md test-area DIR` (SIGMA-TA) computes it afterwards on the frames any run saved, in double
+  precision, for both engines, with 1-ns block errors and checks (the increase and the decrease agree, σ does
+  not depend on ε, test area against pressure tensor); `md surface-tension` then shows it beside its σ. Its
+  error bar is set by the number of independent frames, so for a precise value sample it on the fly in double
+  precision on a GPU with FP64 (the default there). The steered MD of today (`md smd`, the Surface builder)
+  pulls one rigid molecule off a frozen graphite slab in vacuum and reports the work and peak force of each
+  pull. Jarzynski averages, umbrella sampling, and pulls of several molecules at once from both faces of a
+  liquid slab (spaced farther apart than they interact, so one run gives several pulls) belong to the
+  free-energy add-in on the roadmap (docs/ROADMAP.md).
+- **Cost:** Test-area on the fly: three energies of the nonbonded terms per sample (about 36 ms for 10,000
+  atoms in double precision on a consumer GPU: about 14 % more run time every 200 fs); afterwards (`md
+  test-area`): a rerun of the saved frames on the CPU. A free energy from pulls: tens of pulls, or tens of
+  umbrella windows, for one molecule.
 - **Dispersion:** Each route needs the same long-range treatment as the slab ([Long-range dispersion and
   σ](#st-long-range)).
 - **Solvation:** A molecule pulled out of water needs an explicit water box; QuantaBench's slabs today are

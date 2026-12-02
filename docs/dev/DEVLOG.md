@@ -1854,6 +1854,197 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   TEST-WIN-1's memory-guard bullet kept beside GPU-LABEL-1's OpenMM-probe bullet, and this branch's 2026-11-29 entry
   kept before `main`'s. `main` has no memory-guard fixture of its own, so the change still applies; CI reruns it.
 
+## 2026-11-30: USER-GUIDE-1 chapter 70's follow-up, and #76 merged (branch `docs/user-guide-ch70-followup`)
+- Brandon (2026-11-30): "Merge 76 please." #76 (TEST-WIN-1) merged after its CI passed on all three OSes with `main`
+  merged in.
+- #92 (chapter 70) left BACKLOG, DEVLOG and CHANGELOG alone while #76 and #91 edited them. Here: USER-GUIDE-1 lists
+  chapters 30 (PR #89), 60 (PR #83) and 70 (PR #92) as done; a CHANGELOG entry for chapter 70.
+- #92's questions, Brandon's answers: (1) the synced-folder ignore list: "I'm not sure. I don't want the exact paths of
+  my system in the guide." Chapter 70 has none: its folders are each OS's standard locations written with `%APPDATA%`
+  and `~`, and the ignore list is file patterns (`*.sqlite-wal`, `*.restart`, ...) that any synced results folder
+  needs, so the list stays. New `test_public_text.py::test_no_home_folder_paths_in_the_user_guide` fails on a home
+  folder with a name in it (`C:\Users\NAME`, `/Users/NAME`, `/home/NAME`; `<...>` and `...` stand-ins pass) or a
+  Tailscale address in any chapter; today's chapters pass (chapter 60's `wsl:/home/...` is a stand-in).
+  (2) "Sure": chapter 10's Where files live ends with a link to chapter 70.
+
+## 2026-12-02: USER-GUIDE-1, chapters 20 (a tour of the workspaces) and 50 (the settings reference)
+- **Chapter 20** (`20-workspaces.md`): the activity bar, what every workspace shares (views, playback bar, mouse modes,
+  the views' keys, the Molecules and Results docks, menus, toolbars, status bar), the five workspaces with their docks
+  and commands, arranging the docks, and a typical task through them. Checked against a dump of an offscreen
+  `MainWindow` (every menu item with its key, every toolbar, every dock with its buttons and tabs, each workspace's
+  docks; no event loop, so no hardware probe), `gui/keymap.py`, `gui/workspaces.py` and the panels' docstrings. The
+  workspace keys on macOS are ⌥⌘1 to ⌥⌘5 (`keymap._ws`: "Ctrl+Alt+N", Ctrl being Command), as chapter 10 says.
+- **Chapter 50** (`50-settings-reference.md`) is written by `scripts/write_settings_doc.py` (`--check` as
+  `write_methods_doc.py`). It builds `SettingsDialog(Settings(), None)` offscreen with the settings, cache and
+  window-state folders in a temporary folder, walks it with `help_search.settings_index` (so it sees what Help > Search
+  sees, in the dialog's order) and writes each page, section and field: label, tooltip and ⓘ text (Qt rich text to
+  Markdown), choices, default, where it is stored and the command line. `FIELDS` says what a field stores
+  (shared / this computer's entry in a `PER_MACHINE_TABLES` table / window settings / `settings_location.json`), the
+  commands, and a text where a tooltip is missing or names the computer (the PyTorch device, the GPU environment's
+  "Found:", the MD engine's "Saved for <name> only", the notification tooltip's no-tray line). `ELSEWHERE` says where
+  the settings.py values the dialog does not set are set (the Pipeline dock, the Machines dock, `machines set`,
+  `monitor --set`, `worker`, `grid build`, or settings.json only). The text down to the marker line is hand-written
+  and kept.
+- **The checks** (`tests/test_settings_doc.py`): the chapter equals what the script writes; a dialog field that
+  `FIELDS` does not describe, a settings.py value in neither table, a `FIELDS` widget the dialog lacks and a command or
+  option `quantabench-cli` lacks are each reported (the test adds one of each); the chapter never names the computer
+  it was written on; `--check` from the command line.
+- Found on the way (not changed here): `build --twist-boat-seeds`' help says "default 5" while Settings and
+  `BuildDefaults` say 20; `Settings.recent_files` is not used (Open recent project keeps its list in the window
+  settings); `quantabench-cli settings` prints the whole file, the worker token included (the chapter says so).
+
+## 2026-12-01: TA-DEFAULT: the test-area σ on the fly by default on GPUs with FP64 (branch `feat/ta-default-fp64`)
+- Brandon (2026-12-01), after TA-TIMING (`Runs/ta-timing-2026-12-01/summary.md`: C8F18, 10,088 atoms, OpenCL mixed on
+  the RX 9060 XT with double-precision σ samples; one test-area sample ~36 ms, +13.9 % wall time every 200 fs, +28.3 %
+  every 100 fs, +2.8 % every 1 ps by the same cost; thinned on one trajectory, every 200 fs within 10 % of every 100 fs
+  in error per ns, every 1 ps 25-65 % worse): "Yes, please make that default". The study's own 10 % rule had called
+  14 % not modest; the docs say so.
+- **The rule** (`md.openmm_engine.resolve_ta_every`, `TA_DEFAULT_FS` = 200): `LiquidSlabConfig.ta_every` is now
+  `int | None`, None = auto (`--ta-every auto`, the default; "auto" in a JSON becomes None). Auto = every
+  round(200 fs / dt) steps where the slab segment's σ samples go to the second double-precision context on a GPU
+  platform (`sigma_precision` "double", i.e. GPU-SCREEN-2's `fp64_check` passed), else 0: GPUs without FP64 (Apple),
+  `sigma_precision run`, a run already in double precision on the GPU (not measured: conservative), the CPU and
+  Reference platforms. An explicit number, 0 included, is used as given on any platform. Folders written before keep
+  their `ta_every` 0.
+- **Per segment, two places, one function:** the supervisor (`choose_ta_every`, from the probe's `has_fp64` through
+  `choose_sigma_precision`) records it in the slab segment's `build` (`ta_every`, `ta_every_fs`, `ta_source`
+  "default"/"set", `ta_why`) and `supervisor.log`; `md.openmm_run.Runner.ta_setting` decides the same from the same
+  inputs (the supervisor passes `--sigma-precision` already resolved; `sigma_mode` runs `fp64_check` once and keeps
+  it), so no new command-line argument. Resumed slab segments: the default continues only where `test_area.txt`
+  exists (the slab started with samples) and the machine qualifies; it never starts them mid-run, and a move to a
+  machine without FP64 stops them (the file keeps the samples so far). The cutoff-shift group is added whenever KB or
+  TA samples are taken, as before.
+- **Recorded:** `test_area.txt` gets `# ta_every N steps (F fs); default|set; why` after its `# sigma_precision` line
+  (ASCII only: `np.loadtxt` reads the file), and a resumed segment now writes `# segment from step S` plus both tags
+  like `sigma_kb.txt` does; `md.openmm_sigma.read_ta_setting` reads them; `test_area_sigma` puts them in
+  `sigma_test_area.setting`; the report's row says "every 200 fs, the default on a GPU with FP64" or "as set";
+  `surface_tension._ta_every_fs` takes the interval from that line (the folder's `ta_every` for older files; before, an
+  auto folder would have read None as 1 step). The log gets a `QB_TA` line. At build time: README.txt's line,
+  `run.json`'s `parameterization.physics.engine` (`ta_every` "auto" or the number, `test_area` in words), the
+  build's printout, `ENGINE_NOTE`, and `md liquid-slab --help`.
+- **Protocol:** `test_area.txt` is in the OpenMM slab part's outputs whenever it may be written (auto or N > 0), so a
+  resume cuts it; `pause_every` counts the default interval (200 divides the 1000-step block, so nothing changes at
+  1 fs).
+- Docs: docs/SURFACE_TENSION.md ("On the fly by default on a GPU with FP64": the rule, the records, the timing table
+  and why 200 fs), docs/ENGINES.md, the methods guide's test-area entry (docs/METHODS.md regenerated), User guide
+  chapters 60 and 70, CHANGELOG, BACKLOG (SIGMA-TA).
+- Tests: `tests/test_md_ta_default.py` (the resolver on an FP64 GPU, Apple, CPU/Reference, explicit values incl. 0,
+  resumes; the config, protocol outputs and README; `--help` and `--ta-every` parsing; the supervisor from mocked
+  probe records; `Runner.ta_setting` with `fp64_check` mocked; `run.json` per slab segment through the real
+  supervisor with a stand-in for the OpenMM process, five cases; `test_area.txt`'s header, `read_ta_setting`, the
+  analysis and the report row); `test_method_guide` (the default is None, 200 fs) and `test_md_openmm`'s
+  `set_engine` test (the auto folder lists `test_area.txt`). On the workstation, with nothing opening a GPU context
+  (the OpenMM-process tests of `test_md_openmm` and `test_md_test_area` deselected while MD runs on the GPU):
+  `test_md_ta_default`, `test_method_guide`, `test_md_openmm`, `test_md_test_area`, `test_md_sim`, `test_md_liquid`,
+  `test_md_supervisor`: 149 passed, 5 skipped. Ruff clean.
+- Hand checks for Brandon (they need the GPU): a short OpenMM slab with no `--ta-every` on the workstation (expect
+  `ta_source` "default", `ta_every` 200 in run.json and a `test_area.txt`), the same on a Mac (expect none), and
+  `test_md_openmm.py` in full when the GPU is free.
+
+## 2026-12-02: GUARD-2 + OPENMM-2, the blow-up guard's checks in the run supervisor (branch `fix/guard-2-openmm-2`, PR #97)
+- **Why:** Brandon picked GUARD-2 and OPENMM-2 (2026-12-01). SLAB-START-1 (#77) had put the guard into both engines:
+  OpenMM's runner checks every thermo row itself (the temperature band and the potential energy's jump); LAMMPS' `fix
+  halt` bounded the energy's size (|PE| within 100 kT per atom), which stops a liquid whose energy is large, not one
+  whose energy jumps. Still open: LAMMPS' jump check, the bulk's end against the NPT's own plateau (it was checked
+  against the packing density only: l4x's 1.98 g/cm3 bulk was 1.12 x it, inside 0.75-1.25), and the supervisor's
+  message after a blow-up, which still said `continue with: md resume` (l4x's FAILED note: don't).
+- **`md.guard`** (new, pure Python, as `md.supervisor`): `ThermoGuard` checks each LAMMPS thermo row as
+  `md.telemetry.LogTail` reads it (new `on_row` hook, with the row's own block header): a temperature or energy that is
+  not finite, or a potential energy that moved by more than the folder's `guard_pe_kt` (100) kT per atom at the
+  thermostat's temperature (`thermostat_T`: the anneal's and the cool's ramp) since the row before. Rows without
+  dynamics (minimization, a `run 0` before the velocities: T 0) are passed over; a step counter that goes back
+  (`reset_timestep`, the slab's start) starts the comparison again. The supervisor polls every 2 s; on a trip it stops
+  LAMMPS (`should_stop`), fails the segment with `QB_ERROR: blow-up guard: ... (the run supervisor, from the log)` and
+  appends that line to the log; rows read after LAMMPS ended are checked too. LAMMPS only: OpenMM's runner has the
+  same check in-process. `md.openmm_run` is untouched (another branch edits it).
+- **LAMMPS inputs:** `guard_lines` keeps `fix halt` on the temperature and drops the size term (`qb_g_pe`,
+  `qb_g_tmax`, `abs(pe)`); the comment names the supervisor's jump check. `lmp -in in.bulk` by hand has the input's
+  own checks only (T, the bulk's end against the packing density). SLAB-START-1's LAMMPS folders keep their inputs'
+  size term and get the supervisor's checks on top.
+- **The bulk's end against its plateau** (`plateau_problem`, OPENMM-2): after a liquid slab's bulk part (both engines,
+  before the slab), the mean density of the NPT's last tenth of `bulk_density.txt` blocks against the median of its
+  second half before that; more than `guard_bulk_plateau` (0.05) off fails the segment and renames
+  `bulk_final.data` to `bulk_final.rejected.data` (so neither the slab nor `md resume`'s next part starts from it; the
+  bulk part is not done). Fewer than 50 blocks (test protocols): not checked, and the log says so.
+- **Start over, don't resume:** after a blow-up (`md.guard.is_blowup`: the guard's errors in either engine and
+  OpenMM's "the energy is not finite ... (the run blew up)"), `supervisor.log` and `md status` say `the run blew up:
+  start it over from a new folder (... -o NEWDIR), not with md resume, which continues from the last checkpoint, and
+  that can already hold the blow-up`, instead of `continue with: md resume`. `md resume` itself is not refused
+  (question in the PR).
+- **Thresholds:** `LiquidSlabConfig.guard_bulk_plateau` (0.05, validated 0-1), `md liquid-slab --guard-bulk-plateau
+  TOL`; run.json's `protocol.guard` gains `energy_check: "jump"` and `bulk_end_plateau_tolerance`; README.txt and the
+  build's printout say the jump is checked by the supervisor for LAMMPS. Folders without a record: OpenMM gets the
+  defaults (as its runner does), LAMMPS none (as its inputs have none).
+- **Calibrated on the real runs** (read-only; a scratch script ran the branch's `ThermoGuard` and `plateau_problem` on
+  their logs and `bulk_density.txt`): FF-1/FF-1b's ten LAMMPS bulks (2,000-2,100 atoms; hexane and toluene with a
+  resumed `log.bulk.seg2`) and the OpenMM C8F18 controls, chain and slab-start runs (10,005-40,352 atoms; bulks and 12-ns slabs): no trip anywhere. Largest
+  jump 1.33-1.55 kT per atom (the warm-up's first ps), everything else below 0.11; the NPT's last tenth within 0.989-
+  1.012 x its plateau. l4x: the jump check trips at step 248,000 (6,394 -> 4.8e20 kcal/mol, ~2e16 kT per atom), and its
+  slab's first rows too; its plateau check gives 0.865 x (refused). The 0.05 tolerance is 4x the healthy worst; the
+  1-ps blocks' scatter (rel. SD 0.3-1.8 %) is averaged over the last tenth.
+- **Also from OPENMM-2 (small):** a segment whose LAMMPS ends with a signal (negative return code, POSIX only) after
+  its done tag and "Total wall time" is done, as `md.openmm_sigma`'s rerun already decides (the PyPI wheel's MPICH
+  on macOS: exit -15 in MPI_Finalize); `LogState.wall_time` keeps the line.
+- Docs: User guide ch. 60 ("A run blew up", "Start a run that blew up over"), ENGINES.md (the guard's table and text),
+  the Methods guide's `st-slab-build` (METHODS.md rewritten), `md/__init__`'s module list.
+- **Tests:** `tests/test_md_guard.py` (13: the rows of a real hexane LAMMPS log and of l4x's blow-up as fixtures, the
+  plateau on synthetic series, the settings, and the supervisor with a stand-in LAMMPS that writes its log in chunks:
+  a jump stops it, a jump in the last rows, a bulk off its plateau, a healthy run, the guard off, an OpenMM bulk, a
+  signal after the input's end); `test_md_slab_start.py` updated (the inputs' guard, the record, the CLI option; the
+  real-LAMMPS test now trips on a tight T band and checks that the energy is the supervisor's). On the workstation,
+  offscreen at below-normal priority: `test_md_guard`, `test_md_slab_start`, `test_md_sim`, `test_progress` 64 passed;
+  `test_method_guide`, `test_user_guide`, `test_gui_md_jobs`, `test_gui_job_progress`, `test_gui_method_guide` 90
+  passed; with the `.venv`'s PyPI `lmp` (CPU only, `QUANTABENCH_LAMMPS`): the real-LAMMPS guard test, the four
+  `test_md_supervisor` runs (not the GPU one) and `test_lammps`'s steered pull as a job, all passed. Not run there:
+  `test_md_openmm` (its OpenMM probes open GPU contexts while the workstation's GPU runs MD). Ruff clean.
+- **Left (OPENMM-2):** the GAFF2 LJ-PME comparison and the Metal platform (runs, upstream); frames only in the
+  production part (touches `openmm_run`/`openmm_sigma`, which another branch edits); the cost of Coulomb 1e-6 on the
+  GPU package (a GPU measurement); MPICH's netmod in the PyPI wheel; the on-the-fly σ error bar (a decision).
+
+## 2026-12-02: SIM-3 PR 1, pre-flight checks for MD setups (PR #98, branch `feat/sim-3-preflight`)
+Brandon picked SIM-3 on 2026-12-01. Design: `docs/SIMULATE_DESIGN.md` §15.2; built as `md.preflight`.
+- **The module:** `check(system, parameterization, protocol, molecules=, config=, setup=, inputs=, folder=) ->
+  [Finding]` over 14 setup checks (ids in `SETUP_CHECKS`), `check_liquid` / `check_smd` for the writers,
+  `check_folder` for a run folder (the setup checks from `run.json` and the setup JSON, the engine review with a
+  LAMMPS build, and the after-the-fact checks of whatever outputs exist). A check that raises gives a note, never a
+  stop. Pure Python but the bulk-density statistics (numpy, lazily).
+- **Where it runs:** the two writers before writing (and again after packing); `md run` before the first segment
+  (refuses on an error; `--ignore-preflight`), the LAMMPS build's packages against the inputs' styles, each part's
+  outputs when it ends, a LAMMPS slab's k-space meshes from its log once the production run has set up (alerts in
+  `progress.json`); `md check`; `md status`; Simulate > Run MD folder... (`job_monitor.preflight_box`: an error has
+  Close only, warnings Run anyway / Cancel); the Surface builder's status line. `md.bench` builds its boxes with
+  `force=True`.
+- **Choices made where the design did not settle them** (questions in the PR):
+  - rc + the neighbour skin over half the box is a warning, not an error (LAMMPS handles several images; OpenMM's
+    own limit, rc < L/2, is the error);
+  - the rigid pull's cutoff against its surface cell is a warning (the adsorbate meets its images; LAMMPS runs it),
+    and a charged cell with an integral charge a warning (PPPM's background), as the writer's note was;
+  - the overlap warning is below 0.75 x the packing tolerance, not below it (Packmol meets its 2 Å only
+    approximately: 1.97-2.06 Å in the pilots; a lattice start left C7F14 at 1.88 Å and ran fine);
+  - the time step: an error below 7 steps per period of the fastest free bond (2 fs with free C-H: 5.7), a warning
+    below 10 (1 fs with free O-H: 9.0);
+  - after-the-fact errors (the log's k-space mesh) never stop a run;
+  - the GUI cannot run past an error (only `md run --ignore-preflight` can).
+- **The real run folders** (`check_folder` over every liquid-slab and SMD folder in the Runs folder on the
+  workstation, read-only, `scratch/check_runs.py`):
+  - **no setup error in any folder**; the current ones (slab-start, ff-chain, ff1-slabs, the C8F18 controls,
+    ta-timing: OpenMM LJ-PME) have no setup warning either;
+  - setup warnings where expected: the legacy pilots' pre-MD-LR k-space records, the 12 Å cutoff and Coulomb 1e-5 of
+    FF-1's bulk-only validation folders (and their 28-32 Å boxes as slabs), FTOH 3:1's transferred torsion and its
+    9.0 steps per O-H period at 1 fs;
+  - the log check flags the known-biased pilots and nothing else: A (dispersion 2 x 2 x 8, h·G 4.29; Coulomb 0.58),
+    B (Coulomb 12 x 12 x 45, 0.69), C (18 x 18 x 60, 0.71) and the GAFF2 pilot (dispersion 4 x 4 x 24, 1.82); A-fine
+    passes (18 x 18 x 90, 0.52);
+  - the bulk check finds the NPT density still falling in 7 C8F18/C9F20/C7F16 runs (-0.6 to -1.2 % between the
+    halves, 3-6 standard errors: lattice starts compressed to an estimated density above the force field's) and an
+    equilibrated start past the middle of the NPT in 11 runs (4 of them FF-1's 200 ps validation NPTs); the
+    SLAB-START-1 starts (melt-and-cool, conformer ensemble) pass.
+- Tests: `tests/test_md_preflight.py` (28), `tests/test_gui_md_jobs.py` (the dialog). Fifteen tests that write toy
+  slabs (a cutoff over half the bulk box) now pass `force=True` / `--force`. `python -m quantabench` now makes its
+  console streams safe as `quantabench-cli` does (the supervisor's log lines carry σ and Å).
+- Left: the Simulate panel's review (SIM-1 PR 2), SIM-2's templates, ring spearing and the force after the
+  minimization, the run time against a time window (BACKLOG SIM-3).
+
 ## 2026-12-02: ENV-1 PR 2a, GPU lanes in the GPU environment
 - **What:** from the "QuantaBench" launcher (`.venv`, PyPI's CPU PyTorch) a lane spec's "gpu"/"gpuK" items and
   `plan_auto`'s GPU lane were refused or dropped ("no usable GPU"). Now, when this environment's PyTorch has no GPU,

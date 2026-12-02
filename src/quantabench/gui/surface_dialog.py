@@ -231,7 +231,13 @@ class SurfaceDialog(QDialog):
 
     def _smd_done(self, setup) -> None:
         self.smd_btn.setEnabled(True)
+        from ..md import preflight as PF
+
+        found = list(getattr(setup, "findings", []) or [])
         notes = "".join(f"\n  {n}" for n in setup.notes)
+        if found:                             # SIM-3: the pre-flight checks' summary, and any warning
+            notes += f"\n  Pre-flight checks: {PF.summary(found)}" + "".join(
+                f"\n  {f.severity}: {f.title}: {f.message}" for f in PF.warnings(found))
         self.status.setText(self.status.text().replace("\nWriting LAMMPS setup...", "")
                             + f"\nLAMMPS SMD setup written to {setup.out_dir} (README.txt has the run commands)"
                             + notes)

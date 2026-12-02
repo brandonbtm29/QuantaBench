@@ -75,6 +75,7 @@ import numpy as np
 
 from .. import __version__
 from . import long_range as LR
+from . import openmm_engine as OE
 from . import sim
 from .forcefield import AVOGADRO, ForceFieldError, TypedMolecule, choice_lines
 
@@ -90,8 +91,9 @@ SIZES: dict[str, tuple[float, float]] = {
 ENGINES = ("lammps", "openmm")
 ENGINE_NOTE = ("OpenMM runs much faster on GPUs, at reduced arithmetic precision: single precision on Apple GPUs "
                "(no FP64), mixed on most others. On a GPU with FP64 its σ samples are evaluated in double precision "
-               "(a second context; GPU-SCREEN-2); elsewhere at the run's precision. A double-precision rerun of the "
-               "saved frames checks them afterwards. LAMMPS stays the reference engine.")
+               "(a second context; GPU-SCREEN-2), and a test-area σ is sampled there too, every 200 fs by default; "
+               "elsewhere the σ samples are at the run's precision. A double-precision rerun of the saved frames "
+               "checks them afterwards. LAMMPS stays the reference engine.")
 DISPERSION_HELP = ("ewald (lj/long/coul/long + pppm/disp), cutoff12 / cutoff16 / cutoff18 (lj/cut/coul/long + "
                    "pppm, plain LJ truncation at 12/16/18 Å, any cutoffN for 8-30 Å)")
 
@@ -151,13 +153,16 @@ class LiquidSlabConfig:
     cool_ps: float = 200.0                   # ... ps of the linear cool to T
     # the blow-up guard (both engines; 2026-11-29, after a C8F18 control bulk ran 6.5 GPU-hours at 2.8e14 K with
     # finite energies): every thermo row's temperature within guard_t_band x the thermostat's and its potential energy
-    # within guard_pe_kt kT per atom (OpenMM: of the row before; LAMMPS: in size), and the bulk's end within
-    # guard_bulk_t_band x T and guard_bulk_rho_band x the packing density, or the run stops with QB_ERROR
+    # within guard_pe_kt kT per atom of the row before (LAMMPS: checked by the run supervisor from the log, GUARD-2),
+    # and the bulk's end within guard_bulk_t_band x T, guard_bulk_rho_band x the packing density and, before the slab
+    # starts, the NPT's last tenth within guard_bulk_plateau of its own density plateau (md.guard, OPENMM-2), or the
+    # run stops with QB_ERROR
     guard: bool = True
     guard_t_band: tuple[float, float] = (0.5, 2.0)
     guard_pe_kt: float = 100.0
     guard_bulk_t_band: tuple[float, float] = (0.8, 1.2)
     guard_bulk_rho_band: tuple[float, float] = (0.75, 1.25)
+    guard_bulk_plateau: float = 0.05
     bulk_ns: float = 1.0
     settle_ns: float = 2.0
     production_ns: float = 10.0
@@ -195,7 +200,11 @@ class LiquidSlabConfig:
     sigma_precision: str = "auto"
     kb_every_double: int = 40                # steps between σ samples evaluated in double precision (~38 ms each on
                                              # the RX 9060 XT): as precise per ns as every 20 for C6F14 (GPU-SCREEN-2)
-    ta_every: int = 0                        # OpenMM: steps between test-area samples (a second σ estimate); 0 = off
+    # OpenMM: steps between on-the-fly test-area samples (a second σ estimate). None = the default (TA-DEFAULT,
+    # Brandon 2026-12-01), decided per slab segment where it runs (``openmm_engine.resolve_ta_every``): every 200 fs
+    # where the σ samples go to the double-precision context of a GPU with FP64 (~14 % wall time on a 10,000-atom
+    # slab), else off. A number is used as given; 0 = off (the default before TA-DEFAULT, so older folders keep it).
+    ta_every: int | None = None
     ta_strain: float = 2.0e-4                # ... their ε, the relative change of each interface's area: 2e-4, as
                                              # md test-area's EPSILON (SIGMA-TA's ε test; Brandon 2026-11-30: lowered
                                              # from 5e-4, which read ~1 % high on C6F14). Older folders keep theirs.
@@ -216,6 +225,7 @@ class LiquidSlabConfig:
             raise ValueError(f"sigma_precision {self.sigma_precision!r}: auto, double or run")
         if int(self.kb_every_double) < 0:
             raise ValueError(f"kb_every_double {self.kb_every_double}: 0 (as kb_every) or more")
+        ta = OE.ta_requested(self.ta_every)              # None (auto), or 0 or more; "auto" in a JSON becomes None
         if self.orientation not in ORIENTATIONS:
             raise ValueError(f"orientation {self.orientation!r}: {' or '.join(ORIENTATIONS)}")
         if int(self.conformers) < 1:
@@ -228,6 +238,8 @@ class LiquidSlabConfig:
                 raise ValueError(f"{name} {list(band)}: two factors, low < 1 < high (e.g. 0.5 2)")
         if float(self.guard_pe_kt) <= 0:
             raise ValueError(f"guard_pe_kt {self.guard_pe_kt:g}: more than 0 kT per atom")
+        if not 0.0 < float(self.guard_bulk_plateau) < 1.0:
+            raise ValueError(f"guard_bulk_plateau {self.guard_bulk_plateau:g}: a fraction between 0 and 1 (e.g. 0.05)")
         if self.anneal_temperature is not None:
             if float(self.anneal_temperature) <= float(self.temperature):
                 raise ValueError(f"anneal_temperature {float(self.anneal_temperature):g} K: above the run's temperature "
@@ -245,7 +257,26 @@ class LiquidSlabConfig:
         return replace(self, cutoff=s["cutoff"], kspace_accuracy=s["kspace_accuracy"],
                        disp_gewald=s.get("disp_gewald"), disp_spacing=s.get("disp_spacing"),
                        lateral=self.lateral or lat, slab_thickness=self.slab_thickness or thick,
-                       pause_every=self._pause_every())
+                       ta_every=ta, pause_every=self._pause_every())
+
+    @property
+    def ta_steps(self) -> int:
+        """Steps between test-area samples when they are taken: ``ta_every`` as set, or the default's interval
+        (``openmm_engine.ta_default_steps``, 200 at 1 fs) for "auto"; 0 when set off."""
+        ta = OE.ta_requested(self.ta_every)
+        return OE.ta_default_steps(self.timestep) if ta is None else ta
+
+    def ta_text(self) -> str:
+        """The test-area setting in words (README.txt, run.json, the build's printout)."""
+        ta = OE.ta_requested(self.ta_every)
+        if ta is None:
+            n = self.ta_steps
+            return (f"auto (the default, TA-DEFAULT): every {n} steps ({n * float(self.timestep):g} fs) where the "
+                    "run's GPU has FP64 and takes the sigma samples in double precision, else off (GPUs without "
+                    "FP64, as Apple's; the CPU platform); decided per slab segment, recorded in run.json")
+        if ta:
+            return f"every {ta} steps ({ta * float(self.timestep):g} fs), as set (--ta-every {ta})"
+        return "off (--ta-every 0)"
 
     def _pause_every(self) -> int:
         """Pauses land on output-block boundaries (SIM-1): ``pause_every`` is a multiple of every averaging period
@@ -255,7 +286,7 @@ class LiquidSlabConfig:
         if min(periods) <= 0 or int(self.restart_every) <= 0:
             raise ValueError("pressure_every, profile_freq and restart_every must be positive")
         if self.engine == "openmm":          # the OpenMM run's own outputs: frames and on-the-fly σ samples
-            periods += [int(p) for p in (self.frame_every, self.kb_every, self.ta_every) if p and int(p) > 0]
+            periods += [int(p) for p in (self.frame_every, self.kb_every, self.ta_steps) if p and int(p) > 0]
             if self.kb_every and self.kb_every_double:
                 periods.append(int(self.kb_every_double))
         base = 1
@@ -290,9 +321,10 @@ class LiquidSlabConfig:
         if not self.guard:
             return {"on": False}
         return {"on": True, "temperature_band": [float(x) for x in self.guard_t_band],
-                "energy_kt_per_atom": float(self.guard_pe_kt),
+                "energy_kt_per_atom": float(self.guard_pe_kt), "energy_check": "jump",
                 "bulk_end_temperature_band": [float(x) for x in self.guard_bulk_t_band],
                 "bulk_end_density_band": [float(x) for x in self.guard_bulk_rho_band],
+                "bulk_end_plateau_tolerance": float(self.guard_bulk_plateau),
                 "every_steps": int(self.thermo_every)}
 
     def guard_text(self) -> str:
@@ -303,8 +335,9 @@ class LiquidSlabConfig:
         blo, bhi = self.guard_bulk_t_band
         rlo, rhi = self.guard_bulk_rho_band
         return (f"on: every {self.thermo_every} steps T within {lo:g}-{hi:g} x the thermostat's and the potential energy "
-                f"within {self.guard_pe_kt:g} kT per atom (OpenMM: of the row before; LAMMPS: in size); the bulk's end "
-                f"within {blo:g}-{bhi:g} x T and {rlo:g}-{rhi:g} x the packing density; else QB_ERROR")
+                f"within {self.guard_pe_kt:g} kT per atom of the row before (LAMMPS: checked by the run supervisor); "
+                f"the bulk's end within {blo:g}-{bhi:g} x T, {rlo:g}-{rhi:g} x the packing density and "
+                f"{float(self.guard_bulk_plateau):.0%} of the NPT's own density plateau; else QB_ERROR")
 
 
 @dataclass
@@ -323,6 +356,7 @@ class LiquidSetup:
     notes: list[str] = field(default_factory=list)
     long_range: dict = field(default_factory=dict)   # the choice and the recommendation (md.long_range), if any
     start: dict = field(default_factory=dict)        # SLAB-START-1: orientations, conformers, melt-and-cool, order
+    findings: list = field(default_factory=list)     # SIM-3: md.preflight's findings (also in run.json)
 
 
 # ---------------------------------------------------------------------------------------------- the box
@@ -915,31 +949,27 @@ def _bulk_thermo() -> list[str]:
 
 
 # ------------------------------------------------------------------------------------- the blow-up guard (LAMMPS)
-GUARD_KT = 0.0019872043          # kcal/mol/K
-
-
 def guard_lines(cfg: LiquidSlabConfig, warmup: bool = False) -> list[str]:
     """The blow-up guard of a LAMMPS input (``LiquidSlabConfig.guard``): every thermo_every steps ``fix halt`` ends the
-    run when the temperature leaves qb_lo..qb_g_thi x the thermostat's target ``v_qb_target`` (set per stage) or
-    |pe| exceeds qb_g_pe kT per atom at the run's highest temperature (an input cannot keep the row before, so LAMMPS
-    bounds the energy's size; a blow-up is orders of magnitude beyond either), and ``guard_check`` after the run stops
-    with QB_ERROR. After the minimization: a minimized box has no temperature. ``warmup``: the bulk's warm-up follows,
-    where a minimized structure takes up to half its kinetic energy into the potential, so the lower bound qb_lo is 0
-    until ``guard_after_warmup``."""
+    run when the temperature leaves qb_lo..qb_g_thi x the thermostat's target ``v_qb_target`` (set per stage), and
+    ``guard_check`` after the run stops with QB_ERROR. The potential energy's jump from the row before is the run
+    supervisor's check, from the log (``md.guard.ThermoGuard``, GUARD-2: an input cannot keep the row before, and a
+    bound on the energy's size, as SLAB-START-1 had, stops a liquid whose energy is large, not one that blew up).
+    After the minimization: a minimized box has no temperature. ``warmup``: the bulk's warm-up follows, where a
+    minimized structure takes up to half its kinetic energy into the potential, so the lower bound qb_lo is 0 until
+    ``guard_after_warmup``."""
     if not cfg.guard:
         return []
     lo, hi = (float(x) for x in cfg.guard_t_band)
-    tmax = max(float(cfg.temperature), float(cfg.anneal_temperature or 0.0))
-    return ["# --- blow-up guard: every thermo_every steps T within qb_g_tlo..qb_g_thi x the thermostat's target and",
-            "# |pe| below qb_g_pe kT per atom, else the run ends and stops with QB_ERROR (md liquid-slab --no-guard) ---",
+    return ["# --- blow-up guard: every thermo_every steps T within qb_g_tlo..qb_g_thi x the thermostat's target, else",
+            "# the run ends and stops with QB_ERROR (md liquid-slab --no-guard); the run supervisor checks the",
+            f"# potential energy's jump between thermo rows (at most {float(cfg.guard_pe_kt):g} kT per atom), from the "
+            "log ---",
             f"variable qb_g_tlo        index {lo:g}",
             f"variable qb_g_thi        index {hi:g}",
-            f"variable qb_g_pe         index {float(cfg.guard_pe_kt):g}       # kT per atom",
-            f"variable qb_g_tmax       index {tmax:g}    # K: the energy bound's temperature",
             "variable        qb_target equal ${T}",
             "variable        qb_lo equal 0" if warmup else "variable        qb_lo equal ${qb_g_tlo}",
-            "variable        qb_bad equal (temp<v_qb_lo*v_qb_target)||(temp>v_qb_g_thi*v_qb_target)||"
-            f"(abs(pe)>v_qb_g_pe*atoms*{GUARD_KT}*v_qb_g_tmax)",
+            "variable        qb_bad equal (temp<v_qb_lo*v_qb_target)||(temp>v_qb_g_thi*v_qb_target)",
             "fix             qb_guard all halt ${thermo_every} v_qb_bad > 0.5 error soft", ""]
 
 
@@ -1273,8 +1303,8 @@ def _openmm_protocol(cfg: LiquidSlabConfig, bulk: sim.Part, slab_steps: int) -> 
         outs.append(sim.OutputFile("slab.dcd", "dcd", cfg.frame_every, rewrites_start=True))
     if cfg.kb_every:
         outs.append(sim.OutputFile("sigma_kb.txt", "ave/time", cfg.kb_every, rewrites_start=True))
-    if cfg.ta_every:
-        outs.append(sim.OutputFile("test_area.txt", "ave/time", cfg.ta_every, rewrites_start=True))
+    if cfg.ta_steps:                         # set, or the default (TA-DEFAULT: decided per segment, so it may be on)
+        outs.append(sim.OutputFile("test_area.txt", "ave/time", cfg.ta_steps, rewrites_start=True))
     slab = sim.Part("slab", "liquid_setup.json", "log.slab", stages=[
         sim.Stage("open-box", "open-box", 0, 0, dt, f"{cfg.vacuum:g} Å of vacuum on each side"),
         sim.Stage("nvt", "production", 0, slab_steps, dt,
@@ -1348,6 +1378,10 @@ def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legac
                                        if cfg.kb_every else
                                        "rerun of the frames in double precision (md surface-tension)"),
                              "sigma_precision": cfg.sigma_precision,
+                             # TA-DEFAULT: as asked ("auto" = the default); each slab segment's build records the
+                             # interval it used (ta_every, ta_source, ta_why)
+                             "ta_every": "auto" if cfg.ta_every is None else int(cfg.ta_every),
+                             "test_area": cfg.ta_text(),
                              "note": ENGINE_NOTE}
         notes.append("OpenMM engine: " + ENGINE_NOTE)
     return sim.Run("liquid-slab", name=tm.name, system=system, parameterization=par, protocol=proto,
@@ -1543,7 +1577,7 @@ def sigma_samples_text(cfg: LiquidSlabConfig) -> str:
 
 def openmm_section(cfg: LiquidSlabConfig) -> list[str]:
     """README lines of a folder written for the OpenMM engine (OPENMM-1)."""
-    fe, ke, te = int(cfg.frame_every or 0), int(cfg.kb_every or 0), int(cfg.ta_every or 0)
+    fe, ke = int(cfg.frame_every or 0), int(cfg.kb_every or 0)
     keep = int(cfg.frame_keep_every or 0)
     return ["ENGINE: OpenMM (OPENMM-1)",
             f"  {ENGINE_NOTE}",
@@ -1560,7 +1594,8 @@ def openmm_section(cfg: LiquidSlabConfig) -> list[str]:
             f"  sigma_kb.txt: Kirkwood-Buff sigma on the fly (finite difference of the energy over the area), "
             f"{sigma_samples_text(cfg)} (sigma_precision {cfg.sigma_precision})" if ke else
             "  No on-the-fly sigma samples.",
-            f"  test_area.txt: test-area samples every {te} steps (a second sigma estimate)" if te else "",
+            f"  test_area.txt: on-the-fly test-area samples (a second sigma estimate): {cfg.ta_text()}"
+            if cfg.ta_steps else "  No on-the-fly test-area samples (--ta-every 0); md test-area can use the frames.",
             "  quantabench-cli md surface-tension <this folder> first evaluates the frames in double precision (LAMMPS",
             "  rerun, else OpenMM's CPU platform) into pressure_tensor.txt, checks the on-the-fly samples against them,",
             "  and reports sigma as for a LAMMPS run."]
@@ -1714,6 +1749,12 @@ def _readme(tm: TypedMolecule, cfg: LiquidSlabConfig, s: LiquidSetup, counts: di
     if cfg.reference_sigma or cfg.reference_density:
         L += ["", "REFERENCE VALUES (for the analysis)",
               f"  sigma {cfg.reference_sigma} mN/m, density {cfg.reference_density} g/cm3. {cfg.reference_note}"]
+    if s.findings:                      # SIM-3: what the pre-flight checks found (all of them: run.json)
+        from . import preflight as PF
+
+        L += ["", "PRE-FLIGHT CHECKS (md.preflight; every check in run.json, again with: quantabench-cli md check "
+              "<this folder>)", *(PF.format_findings(s.findings)[1:] or ["  every check passed"]),
+              "  " + PF.summary(s.findings)]
     L += ["", f"Counts: {counts}"]
     return "\n".join(x for x in L if x is not None) + "\n"
 
@@ -1734,7 +1775,8 @@ def start_order(tm: TypedMolecule, positions: np.ndarray, n: int) -> dict | None
 
 def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlabConfig | None = None, *,
                       density_estimate: float | None = None, density_source: str = "",
-                      long_range: Mapping | None = None, ensemble: ConformerEnsemble | None = None) -> LiquidSetup:
+                      long_range: Mapping | None = None, ensemble: ConformerEnsemble | None = None,
+                      force: bool = False) -> LiquidSetup:
     """Write a runnable liquid-slab folder for the typed molecule ``tm`` (see the module docstring).
 
     ``long_range``: optional record of how the long-range settings were chosen, written to README.txt and
@@ -1742,7 +1784,13 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
     "differences": [...], "warnings": [...]}`` (the CLI's; the Simulate panel passes the same).
 
     ``ensemble`` (SLAB-START-1): the conformers to start from; None = ``conformer_ensemble`` when ``config.conformers``
-    > 1 or ``config.conformers_from`` is set, else ``tm.positions`` in every molecule."""
+    > 1 or ``config.conformers_from`` is set, else ``tm.positions`` in every molecule.
+
+    The pre-flight checks (SIM-3, ``md.preflight``) run before anything is written and again after packing; an error
+    raises ``preflight.PreflightError`` (nothing written but the packing's work folder) unless ``force``. The findings
+    are in ``run.json`` and ``LiquidSetup.findings``."""
+    from . import preflight as PF
+
     cfg = (config or LiquidSlabConfig()).resolved()
     tm.check()
     if abs(tm.net_charge) > 1e-6:
@@ -1752,6 +1800,9 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
         raise ValueError("no density to pack at: pass config.density or density_estimate")
     how = "given" if cfg.density else (density_source or "estimate")
     n, target = plan_box(tm, rho, cfg)
+    PF.refuse(PF.check_liquid(tm, cfg, {"n_molecules": n, "n_atoms": n * tm.n_atoms, "box_target_A": list(target),
+                                        "density_pack_g_cm3": float(rho), "long_range": dict(long_range or {})},
+                              folder=out_dir), force)
     if ensemble is None and (int(cfg.conformers) > 1 or cfg.conformers_from):
         ensemble = conformer_ensemble(tm, int(cfg.conformers), temperature=cfg.temperature,
                                       window_kcal=cfg.conformer_window, seed=cfg.seed, source=cfg.conformers_from)
@@ -1798,27 +1849,34 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
     if contact < 0.8:
         raise RuntimeError(f"packing left atoms of different molecules {contact:.2f} Å apart")
     title = f"{tm.name} liquid ({tm.forcefield})"
-    counts = write_data(out / "system.data", tm, pos, n, box, title)
-    write_ff_params(out / "ff.params", tm)
     elements_by_type = [t.element for t in tm.lj_types.values()]
-    (out / "in.bulk").write_text(bulk_input(tm, cfg, compress_to, rho_ref=float(rho)), encoding="utf-8")
-    (out / "in.slab").write_text(slab_input(tm, cfg, elements_by_type), encoding="utf-8")
-    (out / "in.run").write_text(RUN_INPUT, encoding="utf-8")
-    setup = LiquidSetup(out_dir=out, files=[], config=cfg, n_molecules=n, n_atoms=n * tm.n_atoms, box=tuple(box),
-                        target_box=tuple(target), density_estimate=float(rho), density_source=how, packing=packing,
-                        min_contact=contact, notes=notes, long_range=dict(long_range or {}), start=start)
-    (out / "README.txt").write_text(_readme(tm, cfg, setup, counts), encoding="utf-8")
+    inputs = {"in.bulk": bulk_input(tm, cfg, compress_to, rho_ref=float(rho)),
+              "in.slab": slab_input(tm, cfg, elements_by_type)}
     meta = {"generator": f"QuantaBench {__version__}", "created": datetime.now().isoformat(timespec="seconds"),
             "kind": "liquid-slab", "config": asdict(cfg), "long_range": {**cfg.long_range, **dict(long_range or {})},
             "n_molecules": n, "n_atoms": n * tm.n_atoms,
-            "counts": counts, "box_packed_A": list(box), "box_target_A": list(target),
+            "counts": {}, "box_packed_A": list(box), "box_target_A": list(target),
             "density_pack_g_cm3": float(rho), "density_source": how, "packing": packing,
             "min_intermolecular_contact_A": contact, "notes": notes, "start": start,
             "forcefield": {"key": tm.forcefield, "label": tm.label, **dict(tm.ff_choice), "options": dict(tm.options)},
             "molecule": tm.to_dict(),
             "type_ids": _type_maps(tm), "commands": _commands(cfg)}
+    run = run_record(tm, cfg, meta)
+    findings = PF.check_liquid(tm, cfg, meta, inputs=inputs, run=run, folder=out)    # SIM-3, with the packing
+    PF.refuse(findings, force)
+    counts = write_data(out / "system.data", tm, pos, n, box, title)
+    meta["counts"] = counts
+    write_ff_params(out / "ff.params", tm)
+    for name, text in inputs.items():
+        (out / name).write_text(text, encoding="utf-8")
+    (out / "in.run").write_text(RUN_INPUT, encoding="utf-8")
+    setup = LiquidSetup(out_dir=out, files=[], config=cfg, n_molecules=n, n_atoms=n * tm.n_atoms, box=tuple(box),
+                        target_box=tuple(target), density_estimate=float(rho), density_source=how, packing=packing,
+                        min_contact=contact, notes=notes, long_range=dict(long_range or {}), start=start,
+                        findings=findings)
+    (out / "README.txt").write_text(_readme(tm, cfg, setup, counts), encoding="utf-8")
     (out / "liquid_setup.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
-    run_record(tm, cfg, meta).save(out)
+    PF.store(run, findings).save(out)
     setup.files = [out / f for f in ("system.data", "ff.params", "in.bulk", "in.slab", "in.run", "README.txt",
                                      "liquid_setup.json", sim.RUN_FILE)]
     return setup

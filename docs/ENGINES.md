@@ -1738,6 +1738,49 @@ keeps binary restart files and trajectory dumps on the machine that wrote them (
 build), while logs, data files (`*.pause.data`, `bulk_final.data`), the pressure tensor, the profiles and `run.json`
 sync, so a run can be analyzed, and resumed from its data file, on another machine.
 
+### Pre-flight checks (`md check`; SIM-3)
+
+Before an MD setup runs, `md.preflight` checks it for the usual reasons a run fails or gives wrong numbers
+(docs/SIMULATE_DESIGN.md §15.2). Each finding is an **error** (the run is refused), a **warning** (shown; the GUI
+asks first), a **note**, or **ok** (passed: the folder records what was checked).
+
+```
+quantabench-cli md check DIR [--all] [--json] [--no-after] [--lammps EXE]   # exit 1 when there is an error
+quantabench-cli md liquid-slab ... [--force]      # refuses to write a setup with an error; --force writes it
+quantabench-cli md smd ... [--force]
+quantabench-cli md run DIR [--ignore-preflight]   # refuses to start a folder with an error
+```
+
+| Check | Error | Warning |
+|---|---|---|
+| Force-field coverage | an atom type without Lennard-Jones parameters, a bonded term without parameters | |
+| Missing or guessed parameters | | a term transferred by analogy (OPLS-AA/PF's `TRANSFER`), marked guessed (parmchk2's ATTN), or matched by a fully generic SMIRKS; a composed recipe or an automatic force-field switch is a note |
+| Charges and net charge | a molecule whose charges do not sum to its formal charge (1e-4 e); a charged liquid; a rigid-pull cell without an integral charge | a charged rigid-pull cell (PPPM's neutralizing background) |
+| Symmetry-equivalent charges | | equivalent atoms (same element and environment) more than 0.01 e apart |
+| Cutoff against half the box | rc not below half the bulk box's smallest width; a slab's lateral edge not over 2 rc + 1 Å | rc + the 2 Å skin reaching half the box; the box the barostat may reach (25 % denser, the blow-up guard's limit); a molecule longer than half the box; for the rigid pull, a surface cell under 2 rc (the adsorbate meets its images) |
+| Overlaps after packing | a contact below 0.8 Å | below 0.75 x the packing tolerance (1.5 Å at 2 Å) |
+| k-space accuracy and mesh | a charged `p p f` cell without `kspace_modify slab` | MD-LR's `check_settings` (a 12 Å cutoff slab, loose pppm/disp, Coulomb looser than 1e-6, ...) |
+| Time step against bond vibrations | fewer than 7 steps per period of the fastest free bond (2 fs with free C-H: 5.7) | fewer than 10 (1 fs with free O-H: 9) |
+| Vacuum and slab thickness | | vacuum under max(3 rc, 40 Å), a slab under 50 Å, a lateral edge under 40 Å |
+| Thermostat and barostat | a barostat on a liquid-vapour slab | Nosé-Hoover Tdamp outside 20-1000 steps or Pdamp outside 200-10,000 (LAMMPS advises ~100 and ~1000); OpenMM friction outside 0.1-10/ps; Berendsen or rescale |
+| Combining rule and 1-4 scaling | two mixing rules or two 1-4 scalings in one system | |
+| Units | an input not in `real` units | |
+| Cutoff and its tail correction | LAMMPS' homogeneous tail in the slab | a cutoff run without it in the bulk |
+| Disk space | outputs larger than the free space | outputs over half of it |
+| Engine review (`md run`) | | the LAMMPS build lacks a package the inputs' styles need |
+
+The writers run the checks before anything is written (and again after packing) and store every finding in
+`run.json` (`parameterization.checks`, with `overridden: true` for an error run past) and in README.txt. `md run`
+checks the folder again before its first segment, then reviews the LAMMPS build it found. After the fact, never
+stopping a run: when the bulk part ends, its NPT density (`bulk_density.txt`: the halves within 3 standard errors
+unless under 0.2 % apart, and the equilibrated start that keeps the most uncorrelated samples, Chodera 2016, in the
+first half); during a LAMMPS slab, the meshes LAMMPS printed in its log once the production run has set up (an error
+when the largest spacing x G is over 0.47 for Coulomb, MD-LR-2's rule, or 0.6 for dispersion, the mesh check's
+validated range: pilot A's 2 x 2 x 8); after `md surface-tension`, its failed checks and whether σ's blocking curve
+levelled off. These go into `progress.json`'s alerts (the Jobs dock, `md status`) and `run.json`. Simulate > **Run MD
+folder...** runs the setup checks before it submits a run that has not started: an error stops it (the dialog lists
+the errors and their fixes), warnings ask (Run anyway / Cancel). A check that cannot run gives a note, never a stop.
+
 ## OpenMM, the second MD engine (`--engine openmm`; OPENMM-1)
 
 A liquid-slab folder runs on **LAMMPS** (the reference engine) or on **OpenMM**. OpenMM runs much faster on GPUs, at
@@ -1801,19 +1844,34 @@ the run went on for 6.5 GPU-hours, wrote a `bulk_final.data` at 1.98 g/cm³ and 
 | option (`md liquid-slab`) | what | default |
 |---|---|---|
 | `--guard-temperature LO HI` | every thermo row (every 1000 steps): the temperature within LO-HI times the thermostat's target (the anneal's and the cool's ramp included; no lower bound in the warm-up, where a minimized box takes up kinetic energy) | 0.5 2 |
-| `--guard-energy KT` | the potential energy within KT kT per atom: OpenMM of the row before (a jump), LAMMPS in size (an input cannot keep the previous row; a blow-up is orders of magnitude beyond both; 6e5 kcal/mol for 10,000 atoms at 298 K) | 100 |
+| `--guard-energy KT` | the potential energy within KT kT per atom of the row before (a jump; 6e5 kcal/mol for 10,000 atoms at 298 K, a blow-up is orders of magnitude beyond it). OpenMM checks it itself; for LAMMPS the run supervisor checks it in the log as it is written (GUARD-2; SLAB-START-1 bounded LAMMPS' energy in size, which would stop a liquid whose energy is large) | 100 |
 | `--guard-bulk-temperature LO HI`, `--guard-bulk-density LO HI` | the bulk's end: the temperature within LO-HI times T and the density within LO-HI times the packing density, or no `bulk_final.data` and no slab | 0.8 1.2, 0.75 1.25 |
+| `--guard-bulk-plateau TOL` | before the slab starts (the run supervisor, both engines; OPENMM-2): the mean density of the NPT's last tenth of `bulk_density.txt` blocks within TOL of the NPT's own plateau (the median of its second half before that), or the segment fails and `bulk_final.data` is renamed `bulk_final.rejected.data` | 0.05 |
 | `--no-guard` | none of it | |
 
 OpenMM (`md.openmm_run.thermo_problem`, `bulk_end_problem`) writes the row to the log and stops with `QB_ERROR:
 RunFailed: ... (blow-up guard)`. LAMMPS (`md.liquid.guard_lines`): `fix halt ${thermo_every} v_qb_bad > 0.5 error soft`
-on an equal-style variable of `temp` against the stage's `v_qb_target` and of `pe`, defined after the minimization;
-after each `run` a check prints `QB_ERROR: blow-up guard: T ... K against a thermostat target of ... K, pe ...` and
-quits with exit code 3 before the pause check (which would take the early end for a pause); the bulk's end is an `if`
-before `write_data bulk_final.data`. The supervisor reports the QB_ERROR line as the segment's error. The settings are
-in `liquid_setup.json` (`guard`, `guard_t_band`, `guard_pe_kt`, `guard_bulk_t_band`, `guard_bulk_rho_band`), in
-run.json (`protocol.guard`) and README.txt; folders written before the guard get the defaults in OpenMM and none in
-their LAMMPS inputs. MD run defaults do not live in Settings (only the MD engine does), so there is no Settings entry.
+on an equal-style variable of `temp` against the stage's `v_qb_target`, defined after the minimization; after each
+`run` a check prints `QB_ERROR: blow-up guard: T ... K against a thermostat target of ... K, pe ...` and quits with exit
+code 3 before the pause check (which would take the early end for a pause); the bulk's end is an `if` before
+`write_data bulk_final.data`. The run supervisor (`md.guard`) reads each LAMMPS thermo row as the log grows
+(`ThermoGuard`, through `md.telemetry.LogTail`'s `on_row`): a temperature or energy that is not finite, or a potential
+energy that moved by more than KT kT per atom (at the thermostat's temperature, the melt-and-cool's ramp included)
+since the row before, stops LAMMPS within a poll (2 s) and fails the segment with `QB_ERROR: blow-up guard: ... (the run
+supervisor, from the log)`, which is appended to the log. Rows without dynamics (the minimization, a `run 0` before the
+velocities: temperature 0) are passed over, and a step counter that starts again starts the comparison again. On the
+healthy runs of 2026-11-27 to 2026-11-30 (FF-1's 2,000-atom LAMMPS bulks, the OpenMM C8F18 controls and chain slabs,
+read-only) the largest jump was 1.3-1.6 kT per atom (the warm-up's first ps) and every other one below 0.11; the last
+tenth's mean density was within 1.2 % of the plateau. On `l4x`'s log (an OpenMM run, whose runner has the same
+check) the jump check trips at step 248,000 (~2e16 kT per atom), and the plateau check would have refused its bulk's
+end (0.865 x). The supervisor reports the QB_ERROR line as the
+segment's error, and after any blow-up (the guard's, or OpenMM's non-finite energy) it says to start the run over
+from a new folder rather than `md resume` it (`md.guard.START_OVER`; `md status` says it too): a resume continues
+from the last checkpoint, and `l4x`'s were all past its blow-up. The settings are in `liquid_setup.json` (`guard`,
+`guard_t_band`, `guard_pe_kt`, `guard_bulk_t_band`, `guard_bulk_rho_band`, `guard_bulk_plateau`), in run.json
+(`protocol.guard`, with `energy_check: jump` and `bulk_end_plateau_tolerance`) and README.txt; folders written before
+the guard get the defaults in OpenMM and none in LAMMPS (inputs or supervisor), and SLAB-START-1's LAMMPS folders keep
+their inputs' energy bound and get the supervisor's checks too. MD run defaults do not live in Settings (only the MD engine does), so there is no Settings entry.
 With the LAMMPS Python module (`md.liquid.run_liquid_slab`, for short checks) the guard's `quit 3`, like the pair-energy
 guard's, ends or hangs the calling Python process (seen on Windows); `lmp` and the run supervisor are not affected.
 Use `guard=False` for deliberately violent test protocols (the smoke tests' 0.2 ps compression heats a box to ~670 K).
@@ -1871,8 +1929,11 @@ QuantaBench's SyncThing folder, so each stays on the computer that ran it.
 
 With `ta_every` the run also samples the test-area method (Gloor et al.
 2005; ΔU(±ε) of the nonbonded energy with molecules moved as wholes; ε = `ta_strain`, 2e-4 since 2026-11-30, 5e-4
-before), a second estimate in the report. For a precise test area this is the recommended way on a GPU with FP64
-(`--ta-every 200`, evaluated in double precision there), rather than keeping every frame. The LJ tail
+before), a second estimate in the report. Since TA-DEFAULT (2026-12-01) it does so by default every 200 fs wherever
+the σ samples go to the double-precision context of a GPU with FP64 (about +14 % wall time on a 10,000-atom slab), and
+not by default on GPUs without FP64 or the CPU platform; `--ta-every N` and `--ta-every 0` always win, and each slab
+segment's `build` in `run.json` records what it used (`ta_every`, `ta_source`, `ta_why`; docs/SURFACE_TENSION.md, "On
+the fly by default on a GPU with FP64"). For a precise test area this beats keeping every frame. The LJ tail
 for a cutoff is added afterwards as for LAMMPS runs. The same estimator on the saved frames, in double precision and
 for any run (no `ta_every` needed): `quantabench-cli md test-area DIR` (SIGMA-TA; docs/SURFACE_TENSION.md, "Surface
 tension by the test-area method").

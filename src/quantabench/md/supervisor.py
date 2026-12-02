@@ -20,6 +20,20 @@ first and last step, ns/day, exit) in ``run.json``, and goes on with the next pa
 * **failed** (an ERROR, ``QB_ERROR``, a non-zero exit, or an input that ended without its done tag);
 * **done**, after the last part.
 
+Pre-flight checks (SIM-3, ``md.preflight``): before the first segment of a run the supervisor checks the folder (with
+the engine it found) and refuses to start on an error (``md run --ignore-preflight`` starts anyway); the findings go
+into ``run.json``. When a part ends it checks the part's outputs (the bulk density's drift and equilibration), and a
+LAMMPS slab's k-space meshes once LAMMPS has printed them; these go into ``progress.json``'s alerts and ``run.json``
+and never stop the run.
+
+The blow-up guard's checks that need the run's history are the supervisor's (``md.guard``, GUARD-2 / OPENMM-2): a
+LAMMPS liquid slab's thermo rows are checked as they are read (``ThermoGuard``: a potential energy that jumps by more
+than the folder's ``guard_pe_kt`` kT per atom from one row to the next, or a value that is not finite), and LAMMPS is
+stopped and the segment failed with ``QB_ERROR``; after a liquid slab's bulk part (both engines) the NPT's last tenth
+must lie on its own density plateau, or the segment fails and ``bulk_final.data`` is renamed
+``bulk_final.rejected.data``, so no slab starts from it. A run that blew up is not offered ``md resume``: the message
+says to start it over (``md.guard.START_OVER``).
+
 ``md resume`` (``Supervisor(..., resume=True)``) removes STOP and continues: from the newest checkpoint that this
 machine and build may use (``choose_checkpoint``: a binary restart file written by this LAMMPS here, else the pause
 data file, which any machine can read), after cutting the part's outputs at that step (``md.sim.cut_outputs``), with
@@ -44,6 +58,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .. import job_progress as JP
+from . import guard as G
 from . import sim
 from . import telemetry as T
 
@@ -351,6 +366,31 @@ def choose_sigma_precision(folder: Path, info: OpenMMInfo, accel: str) -> str:
         raise sim.RunError(str(exc)) from None
 
 
+def choose_ta_every(folder: Path, accel: str, sigma: str | None, fresh: bool = True) -> dict:
+    """How often the slab segment about to start samples the test area on the fly (TA-DEFAULT;
+    ``md.openmm_engine.resolve_ta_every``): the folder's ``ta_every`` as set (0 = off), or the default for this
+    platform and where its σ samples go (``choose_sigma_precision``: every 200 fs in the double-precision context of a
+    GPU with FP64, else off). ``fresh``: the slab starts from its beginning; a resumed segment's default does not start
+    the samples mid-run. ``md.openmm_run`` makes the same decision from the same inputs (``Runner.ta_setting``)."""
+    from . import openmm_engine as OE
+
+    folder = Path(folder)
+    cfg = (sim.read_json(folder / "liquid_setup.json") or {}).get("config") or {}
+    started = None if fresh else (folder / "test_area.txt").is_file()
+    try:
+        return OE.resolve_ta_every(cfg.get("ta_every"), accel.partition(":")[0], sigma or "run",
+                                   float(cfg.get("timestep") or 1.0), started=started)
+    except (TypeError, ValueError) as exc:
+        raise sim.RunError(f"{folder}: {exc}") from None
+
+
+def ta_build_record(ta: dict) -> dict:
+    """The test-area fields of a slab segment's ``build`` in run.json (TA-DEFAULT): ``ta_every`` (steps, 0 = off),
+    ``ta_every_fs``, ``ta_source`` ("default" or "set") and ``ta_why``."""
+    return {"ta_every": int(ta["every"]), "ta_every_fs": float(ta["every_fs"]), "ta_source": ta["source"],
+            "ta_why": ta["why"]}
+
+
 def openmm_build_record(info: OpenMMInfo, accel: str, sigma: str | None = None, folder: Path | None = None) -> dict:
     """The segment's ``build``: OpenMM's version, platform, precision and device, and (``sigma``) where its σ samples
     are evaluated and how often: {"sigma_precision": "double" or the run's precision, "sigma_every": steps}."""
@@ -508,6 +548,12 @@ def read_status(folder: str | Path) -> dict:
                parts=[{"name": p.name, "done": run.part_done(p.name), "ns": p.ns} for p in run.protocol.parts])
     if holder:
         out["supervisor"] = holder
+    with contextlib.suppress(Exception):            # SIM-3: what the pre-flight checks found (run.json)
+        from . import preflight as PF
+
+        found = PF.stored(run)
+        if found:
+            out["preflight"] = {"summary": PF.summary(found), "alerts": PF.alert_lines(found)}
     if alive and prog:
         out["progress"] = prog
         out["ns_done"] = prog.get("ns_done")
@@ -522,6 +568,9 @@ def format_status(st: dict) -> str:
         return st.get("error", "unknown")
     L = [f"{st.get('name') or st['folder']}: {st['state']}"
          + (" (no supervisor is running it: md resume continues)" if st.get("stale") else "")]
+    if st.get("state") == "failed" and G.is_blowup(next((s.get("error") for s in reversed(st.get("segments") or [])
+                                                         if s.get("status") == "failed"), "")):
+        L.append(f"  {G.START_OVER}")
     p = st.get("progress") or {}
     done, total = st.get("ns_done") or 0.0, st.get("ns_total") or 0.0
     line = f"  {done:.3g} / {total:.3g} ns"
@@ -537,6 +586,12 @@ def format_status(st: dict) -> str:
     L.append(line)
     for a in p.get("alerts") or []:
         L.append(f"  alert: {a}")
+    pf = st.get("preflight") or {}
+    if pf:
+        L.append(f"  pre-flight: {pf.get('summary')} (quantabench-cli md check {st['folder']})")
+        for a in pf.get("alerts") or []:
+            if a not in (p.get("alerts") or []):
+                L.append(f"    {a}")
     if st.get("stop_requested"):
         L.append(f"  STOP requested ({st['stop_requested']})")
     for part in st.get("parts", []):
@@ -555,7 +610,8 @@ class Supervisor:
     def __init__(self, folder: str | Path, *, variant: str | None = None, threads: int | None = None,
                  lammps: str | None = None, priority: str | None = None, resume: bool = False,
                  echo: Callable[[str], None] | None = print, should_stop: Callable[[], bool] | None = None,
-                 grace_s: float = GRACE_S, progress_every_s: float = PROGRESS_EVERY_S, force: bool = False):
+                 grace_s: float = GRACE_S, progress_every_s: float = PROGRESS_EVERY_S, force: bool = False,
+                 ignore_preflight: bool = False):
         self.folder = Path(folder).resolve()
         self.variant = variant
         self.threads = threads
@@ -567,6 +623,8 @@ class Supervisor:
         self.grace_s = float(grace_s)
         self.progress_every_s = float(progress_every_s)
         self.force = force
+        self.ignore_preflight = bool(ignore_preflight)
+        self.check_alerts: list[str] = []      # SIM-3: the after-the-fact checks' errors and warnings (progress.json)
         self.machine = machine_name()
         self.run_record: sim.Run | None = None
         self.sigma: str | None = None           # OpenMM: where σ samples are evaluated ("double" | "run"; GPU-SCREEN-2)
@@ -592,6 +650,8 @@ class Supervisor:
                                    "quantabench-cli md resume")
             if clear_stop(folder):
                 self.log("Removed a STOP file left from before.")
+            if not run.segments:
+                self._preflight(run)
             if run.engine == "openmm":
                 info, why = find_openmm()
                 if info is None:
@@ -616,6 +676,8 @@ class Supervisor:
             level = self._priority_level()
             self.log(f"Run {run.name or folder.name} ({run.template}) on {self.machine}: {what}, {threads} threads, "
                      f"priority {level}")
+            if not run.segments and run.engine != "openmm":
+                self._engine_review(run, info)
             from .. import priority as prio_mod
 
             with prio_mod.children_at(level):
@@ -633,17 +695,98 @@ class Supervisor:
                         run.save(folder)
                         raise sim.RunError(f"part {part.name}: {', '.join(missing)} missing")
                     seg = self._segment(run, part, info, build, accel, threads)
+                    if seg.status == "done" and run.template == "liquid-slab" and part.name == "bulk":
+                        self._bulk_end_check(run, part, seg)
                     if seg.status != "done":
                         run.state = {"paused": "paused", "stopped": "stopped"}.get(seg.status, "failed")
                         run.save(folder)
                         self._progress(run, part, seg, state=run.state, message=seg.error or seg.status)
+                        # a blow-up is started over, not resumed (GUARD-2 / OPENMM-2: md.guard.START_OVER)
                         self.log(f"Segment {seg.n} ({part.name}) {seg.status}"
                                  + (f": {seg.error}" if seg.error else "")
-                                 + ("; continue with: quantabench-cli md resume " + str(folder)
+                                 + (f"; {G.START_OVER}" if seg.status == "failed" and G.is_blowup(seg.error) else
+                                    "; continue with: quantabench-cli md resume " + str(folder)
                                     if run.state in sim.RESUMABLE else ""))
                         return run
                     if run.template == "liquid-slab" and part.name == "bulk":
                         self._bulk_isotropy()
+                    self._after_part(run, part)
+
+    # ------------------------------------------------------------------ pre-flight checks (SIM-3)
+    def _preflight(self, run: sim.Run) -> None:
+        """The folder's pre-flight checks before its first segment: logged and stored in run.json; an error stops
+        here (``sim.RunError``) unless ``ignore_preflight``. A check that cannot run never stops a run."""
+        from . import preflight as PF
+
+        try:
+            findings = PF.check_folder(self.folder, run=run, after=False)
+        except Exception as exc:  # noqa: BLE001 - the checks never stop a run by failing themselves
+            self.log(f"Pre-flight checks: not run ({type(exc).__name__}: {exc})")
+            return
+        for line in PF.format_findings(findings):
+            self.log(line)
+        errs = PF.errors(findings)
+        if errs and self.ignore_preflight:
+            self.log(f"Pre-flight: {len(errs)} error(s) overridden (--ignore-preflight)")
+        PF.store(run, findings, overridden=self.ignore_preflight)
+        run.save(self.folder)
+        if errs and not self.ignore_preflight:
+            text = "; ".join(f"{f.title}: {f.message}" for f in errs)
+            self.log(f"Pre-flight: refused to start ({len(errs)} error(s)); quantabench-cli md check "
+                     f"{self.folder} lists them; md run --ignore-preflight starts anyway")
+            raise sim.RunError(f"pre-flight check: {text} (quantabench-cli md check {self.folder}; md run "
+                               "--ignore-preflight starts anyway)")
+
+    def _engine_review(self, run: sim.Run, info) -> None:
+        """The LAMMPS build's packages against the inputs' styles (``preflight.check_engine``): logged and stored;
+        a warning, never a stop (LAMMPS itself stops at a style it lacks)."""
+        from . import preflight as PF
+
+        try:
+            found = PF.check_engine(run, info, PF.folder_inputs(self.folder, run))
+        except Exception as exc:  # noqa: BLE001
+            self.log(f"Engine review: not run ({type(exc).__name__}: {exc})")
+            return
+        for f in found:
+            self.log(f"Engine review: {f.severity}: {f.message}")
+        if found:
+            with contextlib.suppress(Exception):
+                PF.store(run, found)
+                run.save(self.folder)
+
+    def _after_part(self, run: sim.Run, part: sim.Part) -> None:
+        """The checks of a part's outputs once it is done (``preflight.after_part``): logged, stored in run.json, and
+        their errors and warnings kept as alerts in progress.json. They never stop the run."""
+        from . import preflight as PF
+
+        try:
+            found = PF.after_part(self.folder, run, part)
+        except Exception as exc:  # noqa: BLE001 - a check never stops a run
+            self.log(f"Checks after part {part.name}: not run ({type(exc).__name__}: {exc})")
+            return
+        if not found:
+            return
+        for f in found:
+            self.log(f"Check after part {part.name}: {f.severity}: {f.title}: {f.message}")
+        self.check_alerts = [a for a in self.check_alerts if not a.startswith(f"[{part.name}] ")] + [
+            f"[{part.name}] {a}" for a in PF.alert_lines(found)]
+        with contextlib.suppress(Exception):
+            PF.store(run, found)
+            run.save(self.folder)
+
+    def _live_kspace_check(self, run: sim.Run, part: sim.Part, log_name: str) -> None:
+        """A LAMMPS slab's k-space meshes, read from its log once the production run has set up (SIM-3)."""
+        from . import preflight as PF
+
+        try:
+            found = PF.kspace_log(self.folder, run, part, log_name)
+        except Exception:  # noqa: BLE001 - a check never stops a run
+            return
+        for f in found:
+            if f.severity != "ok":
+                self.log(f"Check of {log_name}: {f.severity}: {f.message}")
+        self.check_alerts = [a for a in self.check_alerts if not a.startswith(f"[{part.name}] ")] + [
+            f"[{part.name}] {a}" for a in PF.alert_lines(found)]
 
     def _bulk_isotropy(self) -> None:
         """SLAB-START-1: the molecules' order after the bulk NPT (``md.isotropy``) into isotropy.json and the log. A
@@ -657,6 +800,63 @@ class Supervisor:
                 self.log(f"Bulk isotropy ({ISO.ISOTROPY_FILE}): {'ok' if c['ok'] else 'warn'}: {c['detail']}")
         except Exception as exc:  # noqa: BLE001 - a check never stops a run
             self.log(f"Bulk isotropy: not computed ({type(exc).__name__}: {exc})")
+
+    # ------------------------------------------------------------------ the blow-up guard (md.guard)
+    def _setup_config(self) -> dict:
+        """A liquid slab's config (``liquid_setup.json``), {} for other folders."""
+        return (sim.read_json(self.folder / "liquid_setup.json") or {}).get("config") or {}
+
+    def _guard_settings(self, run: sim.Run) -> dict | None:
+        if run.template != "liquid-slab":
+            return None
+        return G.settings(run.protocol.guard, run.engine, self._setup_config())
+
+    def _thermo_guard(self, run: sim.Run, part: sim.Part) -> G.ThermoGuard | None:
+        """GUARD-2: the energy check of a LAMMPS liquid slab's thermo rows, as the log is read (OpenMM's runner
+        checks its own rows, ``md.openmm_run.thermo_problem``)."""
+        gs = self._guard_settings(run) if run.engine != "openmm" else None
+        if gs is None:
+            return None
+        cfg = self._setup_config()
+        return G.ThermoGuard(int(run.system.n_atoms or 0), gs["pe_kt"],
+                             lambda step: G.thermostat_T(part.stage_at(step), step, cfg))
+
+    def _bulk_end_check(self, run: sim.Run, part: sim.Part, seg: sim.Segment) -> None:
+        """OPENMM-2: before the slab starts, the bulk NPT's last tenth against its own density plateau
+        (``md.guard.plateau_problem``; both engines, whose own checks of the bulk's end compare with the packing
+        density). A bulk that left its plateau fails the segment, and its ``bulk_final.data`` is renamed, so no slab
+        starts from it; the run is to be started over."""
+        gs = self._guard_settings(run)
+        if gs is None:
+            return
+        blocks = G.read_density_blocks(self.folder / "bulk_density.txt")
+        why, nums = G.plateau_problem(blocks, gs["plateau"])
+        if not nums:
+            self.log(f"Bulk end: {len(blocks)} density blocks in the NPT, fewer than {G.MIN_PLATEAU_BLOCKS}: no "
+                     "plateau check")
+            return
+        if why is None:
+            self.log(f"Bulk end: the NPT's last {nums['tail_blocks']} density blocks at {nums['end_g_cm3']:.4g} "
+                     f"g/cm3, {nums['ratio']:.4f} x its plateau {nums['plateau_g_cm3']:.4g} (within "
+                     f"{gs['plateau']:.0%}): ok")
+            return
+        product = part.product or "bulk_final.data"
+        src = self.folder / product
+        dst = src.with_name(f"{src.stem}.rejected{src.suffix}")
+        moved = False
+        for _attempt in range(10):
+            try:
+                os.replace(src, dst)
+                moved = True
+                break
+            except FileNotFoundError:
+                break
+            except OSError:              # held open for a moment (a sync client, a virus scan)
+                time.sleep(0.5)
+        seg.status = "failed"
+        seg.error = (f"QB_ERROR: blow-up guard: the bulk's end: {why}; not handed to the slab ("
+                     + (f"{product} renamed {dst.name})" if moved else f"{product} could not be renamed)"))
+        run.save(self.folder)
 
     def _default_threads(self) -> int:
         from . import bench
@@ -708,6 +908,11 @@ class Supervisor:
             has_log = _input_has_log(folder / input_name)
             cmd, used_threads, label = engine_command(info, input_name, accel, threads, None if has_log else log_name)
             variant = f"{accel}-{disp}" if disp and accel != "none" else accel
+        if openmm and run.template == "liquid-slab" and part.name == "slab":
+            # TA-DEFAULT: the test-area interval this segment takes (md.openmm_run decides the same), in its build
+            ta = choose_ta_every(folder, accel, self.sigma, fresh=ckpt.kind == "start")
+            build = {**build, **ta_build_record(ta)}
+            self.log(f"Test-area samples ({ta['source']}): {ta['why']}")
         seg = sim.Segment(n=n, part=part.name, machine=self.machine, platform=sys.platform, build=build,
                           variant=variant, threads=used_threads,
                           command=[Path(cmd[0]).name, *cmd[1:]], input=input_name, log=log_name,
@@ -719,10 +924,13 @@ class Supervisor:
         self.log(f"Segment {n}: part {part.name} from "
                  + (f"{ckpt.kind} {ckpt.file} (step {ckpt.step:,})" if ckpt.kind != "start" else "its start")
                  + f": {' '.join(seg.command)}")
-        tail = T.LogTail(folder / log_name)
+        guard = self._thermo_guard(run, part)          # GUARD-2: LAMMPS' thermo rows, as they are read
+        tail = T.LogTail(folder / log_name, on_row=guard.row if guard is not None else None)
         meter = T.SpeedMeter()
         t0 = time.time()
-        stop = {"seen": None, "why": "", "last": 0.0, "pid": None}
+        stop = {"seen": None, "why": "", "last": 0.0, "pid": None, "blowup": ""}
+        # SIM-3: a LAMMPS slab's meshes, once its production run has printed them (a thermo row past the start)
+        kcheck = {"due": part.name == "slab" and not openmm, "from": int(ckpt.step or 0) if ckpt.kind != "start" else 0}
 
         def should_stop() -> bool:
             now = time.time()
@@ -742,9 +950,18 @@ class Supervisor:
                 if stop["pid"] is None:
                     stop["pid"] = _engine_pid(info.path)
                     seg.pid = stop["pid"]
+                if kcheck["due"] and tail.state.last_step is not None and tail.state.last_step > kcheck["from"]:
+                    kcheck["due"] = False
+                    self._live_kspace_check(run, part, log_name)
                 self._progress(run, part, seg, tail=tail, meter=meter,
                                state="pausing" if req else "running")
+                if guard is not None and guard.problem:
+                    stop["blowup"] = guard.problem
+                    return True
             return False
+
+        def guard_error() -> str:
+            return f"QB_ERROR: blow-up guard: {guard.problem} (the run supervisor, from the log)"
 
         returncode, error = None, ""
         try:
@@ -752,8 +969,11 @@ class Supervisor:
                                        should_stop=should_stop, check=False, timeout=ENGINE_TIMEOUT_S, poll_s=0.25)
             returncode = res.returncode
         except Cancelled:
-            seg.status = "stopped"
-            error = stop["why"] or "stopped"
+            if stop["blowup"]:
+                seg.status, error = "failed", guard_error()
+            else:
+                seg.status = "stopped"
+                error = stop["why"] or "stopped"
         except external.ExternalProgramError as exc:
             seg.status = "failed"
             error = str(exc).splitlines()[0]
@@ -765,6 +985,11 @@ class Supervisor:
             raise
         tail.poll()
         state = tail.state
+        if seg.status == "running" and guard is not None and guard.problem and not state.errors:
+            seg.status, error = "failed", guard_error()          # in the rows read after the engine had ended
+        if guard is not None and guard.problem and error == guard_error():
+            with contextlib.suppress(OSError), open(folder / log_name, "a", encoding="utf-8") as fh:
+                fh.write("\n" + error + "\n")                     # the log says it too, as the engines' checks do
         seg.ended = sim.now_iso()
         seg.wall_s = round(time.time() - t0, 1)
         seg.returncode = returncode
@@ -790,6 +1015,14 @@ class Supervisor:
                                "step": state.paused_step}
             elif part.done_tag and state.has_tag(part.done_tag) and returncode == 0:
                 seg.status = "done"
+            elif part.done_tag and state.has_tag(part.done_tag) and _finished_then_signalled(returncode, state,
+                                                                                              folder / seg.screen):
+                # OPENMM-2: an MPI build of LAMMPS (the PyPI wheel's MPICH on macOS) can end with a signal in
+                # MPI_Finalize after its input has run to the end; the log decides, as md.openmm_sigma's rerun does
+                seg.status = "done"
+                self.log(f"Segment {seg.n} ({part.name}): {'OpenMM' if openmm else 'LAMMPS'} ended with signal "
+                         f"{-int(returncode)} after its input had run to the end ({part.done_tag}, 'Total wall "
+                         "time'): done")
             else:
                 seg.status = "failed"
                 errs = state.errors or T.summarize_log(folder / seg.screen).errors
@@ -826,8 +1059,9 @@ class Supervisor:
                 "machine": self.machine, "variant": seg.variant if seg else "", "threads": seg.threads if seg else 0,
                 "engine_pid": seg.pid if seg else None, "supervisor_pid": os.getpid(),
                 "updated": sim.now_iso(), "heartbeat": time.time(), "message": message,
-                "alerts": T.alerts(tail.state, target_T=self._target_T(run) if stage is not None and stage.kind in
-                                   ("npt", "production") else None, running=True) if tail is not None else []}
+                "alerts": (T.alerts(tail.state, target_T=self._target_T(run) if stage is not None and stage.kind in
+                                    ("npt", "production") else None, running=True) if tail is not None else [])
+                + list(self.check_alerts)}
         if run.ns_total:
             prog["fraction"] = prog["ns_done"] / run.ns_total
         # the shared progress record (JOBS-PROGRESS-1, ``job_progress``): the same numbers under the common names
@@ -858,6 +1092,19 @@ class Supervisor:
         return None
 
 
+def _finished_then_signalled(returncode: int | None, state, screen: Path) -> bool:
+    """Whether an engine that ended with a signal (a negative return code: POSIX only) had run its input to the end:
+    LAMMPS' "Total wall time" in its log or on its screen. The caller has seen the part's done tag."""
+    if returncode is None or returncode >= 0:
+        return False
+    if getattr(state, "wall_time", ""):
+        return True
+    try:
+        return "Total wall time" in screen.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
 def _engine_pid(exe: str) -> int | None:
     """The pid of the LAMMPS process this supervisor started (a child or grandchild), for the record."""
     with contextlib.suppress(Exception):
@@ -873,9 +1120,11 @@ def _engine_pid(exe: str) -> int | None:
 
 # ------------------------------------------------------------------------------------------- detached start
 def supervisor_command(folder: str | Path, *, resume: bool = False, variant: str | None = None,
-                       threads: int | None = None, lammps: str | None = None, priority: str | None = None
-                       ) -> list[str]:
+                       threads: int | None = None, lammps: str | None = None, priority: str | None = None,
+                       ignore_preflight: bool = False) -> list[str]:
     cmd = [sys.executable, "-m", "quantabench", "md", "resume" if resume else "run", str(Path(folder).resolve())]
+    if ignore_preflight:
+        cmd.append("--ignore-preflight")
     if variant:
         cmd += ["--variant", variant]
     if threads:
@@ -888,13 +1137,14 @@ def supervisor_command(folder: str | Path, *, resume: bool = False, variant: str
 
 
 def start_detached(folder: str | Path, *, resume: bool = False, variant: str | None = None,
-                   threads: int | None = None, lammps: str | None = None, priority: str | None = None
-                   ) -> subprocess.Popen:
+                   threads: int | None = None, lammps: str | None = None, priority: str | None = None,
+                   ignore_preflight: bool = False) -> subprocess.Popen:
     """Start the supervisor as a process of its own that outlives the caller (the GUI, a terminal): no console
     window, its own process group, out of the caller's job object where Windows allows it; its output is appended to
     ``supervisor.log`` in the folder."""
     folder = Path(folder).resolve()
-    cmd = supervisor_command(folder, resume=resume, variant=variant, threads=threads, lammps=lammps, priority=priority)
+    cmd = supervisor_command(folder, resume=resume, variant=variant, threads=threads, lammps=lammps, priority=priority,
+                             ignore_preflight=ignore_preflight)
     out = open(folder / sim.SUPERVISOR_LOG, "a", encoding="utf-8")  # noqa: SIM115 - handed to the child
     env = {**os.environ, "PYTHONUNBUFFERED": "1", DETACHED_ENV: "1"}   # its own lines go to the log once
     kwargs: dict = {"cwd": str(folder), "stdin": subprocess.DEVNULL, "stdout": out, "stderr": subprocess.STDOUT,

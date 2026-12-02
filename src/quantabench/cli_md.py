@@ -8,12 +8,12 @@ LAMMPS and their surface tension.
         [--disp-gewald G]
         [--disp-spacing H] [--disp-accuracy REAL KSPACE] [--dispersion ewald|cutoff12|cutoff16|...]
         [--size pilot|full] [--molecules N] [--sigma-ref 12.23 --density-ref 1.67] [--run]
-        [--engine lammps|openmm] [--frame-every N] [--kb-every N] [--ta-every N] (OPENMM-1)
+        [--engine lammps|openmm] [--frame-every N] [--kb-every N] [--ta-every auto|N] (OPENMM-1, TA-DEFAULT)
         [--sigma-precision auto|double|run] [--kb-every-double N] (GPU-SCREEN-2)
         [--orientation random|aligned] [--conformers N] [--conformer-window KCAL] [--conformers-from RUN_FOLDER]
         [--anneal-temperature K] [--anneal-ps PS] [--cool-ps PS] (the start: SLAB-START-1)
         [--no-guard] [--guard-temperature LO HI] [--guard-energy KT] [--guard-bulk-temperature LO HI]
-        [--guard-bulk-density LO HI] (the blow-up guard, both engines)
+        [--guard-bulk-density LO HI] [--guard-bulk-plateau TOL] (the blow-up guard, both engines)
         (the long-range options and their recommendation: md.long_range, MD-LR)
     quantabench-cli md liquid-slab --list-ff
     quantabench-cli md surface-tension DIR [--skip-ns 2] [--block-ns 1] [--json] [--no-isotropy]
@@ -24,10 +24,16 @@ LAMMPS and their surface tension.
         [--machine NAME] [--all-variants] [--include-unverified] [--json]
                                                  run time from each machine's MD benchmark (MD-BENCH-1/2)
     quantabench-cli md run DIR [--variant auto|cpu|gpu|gpu-cutoff16] [--threads N] [--priority P] [--detach]
+        [--ignore-preflight]
     quantabench-cli md status DIR [--json]
     quantabench-cli md pause DIR [--now]
     quantabench-cli md resume DIR [--variant ...] [--threads N] [--detach]
         MD runs as jobs (SIM-1, md.supervisor): segments, pause through a STOP file, resume from a checkpoint
+    quantabench-cli md check DIR [--all] [--json] [--no-after]
+        the pre-flight checks of an MD folder (SIM-3, md.preflight): errors, warnings and notes, and the
+        after-the-fact checks of the outputs it has (exit 1 when there is an error)
+    md liquid-slab and md smd refuse to write a folder with a pre-flight error (--force writes it, the errors marked
+    overridden); md run refuses to start one (--ignore-preflight)
 """
 
 from __future__ import annotations
@@ -109,8 +115,13 @@ def register(msub) -> None:
     en.add_argument("--sigma-precision", default=None, choices=["auto", "double", "run"],
                     help="openmm: where σ samples are evaluated: auto (default: a second double-precision context "
                          "where the GPU has FP64, else the run's precision), double (refused without FP64) or run")
-    en.add_argument("--ta-every", type=int, metavar="STEPS",
-                    help="openmm: steps between test-area samples, a second σ estimate (default 0 = off)")
+    en.add_argument("--ta-every", type=_ta_every_arg, metavar="auto|STEPS",
+                    help="openmm: steps between on-the-fly test-area samples, a second σ estimate. Default auto: "
+                         "every 200 fs (200 steps at the 1 fs time step) where the run's GPU has FP64 and evaluates "
+                         "the σ samples in double precision (--sigma-precision auto; about 36 ms a sample, +14 %% "
+                         "wall time on a 10,000-atom slab), off on GPUs without FP64 (Apple) and on the CPU "
+                         "platform; decided per slab segment where it runs and recorded in run.json. A number is "
+                         "used as given on any platform; 0 = off")
     en.add_argument("--openmm-platform", default=None, metavar="P",
                     help="openmm: auto (default), OpenCL, CUDA, HIP or CPU")
     en.add_argument("--openmm-precision", default=None, metavar="P",
@@ -150,13 +161,16 @@ def register(msub) -> None:
     gg.add_argument("--guard-temperature", type=float, nargs=2, metavar=("LO", "HI"),
                     help="thermo rows: the temperature within LO-HI x the thermostat's (default 0.5 2)")
     gg.add_argument("--guard-energy", type=float, metavar="KT",
-                    help="thermo rows: the potential energy within KT kT per atom, OpenMM of the row before, LAMMPS "
-                         "in size (default 100)")
+                    help="thermo rows: the potential energy within KT kT per atom of the row before (LAMMPS: checked "
+                         "by the run supervisor from the log) (default 100)")
     gg.add_argument("--guard-bulk-temperature", type=float, nargs=2, metavar=("LO", "HI"),
                     help="the bulk's end: the temperature within LO-HI x T, or no slab (default 0.8 1.2)")
     gg.add_argument("--guard-bulk-density", type=float, nargs=2, metavar=("LO", "HI"),
                     help="the bulk's end: the density within LO-HI x the packing density, or no slab (default 0.75 "
                          "1.25)")
+    gg.add_argument("--guard-bulk-plateau", type=float, metavar="TOL",
+                    help="the bulk's end: the mean density of the NPT's last tenth within TOL (a fraction) of the "
+                         "NPT's own plateau, or no slab; checked by the run supervisor (default 0.05)")
     ls.add_argument("--bulk-ns", type=float, default=1.0)
     ls.add_argument("--settle-ns", type=float, default=2.0)
     ls.add_argument("--production-ns", type=float, default=10.0)
@@ -164,6 +178,9 @@ def register(msub) -> None:
     ls.add_argument("--sigma-ref", type=float, help="measured σ (mN/m) the report compares against")
     ls.add_argument("--density-ref", type=float, help="measured density (g/cm³) the report compares against")
     ls.add_argument("--ref-note", default="", help="where the reference values come from")
+    ls.add_argument("--force", action="store_true",
+                    help="write the folder even when a pre-flight check finds an error (SIM-3: the errors are "
+                         "printed and recorded in run.json as overridden)")
     ls.add_argument("--list-ff", action="store_true", help="list the force fields and whether they are installed")
     ls.add_argument("--run", action="store_true",
                     help="run both stages now with the LAMMPS Python module (blocks; for short checks)")
@@ -232,7 +249,20 @@ def register(msub) -> None:
         rp.add_argument("--detach", action="store_true",
                         help="start the supervisor in the background and return (follow it with md status)")
         rp.add_argument("--force", action="store_true", help="take over a lock left by another machine")
+        rp.add_argument("--ignore-preflight", action="store_true",
+                        help="start even when a pre-flight check finds an error (SIM-3; md check DIR lists them; the "
+                             "errors are recorded in run.json as overridden)")
         rp.set_defaults(func=_md_run, resume=resume)
+    ck = msub.add_parser("check", help="the pre-flight checks of an MD folder (SIM-3): errors, warnings, notes")
+    ck.add_argument("dir")
+    ck.add_argument("--all", action="store_true", help="also list the checks that passed")
+    ck.add_argument("--json", action="store_true")
+    ck.add_argument("--no-after", action="store_true",
+                    help="only the setup checks, not those of the outputs (bulk density, LAMMPS' meshes, σ analysis)")
+    ck.add_argument("--lammps", metavar="EXE",
+                    help="also review this LAMMPS build's packages against the inputs' styles (the supervisor does "
+                         "this with the LAMMPS it finds)")
+    ck.set_defaults(func=_md_check)
     sp = msub.add_parser("status", help="where an MD run is: state, ns, ns/day, ETA, segments, alerts")
     sp.add_argument("dir")
     sp.add_argument("--json", action="store_true")
@@ -272,7 +302,8 @@ def _md_run(args) -> int:
             print(f"{folder}: already running (pid {holder.get('pid')} on {holder.get('machine')})", file=sys.stderr)
             return 1
         proc = SV.start_detached(folder, resume=args.resume, variant=variant, threads=args.threads,
-                                 lammps=args.lammps, priority=args.priority)
+                                 lammps=args.lammps, priority=args.priority,
+                                 ignore_preflight=getattr(args, "ignore_preflight", False))
         if not SV.wait_started(folder, proc):
             print(f"The supervisor did not start (exit {proc.poll()}); see {folder / sim.SUPERVISOR_LOG}",
                   file=sys.stderr)
@@ -285,7 +316,8 @@ def _md_run(args) -> int:
     echo = None if os.environ.get(SV.DETACHED_ENV) else print
     try:
         run = SV.Supervisor(folder, variant=variant, threads=args.threads, lammps=args.lammps,
-                            priority=args.priority, resume=args.resume, force=args.force, echo=echo).run()
+                            priority=args.priority, resume=args.resume, force=args.force, echo=echo,
+                            ignore_preflight=getattr(args, "ignore_preflight", False)).run()
     except sim.RunError as exc:
         print(exc, file=sys.stderr)
         return 2
@@ -293,6 +325,38 @@ def _md_run(args) -> int:
         print("Stopped; continue with: quantabench-cli md resume " + str(folder), file=sys.stderr)
         return 130
     return {"done": 0, "paused": 0, "stopped": 3}.get(run.state, 1)
+
+
+def _md_check(args) -> int:
+    """md check DIR: every pre-flight check of the folder (SIM-3). Exit 1 with an error, 2 when it is no MD folder."""
+    from .md import preflight as PF
+    from .md import sim
+
+    folder = Path(args.dir).expanduser()
+    if not sim.is_run_folder(folder):
+        print(f"{folder}: not an MD run folder (md liquid-slab or md smd writes one)", file=sys.stderr)
+        return 2
+    info = None
+    if args.lammps:
+        from .md import supervisor as SV
+
+        info, why = SV.find_engine(args.lammps)
+        if info is None:
+            print(f"--lammps: {why}", file=sys.stderr)
+    try:
+        findings = PF.check_folder(folder, engine_info=info, after=not args.no_after)
+    except sim.RunError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    if args.json:
+        print(PF.findings_json(findings))
+    else:
+        print(f"{folder}:")
+        for line in PF.format_findings(findings, passed=args.all):
+            print(line)
+        if PF.errors(findings):
+            print("  An error stops md run (--ignore-preflight runs it anyway) and the GUI's Run MD folder...")
+    return 1 if PF.errors(findings) else 0
 
 
 def _md_status(args) -> int:
@@ -362,7 +426,8 @@ def _liquid_slab(args) -> int:
         print(f"Refused: {exc}", file=sys.stderr)
         return 2
     try:
-        s = L.write_liquid_slab(tm, args.out, cfg, density_estimate=rho, density_source=how, long_range=record)
+        s = L.write_liquid_slab(tm, args.out, cfg, density_estimate=rho, density_source=how, long_range=record,
+                                force=getattr(args, "force", False))
     except (ValueError, RuntimeError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)
         return 2
@@ -383,9 +448,14 @@ def _liquid_slab(args) -> int:
     for n in tm.notes + s.notes:
         if not n.startswith("force field: "):          # the automatic choice: the NOTE above
             print(f"  note: {n}")
+    from .md import preflight as PF
+
+    for line in PF.format_findings(s.findings, indent="    ", skip=("kspace",)):  # SIM-3 (k-space: printed above)
+        print(f"  {line}")
     _runtime_estimate(s)
     if s.config.engine == "openmm":
         print(f"  Engine: OpenMM. {L.ENGINE_NOTE}")
+        print(f"  Test-area samples (test_area.txt): {s.config.ta_text()}")
         print(f"  Run: quantabench-cli md run {s.out_dir} [--detach]   (needs the OpenMM environment, envs/openmm.yml)")
     else:
         print(f"  Run: cd {s.out_dir} && lmp -in in.bulk && lmp -in in.slab   (OpenMP, MPI and GPU commands: README.txt)")
@@ -452,6 +522,8 @@ def _start_kwargs(args) -> dict:
             out[key] = (float(v[0]), float(v[1]))
     if getattr(args, "guard_energy", None) is not None:
         out["guard_pe_kt"] = float(args.guard_energy)
+    if getattr(args, "guard_bulk_plateau", None) is not None:
+        out["guard_bulk_plateau"] = float(args.guard_bulk_plateau)
     return out
 
 
@@ -476,14 +548,33 @@ def _start_lines(s) -> list[str]:
     return out
 
 
+def _ta_every_arg(text: str):
+    """``--ta-every``: "auto" (the default, TA-DEFAULT) or a number of steps, 0 or more (0 = off)."""
+    import argparse
+
+    t = str(text).strip().lower()
+    if t == "auto":
+        return "auto"
+    try:
+        n = int(t)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r}: auto, 0 (off) or a number of steps") from None
+    if n < 0:
+        raise argparse.ArgumentTypeError(f"{text!r}: auto, 0 (off) or a number of steps")
+    return n
+
+
 def _engine_kwargs(args) -> dict:
     out: dict = {"engine": getattr(args, "engine", None) or default_engine()}
-    for key in ("frame_every", "frame_keep_every", "kb_every", "kb_every_double", "ta_every"):
+    for key in ("frame_every", "frame_keep_every", "kb_every", "kb_every_double"):
         v = getattr(args, key, None)
         if v is not None:
             if v < 0:
                 raise SystemExit(f"--{key.replace('_', '-')} must be 0 or more")
             out[key] = v
+    ta = getattr(args, "ta_every", None)
+    if ta is not None:                         # "auto" is the config's default (None); a number is used as given
+        out["ta_every"] = None if ta == "auto" else int(ta)
     for key in ("openmm_platform", "openmm_precision", "sigma_precision"):
         v = getattr(args, key, None)
         if v:

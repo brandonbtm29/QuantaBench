@@ -228,3 +228,6 @@ computers see the results too.
 `models/`. Paths inside it are relative, so a project can be moved, synced, or opened on Windows and macOS alike.
 
 The checkout holds only code: never put data, results or settings into it.
+
+[Files and formats](70-files-and-formats.md) has the rest: every file a run folder holds, the export formats, each
+computer's own folders, and what to keep out of a synced folder.
