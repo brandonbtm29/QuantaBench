@@ -269,7 +269,13 @@ def test_surface_tension_chapter_matches_the_defaults():
     assert (cfg.vacuum, cfg.warmup_ps, cfg.compress_ps, cfg.bulk_ns, cfg.settle_ns, cfg.production_ns) == \
         (50.0, 10.0, 50.0, 1.0, 2.0, 10.0)
     assert (cfg.temperature, cfg.pressure_atm, cfg.timestep, cfg.packmol_density_factor) == (298.15, 1.0, 1.0, 0.95)
-    assert (cfg.pressure_every, cfg.kb_every, cfg.kb_every_double, cfg.frame_every, cfg.ta_every) == (10, 20, 40, 1000, 0)
+    assert (cfg.pressure_every, cfg.kb_every, cfg.kb_every_double, cfg.frame_every, cfg.ta_every) == \
+        (10, 20, 40, 1000, None)
+    # TA-DEFAULT: the test area every 200 fs on a GPU with FP64 by default, as the chapter says
+    from quantabench.md import openmm_engine as OE
+
+    assert cfg.ta_steps == 200 and OE.TA_DEFAULT_FS == 200.0
+    assert "by default every 200 fs" in " ".join(guide.text_entry(guide.get("st-other-routes")).split())
     # the start and the guard (SLAB-START-1), and the frame check's rule (md.surface_tension)
     assert (cfg.orientation, cfg.conformers, cfg.conformer_window) == ("random", 1, 3.0)
     assert (cfg.anneal_temperature, cfg.anneal_ps, cfg.cool_ps) == (None, 200.0, 200.0)

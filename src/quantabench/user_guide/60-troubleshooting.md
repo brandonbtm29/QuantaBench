@@ -475,9 +475,18 @@ small change of the surface area, on the frames a run saved (no new MD; LAMMPS o
 difference. Its checks: the +ΔA and −ΔA estimates agree, the spread of ΔU stays below kT, σ does not change with ε
 below the main ε (`--epsilon 2e-4 1e-4` runs the test), and the test area agrees with the pressure tensor. Its error
 bar comes from the number of independent frames: on frames thinned to every 10 ps it is 2-3 mN/m, a check rather
-than a second precise value. For a precise test area, sample it on the fly in double precision on a GPU with FP64
-(`md liquid-slab --engine openmm --ta-every 200`). A LAMMPS rerun writes temporary files to `test_area.tmp/` in the
-folder (deleted afterwards); `--threads` and `--max-frames` keep a first look short.
+than a second precise value. A LAMMPS rerun writes temporary files to `test_area.tmp/` in the folder (deleted
+afterwards); `--threads` and `--max-frames` keep a first look short.
+
+**The test area on the fly.** An OpenMM slab on a GPU with FP64 samples the test area during the run by default, every
+200 fs, in the same double-precision context as its other σ samples: `md surface-tension`'s report then has a row "σ
+by test-area (second estimate; every 200 fs, the default on a GPU with FP64)", about as precise as the run's own σ, for
+about 14 % more run time (about 36 ms a sample on a 10,000-atom slab). On a GPU without FP64 (Apple's) and on the CPU
+platform it is off by default; there, keep the 1-ps frames (`md liquid-slab --frame-keep-every 0`) and run `md
+test-area` afterwards. `md liquid-slab --ta-every N` samples every N steps on any computer, and `--ta-every 0` turns it
+off, for example when the run time matters more than the second estimate. Which one a run used is in `run.json` (each
+slab segment's `ta_every`, `ta_source` and `ta_why`), at the top of `test_area.txt` and in `supervisor.log`. A slab
+that moves to a computer without FP64 stops sampling there; the samples taken until then still count.
 
 ## The memory guard and lanes
 

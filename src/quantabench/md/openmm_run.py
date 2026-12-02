@@ -36,9 +36,12 @@ supervisor cut at its step first.
 boxes, the area A = Lx·Ly scaled by (1 ± ε) at constant volume (x and y by √(1 ± ε), z by 1/(1 ± ε)) with every atom
 moved with the box, and σ_inst = [U(+ε) − U(−ε)] / (2ε · 2A): the Kirkwood-Buff virial σ = (Lz/2)·(Pzz − (Pxx+Pyy)/2)
 of that configuration (the kinetic part averages to zero and is left out), by a central difference;
-``md.openmm_sigma`` checks it against the double-precision rerun of the saved frames at the steps both have. With
-``ta_every`` > 0 the test-area method (Gloor et al. 2005) samples U(±ε) − U(0) of the nonbonded groups with each
-molecule moved as a whole (``test_area.txt``).
+``md.openmm_sigma`` checks it against the double-precision rerun of the saved frames at the steps both have. The
+test-area method (Gloor et al. 2005) samples U(±ε) − U(0) of the nonbonded groups with each molecule moved as a
+whole (``test_area.txt``) every ``ta_every`` steps: as set (0 = off), or by default (TA-DEFAULT, ``ta_every`` None)
+every 200 fs where the σ samples go to the double-precision context below, else not at all
+(``openmm_engine.resolve_ta_every``, decided per slab segment: ``Runner.ta_setting``; ``test_area.txt`` says which at
+its top and at each resumed segment's start, the log a ``QB_TA`` line).
 
 Where the samples are evaluated (``sigma_precision``, GPU-SCREEN-2): on a GPU with FP64 (``openmm_engine.fp64_check``)
 the dynamics stay in mixed precision and every sample is evaluated in a second context of the full System in double
@@ -460,6 +463,7 @@ class Runner:
         self.platform, self.precision = platform, precision
         self.device, self.threads = device, threads
         self.sigma_request = sigma_precision or str(self.cfg.get("sigma_precision") or "auto")
+        self._sigma_mode: str | None = None      # "double" | "run", once decided (``sigma_mode``)
         self.pause_every = int(self.run.protocol.pause_every or 10_000)
         self.restart_every = int(self.run.protocol.restart_every or 100_000)
         self.restart_toggle = 0
@@ -489,15 +493,32 @@ class Runner:
         return Engine(model, phys, self.cfg, platform=self.platform, precision=self.precision, device=self.device,
                       threads=self.threads, box_A=box, barostat=barostat, shift=shift)
 
+    def sigma_mode(self) -> str:
+        """Where this segment's σ samples are evaluated: "double" (a second double-precision context) or "run" (the
+        run's own context), from ``sigma_precision`` and the run's platform, precision and device (``fp64_check``
+        opens a small double-precision context there once; the answer is kept)."""
+        if self._sigma_mode is None:
+            fp64 = False
+            if self.sigma_request.strip().lower() != "run" and self.platform in OE.GPU_PLATFORMS:
+                fp64 = OE.fp64_check(self.platform, self.device)[0]
+            self._sigma_mode = OE.sigma_precision(self.sigma_request, self.platform, self.precision, fp64)
+        return self._sigma_mode
+
     def sigma_evaluator(self, eng: Engine, model: OE.LammpsModel, box: Sequence[float]) -> Engine | SigmaContext:
         """Where the slab's σ samples are evaluated (``sigma_precision``; the module docstring)."""
-        fp64 = False
-        if self.sigma_request.strip().lower() != "run" and eng.platform in ("CUDA", "HIP", "OpenCL"):
-            fp64 = OE.fp64_check(eng.platform, eng.device)[0]
-        mode = OE.sigma_precision(self.sigma_request, eng.platform, eng.precision, fp64)
-        if mode == "double":
+        if self.sigma_mode() == "double":
             return SigmaContext(eng, model, OE.physics_from_setup(self.meta, "slab"), box)
         return eng
+
+    def ta_setting(self, fresh: bool) -> dict:
+        """How often this slab segment samples the test area on the fly (TA-DEFAULT): the folder's ``ta_every`` as
+        set (0 = off), or the default for this platform and σ context (``openmm_engine.resolve_ta_every``: every
+        200 fs where the σ samples go to the double-precision context, else off; a resumed segment does not start
+        them mid-run). The run supervisor records the same decision, from the same inputs, in the segment's build."""
+        req = OE.ta_requested(self.cfg.get("ta_every"))
+        mode = self.sigma_mode() if req is None and self.platform in OE.GPU_PLATFORMS else "run"
+        started = None if fresh else (self.folder / "test_area.txt").is_file()
+        return OE.resolve_ta_every(req, self.platform, mode, float(self.cfg.get("timestep", 1.0)), started=started)
 
     def kb_interval(self, ev, fresh: bool = True) -> int:
         """Steps between σ samples: ``kb_every_double`` for samples in a separate double-precision context, else
@@ -719,8 +740,11 @@ class Runner:
         self.model_atoms = model.n_atoms
         box = model.box_len
         mols = model.molecules()
+        fresh = start is None
+        ta = self.ta_setting(fresh)                  # TA-DEFAULT: before test_area.txt is (re)written below
+        te = int(ta["every"])
         eng = self.engine(model, "slab", box, barostat=False,
-                          shift=bool(int(cfg.get("kb_every") or 0) or int(cfg.get("ta_every") or 0)))
+                          shift=bool(int(cfg.get("kb_every") or 0) or te))
         self.header(eng, f"liquid-vapour slab, {model.n_atoms} atoms")
         if start is None:
             OE.set_state(eng.context, model, velocities=True)
@@ -737,26 +761,26 @@ class Runner:
         else:
             step = eng.load_xml(folder / self.checkpoint)
             self.log.line(f"QB_RESUME slab from {self.checkpoint} at step {step}")
-        fresh = start is None
         outputs: list = [Profile(folder / "density_profile.txt", model, cfg, fresh=fresh)]
         fe = int(cfg.get("frame_every") or 0)
         if fe:
             outputs.append(Frames(folder / "slab.dcd", model, mols, fe, float(cfg.get("timestep", 1.0))))
         ev = eng
         ke = 0
-        if int(cfg.get("kb_every") or 0) or int(cfg.get("ta_every") or 0):
+        if int(cfg.get("kb_every") or 0) or te:
             ev = self.sigma_evaluator(eng, model, box)
             ke = self.kb_interval(ev, fresh)
             self.log.line(f"QB_SIGMA samples: {ev.sigma_label}"
                           + (f" ({ev.check})" if getattr(ev, "check", "") else "")
                           + (f", every {ke} steps" if ke else ""))
+        self.log.line(f"QB_TA test-area samples ({ta['source']}): {ta['why']}")
         if ke:
             outputs.append(KBSampler(folder / "sigma_kb.txt", eng, ke, float(cfg.get("kb_strain") or 1e-4),
                                      fresh=fresh, evaluator=ev, step=step))
-        te = int(cfg.get("ta_every") or 0)
         if te:
             outputs.append(TestArea(folder / "test_area.txt", eng, model, mols, te,
-                                    float(cfg.get("ta_strain") or 5e-4), fresh=fresh, evaluator=ev))
+                                    float(cfg.get("ta_strain") or 5e-4), fresh=fresh, evaluator=ev, setting=ta,
+                                    step=step))
         for stage in self.part.stages:
             if not stage.steps or step >= stage.end:
                 continue
@@ -1006,12 +1030,23 @@ class KBSampler(Output):
             self.fh.flush()
 
 
+def ta_tag(setting: dict | None, every: int) -> str:
+    """The ``# ta_every ...`` line of ``test_area.txt`` (TA-DEFAULT; ``md.openmm_sigma.read_ta_setting`` reads it):
+    the interval, whether it was set or the default, and why."""
+    s = setting or {"every": int(every), "source": "set", "why": "as set (ta_every)"}
+    fs = s.get("every_fs")
+    fs = float(fs) if fs is not None else float(every)
+    why = " ".join(str(s.get("why", "")).replace("σ", "sigma").split()).encode("ascii", "replace").decode("ascii")
+    return f"# ta_every {int(s.get('every') or every)} steps ({fs:g} fs); {s.get('source', 'set')}; {why}\n"
+
+
 class TestArea(Output):
     """Test-area samples (Gloor et al. 2005): ΔU(±ε) of the nonbonded groups with molecules moved as wholes, evaluated
-    where the KB samples are (``evaluator``)."""
+    where the KB samples are (``evaluator``). ``setting``: ``openmm_engine.resolve_ta_every``'s record, written at
+    the top (and, with ``step``, at a resumed segment's start) as a ``# ta_every ...`` line."""
 
     def __init__(self, path: Path, eng: Engine, model: OE.LammpsModel, mols, every: int, strain: float, fresh: bool,
-                 evaluator=None):
+                 evaluator=None, setting: dict | None = None, step: int | None = None):
         self.path, self.every, self.eps = path, int(every), float(strain)
         self.mols, self.masses = mols, model.masses
         self.ev = evaluator if evaluator is not None else eng
@@ -1020,8 +1055,12 @@ class TestArea(Output):
             path.write_text(f"# Test-area samples (QuantaBench OpenMM engine, {eng.platform} {eng.precision}): "
                             f"nonbonded energy change when the area grows by a factor (1 + eps) at constant volume, "
                             f"molecules moved as wholes, eps = +-{self.eps:g}; area A = Lx*Ly of one interface\n"
-                            + sigma_tag(self.ev, self.every)
+                            + sigma_tag(self.ev, self.every) + ta_tag(setting, self.every)
                             + "# TimeStep dU_plus_kcal dU_minus_kcal area_A2\n", encoding="utf-8")
+        elif step is not None:
+            with open(path, "a", encoding="utf-8") as fh:        # a resumed segment says how it samples
+                fh.write(f"# segment from step {int(step)}\n" + sigma_tag(self.ev, self.every)
+                         + ta_tag(setting, self.every))
         self.fh = open(path, "a", encoding="utf-8")  # noqa: SIM115
 
     def sample(self, eng: Engine, step: int) -> None:

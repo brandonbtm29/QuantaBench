@@ -421,8 +421,27 @@ def sim_engine(folder: Path) -> str:
 
 
 def _ta_every_fs(folder: Path, dt: float) -> float:
+    """fs between the run's on-the-fly test-area samples: the ``# ta_every`` line of ``test_area.txt`` (TA-DEFAULT:
+    the default's interval is decided at run time), else the folder's ``ta_every`` (a file from before)."""
+    from . import openmm_sigma as OS
+
+    setting = OS.read_ta_setting(folder)
+    if setting and setting.get("every"):
+        return float(setting["every"]) * dt
     cfg = _setup(folder).get("config", {})
-    return float(cfg.get("ta_every") or 1) * dt
+    ta = cfg.get("ta_every")
+    return float(ta if isinstance(ta, (int, float)) and ta > 0 else 1) * dt
+
+
+def ta_setting_text(setting: dict | None) -> str:
+    """The on-the-fly test-area interval for the report: "every 200 fs, the default on a GPU with FP64" or "every 50
+    fs, as set" (TA-DEFAULT); "" when the file does not say (before TA-DEFAULT)."""
+    if not setting or not setting.get("every"):
+        return ""
+    fs = f"every {float(setting['every_fs']):g} fs"
+    if setting.get("source") == "default":
+        return f"{fs}, the default on a GPU with FP64"
+    return f"{fs}, as set (--ta-every {int(setting['every'])})"
 
 
 def _sigma_stats(steps: np.ndarray, sig: np.ndarray, dt: float, skip_steps: int, block_ns: float, min_blocks: int,
@@ -848,10 +867,12 @@ def format_report(r: dict) -> str:
             L.append(f"| σ on the fly before the correction | {s['uncorrected_mean_mN_m']:.2f} ± "
                      f"{_f(s['uncorrected_sem_mN_m'], '.2f')} (offset {s['offset_mN_m']:+.3f} ± "
                      f"{s['offset_sem_mN_m']:.3f} subtracted, as asked: --sigma-estimator corrected) |")
+        ta_when = ta_setting_text((r.get("sigma_test_area") or {}).get("setting"))
         for key, label in (("sigma_rerun", "σ from the double-precision rerun of the frames"),
                            ("sigma_on_the_fly", f"σ on the fly (not the headline: --sigma-estimator "
                                                 f"{r.get('sigma_estimator')})"),
-                           ("sigma_test_area", "σ by test-area (second estimate)")):
+                           ("sigma_test_area", "σ by test-area (second estimate"
+                                               + (f"; {ta_when}" if ta_when else "") + ")")):
             x = r.get(key)
             if x:
                 L.append(f"| {label} | {x['mean_mN_m']:.2f} ± {_f(x['sem_mN_m'], '.2f')} ({x['n_samples']} samples) |")

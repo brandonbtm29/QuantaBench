@@ -1892,3 +1892,51 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - Found on the way (not changed here): `build --twist-boat-seeds`' help says "default 5" while Settings and
   `BuildDefaults` say 20; `Settings.recent_files` is not used (Open recent project keeps its list in the window
   settings); `quantabench-cli settings` prints the whole file, the worker token included (the chapter says so).
+
+## 2026-12-01: TA-DEFAULT: the test-area σ on the fly by default on GPUs with FP64 (branch `feat/ta-default-fp64`)
+- Brandon (2026-12-01), after TA-TIMING (`Runs/ta-timing-2026-12-01/summary.md`: C8F18, 10,088 atoms, OpenCL mixed on
+  the RX 9060 XT with double-precision σ samples; one test-area sample ~36 ms, +13.9 % wall time every 200 fs, +28.3 %
+  every 100 fs, +2.8 % every 1 ps by the same cost; thinned on one trajectory, every 200 fs within 10 % of every 100 fs
+  in error per ns, every 1 ps 25-65 % worse): "Yes, please make that default". The study's own 10 % rule had called
+  14 % not modest; the docs say so.
+- **The rule** (`md.openmm_engine.resolve_ta_every`, `TA_DEFAULT_FS` = 200): `LiquidSlabConfig.ta_every` is now
+  `int | None`, None = auto (`--ta-every auto`, the default; "auto" in a JSON becomes None). Auto = every
+  round(200 fs / dt) steps where the slab segment's σ samples go to the second double-precision context on a GPU
+  platform (`sigma_precision` "double", i.e. GPU-SCREEN-2's `fp64_check` passed), else 0: GPUs without FP64 (Apple),
+  `sigma_precision run`, a run already in double precision on the GPU (not measured: conservative), the CPU and
+  Reference platforms. An explicit number, 0 included, is used as given on any platform. Folders written before keep
+  their `ta_every` 0.
+- **Per segment, two places, one function:** the supervisor (`choose_ta_every`, from the probe's `has_fp64` through
+  `choose_sigma_precision`) records it in the slab segment's `build` (`ta_every`, `ta_every_fs`, `ta_source`
+  "default"/"set", `ta_why`) and `supervisor.log`; `md.openmm_run.Runner.ta_setting` decides the same from the same
+  inputs (the supervisor passes `--sigma-precision` already resolved; `sigma_mode` runs `fp64_check` once and keeps
+  it), so no new command-line argument. Resumed slab segments: the default continues only where `test_area.txt`
+  exists (the slab started with samples) and the machine qualifies; it never starts them mid-run, and a move to a
+  machine without FP64 stops them (the file keeps the samples so far). The cutoff-shift group is added whenever KB or
+  TA samples are taken, as before.
+- **Recorded:** `test_area.txt` gets `# ta_every N steps (F fs); default|set; why` after its `# sigma_precision` line
+  (ASCII only: `np.loadtxt` reads the file), and a resumed segment now writes `# segment from step S` plus both tags
+  like `sigma_kb.txt` does; `md.openmm_sigma.read_ta_setting` reads them; `test_area_sigma` puts them in
+  `sigma_test_area.setting`; the report's row says "every 200 fs, the default on a GPU with FP64" or "as set";
+  `surface_tension._ta_every_fs` takes the interval from that line (the folder's `ta_every` for older files; before, an
+  auto folder would have read None as 1 step). The log gets a `QB_TA` line. At build time: README.txt's line,
+  `run.json`'s `parameterization.physics.engine` (`ta_every` "auto" or the number, `test_area` in words), the
+  build's printout, `ENGINE_NOTE`, and `md liquid-slab --help`.
+- **Protocol:** `test_area.txt` is in the OpenMM slab part's outputs whenever it may be written (auto or N > 0), so a
+  resume cuts it; `pause_every` counts the default interval (200 divides the 1000-step block, so nothing changes at
+  1 fs).
+- Docs: docs/SURFACE_TENSION.md ("On the fly by default on a GPU with FP64": the rule, the records, the timing table
+  and why 200 fs), docs/ENGINES.md, the methods guide's test-area entry (docs/METHODS.md regenerated), User guide
+  chapters 60 and 70, CHANGELOG, BACKLOG (SIGMA-TA).
+- Tests: `tests/test_md_ta_default.py` (the resolver on an FP64 GPU, Apple, CPU/Reference, explicit values incl. 0,
+  resumes; the config, protocol outputs and README; `--help` and `--ta-every` parsing; the supervisor from mocked
+  probe records; `Runner.ta_setting` with `fp64_check` mocked; `run.json` per slab segment through the real
+  supervisor with a stand-in for the OpenMM process, five cases; `test_area.txt`'s header, `read_ta_setting`, the
+  analysis and the report row); `test_method_guide` (the default is None, 200 fs) and `test_md_openmm`'s
+  `set_engine` test (the auto folder lists `test_area.txt`). On the workstation, with nothing opening a GPU context
+  (the OpenMM-process tests of `test_md_openmm` and `test_md_test_area` deselected while MD runs on the GPU):
+  `test_md_ta_default`, `test_method_guide`, `test_md_openmm`, `test_md_test_area`, `test_md_sim`, `test_md_liquid`,
+  `test_md_supervisor`: 149 passed, 5 skipped. Ruff clean.
+- Hand checks for Brandon (they need the GPU): a short OpenMM slab with no `--ta-every` on the workstation (expect
+  `ta_source` "default", `ta_every` 200 in run.json and a `test_area.txt`), the same on a Mac (expect none), and
+  `test_md_openmm.py` in full when the GPU is free.
