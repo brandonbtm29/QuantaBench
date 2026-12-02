@@ -242,7 +242,7 @@ def test_run_md_folder_runs_the_preflight_checks_first(tmp_path, monkeypatch):
 
     def answer(click):
         def fake_exec(box):
-            shown.append((box.windowTitle(), box.text(), [b.text() for b in box.buttons()
+            shown.append((box.objectName(), box.text(), [b.text() for b in box.buttons()      # (macOS: no title)
                                                           if box.buttonRole(b) != QMessageBox.ButtonRole.ActionRole]))
             btn = box.findChild(QPushButton, "preflight_run_anyway")
             if click and btn is not None:
@@ -260,7 +260,7 @@ def test_run_md_folder_runs_the_preflight_checks_first(tmp_path, monkeypatch):
         monkeypatch.setattr(QMessageBox, "exec", answer(click=True))
         assert w.run_md_folder(str(bad)) is None and not started
         title, text, buttons = shown[-1]
-        assert title == "Pre-flight checks" and "cannot run: 1 pre-flight error" in text
+        assert title == "preflight_box" and "cannot run: 1 pre-flight error" in text
         assert "Cutoff against half the box" in text and "<i>Fix:</i>" in text and "--ignore-preflight" in text
         assert buttons == ["Close"]
         monkeypatch.setattr(QMessageBox, "exec", answer(click=False))            # Cancel
