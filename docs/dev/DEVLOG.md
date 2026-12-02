@@ -1853,3 +1853,16 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
 - #76 was 78 commits behind `main`, so `main` was merged into its branch. Conflicts only in BACKLOG and this file:
   TEST-WIN-1's memory-guard bullet kept beside GPU-LABEL-1's OpenMM-probe bullet, and this branch's 2026-11-29 entry
   kept before `main`'s. `main` has no memory-guard fixture of its own, so the change still applies; CI reruns it.
+
+## 2026-11-30: USER-GUIDE-1 chapter 70's follow-up, and #76 merged (branch `docs/user-guide-ch70-followup`)
+- Brandon (2026-11-30): "Merge 76 please." #76 (TEST-WIN-1) merged after its CI passed on all three OSes with `main`
+  merged in.
+- #92 (chapter 70) left BACKLOG, DEVLOG and CHANGELOG alone while #76 and #91 edited them. Here: USER-GUIDE-1 lists
+  chapters 30 (PR #89), 60 (PR #83) and 70 (PR #92) as done; a CHANGELOG entry for chapter 70.
+- #92's questions, Brandon's answers: (1) the synced-folder ignore list: "I'm not sure. I don't want the exact paths of
+  my system in the guide." Chapter 70 has none: its folders are each OS's standard locations written with `%APPDATA%`
+  and `~`, and the ignore list is file patterns (`*.sqlite-wal`, `*.restart`, ...) that any synced results folder
+  needs, so the list stays. New `test_public_text.py::test_no_home_folder_paths_in_the_user_guide` fails on a home
+  folder with a name in it (`C:\Users\NAME`, `/Users/NAME`, `/home/NAME`; `<...>` and `...` stand-ins pass) or a
+  Tailscale address in any chapter; today's chapters pass (chapter 60's `wsl:/home/...` is a stand-in).
+  (2) "Sure": chapter 10's Where files live ends with a link to chapter 70.

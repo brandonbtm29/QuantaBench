@@ -2,6 +2,15 @@
 
 ## Unreleased (after 0.3.0)
 
+### User guide: "Files and formats" (USER-GUIDE-1, 2026-11-30)
+- **User guide, chapter 70 (Files and formats):** what QuantaBench reads (lists, tables, structure files, other
+  programs' results, spectra), the run folder file by file (`summary.csv` and `descriptors.csv` column by column, each
+  molecule's files), the export formats, the files of batches, grids and workers, MD run folders, projects, each
+  computer's own folders on Windows, macOS and Linux, keeping a synced results folder safe, and the units in the
+  files. Chapter 10's "Where files live" links to it.
+- A test keeps home folders with a name in them (`C:\Users\NAME`, `/Users/NAME`, `/home/NAME`) and Tailscale
+  addresses out of the User guide; it shows each OS's own locations (`%APPDATA%`, `~`) instead.
+
 ### The Jobs dock opens for every job you submit (2026-11-30)
 - Run (F5), Run selected, Resume run folder and Run MD folder now bring the Jobs dock into view, in any workspace, as
   the job dialog's Submit already did; it stays open after the job ends.
