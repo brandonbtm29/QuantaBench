@@ -233,6 +233,10 @@ def test_windows_shortcut_is_made_and_read_back(tmp_path):
     assert lines[3].lower().startswith(str(launchers.icon_path("win32")).lower())
     if len(lines) > 4 and lines[4]:                                 # the shell reports the taskbar id
         assert lines[4] == launchers.APP_ID
+    # a dry run of --remove removes nothing (it did before ENV-1 PR 2b, which removes the GPU environment's launcher)
+    assert launchers.create(repo, platform="win32", variants=[v], windows_folder=folder, remove=True,
+                            dry_run=True) == [f"would remove {lnk}"]
+    assert lnk.exists()
     launchers.create(repo, platform="win32", variants=[v], windows_folder=folder, remove=True)
     assert not lnk.exists()
 
@@ -246,3 +250,49 @@ def test_cli_shortcuts_dry_run(tmp_path, monkeypatch, capsys):
     assert "would write /x/quantabench.desktop" in out and calls[0]["dry_run"] and calls[0]["desktop"]
     monkeypatch.setattr(launchers, "create", lambda repo, **kw: (_ for _ in ()).throw(RuntimeError("no shell")))
     assert cli.main(["shortcuts"]) == 1 and "no shell" in capsys.readouterr().out
+
+
+# ------------------------------------------------------------------------- ENV-1 PR 2b: one app, no GPU launcher
+def _with_torch(venv: Path, version: str, hip: str = "None") -> Path:
+    """``venv`` with a PyTorch ``version`` as ``gpu_use.installed_torch`` reads it (its torch/version.py)."""
+    sp = venv / ("Lib/site-packages" if sys.platform == "win32" else "lib/python3.12/site-packages") / "torch"
+    sp.mkdir(parents=True)
+    (sp / "version.py").write_text(f"__version__ = '{version}'\ncuda = None\nhip = {hip}\n", encoding="utf-8")
+    return venv
+
+
+def test_the_gpu_environment_gets_no_launcher(tmp_path):
+    """Brandon (2026-11-30): one app. .venv-rocm with AMD's ROCm build beside .venv is only the GPU environment, whose
+    GPU the app uses through a helper (ENV-1): no launcher. A .venv-NAME without a GPU build keeps its own; a checkout
+    whose only environments are GPU ones keeps them all (nothing else would start the app)."""
+    repo = tmp_path / "QuantaBench"
+    _with_torch(fake_venv(repo, ".venv"), "2.15.0+cpu")
+    _with_torch(fake_venv(repo, ".venv-rocm"), "2.9.1+rocm7.2.1", hip="'7.2.1'")
+    fake_venv(repo, ".venv-test")
+    vs = launchers.find_variants(repo)
+    assert [v.prefix.name for v in launchers.gpu_environments(vs)] == [".venv-rocm"]
+    assert [v.prefix.name for v in launchers.app_variants(vs)] == [".venv", ".venv-test"]
+    assert [la.variant.prefix.name for la in launchers.plan(repo, home=tmp_path)] == [".venv", ".venv-test"]
+    alone = [v for v in vs if v.suffix == "rocm"]
+    assert launchers.gpu_environments(alone) == [] and launchers.app_variants(alone) == alone
+
+
+def test_cli_shortcuts_removes_the_gpu_environment_s_old_launcher(tmp_path, monkeypatch, capsys):
+    repo = tmp_path / "QuantaBench"
+    _with_torch(fake_venv(repo, ".venv"), "2.15.0+cpu")
+    _with_torch(fake_venv(repo, ".venv-rocm"), "2.9.1+rocm7.2.1", hip="'7.2.1'")
+    monkeypatch.setattr("quantabench.settings.repo_root", lambda: repo)
+    calls = []
+
+    def fake_create(repo, **kw):
+        calls.append({"desktop": kw["desktop"], "remove": kw["remove"], "dry_run": kw["dry_run"],
+                      "names": [v.prefix.name for v in kw["variants"]]})
+        return ["C:\\Start\\QuantaBench (AMD GPU).lnk"] if kw["remove"] else ["C:\\Start\\QuantaBench.lnk"]
+
+    monkeypatch.setattr(launchers, "create", fake_create)
+    assert cli.main(["shortcuts"]) == 0
+    out = capsys.readouterr().out
+    assert calls == [{"desktop": False, "remove": False, "dry_run": False, "names": [".venv"]},
+                     {"desktop": True, "remove": True, "dry_run": False, "names": [".venv-rocm"]}]
+    assert ".venv-rocm: the GPU environment, no launcher" in out and "Wrote C:\\Start\\QuantaBench.lnk" in out
+    assert "Removed C:\\Start\\QuantaBench (AMD GPU).lnk (the GPU environment has no launcher now)" in out

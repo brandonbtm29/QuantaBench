@@ -601,16 +601,98 @@ def _refine_in_gpu_env(result: MoleculeResult, cs: confs.ConformerSet, cfg: Buil
     return refined
 
 
+def _note(result: MoleculeResult, text: str, log: Callable[[str], None]) -> None:
+    if text not in result.notes:
+        result.notes.append(text)
+        log(f"  {text}")
+
+
+def _in_gpu_env(result: MoleculeResult, device: str, threads: int, what: str, call, log: Callable[[str], None]):
+    """``call(helper)`` in the GPU environment's helper (ENV-1 PR 2b: the rank step's AIMNet2 single points, the
+    frequencies), as (``call``'s answer, the GPU's name, the environment); None when it cannot run there now (no GPU
+    environment, an MD run on this computer's GPU, a helper that did not start, crashed or failed the step), with a
+    note naming ``what``: the caller then runs the step here, on the CPU. ``Cancelled`` is raised. Unlike the
+    refinement, "On (require it)" falls back here too, as these steps do in-process when the GPU fails."""
+    from . import gpu_worker
+
+    env = gpu_env.find()
+    if env is None:
+        return None
+    busy = gpu_env.md_on_gpu()
+    if busy:
+        gpu_worker.close_all()          # a helper left from earlier molecules ends: its GPU memory goes to the MD run
+        _note(result, f"{what} on the CPU here, not in the GPU environment ({env.name}): an MD run ({busy}) is using "
+                      "the GPU", log)
+        return None
+    h = gpu_worker.helper(env, device, threads)
+    try:
+        answer = call(h)
+    except gpu_worker.HelperUnavailable as exc:
+        _note(result, f"{what} on the CPU here: the GPU environment could not be used ({exc})", log)
+        return None
+    except gpu_worker.HelperCrashed as exc:
+        _note(result, f"{what}: {exc}; on the CPU here instead", log)
+        return None
+    except RuntimeError as exc:         # the step failed there (the GPU, the model): here it may still work
+        first = str(exc).splitlines()[0][:300] if str(exc) else type(exc).__name__
+        _note(result, f"{what} failed in the GPU environment ({first}); on the CPU here instead", log)
+        return None
+    return answer, str(h.hello.get("gpu") or ""), env
+
+
+def _rank_energies_in_gpu_env(result: MoleculeResult, numbers: list[int], cfg: BuildConfig, device: str, threads: int,
+                              should_stop: Callable[[], bool], log: Callable[[str], None]):
+    """The rank step's AIMNet2 single points in the GPU environment (``rank.compute``'s ``remote_energies``): a
+    function of the geometries that returns the helper's answer, or None to run them here."""
+    def energies(positions: list) -> dict | None:
+        got = _in_gpu_env(result, device, threads, "rank: AIMNet2 single points",
+                          lambda h: h.energies("aimnet2", numbers, result.charge, result.multiplicity, positions, cfg,
+                                               should_stop, log), log)
+        if got is None:
+            return None
+        answer, gpu, env = got
+        _note(result, f"rank: AIMNet2 single points on {answer.get('device') or device}" + (f" ({gpu})" if gpu else "")
+              + f" in the GPU environment {env.text()} (ENV-1)", log)
+        return answer
+
+    return energies
+
+
+def _frequencies_in_gpu_env(result: MoleculeResult, atoms, cfg: BuildConfig, options: dict, device: str,
+                            threads: int, should_stop: Callable[[], bool], log: Callable[[str], None]):
+    """``vibrations.analyze`` of ``atoms`` in the GPU environment (ENV-1 PR 2b), or None to run it here."""
+    got = _in_gpu_env(result, device, threads, "frequencies",
+                      lambda h: h.frequencies(atoms, result.method, result.charge, result.multiplicity, options, cfg,
+                                              should_stop, log), log)
+    if got is None:
+        return None
+    vr, gpu, env = got
+    _note(result, f"frequencies on {getattr(vr, 'device', '') or device}" + (f" ({gpu})" if gpu else "")
+          + f" in the GPU environment {env.text()} (ENV-1)", log)
+    return vr
+
+
 def _frequencies(result: MoleculeResult, conf_set: confs.ConformerSet, best: ConformerResult, cfg: BuildConfig,
-                 should_stop: Callable[[], bool], log: Callable[[str], None]) -> bool:
+                 should_stop: Callable[[], bool], log: Callable[[str], None], helper_device: str = "",
+                 threads: int = 1) -> bool:
     """Vibrational analysis of the best conformer; a failure becomes a note (and False), not a failed molecule.
     Plugin engines (tblite, xtb, MOPAC) get the refinement's solvent: the Hessian (finite differences of the
-    forces), the tight re-optimization and the energy in the thermochemistry all include the continuum."""
+    forces), the tight re-optimization and the energy in the thermochemistry all include the continuum.
+    ``helper_device`` (ENV-1 PR 2b, "cuda:0" of a "gpuenv:cuda:0" run): an engine without a plugin whose work goes to
+    the GPU environment (AIMNet2; dxtb with dxtb GPU = on) is analyzed in its helper there; when it cannot be, here."""
     from . import vibrations
 
+    fmax = min(cfg.fmax, 0.01)    # frequencies need a tighter minimum than the conformer ranking
+    if helper_device and engines.plugin(result.method) is None and gpu_env.wants_helper(result.method, cfg):
+        atoms = export.mol_to_atoms(conf_set.mol, best.conf_id)
+        options = {"temperature": cfg.temperature_k, "symmetry_number": cfg.symmetry_number,
+                   "hessian": cfg.freq_hessian, "mol": conf_set.mol, "qrrho": cfg.freq_qrrho, "preoptimize_fmax": fmax,
+                   "imag_retries": cfg.freq_imag_retries}
+        vr = _frequencies_in_gpu_env(result, atoms, cfg, options, helper_device, threads, should_stop, log)
+        if vr is not None:
+            return _keep_frequencies(result, vr, atoms, atoms.get_positions().copy(), log)
     atoms = export.mol_to_atoms(conf_set.mol, best.conf_id)
     stored_positions = atoms.get_positions().copy()
-    fmax = min(cfg.fmax, 0.01)    # frequencies need a tighter minimum than the conformer ranking
     calc = None
     if engines.plugin(result.method) is not None:   # plugin engines: pass the solvent/threads options through
         options = calculator_options(result, cfg)
@@ -638,6 +720,12 @@ def _frequencies(result: MoleculeResult, conf_set: confs.ConformerSet, best: Con
         result.notes.append(f"frequencies skipped ({type(exc).__name__}: {exc})")
         log(f"  {result.notes[-1]}")
         return False
+    return _keep_frequencies(result, vr, atoms, stored_positions, log)
+
+
+def _keep_frequencies(result: MoleculeResult, vr, atoms, stored_positions, log: Callable[[str], None]) -> bool:
+    """Record ``vr`` (a ``vibrations.VibrationalResult`` of ``atoms``, computed here or in the GPU environment) in
+    ``result``: its vibrations, the ``vib_*`` descriptors, the frequency geometry and its shift, the warnings."""
     # The tight re-optimization moves the atoms (up to a few tenths of an Å on flat perfluoroalkyl torsions).
     # The stored conformer is left alone, so its ranking energy, charges, dipole and 3D descriptors still
     # belong to its exported geometry; the frequency geometry is kept separately (``positions_A``, written
@@ -940,14 +1028,17 @@ def _qm_stage(result: MoleculeResult, cs: confs.ConformerSet, cfg: BuildConfig, 
 
 def _rank_step(result: MoleculeResult, cs: confs.ConformerSet, refined: list[ConformerResult], cfg: BuildConfig,
                solvent: str, device: str, threads: int, clock, should_stop: Callable[[], bool],
-               log: Callable[[str], None], stage: Callable[[str], None]) -> list[ConformerResult]:
+               log: Callable[[str], None], stage: Callable[[str], None],
+               helper_device: str = "") -> list[ConformerResult]:
     """The conformers to keep, lowest first by the level that ranks them (``chem.rank``), with ``rank_energy_ev``
     and ``refine_rel_kcal`` set when a rank step ran; ``result.rank`` and the phase note record it.
 
     ``rank_method`` "refine" (or a level that cannot run here): RMSD and ``energy_window_kcal`` pruning at the
     refinement energies, as before RANK-2. Any other level: RMSD pruning only, a single point of every pooled
     conformer at the rank level, then ``rank_window_kj`` around the rank level's lowest. A failed rank step is noted
-    and the molecule ranked at the refinement level; it never fails the molecule."""
+    and the molecule ranked at the refinement level; it never fails the molecule. ``helper_device`` (ENV-1 PR 2b,
+    "cuda:0" of a "gpuenv:cuda:0" run): AIMNet2 single points go to the GPU environment's helper (here when it
+    cannot run them)."""
     from . import rank as rank_mod
 
     mol = cs.mol
@@ -993,11 +1084,16 @@ def _rank_step(result: MoleculeResult, cs: confs.ConformerSet, refined: list[Con
             ranked = rank_mod.qm_ranked(result, cs, pool, cfg, threads=threads, should_stop=should_stop, log=log)
         else:
             cache = rank_mod.SinglePointCache()
+            remote = None
+            if helper_device and rank_mod.gas_level(plan.level) == "aimnet2" and result.method != "aimnet2" \
+                    and gpu_env.wants_helper("aimnet2", cfg):
+                remote = _rank_energies_in_gpu_env(result, numbers, cfg, helper_device, threads, should_stop, log)
             try:
                 ranked = rank_mod.compute(plan.level, mol, pool, charge=result.charge,
                                           multiplicity=result.multiplicity, solvent=solvent,
                                           refine_method=result.method, device=device, threads=threads, cache=cache,
-                                          should_stop=should_stop, log=log, job_name=result.input.id)
+                                          should_stop=should_stop, log=log, job_name=result.input.id,
+                                          remote_energies=remote)
             finally:
                 cache.close()
     except Cancelled:
@@ -1208,7 +1304,8 @@ def run_molecule(inp: MoleculeInput, cfg: BuildConfig, device: str = "cpu", thre
 
         # re-prune on refined geometries, rank (the refinement's energies or the rank step's, chem.rank), weight
         result.mol = cs.mol
-        kept = _rank_step(result, cs, refined, cfg, solvent, device, threads, clock, should_stop, log, stage)
+        kept = _rank_step(result, cs, refined, cfg, solvent, device, threads, clock, should_stop, log, stage,
+                          helper_device=helper_device)
         e0 = kept[0].ranking_energy_ev
         weights = confs.boltzmann_weights([(c.ranking_energy_ev - e0) * KCAL_PER_EV for c in kept], cfg.temperature_k)
         for rank, (c, w) in enumerate(zip(kept, weights)):
@@ -1272,7 +1369,7 @@ def run_molecule(inp: MoleculeInput, cfg: BuildConfig, device: str = "cpu", thre
             stage("frequencies")
             t = time.perf_counter()
             clock.start("frequencies", engine=f"{method} {cfg.freq_hessian}", n_in=1)
-            done = _frequencies(result, cs, kept[0], cfg, should_stop, log)
+            done = _frequencies(result, cs, kept[0], cfg, should_stop, log, helper_device, threads)
             if solvent:
                 plugin_engine = engines.plugin(method) is not None
                 steps["frequencies"] = ("skipped (see notes)" if not done else

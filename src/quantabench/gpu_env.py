@@ -33,8 +33,11 @@ environment's PyTorch has no GPU; the lane computes on the CPU and sends its ML 
 ``plan_auto`` decides whether that lane pays from the GPU environment's benchmark (``machines --bench``: the key
 ``<method>@gpuenv:cuda:N``, measured through the helper, else ``<method>@cuda:N``, measured in that environment
 itself, from its own launcher).
-Not yet: the rank step and the frequencies in the helper (ENV-1 PR 2b), the device planner's GPU option from the GPU
-environment's benchmark, one Start-menu entry.
+The rank step and the frequencies (PR 2b): on a "gpuenv:" run the rank step's AIMNet2 single points
+(``rank.compute``'s ``remote_energies``) and the vibrational analysis of an engine without a plugin (AIMNet2; dxtb
+with dxtb GPU = on) go to the same helper (``pipeline._in_gpu_env``), here on the CPU when it cannot take them. One
+app (PR 2b): the GPU environment has no launcher of its own (``launchers.app_variants``).
+Not yet: the device planner's GPU option from the GPU environment's benchmark (SCHED-3).
 No torch import here.
 """
 
@@ -59,7 +62,7 @@ MD_CHECK_S = 30.0               # md_on_gpu's answer is kept this long
 class GpuEnv:
     """The environment the helper runs in."""
     name: str                   # ".venv-rocm" (no path: it goes into notes and logs)
-    label: str                  # its launcher's name: "QuantaBench (AMD GPU)"
+    label: str                  # its variant's name, "QuantaBench (AMD GPU)" (no launcher of its own since PR 2b)
     python: str                 # its console interpreter (python.exe on Windows, not pythonw.exe)
     torch: str = ""             # "2.9.1+rocm7.2.1"; "" = not read (QUANTABENCH_GPU_ENV_PYTHON)
     build: str = ""             # "rocm" | "cuda" | ""

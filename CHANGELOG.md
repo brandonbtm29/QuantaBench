@@ -2,6 +2,18 @@
 
 ## Unreleased (after 0.3.0)
 
+### One app: the rank step and frequencies in the GPU environment, no "QuantaBench (AMD GPU)" (ENV-1 PR 2b, 2026-12-02)
+- **The rank step's AIMNet2 single points and AIMNet2 frequencies run on the GPU too**, from the "QuantaBench"
+  launcher: in the same helper as the refinement, with the GPU environment's PyTorch. The notes say where each ran;
+  beside an MD run on the GPU, or when the helper cannot take them, they run on the CPU with a note.
+- **One Start Menu entry:** the GPU environment (`.venv-rocm`) no longer gets a launcher of its own;
+  `quantabench-cli shortcuts` (run by the setup script) removes the "QuantaBench (AMD GPU)" entry, and
+  `QuantaBench.bat rocm` is gone. `scripts\install_windows.ps1 -Gpu rocm` still makes `.venv-rocm`, now only as the
+  GPU environment. Two environments stay under the hood: PyPI's CPU PyTorch is much faster for CPU math (PERF-1).
+- The ML line, the CPU-build note and the "On (require it)" message name the GPU environment and its setting
+  (Settings > Compute > GPU environment) instead of a launcher.
+- Fixed: `quantabench-cli shortcuts --remove --dry-run` removed the Windows shortcuts instead of only listing them.
+
 ### GPU lanes in the GPU environment (ENV-1 PR 2a, 2026-12-02)
 - **A "gpu" lane works from the "QuantaBench" launcher:** when this environment's PyTorch has no GPU (PyPI's CPU
   build), a lane spec such as `gpu:1x4,cpu:4x2` and Automatic's GPU lane now give a lane that computes on the CPU and

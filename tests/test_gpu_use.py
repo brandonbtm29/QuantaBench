@@ -62,14 +62,15 @@ def texts(uses):
 def test_workstation_cpu_environment_says_md_uses_the_radeon_and_ml_the_cpu():
     uses = gpu_use.local_uses(report(), prof=prof(NOVA_OPENMM, NOVA_LAMMPS), envs=[CPU_ENV, ROCM_ENV], adapter=RADEON)
     t = texts(uses)
-    assert t["ml"] == ('CPU in this environment (PyTorch 2.15.0+cpu, a CPU build); the "QuantaBench (AMD GPU)" '
-                       f"launcher can use the {RADEON}")
+    # ENV-1 PR 2b: the GPU environment has no launcher; the setting that uses it is named instead
+    assert t["ml"] == (f"CPU in this environment (PyTorch 2.15.0+cpu, a CPU build); the GPU environment (.venv-rocm) "
+                       f"can use the {RADEON} through a helper (Settings > Compute > GPU environment: Auto)")
     assert t["openmm"] == f"{RADEON} (gfx1200) via OpenCL, FP64 yes"
     assert t["lammps"] == f"{RADEON} via the GPU package (OpenCL, mixed precision)"
     assert [u.state for u in uses] == ["cpu", "gpu", "gpu"]
     assert gpu_use.status_text(uses, RADEON) == f"{RADEON} for MD · ML potentials on the CPU"
     ml = uses[0]
-    assert "ENV-1" in ml.tip and '"QuantaBench (AMD GPU)" (.venv-rocm): PyTorch 2.9.1+rocm7.2.1' in ml.tip
+    assert "ENV-1" in ml.tip and ".venv-rocm (the GPU environment, no launcher): PyTorch 2.9.1+rocm7.2.1" in ml.tip
     assert uses[1].fp64 is True and "double precision on the GPU" in uses[1].tip
     assert uses[2].fp64 is False and "single-precision forces" in uses[2].tip
     assert gpu_use.tooltip(uses).splitlines()[0].startswith("ML potentials (PyTorch): CPU in this environment")
@@ -130,7 +131,7 @@ def test_unknown_and_missing_states():
     """Nothing recorded yet (a new machine), PyTorch still being detected, no PyTorch, no OpenMM environment."""
     uses = gpu_use.local_uses(None, prof=None, envs=[CPU_ENV, ROCM_ENV], adapter=RADEON)
     assert [u.state for u in uses] == ["unknown", "unknown", "unknown"]
-    assert uses[0].text.startswith("not detected yet; the \"QuantaBench (AMD GPU)\" launcher can use")
+    assert uses[0].text.startswith("not detected yet; the GPU environment (.venv-rocm) can use")
     assert uses[1].text == "not checked yet (quantabench-cli machines --refresh)"
     assert uses[2].text == "not checked yet (quantabench-cli machines --bench md)"
     assert gpu_use.status_text(uses) == "ML potentials: detecting... · MD not checked yet"
@@ -203,19 +204,25 @@ def test_torch_environments_read_version_py(tmp_path, platform):
         (".venv-empty", "QuantaBench (empty)", "", "", False),
         (".venv-rocm", "QuantaBench (AMD GPU)", "2.9.1+rocm7.2.1", "rocm", False)]
     use = gpu_use.ml_use("2.15.0+cpu", "cpu", [], envs, adapter=RADEON, platform=platform)
-    assert use.text.endswith('the "QuantaBench (NVIDIA GPU)" and "QuantaBench (AMD GPU)" launchers can use the GPU')
+    # the first GPU environment is the one gpu_env.find uses (ENV-1)
+    assert use.text.endswith("the GPU environment (.venv-cuda) can use the GPU through a helper (Settings > Compute "
+                             "> GPU environment: Auto)")
+    mac = [TorchEnv(".venv", "QuantaBench", "2.15.0+cpu", "cpu", current=True),
+           TorchEnv(".venv-mps", "QuantaBench (mps)", "2.15.0", "mps")]              # not a GPU environment
+    assert gpu_use.ml_use("2.15.0+cpu", "cpu", [], mac).text.endswith('the "QuantaBench (mps)" launcher can use the GPU')
     assert TorchEnv.from_dict(envs[3].to_dict()) == envs[3] and TorchEnv.from_dict({"label": "x"}) is None
     gpu_use.clear_cache()
 
 
-def test_the_cpu_build_note_names_the_gpu_launcher(monkeypatch):
+def test_the_cpu_build_note_names_the_gpu_environment(monkeypatch):
     monkeypatch.setattr(gpu_use, "torch_environments", lambda *a, **k: [CPU_ENV, ROCM_ENV])
     note = resources.cpu_build_note("2.15.0+cpu")
     assert "the MD engines (OpenMM, LAMMPS) reach the GPU on their own" in note
-    assert 'start the "QuantaBench (AMD GPU)" launcher (.venv-rocm: PyTorch 2.9.1+rocm7.2.1)' in note
-    assert "install AMD's ROCm wheels over it" not in note
+    # ENV-1 PR 2b: no launcher to start; the app uses the GPU environment by itself
+    assert "The GPU environment (.venv-rocm: PyTorch 2.9.1+rocm7.2.1) runs the ML refinements" in note
+    assert "launcher" not in note and "install AMD's ROCm wheels over it" not in note
     monkeypatch.setattr(gpu_use, "torch_environments", lambda *a, **k: [CPU_ENV])
-    assert "-Gpu rocm adds a second environment" in resources.cpu_build_note("2.15.0+cpu")
+    assert "-Gpu rocm adds the GPU environment" in resources.cpu_build_note("2.15.0+cpu")
     assert report(gpus=[RADEON_GPU]).summary().endswith(f"| PyTorch GPU: {RADEON} (16 GB, ROCM)")
     assert report().summary().endswith("| PyTorch GPU: none")
 
@@ -230,8 +237,8 @@ def test_profile_records_environments_and_the_adapter():
     del old["torch_environments"], old["gpu_adapter"]
     assert profile.MachineProfile.from_dict(old).torch_environments == []  # a registry file from before
     uses = gpu_use.profile_uses(q)
-    assert texts(uses)["ml"] == ('CPU (PyTorch 2.15.0+cpu, a CPU build); the "QuantaBench (AMD GPU)" launcher can '
-                                 f"use the {RADEON}")
+    assert texts(uses)["ml"] == (f"CPU (PyTorch 2.15.0+cpu, a CPU build); the GPU environment (.venv-rocm) can use "
+                                 f"the {RADEON} through a helper (Settings > Compute > GPU environment: Auto)")
     text = "\n".join(profile.describe(q))
     assert f"  GPU use:    {RADEON} for MD · ML potentials on the CPU" in text
     assert f"MD (OpenMM): {RADEON} (gfx1200) via OpenCL, FP64 yes" in text
@@ -395,7 +402,8 @@ def test_require_gpu_problem_from_the_report():
     """The job dialog refuses "On (require it)" where this environment's PyTorch sees no GPU (Brandon, 2026-11-30)."""
     msg = gpu_use.require_gpu_problem(report(), [CPU_ENV, ROCM_ENV], adapter=RADEON)
     assert msg == ('GPU "On (require it)": this environment\'s PyTorch 2.15.0+cpu sees no GPU; choose Auto or Off; '
-                   f'the "QuantaBench (AMD GPU)" launcher can use the {RADEON}')
+                   f"the GPU environment (.venv-rocm) can use the {RADEON} through a helper (Settings > Compute > GPU "
+                   "environment: Auto)")
     assert gpu_use.require_gpu_problem(report(), [CPU_ENV]).endswith("choose Auto or Off")
     assert gpu_use.require_gpu_problem(report("none", ""), []).startswith(
         'GPU "On (require it)": PyTorch is not installed in this environment')

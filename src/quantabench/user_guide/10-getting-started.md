@@ -53,27 +53,30 @@ a terminal window, with the QuantaBench icon:
 moment), and so does `quantabench` in a terminal with the environment activated. The launchers point at the
 checkout, so an update needs no new launcher.
 
-**Which environment.** `.venv` is "QuantaBench"; `.venv-rocm` is "QuantaBench (AMD GPU)"; any other `.venv-NAME`
-gets "QuantaBench (NAME)". The environments differ only in their PyTorch build, which decides the device that the
-engines running inside QuantaBench (AIMNet2, dxtb) can use:
+**Which environment.** `.venv` is "QuantaBench"; any other `.venv-NAME` gets "QuantaBench (NAME)", except the GPU
+environment `.venv-rocm` (AMD's ROCm build of PyTorch), which has no launcher: QuantaBench uses it by itself (below).
+The environments differ only in their PyTorch build, which decides the device that the engines running inside
+QuantaBench (AIMNet2, dxtb) can use:
 
 | Computer | Environments | Launchers |
 |---|---|---|
 | Windows, the default | `.venv`: PyPI's PyTorch, the CPU build on Windows | "QuantaBench" |
-| Windows with an AMD Radeon (`-Gpu rocm`) | `.venv` as above, plus `.venv-rocm`: AMD's ROCm PyTorch (Python 3.12) | "QuantaBench" and "QuantaBench (AMD GPU)" |
+| Windows with an AMD Radeon (`-Gpu rocm`) | `.venv` as above, plus the GPU environment `.venv-rocm`: AMD's ROCm PyTorch (Python 3.12) | "QuantaBench" |
 | Windows or Linux with NVIDIA (`-Gpu cuda`, `--gpu cuda`) | `.venv` with NVIDIA's CUDA build | "QuantaBench" |
 | macOS (Apple Silicon) | `.venv`: PyPI's PyTorch, which runs on the CPU and the Apple GPU (`mps`) | "QuantaBench" |
 
 On the Windows workstation, start **"QuantaBench"** for everything. PyPI's CPU build has a much faster math library
 than AMD's wheel for the CPU work (MMFF, the xTB engines, dxtb: a dxtb GFN1-xTB batch ran 5.7 times faster with it,
-backlog PERF-1), and the **ML refinements go to the GPU by themselves**: when this environment's PyTorch has no GPU
-and `.venv-rocm` is there, a refinement with AIMNet2 runs in a helper process with `.venv-rocm`'s PyTorch on
-the Radeon, and the rest of the molecule stays on the CPU (ENV-1). AIMNet2's refinement runs about 10 times faster
-on the GPU, although a whole run gains less, because embedding, MMFF and the properties still run on the CPU. The
-helper starts at the first such molecule of a run (tens of seconds) and ends with the run. It is not used while an MD
-run is on this computer's GPU, and Settings > Compute > GPU environment = Off (or `build --gpu-env off`) turns it
-off. The molecule's notes say where its refinement ran. "QuantaBench (AMD GPU)" still starts the whole app in
-`.venv-rocm`, as before. dxtb stays on the CPU there too unless you turn it on (Settings > Compute; why:
+backlog PERF-1), and the **ML stages go to the GPU by themselves**: when this environment's PyTorch has no GPU
+and `.venv-rocm` is there, a refinement with AIMNet2, the rank step's AIMNet2 single points and AIMNet2 frequencies
+run in a helper process with `.venv-rocm`'s PyTorch on the Radeon, and the rest of the molecule stays on the CPU
+(ENV-1). A GPU lane (`gpu:1x4,cpu:4x2`, or Automatic's) works the same way, with a helper of its own. AIMNet2's
+refinement runs about 10 times faster on the GPU, although a whole run gains less, because embedding, MMFF and the
+properties still run on the CPU. The helper starts at the first such molecule of a run (tens of seconds) and ends with
+the run. It is not used while an MD run is on this computer's GPU, and Settings > Compute > GPU environment = Off (or
+`build --gpu-env off`) turns it off. The molecule's notes say where each of these steps ran. The "QuantaBench (AMD
+GPU)" launcher of earlier versions is gone (`quantabench-cli shortcuts` removes it). dxtb stays on the CPU unless you
+turn it on (Settings > Compute; why:
 [What the AMD GPU can do today](../../../docs/INSTALL.md#what-the-amd-gpu-can-do-today-windows-rocm-721)). With
 NVIDIA, PyTorch calls the GPU `cuda`; on a Mac it is `mps` (no float64, so dxtb stays on the CPU there).
 

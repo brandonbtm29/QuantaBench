@@ -319,20 +319,23 @@ refinement, use `tblite-gfn2`, `xtb-gfn2` or MOPAC.
 **Settings or the status bar say "ML potentials on the CPU" although MD runs on the GPU.** That is right: each engine
 reaches the GPU its own way, and the labels say so per engine (Settings > Compute > GPU, the status bar's tooltip,
 `doctor`'s "GPU use" lines). The MD engines run in their own processes and use the GPU whichever launcher started
-QuantaBench. ML potentials and dxtb use the PyTorch of the launcher's environment; the "ML potentials (PyTorch)" line
-names the launcher whose environment has a GPU build. An MD line that says "not checked yet" needs `quantabench-cli
+QuantaBench. ML potentials and dxtb use the PyTorch of the launcher's environment, or the GPU environment's through a
+helper (Settings > Compute > GPU environment: Auto); the "ML potentials (PyTorch)" line says which, and names the GPU
+environment when it is off. An MD line that says "not checked yet" needs `quantabench-cli
 machines --refresh` (OpenMM) or `machines --bench md` (LAMMPS) once on that computer, outside an MD run.
 
 **`doctor` says `PyTorch ... (backend: cpu)`, and a note says it is a CPU-only build.** On Windows this is
 intentional in the normal environment, `.venv`: PyPI's CPU PyTorch is much faster for CPU work (MMFF, dxtb, xtb)
-than AMD's ROCm build, whose CPU math library is slow. GPU work runs in a second environment, `.venv-rocm`, and the
-note names its launcher when it is installed:
+than AMD's ROCm build, whose CPU math library is slow. GPU work runs in the GPU environment, `.venv-rocm`, which has
+no launcher of its own: QuantaBench sends its ML stages there by itself, in a helper process (Settings > Compute >
+GPU environment: Auto), and the note says so when it is installed:
 
 - install it with `scripts\install_windows.ps1 -Gpu rocm`;
-- start it from the Start Menu entry **QuantaBench (AMD GPU)**, or `QuantaBench.bat rocm`;
-- its `doctor` (`.venv-rocm\Scripts\quantabench-cli doctor`) should list your Radeon under GPU 0, via ROCM.
+- `doctor` (from "QuantaBench") has a "GPU env" line that starts the helper for a moment and names your Radeon;
+- `.venv-rocm\Scripts\quantabench-cli doctor` should list your Radeon under GPU 0, via ROCM.
 
-Use the AMD GPU environment for AIMNet2 on the GPU, and the normal one for everything else. On Linux and NVIDIA,
+Start the normal "QuantaBench" for everything; the "QuantaBench (AMD GPU)" Start Menu entry of earlier versions is
+gone (`quantabench-cli shortcuts` removes it). On Linux and NVIDIA,
 install the PyTorch build for your GPU first ([Getting started](10-getting-started.md)); on a Mac, PyPI's PyTorch
 uses the Apple GPU (`mps`).
 
@@ -566,7 +569,7 @@ Set them in Settings > Compute, the Machines dock, or `quantabench-cli settings 
 **A run is slower than expected.**
 
 - **The wrong environment on Windows**: CPU work (MMFF, dxtb, xtb, tblite) in the AMD GPU environment uses AMD's slow
-  CPU math library. Use the normal QuantaBench for it.
+  CPU math library. Start the normal "QuantaBench" (`.venv`): it uses the GPU environment for the ML stages by itself.
 - **dxtb on the GPU** is 5-8 times slower than on the CPU here. Leave "dxtb on the GPU" off.
 - **Psi4 with too little memory** (DF integrals on disk): see the Psi4 section.
 - **Background priority on an idle PC** costs little, but it leaves threads free. Use `low` when you are not

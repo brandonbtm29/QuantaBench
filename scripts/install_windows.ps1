@@ -13,8 +13,9 @@ Install or update QuantaBench on Windows 11. Safe to rerun: every step that is a
     -SettingsDir DIR    keep settings in DIR, e.g. "$HOME\SyncThing\QuantaBench\Settings"
     -Gpu cpu|rocm|cuda|auto
                         cpu (default): PyPI's PyTorch, which is the CPU build on Windows and the fastest
-                        on the CPU. rocm: additionally a second environment .venv-rocm with AMD's ROCm
-                        wheels for Radeon GPUs, and a second shortcut. cuda: NVIDIA's build in .venv.
+                        on the CPU. rocm: additionally the GPU environment .venv-rocm with AMD's ROCm
+                        wheels for Radeon GPUs, where QuantaBench runs its ML stages on the GPU by itself
+                        (a helper process; ENV-1); it has no shortcut. cuda: NVIDIA's build in .venv.
                         auto: cpu for now (docs/dev/BACKLOG.md PERF-1)
     -ReplaceTorch       replace an installed PyTorch of a different build (default: keep it, or ask)
     -Python PATH        the Python 3.12 to create the environments with
@@ -318,7 +319,7 @@ Step "QuantaBench in .venv (pip install -e "".[$Extras]"")"
 Install-QuantaBench $Venv
 
 if ($Gpu -eq "rocm") {
-    Step "AMD GPU environment (.venv-rocm)"
+    Step "AMD GPU environment (.venv-rocm: QuantaBench's ML stages run there in a helper process, no shortcut)"
     New-Venv $VenvRocm
     $rocmPy = Join-Path $VenvRocm "Scripts\python.exe"
     if (-not $DryRun) {
@@ -482,14 +483,15 @@ if ($WithEngines) {
 # ---------------------------------------------------------------------------------------- 7. shortcuts
 if (-not $NoShortcut) {
     Step "Shortcuts (no console window, with the QuantaBench icon)"
-    # quantabench-cli shortcuts (src\quantabench\launchers.py): a Start Menu shortcut per environment (.venv:
-    # QuantaBench; .venv-rocm: QuantaBench (AMD GPU)) to its pythonw.exe -m quantabench, with the icon and the
-    # app's taskbar ID, so the running window groups with a pinned shortcut
+    # quantabench-cli shortcuts (src\quantabench\launchers.py): the Start Menu shortcut "QuantaBench" (.venv) to its
+    # pythonw.exe -m quantabench, with the icon and the app's taskbar ID, so the running window groups with a pinned
+    # shortcut. The GPU environment (.venv-rocm) gets none, and the "QuantaBench (AMD GPU)" shortcut of earlier
+    # versions is removed (ENV-1: the app runs its ML stages there by itself)
     $scArgs = @("-m", "quantabench", "shortcuts")
     if ($DesktopShortcut) { $scArgs += "--desktop" }
     $sc = Run $VPy $scArgs -AllowFail
     if ($sc -ne 0) { Warn "the shortcuts were not made (above); make them later with .venv\Scripts\quantabench-cli.exe shortcuts" }
-    Info "QuantaBench.bat in the repository starts it too (QuantaBench.bat rocm: the GPU environment)"
+    Info "QuantaBench.bat in the repository starts it too"
 }
 
 # ------------------------------------------------------------------------------------------- 8. doctor
