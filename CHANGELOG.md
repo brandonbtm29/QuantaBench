@@ -2,6 +2,18 @@
 
 ## Unreleased (after 0.3.0)
 
+### User guide: a tour of the workspaces and the settings reference (USER-GUIDE-1, 2026-12-02)
+- **Chapter 20, A tour of the workspaces:** the activity bar and its keys; what every workspace shares (the 2D and 3D
+  views, the playback bar, the mouse modes and the keys of the views, the Molecules and Results docks, the menus,
+  toolbars and status bar); Build, Calculate, Simulate, Analyze and Library, each with its docks and commands;
+  arranging, popping out and resetting the docks; and how a typical task moves from one workspace to the next.
+- **Chapter 50, Settings reference:** every page and field of Tools > Settings with what it does, its default, where
+  it is stored (settings.json for every computer, this computer's own entry in it, or this computer's window settings)
+  and the command line that sets the same value, then the settings.json values the dialog does not show and where
+  they are set. It is written from the dialog itself and `settings.py` by `scripts/write_settings_doc.py`;
+  `tests/test_settings_doc.py` fails when the chapter is out of date, when a new field or value is not described, or
+  when a command it names does not exist.
+
 ### User guide: "Files and formats" (USER-GUIDE-1, 2026-11-30)
 - **User guide, chapter 70 (Files and formats):** what QuantaBench reads (lists, tables, structure files, other
   programs' results, spectra), the run folder file by file (`summary.csv` and `descriptors.csv` column by column, each
