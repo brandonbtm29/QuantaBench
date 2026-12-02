@@ -1149,7 +1149,7 @@ Brandon (2026-11-23): "For the MD, I would like to eventually have some default 
 - Acceptance per template: a folder that runs under `md run` in the cloud (tiny smoke run) and its analysis; the
   bulk liquid against the measured density and ΔHvap of hexane and C6F14 and the force field's published values.
 
-## SIM-3: Pre-flight checks for MD setups · PR 1 built 2026-12-02 (branch `feat/sim-3-preflight`); the rest waits for SIM-1 PR 2 and SIM-2
+## SIM-3: Pre-flight checks for MD setups · PR 1 built 2026-12-02 (PR #98, branch `feat/sim-3-preflight`); the rest waits for SIM-1 PR 2 and SIM-2
 Design: `docs/SIMULATE_DESIGN.md` §15.2. `md.preflight.check(system, parameterization, protocol) -> [Finding(id,
 severity, message, fix)]`, run by the writers (refuse on an error, `--force`), by the supervisor between parts (the
 after-the-fact checks, into `progress.json`) and by the Simulate panel's review (ADV-1 style). Findings stored in
@@ -1183,7 +1183,7 @@ after-the-fact checks, into `progress.json`) and by the Simulate panel's review 
     Simulate > Run MD folder... shows a dialog before submitting an unstarted run (an error: Close only; warnings:
     Run anyway / Cancel); the Surface builder's status line has the summary.
   - Tests: `tests/test_md_preflight.py` (a broken setup per check, the C6F14 pilot setups, the writers, `md check`,
-    `md run`, the after-the-fact checks, the supervisor's record), `tests/test_gui_md_jobs.py` (the dialog). Thirteen
+    `md run`, the after-the-fact checks, the supervisor's record), `tests/test_gui_md_jobs.py` (the dialog). Fifteen
     tests that write toy slabs (a cutoff over half the bulk box) now pass `force=True` / `--force`.
   - **Left:** the checks in the Simulate panel's review (SIM-1 PR 2, ADV-1 style, with Apply for a fix); SIM-2's
     templates calling `check` (the solvation box's counter-ions, water models with their ion sets, the

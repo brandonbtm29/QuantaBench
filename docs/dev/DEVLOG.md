@@ -1854,7 +1854,7 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   TEST-WIN-1's memory-guard bullet kept beside GPU-LABEL-1's OpenMM-probe bullet, and this branch's 2026-11-29 entry
   kept before `main`'s. `main` has no memory-guard fixture of its own, so the change still applies; CI reruns it.
 
-## 2026-12-02: SIM-3 PR 1, pre-flight checks for MD setups (branch `feat/sim-3-preflight`)
+## 2026-12-02: SIM-3 PR 1, pre-flight checks for MD setups (PR #98, branch `feat/sim-3-preflight`)
 Brandon picked SIM-3 on 2026-12-01. Design: `docs/SIMULATE_DESIGN.md` §15.2; built as `md.preflight`.
 - **The module:** `check(system, parameterization, protocol, molecules=, config=, setup=, inputs=, folder=) ->
   [Finding]` over 14 setup checks (ids in `SETUP_CHECKS`), `check_liquid` / `check_smd` for the writers,
@@ -1892,7 +1892,7 @@ Brandon picked SIM-3 on 2026-12-01. Design: `docs/SIMULATE_DESIGN.md` §15.2; bu
     halves, 3-6 standard errors: lattice starts compressed to an estimated density above the force field's) and an
     equilibrated start past the middle of the NPT in 11 runs (4 of them FF-1's 200 ps validation NPTs); the
     SLAB-START-1 starts (melt-and-cool, conformer ensemble) pass.
-- Tests: `tests/test_md_preflight.py` (28), `tests/test_gui_md_jobs.py` (the dialog). Thirteen tests that write toy
+- Tests: `tests/test_md_preflight.py` (28), `tests/test_gui_md_jobs.py` (the dialog). Fifteen tests that write toy
   slabs (a cutoff over half the bulk box) now pass `force=True` / `--force`. `python -m quantabench` now makes its
   console streams safe as `quantabench-cli` does (the supervisor's log lines carry σ and Å).
 - Left: the Simulate panel's review (SIM-1 PR 2), SIM-2's templates, ring spearing and the force after the

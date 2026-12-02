@@ -382,7 +382,7 @@ def test_lammps_smoke_run(smiles, tmp_path):
     # which the guard rightly stops; with the LAMMPS Python module its "quit 3" would end this process
     cfg = L.LiquidSlabConfig(lateral=25.5, slab_thickness=18.0, packing="lattice", dispersion="ewald",
                              thermo_every=100, dump_every=0, orientation="aligned", guard=False)
-    L.write_liquid_slab(tm, tmp_path, cfg, density_estimate=1.2)
+    L.write_liquid_slab(tm, tmp_path, cfg, density_estimate=1.2, force=True)    # a toy box (SIM-3)
     L.run_liquid_slab(tmp_path, variables=dict(warmup_ps=0.1, compress_ps=0.2, bulk_ns=0.0003, settle_ns=0.0001,
                                                production_ns=0.0003, prof_every=10, prof_repeat=10, prof_freq=100))
     r = S.analyze(tmp_path, skip_ns=0.0)
