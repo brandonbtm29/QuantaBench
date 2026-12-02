@@ -42,7 +42,8 @@ The checks (``id``: what it looks at; severity):
                          packing tolerance (warning); the rigid pull's adsorbate-surface gap
 ``kspace``               MD-LR's ``check_settings`` (warnings); the slab correction of a charged ``p p f`` cell (error)
 ``timestep``             the fastest free bond's period over the time step: fewer than 7 steps (2 fs with free X-H
-                         bonds; error), fewer than 10 (warning)
+                         bonds; error), fewer than 9 (warning), fewer than 10 (a note: O-H at 1 fs is 9.0;
+                         Brandon, 2026-12-02)
 ``slab-geometry``        vacuum at least max(3 rc, 40 Å) per side, the slab at least 50 Å thick, the lateral edge at
                          least 40 Å (warnings)
 ``thermostat``           Nosé-Hoover Tdamp ~100 and Pdamp ~1000 steps (LAMMPS' advice), OpenMM's friction and
@@ -113,6 +114,7 @@ NEIGHBOR_SKIN_A = 2.0               # Å, the inputs' "neighbor 2.0 bin"
 NPT_DENSITY_LIMIT = 1.25            # the blow-up guard's default upper density band (the box may shrink that far)
 STEPS_PER_PERIOD_ERROR = 7.0        # 2 fs with free C-H bonds is 5.7 steps per period, O-H 4.5
 STEPS_PER_PERIOD_WARN = 10.0        # ~10 steps per period of the fastest vibration
+STEPS_PER_PERIOD_NOTE = 9.0         # 9-10 steps: a note (an alcohol's O-H at 1 fs is 9.0; Brandon, 2026-12-02)
 VACUUM_MIN_A = 40.0
 VACUUM_RC_FACTOR = 3.0
 INTERFACE_WIDTH_A = 10.0            # a typical upper bound of a liquid's 10-90 interface width well below Tc
@@ -886,9 +888,13 @@ def _timestep(ctx: _Ctx) -> list[Finding]:
     if steps < STEPS_PER_PERIOD_ERROR:
         return [Finding(fid, "error", what + (": X-H bonds need constraints at this time step" if has_h else ""),
                         "1 fs (the default), or SHAKE on the X-H bonds", values=vals)]
-    if steps < STEPS_PER_PERIOD_WARN:
-        return [Finding(fid, "warning", what + f" (fewer than {STEPS_PER_PERIOD_WARN:g}: energy drift)",
+    if steps < STEPS_PER_PERIOD_NOTE:
+        return [Finding(fid, "warning", what + f" (fewer than {STEPS_PER_PERIOD_NOTE:g}: energy drift)",
                         "a shorter time step (0.5 fs), or SHAKE on the X-H bonds", values=vals)]
+    if steps < STEPS_PER_PERIOD_WARN:
+        return [Finding(fid, "note", what + f" ({STEPS_PER_PERIOD_NOTE:g}-{STEPS_PER_PERIOD_WARN:g}: a little "
+                        "below the usual 10; watch the energy drift)",
+                        "nothing needed; 0.5 fs or SHAKE on the X-H bonds for a long run", values=vals)]
     return [Finding(fid, "ok", what + f" (at least {STEPS_PER_PERIOD_WARN:g})"
                     + ("; X-H bonds constrained" if constrained else ""), values=vals)]
 

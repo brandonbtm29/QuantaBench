@@ -312,6 +312,39 @@ def test_md_resume_refuses_a_run_that_blew_up_without_after_blowup(hexane, tmp_p
     assert SV.blowup_error({"state": "failed", "segments": [{"status": "failed", "error": "ERROR: Lost atoms"}]}) == ""
 
 
+def test_an_error_after_the_bulk_stops_the_run_before_the_slab(hexane, tmp_path, monkeypatch):
+    """Brandon (2026-12-02, #98 question 20): an error in the checks after the bulk stops the run before the slab;
+    md resume continues with the slab; --ignore-preflight does not stop."""
+    from quantabench.md import preflight as PF
+
+    bad = [PF.Finding("equilibration", "error", "the bulk never settled", "a longer NPT", when="bulk")]
+    monkeypatch.setattr(PF, "after_part", lambda folder, run, part: bad if part.name == "bulk" else [])
+    from quantabench.chem import external
+    from quantabench.md import bench
+
+    info = bench.LammpsInfo("/opt/lmp", "test", "4 Jul 2026", ["KSPACE", "MOLECULE", "OPENMP"], {}, None)
+    monkeypatch.setattr(SV, "find_engine", lambda path=None: (info, ""))
+    for name, ignore in (("stop", False), ("ignore", True)):
+        folder = tmp_path / name
+        L.write_liquid_slab(hexane, folder, _config(), density_estimate=0.66)
+        last = sim.Run.load(folder).protocol.part("bulk").last_step
+        fake = FakeLammps({"bulk": _bulk_chunks(last), "slab": _slab_script()}, _series(100))
+        monkeypatch.setattr(external, "run_program", fake)
+        run = SV.Supervisor(folder, variant="cpu", threads=1, priority="low", echo=None, progress_every_s=0.0,
+                            ignore_preflight=ignore).run()
+        log = (folder / sim.SUPERVISOR_LOG).read_text(encoding="utf-8")
+        if not ignore:
+            assert run.state == "stopped" and fake.calls == ["bulk"] and run.part_done("bulk")
+            assert "Stopped before the slab: the checks after the bulk found 1 error(s)" in log
+            assert "the bulk never settled" in sim.read_json(folder / sim.PROGRESS_FILE)["message"]
+            run = SV.Supervisor(folder, variant="cpu", threads=1, priority="low", echo=None,
+                                progress_every_s=0.0, resume=True).run()
+            assert run.state == "done" and fake.calls == ["bulk", "slab"]
+        else:
+            assert run.state == "done" and fake.calls == ["bulk", "slab"]
+            assert "1 error(s) overridden (--ignore-preflight)" in log
+
+
 def test_the_supervisor_reads_the_last_rows_after_lammps_ended(hexane, tmp_path, monkeypatch):
     """A jump in the rows LAMMPS wrote just before it ended normally fails the segment too."""
     folder = tmp_path / "late"

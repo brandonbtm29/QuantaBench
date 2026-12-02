@@ -24,7 +24,8 @@ Pre-flight checks (SIM-3, ``md.preflight``): before the first segment of a run t
 the engine it found) and refuses to start on an error (``md run --ignore-preflight`` starts anyway); the findings go
 into ``run.json``. When a part ends it checks the part's outputs (the bulk density's drift and equilibration), and a
 LAMMPS slab's k-space meshes once LAMMPS has printed them; these go into ``progress.json``'s alerts and ``run.json``
-and never stop the run.
+and never stop the run, except an error in the checks after the bulk, which stops it before the slab
+(Brandon, 2026-12-02: ``md resume`` continues; ``--ignore-preflight`` skips the stop).
 
 The blow-up guard's checks that need the run's history are the supervisor's (``md.guard``, GUARD-2 / OPENMM-2): a
 LAMMPS liquid slab's thermo rows are checked as they are read (``ThermoGuard``: a potential energy that jumps by more
@@ -728,7 +729,13 @@ class Supervisor:
                         return run
                     if run.template == "liquid-slab" and part.name == "bulk":
                         self._bulk_isotropy()
-                    self._after_part(run, part)
+                    stop_why = self._after_part(run, part)
+                    if stop_why:                      # SIM-3: an error after the bulk stops it before the slab
+                        run.state = "stopped"
+                        run.save(folder)
+                        self._progress(run, None, None, state="stopped", message=stop_why)
+                        self.log(stop_why)
+                        return run
 
     # ------------------------------------------------------------------ pre-flight checks (SIM-3)
     def _preflight(self, run: sim.Run) -> None:
@@ -772,18 +779,20 @@ class Supervisor:
                 PF.store(run, found)
                 run.save(self.folder)
 
-    def _after_part(self, run: sim.Run, part: sim.Part) -> None:
+    def _after_part(self, run: sim.Run, part: sim.Part) -> str:
         """The checks of a part's outputs once it is done (``preflight.after_part``): logged, stored in run.json, and
-        their errors and warnings kept as alerts in progress.json. They never stop the run."""
+        their errors and warnings kept as alerts in progress.json. Returns why the run stops here, or "": an error
+        after the bulk stops the run before the slab (Brandon, 2026-12-02), unless ``ignore_preflight``; anything
+        else, and a check that cannot run, never stops it."""
         from . import preflight as PF
 
         try:
             found = PF.after_part(self.folder, run, part)
         except Exception as exc:  # noqa: BLE001 - a check never stops a run
             self.log(f"Checks after part {part.name}: not run ({type(exc).__name__}: {exc})")
-            return
+            return ""
         if not found:
-            return
+            return ""
         for f in found:
             self.log(f"Check after part {part.name}: {f.severity}: {f.title}: {f.message}")
         self.check_alerts = [a for a in self.check_alerts if not a.startswith(f"[{part.name}] ")] + [
@@ -791,6 +800,17 @@ class Supervisor:
         with contextlib.suppress(Exception):
             PF.store(run, found)
             run.save(self.folder)
+        errs = [f for f in found if f.severity == "error"]
+        nxt = run.next_part()
+        if not errs or part.name != "bulk" or nxt is None:
+            return ""
+        what = "; ".join(f"{f.title}: {f.message}" for f in errs)
+        if self.ignore_preflight:
+            self.log(f"Checks after the bulk: {len(errs)} error(s) overridden (--ignore-preflight): {what}")
+            return ""
+        return (f"Stopped before the {nxt.name}: the checks after the bulk found {len(errs)} error(s): {what}. "
+                f"Look at them (md status, supervisor.log); quantabench-cli md resume {self.folder} continues with "
+                f"the {nxt.name} (--ignore-preflight skips this stop)")
 
     def _live_kspace_check(self, run: sim.Run, part: sim.Part, log_name: str) -> None:
         """A LAMMPS slab's k-space meshes, read from its log once the production run has set up (SIM-3)."""

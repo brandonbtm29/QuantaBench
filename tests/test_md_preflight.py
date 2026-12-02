@@ -189,6 +189,12 @@ def test_time_step_against_bond_vibrations(hexane):
     e = of(checks(hexane, cfg, meta, inputs), "timestep", "error")
     assert e and "X-H bonds need constraints" in e[0].message and e[0].values["steps_per_period"] < 6
     cfg, meta, inputs = setup_of(hexane, 0.655, timestep=1.5)
+    assert of(checks(hexane, cfg, meta, inputs), "timestep", "warning")              # 7.6 steps
+    period = of(checks(hexane, cfg, meta, inputs), "timestep")[0].values["period_fs"]
+    cfg, meta, inputs = setup_of(hexane, 0.655, timestep=round(period / 9.5, 3))        # 9.5 steps: a note
+    n = of(checks(hexane, cfg, meta, inputs), "timestep")[0]
+    assert n.severity == "note" and 9.0 <= n.values["steps_per_period"] < 10.0 and "usual 10" in n.message
+    cfg, meta, inputs = setup_of(hexane, 0.655, timestep=round(period / 8.5, 3))        # 8.5 steps: a warning
     assert of(checks(hexane, cfg, meta, inputs), "timestep", "warning")
     cfg, meta, inputs = setup_of(hexane, 0.655, timestep=2.0)
     inputs["in.bulk"] += "fix             hbonds all shake 1e-4 20 0 m 1.008\n"      # X-H constrained: C-C limits
