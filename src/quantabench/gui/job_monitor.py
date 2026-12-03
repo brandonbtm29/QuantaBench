@@ -407,7 +407,13 @@ class JobMonitor(QWidget):
         job = self.selected()
         if job is None:
             return None
-        new = self.queue.resume_md(job.number)
+        after = False
+        err = blowup_error(job.output_dir) if job.is_md else ""
+        if err:                                  # a run that blew up: start it over; resuming needs a yes
+            if not confirm_resume_after_blowup(self, err):
+                return None
+            after = True
+        new = self.queue.resume_md(job.number, after_blowup=after)
         if new is not None:
             self.select(new.number)
         return new
@@ -885,6 +891,40 @@ def run_md_folder(win, folder=None):
     if getattr(win, "job_monitor", None) is not None:
         win.job_monitor.select(job.number)
     return job
+
+
+def blowup_error(folder) -> str:
+    """The error of the MD run in ``folder`` when its last failed segment blew up (``md.supervisor.blowup_error``),
+    else ""."""
+    if folder is None:
+        return ""
+    from ..md import supervisor as SV
+
+    try:
+        return SV.blowup_error(SV.read_status(folder))
+    except Exception:  # noqa: BLE001 - an unreadable folder: Resume behaves as before
+        return ""
+
+
+def confirm_resume_after_blowup(parent, error: str) -> bool:
+    """Resume on a run that blew up (Brandon, 2026-12-02): say to start it over, with Cancel the default and
+    Resume anyway (``md resume --after-blowup``) the override. True: resume anyway."""
+    from PySide6.QtWidgets import QMessageBox
+
+    from ..md import guard as G
+
+    box = QMessageBox(parent)
+    box.setObjectName("blowup_box")
+    box.setIcon(QMessageBox.Icon.Warning)
+    box.setWindowTitle("Resume a run that blew up?")
+    box.setText(G.START_OVER[0].upper() + G.START_OVER[1:] + ".")
+    box.setInformativeText(html.escape(error))
+    anyway = box.addButton("Resume anyway", QMessageBox.ButtonRole.AcceptRole)
+    anyway.setObjectName("blowup_resume_anyway")
+    cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+    box.setDefaultButton(cancel)
+    box.exec()
+    return box.clickedButton() is anyway
 
 
 def preflight_findings(folder) -> list | None:

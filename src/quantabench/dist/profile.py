@@ -775,7 +775,8 @@ def _benchmark_methods(methods, devices, mols, lanes, max_seconds, n_threads, us
                 run_on, why = torch_compat.dxtb_device(device)
                 if run_on == "cpu":         # a run on this GPU would be a CPU run: nothing to time
                     log(f"  {key}: not timed, {why}")
-                    details[key] = {"device": device, "date": _now(), "error": "", "skipped": why}
+                    details[key] = {"device": device, "date": _now(), "error": "", "skipped": why,
+                                    "env": measured_in(device)}
                     continue
             cfg = pipeline.BuildConfig(method=method, threads=n_threads,
                                        **{**BENCH_PROTOCOL, "solvent": solvent}, **_device_policy(device))
@@ -790,11 +791,24 @@ def _benchmark_methods(methods, devices, mols, lanes, max_seconds, n_threads, us
                 out[key] = rate
 
 
+def measured_in(device: str) -> str:
+    """Which Python environment measures a benchmark on ``device`` (``benchmarks[key]["env"]``; Brandon,
+    2026-12-02): the GPU environment's name for a "gpuenv:" device (its helper runs the refinements), else this
+    interpreter's environment folder (``.venv``, ``.venv-rocm``, a conda environment's name). A CPU number measured
+    in the GPU environment, whose CPU math can be many times slower, then shows as such."""
+    from .. import gpu_env
+
+    if gpu_env.is_helper(device):
+        env = gpu_env.find()
+        return env.name if env is not None else "the GPU environment"
+    return Path(sys.prefix).name
+
+
 def _bench_one(pipeline, cfg, mols, device: str, threads: int, key: str, max_seconds: float, details: dict,
                user_stop: Callable[[], bool], log: Callable[[str], None]) -> float | None:
     info = {"molecules": 0, "seconds": 0.0, "threads": threads, "device": device, "date": _now(),
             "set": set_label(mols), "solvent": cfg.solvent, "bench_version": BENCH_VERSION, "warmup_s": 0.0,
-            "error": ""}
+            "env": measured_in(device), "error": ""}
     details[key] = info
     quiet = lambda _msg: None  # noqa: E731
 
@@ -875,7 +889,8 @@ def _bench_lanes(method: str, mols, lanes, key: str, details: dict, user_stop, l
 
     cfg = pipeline.BuildConfig(method=method, gpu="auto", **{**BENCH_PROTOCOL, "solvent": solvent})
     info = {"molecules": 0, "seconds": 0.0, "lanes": [lane.to_dict() for lane in lanes], "date": _now(),
-            "set": set_label(mols), "solvent": solvent, "bench_version": BENCH_VERSION, "error": ""}
+            "set": set_label(mols), "solvent": solvent, "bench_version": BENCH_VERSION, "error": "",
+            "env": measured_in("cpu")}
     details[key] = info
     with tempfile.TemporaryDirectory(prefix="qb_bench_") as tmp:
         t = time.perf_counter()

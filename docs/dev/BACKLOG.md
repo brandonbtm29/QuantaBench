@@ -1157,6 +1157,9 @@ Brandon (2026-11-23): "For the MD, I would like to eventually have some default 
   bulk liquid against the measured density and ΔHvap of hexane and C6F14 and the force field's published values.
 
 ## SIM-3: Pre-flight checks for MD setups · PR 1 built 2026-12-02 (PR #98, branch `feat/sim-3-preflight`); the rest waits for SIM-1 PR 2 and SIM-2
+- **Brandon, 2026-12-02 (#98's questions):** a 9-10-step time step is a note; an error after the bulk stops
+  the run before the slab (both done, the 2026-12-02 follow-ups). Open: a longer bulk NPT or melt-and-cool by
+  default (seven runs' bulk density was still drifting): decide after the C9F20 and box-size runs.
 Design: `docs/SIMULATE_DESIGN.md` §15.2. `md.preflight.check(system, parameterization, protocol) -> [Finding(id,
 severity, message, fix)]`, run by the writers (refuse on an error, `--force`), by the supervisor between parts (the
 after-the-fact checks, into `progress.json`) and by the Simulate panel's review (ADV-1 style). Findings stored in
@@ -1814,6 +1817,8 @@ Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields
   C8F18 controls, `md-water-ions` when an aqueous setup lands.
 
 ## USER-GUIDE-1: A task-oriented User guide in Help · in progress (the format, the viewer and chapters 00 and 10: PR #84; chapter 60: PR #83; chapter 40: PR #81; chapter 30: PR #89; chapter 70: PR #92; all merged 2026-11-30; chapters 20 and 50: PR #96, 2026-12-02; left: pictures)
+- **Brandon, 2026-12-02:** screenshots in chapters 20 and 40, once the app's windows settle (#81 Q4, #84 Q3);
+  chapter 60 names GitHub issues and links the developer documents (done, the 2026-12-02 follow-ups).
 Brandon (2026-11-29) agreed to a User guide beside the Methods guide (DOC-1): the Methods guide says what the methods
 are, the User guide how to use the app.
 - **Format** (fixed, so chapters can be written in parallel): one Markdown file per chapter in
@@ -1902,6 +1907,9 @@ Brandon approved honest labels, one per engine:
   `torch_environments` and `gpu_adapter` (older files load without them).
 
 ## ENV-1: One launcher; GPU machine-learning stages run in the GPU environment by themselves · in progress (PR 1 done 2026-11-30, PR #90; PR 2a, GPU lanes, and PR 2b, the rank step, frequencies and one app, in review 2026-12-02; Brandon 2026-11-29, asked to build it 2026-11-30)
+- **Brandon, 2026-12-02 (#94/#99's questions):** benchmarks record their environment and "On (require it)"
+  fails the rank step and frequencies too (done, the 2026-12-02 follow-ups). Hand check: re-measure
+  `aimnet2@cpu` on the workstation from `.venv` once no MD run has its GPU (the stored one may be `.venv-rocm`'s).
 Brandon (2026-11-29) agreed that having to choose between the "QuantaBench" and "QuantaBench (AMD GPU)" launchers is
 awkward, and asked for this item.
 - Today, on the Windows workstation: `.venv` holds PyPI's CPU build of PyTorch (faster for CPU work: MMFF, xTB, dxtb;

@@ -93,6 +93,7 @@ class Job:
     md_resume: bool = False                       # an MD job: continue the run (md resume) rather than start it
     md_variant: str | None = None
     md_threads: int | None = None
+    md_after_blowup: bool = False                 # resume a run that blew up anyway (md resume --after-blowup)
     md_proc: object = None                        # the supervisor's Popen, when this window started it
     md_segments_before: int = 0                   # an MD job: the run's segments when it started
     # JOBS-PROGRESS-1: the molecules running now ({id: {"stage", "since"}}), the molecules' rate meter (the ETA of a
@@ -572,13 +573,14 @@ class JobQueue(QObject):
         self.changed.emit(number)
         return True
 
-    def resume_md(self, number: int) -> Job | None:
-        """Queue a finished MD job's folder again, to continue the run (``md resume``)."""
+    def resume_md(self, number: int, after_blowup: bool = False) -> Job | None:
+        """Queue a finished MD job's folder again, to continue the run (``md resume``; ``after_blowup``: also one
+        that blew up, ``--after-blowup``)."""
         job = self.job(number)
         if job is None or not job.is_md or job.status not in FINISHED or job.output_dir is None:
             return None
         return self.submit(md_job(job.output_dir, name=job.name, resume=True, variant=job.md_variant,
-                                  threads=job.md_threads))
+                                  threads=job.md_threads, after_blowup=after_blowup))
 
     def attach_md(self, folder) -> Job:
         """Follow an MD run that a supervisor already runs (started from the command line, or before the window
@@ -598,7 +600,7 @@ def _meter_add(job: Job) -> None:
 
 
 def md_job(folder, *, name: str = "", resume: bool | None = None, variant: str | None = None,
-           threads: int | None = None) -> Job:
+           threads: int | None = None, after_blowup: bool = False) -> Job:
     """A kind-"md" job for a run folder. ``resume`` None: continue when the run has segments and is not done."""
     folder = Path(folder)
     if resume is None or not name:
@@ -607,7 +609,7 @@ def md_job(folder, *, name: str = "", resume: bool | None = None, variant: str |
             resume = bool(st.get("segments")) and st.get("state") != "done"
         name = name or f"MD: {st.get('name') or folder.name} ({st.get('template') or 'run'})"
     return Job(name=name, ids=[], cfg=None, run_dir=folder, kind="md", md_resume=bool(resume), md_variant=variant,
-               md_threads=threads, summary=f"MD run folder {folder}")
+               md_threads=threads, md_after_blowup=bool(after_blowup), summary=f"MD run folder {folder}")
 
 
 def _read_md_status(folder) -> dict:
@@ -632,7 +634,8 @@ def _start_md_supervisor(job: Job):
         raise sim.RunError("this run is already done")
     resume = job.md_resume or (bool(st.get("segments")) and st.get("state") in sim.RESUMABLE)
     job.md_resume = resume
-    return SV.start_detached(folder, resume=resume, variant=job.md_variant, threads=job.md_threads)
+    return SV.start_detached(folder, resume=resume, variant=job.md_variant, threads=job.md_threads,
+                             after_blowup=job.md_after_blowup)
 
 
 def _supervisor_tail(folder, n: int = 3) -> str:

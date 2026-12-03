@@ -554,7 +554,8 @@ headline, with the difference.
 **On the fly by default on a GPU with FP64** (TA-DEFAULT; Brandon, 2026-12-01: "Yes, please make that default"). An
 OpenMM slab samples the test area every 200 fs without being asked wherever its σ samples are evaluated in the
 double-precision context of a GPU with FP64 (`--sigma-precision auto` on a GPU whose FP64 passes `fp64_check`; the
-same test that sends the Kirkwood-Buff samples there). It is off by default on GPUs without FP64 (Apple's: the samples
+same test that sends the Kirkwood-Buff samples there), and on a GPU run that is itself in double precision (its
+own σ samples are then double; Brandon, 2026-12-02). It is off by default on GPUs without FP64 (Apple's: the samples
 would be at the run's single precision, which was not measured; there the test area comes from saved frames: keep the
 1-ps frames with `--frame-keep-every 0` and run `md test-area`), and on OpenMM's CPU platform (not measured). An
 explicit `--ta-every N` (steps) is used as given on any platform, and `--ta-every 0` turns it off; `--ta-every auto` is

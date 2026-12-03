@@ -237,6 +237,27 @@ def test_the_steps_there_fall_back_to_the_cpu(monkeypatch, tmp_path):
     assert there() is None and len(res.notes) == n                               # no GPU environment: nothing to say
 
 
+def test_require_it_fails_the_steps_there_when_the_gpu_environment_cannot_be_used(monkeypatch, tmp_path):
+    """Brandon (2026-12-02, #99 question 28): with GPU "On (require it)" the rank step's single points and the
+    frequencies raise GpuRequired, as the refinement does, when the GPU environment cannot be used; an MD run on
+    the GPU still falls back."""
+    atoms, mol = _atoms_and_mol()
+    on = pipeline.BuildConfig(method="mmff", gpu="on")
+    options = {**FREQ_OPTIONS, "mol": mol}
+    res = pipeline.MoleculeResult(input=from_smiles("CCO", id="eth"), method="mmff")
+    monkeypatch.setattr(gpu_env, "md_on_gpu", lambda *a, **k: "")
+    monkeypatch.setattr(gpu_env, "find", lambda *a, **k: gpu_env.GpuEnv("gone", "gone", str(tmp_path / "no.exe")))
+    with pytest.raises(pipeline.GpuRequired, match='GPU "On \\(require it\\)": the GPU environment cannot be used for '
+                                              'frequencies'):
+        pipeline._frequencies_in_gpu_env(res, atoms, on, options, "cpu", 1, lambda: False, lambda s: None)
+    energies = pipeline._rank_energies_in_gpu_env(res, [6, 6, 8], on, "cpu", 1, lambda: False, lambda s: None)
+    with pytest.raises(pipeline.GpuRequired, match="rank: AIMNet2 single points"):
+        energies([[[0.0, 0.0, 0.0], [1.5, 0.0, 0.0], [2.2, 1.2, 0.0]]])
+    assert issubclass(pipeline.GpuRequired, RuntimeError)
+    monkeypatch.setattr(gpu_env, "md_on_gpu", lambda *a, **k: "OpenMM (pid 7)")       # MD on the GPU: CPU here
+    assert pipeline._frequencies_in_gpu_env(res, atoms, on, options, "cpu", 1, lambda: False, lambda s: None) is None
+
+
 def _aimnet2_or_skip():
     pytest.importorskip("torch")
     from quantabench.chem import engines

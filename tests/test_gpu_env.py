@@ -167,3 +167,18 @@ def test_the_ml_line_says_the_gpu_environment_runs_them():
     # the job dialog's "On (require it)": allowed when the GPU environment will run it
     assert gpu_use.require_gpu_problem(rep, envs, adapter=radeon, gpu_env="auto") == ""
     assert gpu_use.require_gpu_problem(rep, envs, adapter=radeon, gpu_env="off").startswith('GPU "On (require it)"')
+
+
+def test_a_benchmark_records_the_environment_that_measured_it(monkeypatch, tmp_path):
+    """Brandon (2026-12-02, #94 question 26): benchmarks[key]["env"] names the Python environment that measured
+    it: the GPU environment for a "gpuenv:" device, else this interpreter's."""
+    import sys
+    from pathlib import Path
+
+    from quantabench.dist import profile
+
+    assert profile.measured_in("cpu") == Path(sys.prefix).name
+    monkeypatch.setattr(gpu_env, "find", lambda *a, **k: gpu_env.GpuEnv("rocm", "rocm", str(tmp_path / "python.exe")))
+    assert profile.measured_in("gpuenv:cuda:0") == "rocm"
+    monkeypatch.setattr(gpu_env, "find", lambda *a, **k: None)
+    assert profile.measured_in("gpuenv:cuda:0") == "the GPU environment"

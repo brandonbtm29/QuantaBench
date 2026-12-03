@@ -129,6 +129,26 @@ def test_console_streams_never_fail_on_unencodable_characters():
     assert u.errors == "strict"
 
 
+def test_settings_hides_the_worker_token_unless_asked(capsys):
+    """Brandon (2026-12-02): `settings` prints the file with dist.worker_token hidden; --show-token prints it."""
+    from quantabench import settings as sm
+
+    fake = "s3cret-token-for-the-test"
+    s = sm.load()
+    s.dist.worker_token = fake
+    sm.save(s)
+    capsys.readouterr()
+    assert cli.main(["settings"]) == 0
+    out = capsys.readouterr().out
+    assert "s3cret-token-for-the-test" not in out and "<hidden: 25 characters; --show-token prints it>" in out
+    assert cli.main(["settings", "--show-token"]) == 0
+    assert "s3cret-token-for-the-test" in capsys.readouterr().out
+    assert sm.load().dist.worker_token == fake      # hidden in the output only
+    assert cli.shown_settings(sm.Settings())["dist"]["worker_token"] == ""   # nothing to hide
+    assert "recent_files" not in sm.Settings().to_dict()
+    assert sm.Settings.from_dict({"recent_files": ["a.qbproj"]}) == sm.Settings()   # an old file still loads
+
+
 def test_settings_engine_path_is_per_machine(capsys, monkeypatch):
     from quantabench import settings as sm
 

@@ -310,7 +310,7 @@ ELSEWHERE: dict[str, tuple[str, tuple[str, ...]]] = {
     "dist.worker_bind": ("Where a worker listens: tailscale (this computer's Tailscale address), localhost or an "
                          "address.", ("worker --bind ADDRESS",)),
     "dist.worker_token": ("The workers' shared secret, made the first time a worker starts. `quantabench-cli "
-                          "settings` prints it with the rest of the file: keep that output to yourself.", ()),
+                          "settings` hides it; `--show-token` prints it: keep that output to yourself.", ()),
     "dist.workers": ("Worker addresses by computer name, for computers the machine registry has none for.",
                      ("grid build --worker NAME=URL",)),
     "dist.away_after_s": ("A worker that has not answered for this long (s) is away: its molecules that have not "
@@ -328,8 +328,6 @@ ELSEWHERE: dict[str, tuple[str, tuple[str, ...]]] = {
                         ("monitor --set lhm_url=URL",)),
     "sensors.machine": ("Each computer's own sensor values.", ("monitor --set KEY=VALUE",)),
     "recipes": ("Your own recipes, saved with the job dialog's Save as recipe... (Build > New job...).", ()),
-    "recent_files": ("Not used by this version: File > Open recent project keeps its list in the window settings.",
-                     ()),
 }
 
 

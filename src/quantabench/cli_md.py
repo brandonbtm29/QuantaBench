@@ -252,6 +252,11 @@ def register(msub) -> None:
         rp.add_argument("--ignore-preflight", action="store_true",
                         help="start even when a pre-flight check finds an error (SIM-3; md check DIR lists them; the "
                              "errors are recorded in run.json as overridden)")
+        if resume:
+            rp.add_argument("--after-blowup", action="store_true",
+                            help="continue a run that blew up anyway, from its newest checkpoint (which can already "
+                                 "hold the blow-up); without it md resume refuses such a run: start it over from a "
+                                 "new folder instead")
         rp.set_defaults(func=_md_run, resume=resume)
     ck = msub.add_parser("check", help="the pre-flight checks of an MD folder (SIM-3): errors, warnings, notes")
     ck.add_argument("dir")
@@ -303,7 +308,8 @@ def _md_run(args) -> int:
             return 1
         proc = SV.start_detached(folder, resume=args.resume, variant=variant, threads=args.threads,
                                  lammps=args.lammps, priority=args.priority,
-                                 ignore_preflight=getattr(args, "ignore_preflight", False))
+                                 ignore_preflight=getattr(args, "ignore_preflight", False),
+                                 after_blowup=getattr(args, "after_blowup", False))
         if not SV.wait_started(folder, proc):
             print(f"The supervisor did not start (exit {proc.poll()}); see {folder / sim.SUPERVISOR_LOG}",
                   file=sys.stderr)
@@ -317,7 +323,8 @@ def _md_run(args) -> int:
     try:
         run = SV.Supervisor(folder, variant=variant, threads=args.threads, lammps=args.lammps,
                             priority=args.priority, resume=args.resume, force=args.force, echo=echo,
-                            ignore_preflight=getattr(args, "ignore_preflight", False)).run()
+                            ignore_preflight=getattr(args, "ignore_preflight", False),
+                            after_blowup=getattr(args, "after_blowup", False)).run()
     except sim.RunError as exc:
         print(exc, file=sys.stderr)
         return 2

@@ -140,8 +140,16 @@ again. This also turns the scratch clean-up off, so untick it afterwards.
 5. the log that belongs to it (table above): the failed molecule's line from `summary.csv`, the job folder's log, or
    for MD `quantabench-cli md status DIR --json` and the failing segment's log.
 
-QuantaBench's repository is public. Before you post logs in an issue, replace your user name, computer names and
-private paths, and leave out data you cannot share.
+Report it as a GitHub issue: [github.com/brandonbtm29/QuantaBench/issues](https://github.com/brandonbtm29/QuantaBench/issues). QuantaBench's repository is
+public, so before you post logs there, replace your user name, computer names and private paths, and leave out
+data you cannot share.
+
+**Going deeper.** These chapters cover what you see; the documents in the repository explain how it works:
+[docs/INSTALL.md](https://github.com/brandonbtm29/QuantaBench/blob/main/docs/INSTALL.md) (installing and repairing),
+[docs/PLATFORMS.md](https://github.com/brandonbtm29/QuantaBench/blob/main/docs/PLATFORMS.md) (what runs on which computer),
+[docs/ENGINES.md](https://github.com/brandonbtm29/QuantaBench/blob/main/docs/ENGINES.md) (the engines, MD runs and the blow-up guard),
+[docs/SURFACE_TENSION.md](https://github.com/brandonbtm29/QuantaBench/blob/main/docs/SURFACE_TENSION.md) (σ from MD and its checks) and
+[docs/WORKERS.md](https://github.com/brandonbtm29/QuantaBench/blob/main/docs/WORKERS.md) (workers and the grid).
 
 ## QuantaBench does not start, or a library fails to load
 
@@ -449,8 +457,10 @@ against the packing density): the energy jump and the plateau are the supervisor
 **Start a run that blew up over; don't resume it.** After a blow-up `supervisor.log` and `md status` say `the run blew
 up: start it over from a new folder (quantabench-cli md liquid-slab ... -o NEWDIR), not with md resume, ...`: `md
 resume` continues from the last checkpoint, and that can already hold the blow-up (in the run that prompted the
-guard, every checkpoint after the blow-up did). Write the folder again (`md liquid-slab ... -o NEWDIR`), after
-looking for the cause (the thermo rows in the log, the force field, the time step). Watch `md status` for `alert:
+guard, every checkpoint after the blow-up did), so `md resume` refuses such a run, and the Jobs dock's Resume asks
+first; `md resume --after-blowup` (Resume anyway) continues it all the same. Write the folder again
+(`md liquid-slab ... -o NEWDIR`), after looking for the cause (the thermo rows in the log, the force field, the
+time step). Watch `md status` for `alert:
 temperature off target: ...` (shown in the NPT and production stages), and `alert: the log has not grown for N min
 while LAMMPS runs` for a run that hangs; pause such a run (`md pause DIR --now`) and look at the thermo rows in its
 log.

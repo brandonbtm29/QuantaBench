@@ -561,6 +561,11 @@ def _refine(result: MoleculeResult, conf_set: confs.ConformerSet, cfg: BuildConf
     return out
 
 
+class GpuRequired(RuntimeError):
+    """GPU "On (require it)" and the GPU environment cannot be used: the molecule fails (the refinement, the rank
+    step's AIMNet2 single points and the frequencies alike; the rank step's own fallback does not catch it)."""
+
+
 def _refine_in_gpu_env(result: MoleculeResult, cs: confs.ConformerSet, cfg: BuildConfig, device: str, threads: int,
                        should_stop: Callable[[], bool], log: Callable[[str], None]) -> list[ConformerResult] | None:
     """The refinement in the GPU environment's helper (ENV-1, ``chem.gpu_worker``), or None when it cannot run there
@@ -585,7 +590,7 @@ def _refine_in_gpu_env(result: MoleculeResult, cs: confs.ConformerSet, cfg: Buil
         refined = h.refine(result, cs, cfg, should_stop, log)
     except gpu_worker.HelperUnavailable as exc:
         if cfg.gpu == "on":
-            raise RuntimeError(f'GPU "On (require it)": the GPU environment cannot be used: {exc}') from exc
+            raise GpuRequired(f'GPU "On (require it)": the GPU environment cannot be used: {exc}') from exc
         result.notes.append(f"{result.method} refinement on the CPU here: the GPU environment could not be used "
                             f"({exc})")
         log(f"  {result.notes[-1]}")
@@ -607,12 +612,15 @@ def _note(result: MoleculeResult, text: str, log: Callable[[str], None]) -> None
         log(f"  {text}")
 
 
-def _in_gpu_env(result: MoleculeResult, device: str, threads: int, what: str, call, log: Callable[[str], None]):
+def _in_gpu_env(result: MoleculeResult, device: str, threads: int, what: str, call, log: Callable[[str], None],
+                require: bool = False):
     """``call(helper)`` in the GPU environment's helper (ENV-1 PR 2b: the rank step's AIMNet2 single points, the
     frequencies), as (``call``'s answer, the GPU's name, the environment); None when it cannot run there now (no GPU
     environment, an MD run on this computer's GPU, a helper that did not start, crashed or failed the step), with a
-    note naming ``what``: the caller then runs the step here, on the CPU. ``Cancelled`` is raised. Unlike the
-    refinement, "On (require it)" falls back here too, as these steps do in-process when the GPU fails."""
+    note naming ``what``: the caller then runs the step here, on the CPU. ``Cancelled`` is raised. As for the
+    refinement, "On (require it)" (``require``) makes a GPU environment that cannot be used an error
+    (``GpuRequired``; Brandon, 2026-12-02); an MD run on the GPU, a helper that crashed or a step that failed there
+    still falls back to the CPU here."""
     from . import gpu_worker
 
     env = gpu_env.find()
@@ -628,6 +636,8 @@ def _in_gpu_env(result: MoleculeResult, device: str, threads: int, what: str, ca
     try:
         answer = call(h)
     except gpu_worker.HelperUnavailable as exc:
+        if require:
+            raise GpuRequired(f'GPU "On (require it)": the GPU environment cannot be used for {what}: {exc}') from exc
         _note(result, f"{what} on the CPU here: the GPU environment could not be used ({exc})", log)
         return None
     except gpu_worker.HelperCrashed as exc:
@@ -647,7 +657,7 @@ def _rank_energies_in_gpu_env(result: MoleculeResult, numbers: list[int], cfg: B
     def energies(positions: list) -> dict | None:
         got = _in_gpu_env(result, device, threads, "rank: AIMNet2 single points",
                           lambda h: h.energies("aimnet2", numbers, result.charge, result.multiplicity, positions, cfg,
-                                               should_stop, log), log)
+                                               should_stop, log), log, require=cfg.gpu == "on")
         if got is None:
             return None
         answer, gpu, env = got
@@ -663,7 +673,7 @@ def _frequencies_in_gpu_env(result: MoleculeResult, atoms, cfg: BuildConfig, opt
     """``vibrations.analyze`` of ``atoms`` in the GPU environment (ENV-1 PR 2b), or None to run it here."""
     got = _in_gpu_env(result, device, threads, "frequencies",
                       lambda h: h.frequencies(atoms, result.method, result.charge, result.multiplicity, options, cfg,
-                                              should_stop, log), log)
+                                              should_stop, log), log, require=cfg.gpu == "on")
     if got is None:
         return None
     vr, gpu, env = got
@@ -1097,6 +1107,9 @@ def _rank_step(result: MoleculeResult, cs: confs.ConformerSet, refined: list[Con
             finally:
                 cache.close()
     except Cancelled:
+        raise
+    except GpuRequired:
+        clock.abort("failed")
         raise
     except Exception as exc:  # noqa: BLE001 - the rank step falls back to the refinement level, noted
         clock.abort("failed")

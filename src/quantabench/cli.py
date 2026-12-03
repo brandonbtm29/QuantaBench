@@ -920,7 +920,7 @@ def _settings(args) -> int:
     if changed:
         settings_mod.save(s)
     print(f"# {path}{'' if path.exists() else ' (not created yet: defaults shown)'}")
-    print(json.dumps(s.to_dict(), indent=2))
+    print(json.dumps(shown_settings(s, show_token=bool(getattr(args, "show_token", False))), indent=2))
     logical = None
     if machine != settings_mod.this_machine():      # another machine: its threads from the registry, if known
         with contextlib.suppress(Exception):
@@ -931,6 +931,17 @@ def _settings(args) -> int:
     print(f"# run priority and free threads on {machine} (per machine: --priority/--free-threads [--machine NAME])")
     print(f"#   {priority_lines(s, machine, logical)}")
     return 0
+
+
+def shown_settings(s, show_token: bool = False) -> dict:
+    """The settings as ``settings`` prints them: ``to_dict()`` with the workers' shared secret
+    (``dist.worker_token``) replaced by a note unless ``show_token`` (Brandon, 2026-12-02: hidden by default)."""
+    d = s.to_dict()
+    dist = d.get("dist")
+    tok = dist.get("worker_token") if isinstance(dist, dict) else None
+    if tok and not show_token:
+        dist["worker_token"] = f"<hidden: {len(str(tok))} characters; --show-token prints it>"
+    return d
 
 
 def priority_info(s, logical: int | None = None) -> dict:
@@ -1175,7 +1186,7 @@ def add_build_science_args(q: argparse.ArgumentParser) -> None:
                         "(Spartan's Conformer Rules; default from settings: normal)")
     q.add_argument("--twist-boat-seeds", type=int, metavar="N",
                    help="with --ring-conformers thorough: make twist-boats from the N lowest force-field conformers "
-                        "(default 5)")
+                        "(default from settings: 20)")
     q.add_argument("--max-confs", type=int)
     q.add_argument("--refine-top", type=int)
     q.add_argument("--window", type=float, help="energy window at the refinement level, kcal/mol (the force-field "
@@ -1523,6 +1534,8 @@ def build_parser() -> argparse.ArgumentParser:
     se.add_argument("--machine", nargs="?", const="", metavar="NAME",
                     help="with --engine-path, --md-engine, --priority or --free-threads: the machine to set them for. Without "
                          "--machine, or with --machine and no name, it is this machine")
+    se.add_argument("--show-token", action="store_true",
+                    help="print the workers' shared secret (dist.worker_token); hidden otherwise")
     se.set_defaults(func=_settings)
     return p
 

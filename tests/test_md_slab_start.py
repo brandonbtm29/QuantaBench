@@ -367,10 +367,12 @@ def test_the_guard_in_the_lammps_inputs_and_the_record(c6f14, tmp_path):
     for text in (bulk, slab):
         assert "fix             qb_guard all halt ${thermo_every} v_qb_bad > 0.5 error soft" in text
         assert "variable qb_g_tlo        index 0.6" in text and "variable qb_g_thi        index 1.8" in text
-        # GUARD-2: no bound on the energy's size (it stopped liquids whose energy is large); the jump is the
-        # supervisor's, from the log
-        assert "abs(pe)" not in text and "qb_g_pe" not in text
-        assert "variable        qb_bad equal (temp<v_qb_lo*v_qb_target)||(temp>v_qb_g_thi*v_qb_target)\n" in text
+        # GUARD-2: the jump is the supervisor's, from the log; the input keeps only a loose backstop on the energy's
+        # size, 1e4 kT per atom at the highest temperature, not guard_pe_kt (Brandon, 2026-12-02)
+        assert "variable qb_g_pe_max     index 10000 " in text and "variable qb_g_tmax       index 400 " in text
+        assert "qb_g_pe " not in text
+        assert ("variable        qb_bad equal (temp<v_qb_lo*v_qb_target)||(temp>v_qb_g_thi*v_qb_target)||"
+                "(abs(pe)>v_qb_g_pe_max*atoms*0.0019872043*v_qb_g_tmax)\n") in text
         assert "potential energy's jump between thermo rows (at most 50 kT per atom)" in text
         for run in re.finditer(r"^run\s+\$\{\w+_end\} upto.*$", text, re.M):     # every run: the guard, then the pause
             after = text[run.end():].lstrip("\n").splitlines()
@@ -387,11 +389,13 @@ def test_the_guard_in_the_lammps_inputs_and_the_record(c6f14, tmp_path):
     run = json.loads((tmp_path / "g" / "run.json").read_text(encoding="utf-8"))
     g = run["protocol"]["guard"]
     assert g == {"on": True, "temperature_band": [0.6, 1.8], "energy_kt_per_atom": 50.0, "energy_check": "jump",
+                 "lammps_energy_backstop_kt_per_atom": 10000.0,
                  "bulk_end_temperature_band": [0.8, 1.2], "bulk_end_density_band": [0.75, 1.25],
                  "bulk_end_plateau_tolerance": 0.05, "every_steps": 1000}
     readme = (tmp_path / "g" / "README.txt").read_text(encoding="utf-8")
     assert "Blow-up guard: on: every 1000 steps T within 0.6-1.8" in readme
-    assert "50 kT per atom of the row before (LAMMPS: checked by the run supervisor)" in readme
+    assert ("50 kT per atom of the row before (LAMMPS: checked by the run supervisor, and its input stops at |pe| "
+            "over 10000 kT per atom)") in readme
     assert "5% of the NPT's own density plateau" in readme
     seg = L.resume_input(c6f14, L.load_folder(tmp_path / "g")[1], "bulk", "bulk.pause.restart", seg=2,
                          compress_to=[34.0, 34.0, 20.0], rho_ref=1.67)
