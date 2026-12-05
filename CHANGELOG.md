@@ -2,6 +2,12 @@
 
 ## Unreleased (after 0.3.0)
 
+### Methods guide: the MD and surface-tension chapters' numbers (DOCS-ST-1, DOCS-MD-1, 2026-12-05)
+- **The reruns' results are in the Methods guide:** σ against ThermoML for six OPLS-AA/PF liquids, the C8F18 box-size
+  fit (the 40 Å box adds about 1 mN/m; 15.07 ± 0.33 for an infinitely wide surface), the replicas behind the error
+  bars, the start options (no effect on σ), 2 fs for hydrogen-free liquids (same σ, faster) and the cost of each
+  choice; the slab-thickness question stays open until its second run.
+
 ### Follow-ups to the 2 December PRs (Brandon's answers, 2026-12-02)
 - **Test area by default also on a GPU run that is itself in double precision** (its own σ samples are double).
 - **`quantabench-cli settings` hides the workers' token** (`--show-token` prints it); the unused
