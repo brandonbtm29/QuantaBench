@@ -2,6 +2,14 @@
 
 ## Unreleased (after 0.3.0)
 
+### MOPAC polarizability on Linux; Windows test runs (TEST-WIN-1, 2026-12-05)
+- **Fixed: PM7/PM6 polarizabilities on Linux were 3-11 % low.** conda-forge's linux-64 MOPAC 23.2.5 prints a
+  lopsided TDHF POLAR tensor (water 1.259 Å³, PFOA 15.07); its Windows and macOS builds, and MOPAC's finite-field
+  STATIC in every build, give 1.347 and 16.80. A POLAR tensor more than 0.5 % off symmetric is now replaced by a
+  STATIC run, with a note. Windows and macOS values are unchanged.
+- Tests: the real-MOPAC references are the right values (1.347, 3.22) on every OS; under Qt's offscreen platform
+  the test suite sets `PYVISTA_OFF_SCREEN` and skips what needs a drawn 3D view; a timing flake in `test_gui.py` fixed.
+
 ### Follow-ups to the 2 December PRs (Brandon's answers, 2026-12-02)
 - **Test area by default also on a GPU run that is itself in double precision** (its own σ samples are double).
 - **`quantabench-cli settings` hides the workers' token** (`--show-token` prints it); the unused
