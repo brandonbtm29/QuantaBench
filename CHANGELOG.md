@@ -2,6 +2,12 @@
 
 ## Unreleased (after 0.3.0)
 
+### `doctor` checks the Psi4 environment (DOCTOR-1, 2026-12-05)
+- Under its `psi4 Python` line, `quantabench-cli doctor` now shows whether qcelemental can convert units with the
+  installed pint (`!!` with `conda install "pint<0.25"` when pint 0.25+ breaks it, which would fail every QM
+  optimization) and whether the -D3 and -D4 dispersion modules load (`--` with the install line when not), with the
+  messages a QM run gives. `doctor --json` has them as `psi4_env`.
+
 ### MOPAC polarizability on Linux; Windows test runs (TEST-WIN-1, 2026-12-05)
 - **Fixed: PM7/PM6 polarizabilities on Linux were 3-11 % low.** conda-forge's linux-64 MOPAC 23.2.5 prints a
   lopsided TDHF POLAR tensor (water 1.259 Å³, PFOA 15.07); its Windows and macOS builds, and MOPAC's finite-field

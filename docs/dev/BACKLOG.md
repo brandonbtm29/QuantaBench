@@ -225,10 +225,15 @@ supervisor's, from `log.bulk` / `log.slab` thermo rows as they are written, stop
   No false trip on the real LAMMPS and OpenMM logs of 2026-11-27 to 11-30 (largest healthy jump 1.6 kT per atom); l4x
   trips at its step 248,000. DEVLOG 2026-12-02.
 
-## DOCTOR-1: `doctor` does not check the Psi4 environment's pint/qcelemental break or dftd3/dftd4 · ready
+## DOCTOR-1: `doctor` does not check the Psi4 environment's pint/qcelemental break or dftd3/dftd4 · in-PR 2026-12-05
 `quantabench-cli doctor` does not probe the Psi4 environment for the pint >= 0.25 / qcelemental break or for missing
 dftd3/dftd4, which the User guide's Troubleshooting chapter (60) describes by their messages at run time. The work is
 ENG-3's bullet "`doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4".
+- **Done (2026-12-05, branch `fix/doctor-1-psi4-env`):** under its `psi4 Python` line, `doctor` runs
+  `qm.ENV_PROBE` in that Python (`-I`, ~1 s): `Psi4 units (qcelemental)` is `!!` when qcelemental cannot convert
+  units with the installed pint, with the QM stage's own text and `conda install "pint<0.25"`; `Psi4 -D3 (dftd3)`
+  and `Psi4 -D4 (dftd4)` are `--` with the driver's `DFTD3_HINT` / `DFTD4_HINT` when the module is missing (and the
+  import error when it is there but does not load). `doctor --json` has it as `psi4_env`. Chapter 60 says so.
 
 ## FIX-9: No user name in the tests' example paths · done 2026-11-24 (PR #57)
 Found 2026-11-23: two tests held a real Windows user name in example paths (`tests/test_eng_xtb.py`, the xtbout
@@ -1859,7 +1864,8 @@ are, the User guide how to use the app.
   stops duplicating it (see the QM builder's suggested signature in DEVLOG 2026-11-01) · done 2026-11-28 (PR #69).
 - QM charges (MBIS/Löwdin) as an option for the exported conformer charges (extxyz, LAMMPS data).
 - Surfaces: a color bar in the 3D view; split A₊/A₋ at the V = 0 line instead of per vertex.
-- `doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4.
+- `doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4 · in-PR 2026-12-05
+  (DOCTOR-1).
 - tblite on Windows: document or support running QuantaBench inside the conda env that has tblite-python.
 - GBSA as a user choice (factories accept `solvation_model`; BuildConfig always uses ALPB). The xtb program
   stops with "not parametrized" for GBSA ethanol/octanol/ethyl acetate (GFN1 also DMF, hexane): fall back to

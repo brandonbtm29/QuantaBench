@@ -2161,3 +2161,17 @@ Brandon picked SIM-3 on 2026-12-01. Design: `docs/SIMULATE_DESIGN.md` §15.2; bu
   `test_gui.py`: 29 passed, 1 skipped (the Esc test: no 3D view); ruff clean.
 - Open in TEST-WIN-1: the GPU-probing tests (stub `openmm_engine.probe_platforms`); not done here, as checking it
   means running those tests while an MD run has the workstation's GPU.
+
+## 2026-12-05: DOCTOR-1, `doctor` checks the Psi4 environment (branch `fix/doctor-1-psi4-env`)
+- `qm.ENV_PROBE` (stdlib only) runs in the Psi4 Python as `-I -c` and prints one JSON line: pint's and qcelemental's
+  versions, whether `qcelemental.constants.conversion_factor("bohr", "angstrom")` works (the break
+  `psi4_driver.pint_compat` patches at run time), and whether `dftd3` / `dftd4` import (the modules QCEngine's
+  s-dftd3 and dftd4 harnesses look for). `qm.environment_check` runs it (60 s timeout; a failed probe is reported, not
+  raised); `qm.environment_lines` turns it into doctor's lines with the QM stage's own texts (`DFTD3_HINT`,
+  `DFTD4_HINT`, the pint message with `conda install "pint<0.25"`). `doctor` prints them under `psi4 Python`;
+  `doctor --json` has `psi4_env`. Not a reason for exit code 1 (as CREST's broken-build `!!`).
+- On the workstation's `qb-psi4` (pint 0.24.4, qcelemental 0.51.4, dftd3 1.6.0, dftd4 4.2.0): three OK lines, 0.7 s.
+- Tests: `test_qm.py` (the probe against stand-in pint/qcelemental/dftd3/dftd4 modules: the break, a dftd3 that does
+  not load; the lines; the probe's failures; the real `qb-psi4`, marked external): 5 passed on the workstation with
+  `test_missing_psi4`; ruff clean. Chapter 60 (the table, the excerpt, the Psi4 section) and ENGINES.md updated.
+  Not run there: a full `doctor` (it probes the GPU, which an MD run had).
