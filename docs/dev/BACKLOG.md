@@ -3378,6 +3378,31 @@ the run: `c6f14_oplsaa_openmm_ljpme_fp64\`.
   frames on the GPU); with double samples the frame rerun is a confirmation only (per frame within 0.07 mN/m of LAMMPS
   here), so fewer saved frames would do.
 
+### MTS-1: Multiple time stepping for OpenMM slabs · the opt-in option in-PR (2026-12-06); the σ validation set needs-Brandon (GPU time)
+From the QuantaBench chat (2026-12-06): does evaluating the expensive forces less often speed up the OpenMM slabs
+without changing σ? Report: `Runs\mts-bench-2026-12-06\README.md`.
+- **Built** (opt-in, default off): `md liquid-slab --mts OUTER/INNER [--mts-split nonbonded|reciprocal]` and
+  `md setup --template liquid-slab-2fs --mts 4/2`; `openmm_engine.mts_integrator` (BAOAB-RESPA with the forces kept
+  between steps and the temperature reported from the mid-step velocities), the slab's NVT only, every count of
+  steps unchanged, a pre-flight check (`mts`). docs/ENGINES.md, "Multiple time stepping".
+- **Measured** (the 10,088-atom C8F18 slab, 170 ps per variant): on the MacBook's GPU, production at 2 fs went from
+  107.8 ns/day to 142.8 with the nonbonded forces every 4 fs (1.32 x, the same as plain 3 fs) and 171.8 at 6/3
+  (1.59 x). The workstation's benchmark (OpenCL mixed with the double-precision σ samples, which MTS does not
+  shorten) is pending. The energy drift stayed at the plain runs' own level; the bond and angle energies agreed
+  within 0.4 %. σ cannot be judged from 170 ps (±5-6 mN/m).
+- **The validation set** (needs-Brandon: GPU time). It follows the 2 fs study (`Runs\timestep-2fs-2026-12-02`). The
+  C8F18 1x box gets 1 ns bulk + 2 ns settle + 10 ns production with `md setup --template liquid-slab-2fs --mts 4/2`
+  (the nonbonded split) and new seeds: 2 runs on the MacBook and 2 on the workstation, plus 1 C6F14 run on the
+  workstation, each with its FP64 frame rerun. It compares against the 1 fs pool (16.15 ± 0.28), the four 2 fs runs
+  (16.02 ± 0.34) and C6F14's 12.52 ± 0.39. The four C8F18 runs pooled give about ±0.38, so the difference from the
+  1 fs pool is known to about ±0.47 mN/m (as in the 2 fs study). GPU time: about 2.2 h per MacBook run (142.8
+  ns/day) and, at the workstation's plain 2 fs speed (~73 ns/day; its MTS speed pending), about 4.3 h per
+  workstation run: about 4.5 MacBook hours and 13 workstation hours, plus a frame rerun per run on the CPU. If the
+  3 fs study passes, the same set runs with `--mts 6/3` instead.
+- Follow-ups: MTS in the bulk NPT (the kept forces would have to be evaluated again after each barostat move);
+  the Simulate panel's Protocol step (`md setup --template liquid-slab-2fs --mts 4/2` and `md liquid-slab --mts`
+  have it; the panel does not offer it yet).
+
 ## Needs Brandon (hardware / Windows / decisions)
 
 - **HW-1 · done 2026-10-28:** ROCm 7.2.1 PyTorch 2.9.1 on the Windows workstation sees the RX 9060 XT (matmul

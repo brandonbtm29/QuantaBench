@@ -2,6 +2,14 @@
 
 ## Unreleased (after 0.3.0)
 
+### Multiple time stepping for OpenMM slabs, opt-in (MTS-1, 2026-12-06)
+- **`md liquid-slab --engine openmm --mts OUTER/INNER [--mts-split nonbonded|reciprocal]`**: the slab's NVT
+  evaluates the nonbonded forces (or only their PME meshes) every OUTER fs and the bonded forces and the thermostat
+  every INNER fs, the folder's time step. Off by default. On the MacBook's GPU, 4/2 fs made a 10,000-atom C8F18 slab
+  1.32 x faster than plain 2 fs, and 6/3 1.59 x (the workstation's numbers are pending). Its σ is not yet validated
+  (BACKLOG MTS-1). `md setup --template liquid-slab-2fs --mts 4/2` takes it too. A pre-flight check puts the outer
+  step against the fastest bond's period; run.json, README.txt and the log record it.
+
 ### Setup templates (SIM-2 PR 1, 2026-12-05)
 - **Common MD setups as templates:** `quantabench-cli md templates` lists them and `md setup --template NAME
   --smiles ...` writes one's folder; the Simulate panel's Protocol step offers the same list. Ready: the liquid slab
