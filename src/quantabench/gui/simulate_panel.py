@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QLineEdit,
     QMessageBox,
     QPushButton,
@@ -173,6 +174,7 @@ class SimulatePanel(QWidget):
         inner = QWidget()
         il = QVBoxLayout(inner)
         il.setContentsMargins(0, 0, 0, 0)
+        il.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)   # scroll rather than squeeze the steps' rows
         il.addWidget(self.surface_box)
         il.addWidget(self.steps)
         il.addStretch(1)
