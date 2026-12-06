@@ -819,6 +819,12 @@ The plan as written:
 - Re-attaching to running runs when a project opens.
 - A scripted smoke test under xvfb with screenshots.
 
+**As built (SIM-1 PR 2, 2026-12-05):** the stepper (`gui.simulate_panel`) over a Qt-free model (`md.simulate`) for
+the liquid slab, with the surface kind opening today's Surface builder; the Force field step's component node and
+physics nodes, the review with the SIM-3 findings and Apply, the Runs step's plots from the engine's logs, Pause,
+Resume, Stop now and the σ report; re-attach at the window's start. Left: frames on the playback bar, Open in OVITO
+for a run, Add to table, and the minimize, NVT and NPT templates on their own (SIM-2's bulk liquid).
+
 **Not in v1:** workers for MD and splitting across machines, OpenMM, mixtures and solutions, repeated pulls, RDF/MSD,
 editable inputs.
 

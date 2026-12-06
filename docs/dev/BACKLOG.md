@@ -1114,7 +1114,7 @@ Depends on: none (research only; can run any night).
   Protocol, Run), engines (OpenMM, LAMMPS), what to build in which order, open questions for Brandon.
   No code. Cite sources.
 
-## SIM-1: Simulate workspace v1 · PR 1 done 2026-11-23 (PR #55); PR 2 ready
+## SIM-1: Simulate workspace v1 · PR 1 done 2026-11-23 (PR #55); PR 2 in-PR 2026-12-05 (branch `feat/sim-1-pr2`)
 Brandon (2026-11-23): "Yes you can start building out the simulate workspace. For the MD, I would like to eventually
 have some default geometries and common set ups." Design: `docs/SIMULATE_DESIGN.md` (approved; §12 the two PRs, §15
 the setups he asked for). Docs: docs/ENGINES.md, "MD runs as jobs".
@@ -1137,11 +1137,17 @@ the setups he asked for). Docs: docs/ENGINES.md, "MD runs as jobs".
     run from the data file; `QB_TEST_MD_GPU=1` for CPU then GPU), `tests/test_gui_md_jobs.py`, a job test in
     `tests/test_lammps.py`.
   - Not changed: the liquid slab's default dispersion (MD-LR's recommendation decides it, #52).
+- **PR 2, the Simulate panel (in-PR 2026-12-05):** `gui.simulate_panel` (the stepper: System, Force field,
+  Protocol, Engine, Review and write, Runs; the surface kind opens the Surface builder) over `md.simulate` (no Qt:
+  `SlabChoices` with `md liquid-slab`'s defaults, typing, `apply_long_range` shared with the CLI, `review` with the
+  SIM-3 pre-flight findings, `fix_for` for Apply, `write`, `find_runs`, `attachable`, `thermo_series`), and
+  `md.liquid.at_timestep` (step intervals kept in fs; used by SIM-2's 2 fs option). Re-attach: the window follows
+  the runs a supervisor on this computer runs (`simulate_panel.install`). Tests: `tests/test_md_simulate.py`,
+  `tests/test_gui_simulate_panel.py`. Docs: ENGINES.md "The Simulate panel", User guide ch. 20.
+  - Left for later: frames on the playback bar and Open in OVITO for a run; Add to table (σ_md); the minimize, NVT
+    and NPT templates on their own (they need a bulk-only folder: SIM-2's bulk liquid); several components; the
+    panel's choices remembered between sessions.
 - **Next:**
-  - PR 2, the Simulate panel (design §12): the stepper for the liquid slab and the rigid pull, the parameterization
-    builder's v1 (MD-LR's `options()`, `recommend_long_range()`, `check_settings()` in the Van der Waals node),
-    templates, variants from `md.bench.can_run`, telemetry plots from `md.telemetry.read_thermo`, re-attaching to
-    running runs when a project opens (`JobQueue.attach_md`).
   - Learned rates: each finished segment's ns/day into the machine's record next to the MD benchmark (design §5).
   - `STOP` and `supervisor.lock` in the SyncThing folder's `.stglobalignore` (needs-Brandon: his folder).
   - Done 2026-11-23: the CPU-then-GPU segment test passed on the workstation's RX 9060 XT

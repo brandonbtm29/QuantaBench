@@ -1688,6 +1688,45 @@ quantabench-cli md resume c6f14_cutoff16 [--variant gpu] [--threads 6] [--detach
 In the GUI, Simulate > **Run MD folder...** does the same as a job: the Jobs dock shows its ns, ns/day and ETA, Cancel
 becomes **Pause**, and **Resume** queues the folder again. An MD job runs in a process of its own beside the window's
 builds (one MD job at a time on this computer until SCHED-3's scheduler), and closing the window leaves it running.
+The next window follows it again: a few seconds after the start it looks in the output folder for runs whose
+supervisor runs on this computer and puts each in the Jobs dock (design §5, re-attach).
+
+### The Simulate panel (SIM-1 PR 2)
+
+The Simulate dock sets up a liquid slab step by step and writes the folder `md liquid-slab` writes for the same
+choices (`md.simulate`, no Qt: `SlabChoices` keeps the CLI's defaults, and the CLI's long-range step is
+`md.simulate.apply_long_range`). A molecule on a surface goes through the Surface builder, as before. Six collapsible
+steps, one open at a time, each with a one-line summary:
+
+1. **System:** the molecule selected in the Molecules dock, the lateral box (40 Å pilot, 50 Å full, or a custom
+   edge), the slab's thickness or number of molecules, the vacuum, the temperature, the packing density (the estimate
+   or a measured one), the packing and the start's orientations.
+2. **Force field** (the parameterization builder's v1, design §9.1): one component node (the force field, with
+   OpenFF and GAFF2 in their conda environment; the F-C-C-F torsion option of the OPLS-AA force fields; **Check
+   typing**, which types the molecule on a worker thread and shows the force field used, or why it refuses the
+   molecule) and the physics nodes: the long-range treatment (Recommended, full long-range dispersion, or LJ cutoff +
+   tail), the LJ cutoff (screening length), the purpose (screen or reference), the Coulomb PPPM accuracy, and the
+   combining rule and 1-4 scaling read-only. After a check it shows the recommendation for this setup and how the
+   choice differs from it (`md.long_range`).
+3. **Protocol:** the template (the liquid slab) and its stages as the writer will write them
+   (`md.liquid.protocol_for`), the bulk, settle and production lengths, the time step and the seed.
+4. **Engine:** LAMMPS or OpenMM (with the note on what each gives; empty = Settings > Engines > MD engine), the
+   accelerator and CPU threads of the job, **Run on: this computer** (workers in v2), and **Find LAMMPS**: this
+   computer's LAMMPS and which of the benchmark's variants its build can run (`md.bench.can_run`).
+5. **Review and write:** **Check** types the molecule, applies the long-range settings and runs the pre-flight checks
+   (SIM-3) without writing anything; the findings are listed like the build review (errors block **Write folder**
+   and **Write and run**, warnings and notes explain; **Apply** makes the change a finding's fix names where it is a
+   value of the form: the vacuum, the slab's thickness, the lateral edge, a 1 fs time step), with the run time from
+   each machine's MD benchmark. The folder is a new `md-<name>-<date>` in the output folder unless one is chosen.
+   Writing runs the checks again and refuses an error; **Write and run** submits the folder as an MD job.
+6. **Runs:** the MD run folders under the output folder (two levels), the selected run's state, ns, ns/day and ETA,
+   a plot of its temperature, potential energy, density or pressure over the simulated time from the engine's logs
+   (`md.simulate.thermo_series`; refreshed every 5 s while the step is open), **Run**/**Resume**, **Pause**, **Stop
+   now**, **Open folder** and **Surface tension** (`md surface-tension` on a worker thread: σ ± error in the panel,
+   `surface_tension.md` in the folder).
+
+Not in the panel yet: the frames on the playback bar, Open in OVITO for a run, Add to table (σ_md into the Analyze
+table), several components, and workers for MD (design §12, v2).
 
 **What the folder holds.** Besides the inputs, `run.json` (`md.sim.Run`): the system, the parameterization (the force
 field as applied, the long-range "physics"), the protocol as parts (`bulk` = `in.bulk`, `slab` = `in.slab`; `smd` =

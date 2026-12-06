@@ -31,8 +31,9 @@ molecule/system navigator, the playback bar and the job monitor.
    steered / annealing) → engine (OpenMM, LAMMPS) and resources → live telemetry (T, E, P, pull
    force) → trajectory. The design, from the MD front-end survey (RES-1), is
    [SIMULATE_DESIGN.md](SIMULATE_DESIGN.md) (approved by Brandon on 2026-11-23). SIM-1 PR 1 runs MD folders as
-   jobs (segments, pause, resume, live ns/day and ETA in the Jobs dock; Simulate > Run MD folder...); the panel
-   itself is PR 2.
+   jobs (segments, pause, resume, live ns/day and ETA in the Jobs dock; Simulate > Run MD folder...); PR 2 is the
+   panel: a six-step stepper in the Simulate dock (system, force field, protocol, engine, review and write, runs)
+   for a liquid slab, with the Surface builder for a molecule on a surface.
 4. **Analyze:** spreadsheet (molecules × properties) with formula columns and plots; spectra (IR, with
    experimental overlay; clicking a peak animates the mode); surfaces (ESP-colored SAS first, orbitals
    later); trajectory analysis (RDF, MSD, density profiles, work/PMF); overlay/align.
@@ -57,7 +58,7 @@ Library workspace and the project document (UI-2) build on this.
 (the first of a tab group in front) and keeps the user's arrangement per workspace (`saveState`, in the
 window settings). The panels are the same objects in every workspace, so a new workspace or a new panel is a
 line in `WORKSPACES` plus a dock with an object name. Today's mapping: Build = molecules + Appearance;
-Calculate = pipeline, Machines, Appearance; Simulate = the surface builder, LAMMPS export and Run MD folder (the Jobs dock below); Analyze =
+Calculate = pipeline, Machines, Appearance; Simulate = the Simulate panel's stepper (SIM-1 PR 2), the Surface builder and Run MD folder (the Jobs dock below); Analyze =
 the Table and Plot (UI-3) in front, surfaces, Appearance, the conformer table and spectra behind their tabs;
 Library = run folders under the output folder.
 

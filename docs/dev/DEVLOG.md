@@ -2194,3 +2194,31 @@ Brandon picked SIM-3 on 2026-12-01. Design: `docs/SIMULATE_DESIGN.md` §15.2; bu
   test needs the real environment). `test_openmm_run_pauses_resumes_and_gives_sigma`'s frame steps are updated
   (from step 500, its settle) but not run: it runs OpenMM, which waits for a free GPU.
 - OPENMM-2's other open bullets need the GPU or a decision (BACKLOG).
+
+## 2026-12-05: SIM-1 PR 2, the Simulate panel, branch `feat/sim-1-pr2`
+- **The Simulate dock is a stepper** (`gui.simulate_panel`, design §4 and §12): a "Set up" choice (a liquid slab, or a
+  molecule on a surface, which opens the Surface builder), then six `collapsible.Section`s in an exclusive
+  `Accordion` (the open one remembered): System, Force field, Protocol, Engine, Review and write, Runs. Each folds
+  to a one-line summary with a ✓/⚠/✗ status. The window keeps `simulate_info` (the intro with the Methods guide
+  links) and `run_md_btn`; the dock's default width in Simulate is 460.
+- **The model is Qt-free** (`md.simulate`): `SlabChoices` (every default is `md liquid-slab`'s, checked against its
+  argparse defaults), `type_choices`, `apply_long_range` (moved from the CLI, which now calls it: the panel and the CLI
+  write the same folder, checked file by file), `build_config`, `review` (typing, the long-range record, the stage
+  list from `protocol_for`, the SIM-3 findings of `check_liquid` before anything is written, the run time from
+  `bench.estimate_lines`), `fix_for` (Apply: vacuum, slab thickness, lateral edge, 1 fs), `write`, `default_folder`,
+  `find_runs`, `attachable`, `thermo_series` (the parts' logs one after another; a later segment's rows replace an
+  earlier one's at the same step), `status_line`, `sigma_line`, `analyze_sigma`.
+- `md.liquid.at_timestep(cfg, dt)` scales every interval counted in steps (`STEP_INTERVALS`, the 2 fs runs' list) so
+  samples stay at the same fs; the panel offers only 1 fs here (SIM-2 adds the 2 fs option). No default changed.
+- **Re-attach:** `simulate_panel.install` (in `_install_panels` after the Jobs dock) scans the output folder 3 s after
+  the start on a worker thread and follows each run whose supervisor lock is this computer's and alive
+  (`JobQueue.attach_md`); a closing window starts no scan. All the panel's workers are owned by the window, whose
+  close waits for them (a QThread destroyed while running aborts).
+- Tests: `tests/test_md_simulate.py` (8: defaults, review, the same folder as the CLI, an error refused and fixed,
+  Apply's fixes, `at_timestep`, runs/attach/thermo series, folder names), `tests/test_gui_simulate_panel.py` (4,
+  screenshots of the steps into the test folder: Check typing, Check with a warning and Apply, Write and run as an MD
+  job with a stand-in supervisor, an error that blocks the folder, the Runs step's plot, Resume and Pause, the surface
+  kind, re-attach). Full suite in the cloud under xvfb: 2353 passed, 125 skipped; two failures in `test_plan.py` are
+  on main too (profiles dated 2026-11-04 are now over 30 days old; another worker's `fix/test-plan-stale-date`).
+- Left (BACKLOG SIM-1): frames on the playback bar, Open in OVITO for a run, Add to table, the minimize/NVT/NPT
+  templates on their own (SIM-2's bulk liquid), several components, the choices remembered between sessions.

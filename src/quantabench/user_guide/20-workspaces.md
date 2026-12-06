@@ -178,20 +178,37 @@ Build > Resume run folder continues the unfinished molecules of a run folder wit
 **Simulate** (Alt+3) is for molecular dynamics. Its docks: Molecules on the left; Simulate and Appearance on the
 right; Results and Jobs at the bottom.
 
-The **Simulate** dock has:
+The **Simulate** dock is a stepper: choose what to set up (a **liquid slab** for its surface tension, or a
+**molecule on a surface**, which opens the Surface builder), then go through six steps. Each step folds away to one
+line that says what it holds, with ✓ when it is done and ⚠ or ✗ when something needs a look.
 
-- **Surface builder...** (also Build > Surface builder...): the selected molecule on a graphite slab, moved with the
-  mouse, written out as a LAMMPS steered-MD set-up;
-- **Run MD folder...**: runs a folder written by the Surface builder, `quantabench-cli md smd` or
-  `quantabench-cli md liquid-slab` as a job, with its ns, ns/day and time left in the Jobs dock, pause and resume.
-  Closing the window leaves it running;
-- **Open in OVITO viewport** (with the `ovito` package installed);
-- links to the Methods guide's chapters on
-  [surface tension from MD](methods:st-overview)
-  and [MD force fields](methods:mdff-overview).
+1. **System:** the molecule selected in the Molecules dock (**Use selected** takes another), the box's lateral edge
+   (40 x 40 Å, 50 x 50 Å or your own), how much liquid (a slab thickness or a number of molecules), the vacuum on
+   each side, the temperature, the density to pack at (QuantaBench's estimate unless you give a measured one), the
+   packing and how the molecules start.
+2. **Force field:** the force field for the molecule and **Check typing**, which says whether it can type the molecule
+   and which parameters it used; then the physics: the long-range treatment (Recommended for this setup, full
+   long-range dispersion, or an LJ cutoff with a tail correction), the LJ cutoff (screening length), the purpose
+   (a quick screen or a reference value) and the electrostatics' accuracy.
+3. **Protocol:** the stages the run will go through (minimize, warm up, bulk NPT, open the box, settle, production),
+   their lengths, the time step and the random seed.
+4. **Engine:** LAMMPS or OpenMM, the accelerator and threads, and where it runs (this computer for now). **Find
+   LAMMPS** shows which LAMMPS this computer has and what its build can run.
+5. **Review and write:** **Check** runs the pre-flight checks without writing anything: errors stop the folder from
+   being written, warnings and notes explain. Select a finding and **Apply** where it offers a fix. **Write folder**
+   writes the run folder (in the output folder unless you choose one); **Write and run** also starts it as a job.
+6. **Runs:** the MD runs in the output folder: the selected run's state, how far it is, its speed and time left, a plot
+   of its temperature, energy, density or pressure, and **Run** / **Resume**, **Pause**, **Stop now**, **Open folder**
+   and **Surface tension** (σ with its error bar, and a report in the folder).
 
-Liquid slabs for surface tension are set up on the command line for now (`quantabench-cli md liquid-slab`); the full
-Simulate panel is being built ([docs/SIMULATE_DESIGN.md](../../../docs/SIMULATE_DESIGN.md)).
+Below the steps: **Surface builder...** (also Build > Surface builder...: the selected molecule on a graphite slab,
+moved with the mouse, written out as a LAMMPS steered-MD set-up), **Run MD folder...** (runs any folder written by the
+panel, the Surface builder or `quantabench-cli md liquid-slab` / `md smd` as a job) and **Open in OVITO viewport**
+(with the `ovito` package installed). The text at the top links the Methods guide's chapters on
+[surface tension from MD](methods:st-overview) and [MD force fields](methods:mdff-overview).
+
+Every MD run is a job in the Jobs dock, with its ns, ns/day and time left, pause and resume. Closing the window leaves
+it running, and the next window follows it again.
 
 ## Analyze: tables, plots, spectra and surfaces
 
@@ -268,8 +285,8 @@ Building a property table for a list of molecules goes through the workspaces in
 4. **Library**, later: open the run folder again, on this computer or another one that syncs it, or **Resume** it
    after a cancel or a crash.
 
-For molecular dynamics, build the molecule first (Build and Calculate), then go to **Simulate**: the Surface builder
-for a molecule on graphite, or `quantabench-cli md liquid-slab` and **Run MD folder...** for a liquid slab.
+For molecular dynamics, add the molecule first (Build), then go to **Simulate**: the stepper sets up and runs a
+liquid slab, and the Surface builder a molecule on graphite.
 
 [Getting started](10-getting-started.md#a-first-molecule) walks through one molecule from SMILES to files, and
 [Running jobs](30-running-jobs.md) has the job dialog, the queue and the review in full.
