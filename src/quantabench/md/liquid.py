@@ -208,6 +208,11 @@ class LiquidSlabConfig:
     ta_strain: float = 2.0e-4                # ... their ε, the relative change of each interface's area: 2e-4, as
                                              # md test-area's EPSILON (SIGMA-TA's ε test; Brandon 2026-11-30: lowered
                                              # from 5e-4, which read ~1 % high on C6F14). Older folders keep theirs.
+    # OpenMM, the slab's NVT (MTS-1, opt-in): multiple time stepping, the slow forces (mts_split: "nonbonded" or
+    # "reciprocal") every mts_every steps of ``timestep`` and the rest every step (md.openmm_run); 1 = off. Every
+    # interval of the slab counted in steps must be a multiple of it (``resolved`` checks).
+    mts_every: int = 1
+    mts_split: str = "nonbonded"
     # what the analysis compares against (optional, any source)
     reference_sigma: float | None = None     # mN/m
     reference_density: float | None = None   # g/cm³
@@ -226,6 +231,12 @@ class LiquidSlabConfig:
         if int(self.kb_every_double) < 0:
             raise ValueError(f"kb_every_double {self.kb_every_double}: 0 (as kb_every) or more")
         ta = OE.ta_requested(self.ta_every)              # None (auto), or 0 or more; "auto" in a JSON becomes None
+        if int(self.mts_every) < 1:
+            raise ValueError(f"mts_every {self.mts_every}: 1 (off) or more")
+        if str(self.mts_split) not in OE.MTS_SPLITS:
+            raise ValueError(f"mts_split {self.mts_split!r}: {' or '.join(OE.MTS_SPLITS)}")
+        if int(self.mts_every) > 1 and self.engine != "openmm":
+            raise ValueError("multiple time stepping (--mts) is an OpenMM option: add --engine openmm")
         if self.orientation not in ORIENTATIONS:
             raise ValueError(f"orientation {self.orientation!r}: {' or '.join(ORIENTATIONS)}")
         if int(self.conformers) < 1:
@@ -254,10 +265,41 @@ class LiquidSlabConfig:
                         disp_gewald=self.disp_gewald, disp_spacing=self.disp_spacing,
                         disp_real_accuracy=self.disp_real_accuracy, disp_kspace_accuracy=self.disp_kspace_accuracy,
                         coul_grid=self.coul_grid)
-        return replace(self, cutoff=s["cutoff"], kspace_accuracy=s["kspace_accuracy"],
-                       disp_gewald=s.get("disp_gewald"), disp_spacing=s.get("disp_spacing"),
-                       lateral=self.lateral or lat, slab_thickness=self.slab_thickness or thick,
-                       ta_every=ta, pause_every=self._pause_every())
+        out = replace(self, cutoff=s["cutoff"], kspace_accuracy=s["kspace_accuracy"],
+                      disp_gewald=s.get("disp_gewald"), disp_spacing=s.get("disp_spacing"),
+                      lateral=self.lateral or lat, slab_thickness=self.slab_thickness or thick,
+                      ta_every=ta, pause_every=self._pause_every())
+        out._check_mts()
+        return out
+
+    def _check_mts(self) -> None:
+        """MTS-1: the slab's integrator takes ``mts_every`` steps at once, so every interval of the slab counted in
+        steps (thermo, profile, frames, σ and test-area samples, momentum, pauses, restarts, the NVT's length) must be
+        a multiple of it."""
+        k = int(self.mts_every)
+        if k == 1:
+            return
+        dt = float(self.timestep)
+        steps = {"thermo_every": self.thermo_every, "profile_every": self.profile_every,
+                 "profile_freq": self.profile_freq, "frame_every": self.frame_every, "kb_every": self.kb_every,
+                 "kb_every_double": self.kb_every_double if self.kb_every else 0, "ta_every": self.ta_steps,
+                 "momentum_every": self.momentum_every, "pause_every": self.pause_every,
+                 "restart_every": self.restart_every,
+                 "the slab's NVT": int(round((float(self.settle_ns) + float(self.production_ns)) * 1e6 / dt))}
+        bad = [f"{name} {int(v)}" for name, v in steps.items() if v and int(v) % k]
+        if bad:
+            raise ValueError(f"--mts {k * dt:g}/{dt:g} (the slow forces every {k} steps): these steps are not "
+                             f"multiples of {k}: {', '.join(bad)}")
+
+    def mts_text(self) -> str:
+        """The slab's multiple time stepping in words (README.txt, run.json)."""
+        k, dt = int(self.mts_every), float(self.timestep)
+        if k == 1:
+            return "off (every force every step)"
+        slow = ("the nonbonded forces (direct and reciprocal space)" if self.mts_split == "nonbonded" else
+                "the reciprocal space of the nonbonded forces (Coulomb PME and LJ-PME meshes)")
+        return (f"{k * dt:g}/{dt:g} fs (--mts; MTS-1): in the slab, {slow} every {k} steps ({k * dt:g} fs), the "
+                f"other forces and the Langevin thermostat every {dt:g} fs (BAOAB-RESPA); the bulk without it")
 
     @property
     def ta_steps(self) -> int:
@@ -1398,6 +1440,8 @@ def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legac
                              "ta_every": "auto" if cfg.ta_every is None else int(cfg.ta_every),
                              "test_area": cfg.ta_text(),
                              "note": ENGINE_NOTE}
+        if int(cfg.mts_every) > 1:                  # MTS-1 (opt-in)
+            physics["engine"].update(mts_every=int(cfg.mts_every), mts_split=cfg.mts_split, mts=cfg.mts_text())
         notes.append("OpenMM engine: " + ENGINE_NOTE)
     return sim.Run("liquid-slab", name=tm.name, system=system, parameterization=par, protocol=proto,
                    engine=cfg.engine, variant=variant, legacy=legacy, notes=notes)
@@ -1611,6 +1655,7 @@ def openmm_section(cfg: LiquidSlabConfig) -> list[str]:
             "  No on-the-fly sigma samples.",
             f"  test_area.txt: on-the-fly test-area samples (a second sigma estimate): {cfg.ta_text()}"
             if cfg.ta_steps else "  No on-the-fly test-area samples (--ta-every 0); md test-area can use the frames.",
+            f"  Multiple time stepping: {cfg.mts_text()}" if int(cfg.mts_every) > 1 else "",
             "  quantabench-cli md surface-tension <this folder> first evaluates the frames in double precision (LAMMPS",
             "  rerun, else OpenMM's CPU platform) into pressure_tensor.txt, checks the on-the-fly samples against them,",
             "  and reports sigma as for a LAMMPS run."]

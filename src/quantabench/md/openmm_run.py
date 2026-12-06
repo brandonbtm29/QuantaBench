@@ -26,6 +26,13 @@ Thermostat and barostat: Langevin (``LangevinMiddleIntegrator``, friction ``fric
 barostat every ``barostat_every`` steps, where LAMMPS uses Nosé-Hoover: the same ensembles, other dynamics. The
 centre-of-mass motion is removed every ``momentum_every`` steps (``CMMotionRemover``).
 
+Multiple time stepping (MTS-1, opt-in: ``mts_every`` > 1, ``md liquid-slab --mts OUTER/INNER``): the slab's NVT
+evaluates the slow forces (``mts_split``: "nonbonded", the NonbondedForce and the LJ table; or "reciprocal", only the
+NonbondedForce's reciprocal space) every ``mts_every`` steps and the rest every step, with the Langevin thermostat at
+every step (``openmm_engine.mts_integrator``, BAOAB-RESPA). The time step stays the run's step: every count of steps
+(the stages, samples, frames, checkpoints) is in it and must be a multiple of ``mts_every``. The σ and test-area
+samples evaluate the whole energy (``Engine.dyn_groups`` names the reciprocal group too). The bulk is unchanged.
+
 Checkpoints: OpenMM state XML (positions, velocities, box; portable between machines, platforms and OpenMM builds,
 unlike OpenMM's binary checkpoints), with the step in ``stepCount``: ``<part>.pause.xml`` when a STOP file pauses the
 run at a multiple of ``pause_every`` steps, and every ``restart_every`` steps ``<part>.state.a.xml`` /
@@ -155,6 +162,27 @@ def bulk_end_problem(temp: float, density: float, T: float, rho_ref: float | Non
     return None
 
 
+def mts_steps(cfg: dict) -> int:
+    """Steps of the run's time step between the slow forces' evaluations in the slab (``mts_every``, MTS-1; 1 = off)."""
+    k = int(cfg.get("mts_every") or 1)
+    if k < 1:
+        raise RunFailed(f"mts_every {k}: 1 (off) or more")
+    return k
+
+
+def mts_text(cfg: dict) -> str | None:
+    """The slab's multiple time stepping in words (the log's QB_MTS line), None when it is off."""
+    k = mts_steps(cfg)
+    if k == 1:
+        return None
+    dt = float(cfg.get("timestep", 1.0))
+    split = str(cfg.get("mts_split") or "nonbonded")
+    slow = ("the nonbonded forces (direct and reciprocal space)" if split == "nonbonded" else
+            "the reciprocal space of the nonbonded forces (Coulomb PME and LJ-PME meshes)")
+    return (f"multiple time stepping ({split}): {slow} every {k} steps ({k * dt:g} fs), the other forces and the "
+            f"Langevin thermostat every step ({dt:g} fs); BAOAB-RESPA")
+
+
 def pause_file(part: str) -> str:
     return PAUSE_XML.format(part=part)
 
@@ -198,7 +226,7 @@ class Engine:
 
     def __init__(self, model: OE.LammpsModel, phys: OE.Physics, cfg: dict, *, platform: str, precision: str,
                  device: str | None, threads: int | None, box_A: Sequence[float], barostat: bool,
-                 shift: bool = False):
+                 shift: bool = False, mts: bool = False):
         import openmm as mm
 
         self.mm = mm
@@ -207,7 +235,13 @@ class Engine:
         self.shift_group = OE.add_cutoff_shift(self.system, model, phys) if shift else None
         self.n = model.n_atoms
         self.dof = 3 * self.n - 3
-        self.system.addForce(mm.CMMotionRemover(int(cfg.get("momentum_every") or 1000)))
+        # multiple time stepping (MTS-1; the slab's NVT only): the slow forces every mts_every steps of the run's
+        # time step, which stays the step that every count of steps (stages, samples, checkpoints) is in
+        self.mts_every = mts_steps(cfg) if mts else 1
+        if self.mts_every > 1 and barostat:
+            raise RunFailed("multiple time stepping (mts_every) is for the slab's NVT, not with a barostat")
+        self.mts_split: str | None = None
+        self.system.addForce(mm.CMMotionRemover(max(1, int(cfg.get("momentum_every") or 1000) // self.mts_every)))
         T = float(cfg.get("temperature", 298.15))
         self.T = T
         self.barostat = None
@@ -217,11 +251,18 @@ class Engine:
             self.barostat.setRandomNumberSeed(int(cfg.get("seed", 1)) % 2**31)
             self.system.addForce(self.barostat)
         self.dt_fs = float(cfg.get("timestep", 1.0))
-        self.integrator = mm.LangevinMiddleIntegrator(T, float(cfg.get("friction") or 1.0), self.dt_fs / 1000.0)
-        self.integrator.setRandomNumberSeed(int(cfg.get("seed", 1)) % 2**31)
+        friction = float(cfg.get("friction") or 1.0)
         groups = {self.system.getForce(i).getForceGroup() for i in range(self.system.getNumForces())}
         self.dyn_groups = groups - {OE.SHIFT_GROUP} if self.shift_group is not None else groups
-        self.integrator.setIntegrationForceGroups(self.dyn_groups)
+        if self.mts_every > 1:
+            self.mts_split = str(cfg.get("mts_split") or "nonbonded")
+            slow, fast, self.dyn_groups = OE.mts_split(self.system, self.mts_split, self.dyn_groups)
+            self.integrator = OE.mts_integrator(T, friction, self.mts_every * self.dt_fs / 1000.0, slow, fast,
+                                                self.mts_every, constraints=self.system.getNumConstraints() > 0)
+        else:
+            self.integrator = mm.LangevinMiddleIntegrator(T, friction, self.dt_fs / 1000.0)
+            self.integrator.setIntegrationForceGroups(self.dyn_groups)
+        self.integrator.setRandomNumberSeed(int(cfg.get("seed", 1)) % 2**31)
         self.context = OE.make_context(self.system, self.integrator, platform, precision=precision, threads=threads,
                                        device=device)
         self.platform = platform
@@ -232,19 +273,35 @@ class Engine:
         b = [float(x) / 10.0 for x in box_A]
         mm = self.mm
         self.context.setPeriodicBoxVectors(mm.Vec3(b[0], 0, 0), mm.Vec3(0, b[1], 0), mm.Vec3(0, 0, b[2]))
+        self.forces_changed()
 
     def set_positions(self, x_A: np.ndarray) -> None:
         self.context.setPositions(np.asarray(x_A, dtype=float) / 10.0)
+        self.forces_changed()
 
     def set_velocities(self, v_A_fs: np.ndarray) -> None:
         self.context.setVelocities(np.asarray(v_A_fs, dtype=float) * 100.0)
+        self.forces_changed()
+
+    def forces_changed(self) -> None:
+        """The positions, box or velocities were set from outside: an MTS integrator evaluates its kept forces again
+        and takes the velocities it reports the temperature from (``openmm_engine.mts_integrator``) from the
+        context."""
+        if hasattr(self.integrator, "invalidate"):
+            self.integrator.invalidate()
+            self.integrator.sync_velocities(self.context)
 
     def timestep(self, dt_fs: float) -> None:
-        self.integrator.setStepSize(float(dt_fs) / 1000.0)
+        """The run's time step (fs); with MTS the integrator's step is mts_every of them."""
+        self.integrator.setStepSize(float(dt_fs) * self.mts_every / 1000.0)
 
     def step(self, n: int) -> None:
+        """``n`` steps of the run's time step (with MTS: n / mts_every integrator steps; n must be a multiple)."""
         if n > 0:
-            self.integrator.step(int(n))
+            if n % self.mts_every:
+                raise RunFailed(f"{n} steps is not a multiple of mts_every {self.mts_every}: every interval of the "
+                                "slab counted in steps must be (md liquid-slab --mts checks it)")
+            self.integrator.step(int(n) // self.mts_every)
 
     def state(self, positions: bool = False, velocities: bool = False, energy: bool = False, groups=None):
         kw = {"getPositions": positions, "getVelocities": velocities, "getEnergy": energy}
@@ -285,7 +342,8 @@ class Engine:
         return st.getPotentialEnergy()._value
 
     def restore(self, state) -> None:
-        """Back to ``state``'s box and positions, exactly (the platform's own numbers, never rescaled)."""
+        """Back to ``state``'s box and positions, exactly (the platform's own numbers, never rescaled), so an MTS
+        integrator's kept forces stay those of the positions (``forces_changed`` is not needed)."""
         self.context.setPeriodicBoxVectors(*state.getPeriodicBoxVectors())
         self.context.setPositions(state.getPositions(asNumpy=True))
 
@@ -318,6 +376,7 @@ class Engine:
         self.context.setVelocities(st.getVelocities())
         step = int(st.getStepCount())
         self.context.setStepCount(step)
+        self.forces_changed()
         return step
 
 
@@ -488,10 +547,10 @@ class Runner:
         return plat, prec
 
     def engine(self, model: OE.LammpsModel, stage: str, box: Sequence[float], barostat: bool,
-               shift: bool = False) -> Engine:
+               shift: bool = False, mts: bool = False) -> Engine:
         phys = OE.physics_from_setup(self.meta, stage)
         return Engine(model, phys, self.cfg, platform=self.platform, precision=self.precision, device=self.device,
-                      threads=self.threads, box_A=box, barostat=barostat, shift=shift)
+                      threads=self.threads, box_A=box, barostat=barostat, shift=shift, mts=mts)
 
     def sigma_mode(self) -> str:
         """Where this segment's σ samples are evaluated: "double" (a second double-precision context) or "run" (the
@@ -632,6 +691,10 @@ class Runner:
         chunk = 0
         for p in periods:
             chunk = p if chunk == 0 else math.gcd(chunk, p)
+        k = eng.mts_every
+        if k > 1 and (chunk % k or (stage.end - step) % k):
+            raise RunFailed(f"multiple time stepping every {k} steps: the slab's intervals ({sorted(set(periods))} "
+                            f"steps) and the stage's {stage.end - step} steps to go must all be multiples of {k}")
         thermo_every = int(self.cfg.get("thermo_every") or 1000)
         self.thermo_header(slab)
         t_ps = lambda s: (self.part.ns_at(s)) * 1000.0          # noqa: E731
@@ -745,10 +808,13 @@ class Runner:
         ta = self.ta_setting(fresh)                  # TA-DEFAULT: before test_area.txt is (re)written below
         te = int(ta["every"])
         eng = self.engine(model, "slab", box, barostat=False,
-                          shift=bool(int(cfg.get("kb_every") or 0) or te))
+                          shift=bool(int(cfg.get("kb_every") or 0) or te), mts=True)
         self.header(eng, f"liquid-vapour slab, {model.n_atoms} atoms")
+        if mts_text(cfg):
+            self.log.line(f"QB_MTS {mts_text(cfg)}")
         if start is None:
             OE.set_state(eng.context, model, velocities=True)
+            eng.forces_changed()
             step = 0
             bulk_lz = box[2] - 2.0 * vac
             st_ = self.part.stages[-1]
@@ -1051,7 +1117,7 @@ class TestArea(Output):
         self.path, self.every, self.eps = path, int(every), float(strain)
         self.mols, self.masses = mols, model.masses
         self.ev = evaluator if evaluator is not None else eng
-        self.groups = eng.strain_groups(OE.NONBONDED & set(eng.dyn_groups))
+        self.groups = eng.strain_groups(OE.NONBONDED_ALL & set(eng.dyn_groups))     # MTS: the reciprocal group too
         if fresh or not path.is_file():
             path.write_text(f"# Test-area samples (QuantaBench OpenMM engine, {eng.platform} {eng.precision}): "
                             f"nonbonded energy change when the area grows by a factor (1 + eps) at constant volume, "
