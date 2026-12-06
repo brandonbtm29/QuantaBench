@@ -310,6 +310,11 @@ def register(msub) -> None:
     su.add_argument("--gpu", default=None, metavar="auto|yes|no",
                     help="can the engine use a GPU on the machine that runs the folder (default: the template's)")
     su.add_argument("--seed", type=int, help="random seed (default 20261120)")
+    su.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER",
+                    help="openmm, opt-in (MTS-1): multiple time stepping in the slab, INNER the template's time step "
+                         "(e.g. 4/2 with liquid-slab-2fs). Default off")
+    su.add_argument("--mts-split", choices=["nonbonded", "reciprocal"], default=None,
+                    help="--mts: the slow forces (default nonbonded)")
     su.add_argument("--check", action="store_true",
                     help="type the molecule and run the pre-flight checks only; write nothing")
     su.add_argument("--force", action="store_true",
@@ -363,7 +368,7 @@ def _md_setup(args) -> int:
     over = {k: v for k, v in (("lateral", args.lateral), ("molecules", args.molecules), ("thickness", args.thickness),
                               ("temperature", args.temperature), ("production_ns", args.production_ns),
                               ("engine", args.engine), ("gpu", args.gpu), ("seed", args.seed)) if v is not None}
-    ch = replace(ch, **over)
+    ch = replace(ch, **over, **_mts_kwargs(args, ch.timestep))
     out = args.out
     if not out:
         from . import settings as settings_mod
