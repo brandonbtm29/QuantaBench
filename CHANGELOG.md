@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### OpenMM slab frames from the production on (OPENMM-2, 2026-12-05)
+- **A new OpenMM liquid slab saves `slab.dcd` from the production's first step**, not from the start of the settle
+  part: the double-precision rerun, its check and the frame analyses (test area, isotropy) use only the production,
+  so the settle part's frames cost rerun time and disk for nothing (1/6 of both at 2 + 10 ns).
+  `md liquid-slab --frames-in-settle` (`frames_in_settle` in `liquid_setup.json`) keeps them, to watch the slab settle.
+  Folders written before keep their frames from step 0, also when resumed.
+
 ### Follow-ups to the 2 December PRs (Brandon's answers, 2026-12-02)
 - **Test area by default also on a GPU run that is itself in double precision** (its own σ samples are double).
 - **`quantabench-cli settings` hides the workers' token** (`--show-token` prints it); the unused
