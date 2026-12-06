@@ -81,6 +81,11 @@ def pytest_configure(config):
     are left). Every other run never loads Qt WebEngine."""
     import tempfile
 
+    # TEST-WIN-1: under Qt's offscreen platform pyvistaqt's on-screen QtInteractor crashes the process on Windows (an
+    # access violation in its initialize); with PYVISTA_OFF_SCREEN the viewer shows "3D view unavailable" instead and
+    # the tests that need a drawn view skip (the workstation runs the suite this way: docs/dev/RUNBOOK.md)
+    if os.environ.get("QT_QPA_PLATFORM", "").lower() == "offscreen":
+        os.environ.setdefault("PYVISTA_OFF_SCREEN", "true")
     root = tempfile.mkdtemp(prefix="quantabench-tests-")
     _SESSION_ROOT.append(root)
     for var, name in _SESSION_DIRS.items():

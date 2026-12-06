@@ -175,7 +175,7 @@ external-engine layer (`chem/external.py`, engine plugins). See [ENGINES.md](ENG
 - [x] **cclib import** of other programs' outputs (GUI and `quantabench-cli import`).
 - [x] Conda environment files for the external programs (`envs/`).
 - [ ] First run of all of the above on native Windows (ENG-1: the tests run on the workstation; MOPAC's
-      polarizability differs by build, WIN-2).
+      polarizability: the Linux build's POLAR was the odd one, replaced by STATIC there, TEST-WIN-1).
 - [x] CREST through WSL on Windows (ENG-2, 2026-11-16), and CREST for flexible neutral molecules:
       `--conformers auto` (CONF-AUTO).
 - [x] Spartan `.spartan` import (IMPORT-2), validation tooling and the first 300-molecule run (VAL-1).
