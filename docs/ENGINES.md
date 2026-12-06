@@ -2061,9 +2061,21 @@ its double-precision rerun (mN/m):
 | matched to float32 (now) | +0.03 ± 0.04 | +0.01 ± 0.04 |
 | within 5 % of 1e-4, the rounding difference at its largest (either sign) | −0.63 / +0.77 | −1.91 / +1.84 |
 
-The per-frame noise of single-precision samples (rms ~8.5 mN/m on the MacBook's GPU) is a separate error: it comes
-from rounding the strained positions to float32, scaled by the forces. It is unbiased and averages out. Test-area
-samples at single precision keep the box term (they are off by default there; the saved frames give the test area).
+The MacBook's GPU (OpenCL single) re-evaluated all 10,001 frames of two of its own C8F18 runs, the two most off,
+against their double-precision reruns (mN/m). "With force correction" adds Σ F·(x_float32 − x) to each energy, from
+the forces of the same evaluation. That removes the per-frame noise of rounding the strained positions to float32
+(rms 7.5 → 0.6 mN/m) and shows each strain's own offset precisely:
+
+| strain of the samples | c8f18_2fs_mac_b's box (the run read −0.50 ± 0.09) | r1_vel's box (the run read +0.51 ± 0.09) |
+|---|---:|---:|
+| 1e-4, as before | −0.43 ± 0.08 (with force correction −0.395 ± 0.006) | +0.39 ± 0.08 (+0.343 ± 0.006) |
+| matched to float32 (now) | −0.01 ± 0.08 (−0.032 ± 0.006) | −0.05 ± 0.07 (+0.061 ± 0.006) |
+| the rounding difference at its largest, either sign | −0.55 / +0.67 | −0.51 / +0.49 |
+
+Matching the strain removes ~90 % of each run's offset, leaving ±0.03-0.06 mN/m: the size of the FP64 samples'
+agreement with LAMMPS (+0.01 to +0.03). The per-frame noise itself (rms ~8.5 mN/m in the runs) is unbiased and averages
+out; the force correction is not used in runs. Test-area samples at single precision keep the box term (they are off by
+default there; the saved frames give the test area).
 
 How the design was chosen (on the workstation's RX 9060 XT, OpenCL, A-fine's 9,780-atom C6F14 slab with LJ-PME;
 `Runs\md-pilot-2026-11-20\pilot_openmm_ljpme_fp64_report.md`):

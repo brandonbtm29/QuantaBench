@@ -6,8 +6,8 @@
 - OpenMM σ samples taken at the run's own single or mixed precision (Apple GPUs, GPUs without FP64, the CPU platform)
   were each off by a constant of their own (−0.50 to +0.51 mN/m against the double-precision rerun of the frames).
   The cause was the float32 rounding of the two strained boxes. Their strain now moves by at most 5 % to where both
-  boxes round alike, which removes the offset (on the CPU platform: +0.54 → +0.03 and +0.42 → +0.01 mN/m). Samples
-  in double precision are unchanged.
+  boxes round alike, which removes ~90 % of the offset (on the MacBook's GPU: −0.40 → −0.03 and +0.34 → +0.06 mN/m;
+  on the CPU platform: +0.54 → +0.03 and +0.42 → +0.01). Samples in double precision are unchanged.
 
 ### Setup templates (SIM-2 PR 1, 2026-12-05)
 - **Common MD setups as templates:** `quantabench-cli md templates` lists them and `md setup --template NAME
