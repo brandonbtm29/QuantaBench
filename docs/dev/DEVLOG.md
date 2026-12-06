@@ -2138,6 +2138,44 @@ Brandon picked SIM-3 on 2026-12-01. Design: `docs/SIMULATE_DESIGN.md` §15.2; bu
   BACKLOG USER-GUIDE-1; the rest as built.
 - Tests on the workstation used `QUANTABENCH_LAMMPS` = the .venv's CPU-only lmp (an MD run had its GPU).
 
+## 2026-12-05: TEST-WIN-1, the real-MOPAC references, offscreen GUI tests, the test_gui flake (branch `fix/test-win-1-mopac-refs-gui`)
+- **MOPAC's polarizability:** every build is 23.2.5, the input is the same; the linux-64 build (h8876d29_0, the one
+  the references came from) prints a lopsided TDHF tensor (water in its principal axes: 0.3851 a.u. above the
+  diagonal, 0 below) whose average is low, with MKL or OpenBLAS alike; win-64 (the workstation) and osx-arm64 (CI)
+  print a symmetric one. MOPAC's finite-field STATIC (36 SCF runs in a field) agrees with the symmetric builds in
+  linux-64 and win-64: water 1.347, PFOA 16.798, C8F18 16.125, benzene 10.353 Å³ (linux-64 POLAR: 1.259, 15.07,
+  14.38, 10.02). `eng_mopac.polarizability_checked`: POLAR's tensor (`polarizability_tensor_from_out`) more than
+  `POLAR_ASYMMETRY_MAX` (0.5 %) off symmetric (`polar_asymmetry`; linux-64 1.9-14 %, the others < 0.02 %) means a
+  gas-phase STATIC job (`keywords(static=True)`) and a note; an output without a tensor is taken as it is. STATIC cost
+  2-7x POLAR (PFOA: 0.05 → 0.38 s on Linux). References: water 1.347 ± 0.001, methanol pipeline 3.22 ± 0.03.
+  Not reported upstream yet (openmopac/mopac has no issue on it).
+- **Offscreen GUI tests:** conftest sets `PYVISTA_OFF_SCREEN=true` under `QT_QPA_PLATFORM=offscreen`; in
+  `test_gui.py` the Esc test skips without a 3D view and the measurement check runs only with one (the other 5
+  passed offscreen). The two failures had left their windows open, and the process then ended with 0xC0000409;
+  now exit 0. RUNBOOK: "Tests on the Windows workstation".
+- **The flake** (`assert 57 != 57`, Windows CI on #94's merge run): only the selected molecule's result is kept in
+  memory, so closing the Surface Builder with "eth" selected reads eth's result off the GUI thread and the view keeps
+  the slab until it arrives; the test now waits. Checked with a throwaway test that slows eth's read by 1.5 s: the old
+  single `processEvents()` failed (xfail strict), the wait passed.
+- Tests on the workstation (offscreen, below-normal priority, real MOPAC 23.2.5 win-64): `test_eng_mopac.py` +
+  `test_gui.py`: 29 passed, 1 skipped (the Esc test: no 3D view); ruff clean.
+- Open in TEST-WIN-1: the GPU-probing tests (stub `openmm_engine.probe_platforms`); not done here, as checking it
+  means running those tests while an MD run has the workstation's GPU.
+
+## 2026-12-05: DOCTOR-1, `doctor` checks the Psi4 environment (branch `fix/doctor-1-psi4-env`)
+- `qm.ENV_PROBE` (stdlib only) runs in the Psi4 Python as `-I -c` and prints one JSON line: pint's and qcelemental's
+  versions, whether `qcelemental.constants.conversion_factor("bohr", "angstrom")` works (the break
+  `psi4_driver.pint_compat` patches at run time), and whether `dftd3` / `dftd4` import (the modules QCEngine's
+  s-dftd3 and dftd4 harnesses look for). `qm.environment_check` runs it (60 s timeout; a failed probe is reported, not
+  raised); `qm.environment_lines` turns it into doctor's lines with the QM stage's own texts (`DFTD3_HINT`,
+  `DFTD4_HINT`, the pint message with `conda install "pint<0.25"`). `doctor` prints them under `psi4 Python`;
+  `doctor --json` has `psi4_env`. Not a reason for exit code 1 (as CREST's broken-build `!!`).
+- On the workstation's `qb-psi4` (pint 0.24.4, qcelemental 0.51.4, dftd3 1.6.0, dftd4 4.2.0): three OK lines, 0.7 s.
+- Tests: `test_qm.py` (the probe against stand-in pint/qcelemental/dftd3/dftd4 modules: the break, a dftd3 that does
+  not load; the lines; the probe's failures; the real `qb-psi4`, marked external): 5 passed on the workstation with
+  `test_missing_psi4`; ruff clean. Chapter 60 (the table, the excerpt, the Psi4 section) and ENGINES.md updated.
+  Not run there: a full `doctor` (it probes the GPU, which an MD run had).
+
 ## 2026-12-05: OPENMM-2's CPU follow-up, slab frames from the production on (branch `fix/openmm-2-cpu-followups`)
 - `md.openmm_run.Frames(first=)` writes nothing before `first`; `first_frame_step(cfg)` is the production's first step
   (`settle_steps(cfg)`, the same number `slab_box.txt` records) unless `frames_in_settle`. `LiquidSlabConfig.frames_in_settle`

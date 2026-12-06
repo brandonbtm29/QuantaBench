@@ -1,6 +1,7 @@
 """Weighted splitting (dist.plan) and weighted chunks in resumable runs (chem.jobs)."""
 
 import json
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -16,10 +17,13 @@ MOLS = [("ethanol", "CCO"), ("acetic_acid", "CC(=O)O"), ("TFE", "OCC(F)(F)F"), (
 
 
 def prof(name, cores=8, engines=None, **throughput):
+    """A machine profile measured a day ago: well inside the registry's staleness limit (``profile.STALE_DAYS``) on
+    any date. A fixed date (2026-11-04) made dist.plan add "profile is N days old" notes once it was 30 days past."""
+    recent = (datetime.now(UTC) - timedelta(days=1)).isoformat(timespec="seconds")
     return MachineProfile(name=name, physical_cores=cores, logical_cores=2 * cores,
                           engines=engines or {"mmff": True, "gfn1-xtb": True},
                           throughput={k.replace("_at_", "@").replace("_", "-"): v for k, v in throughput.items()},
-                          updated="2026-11-04T00:00:00+00:00")
+                          updated=recent)
 
 
 # ------------------------------------------------------------------------------------ parsing

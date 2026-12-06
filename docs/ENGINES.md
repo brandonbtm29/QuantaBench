@@ -1098,8 +1098,9 @@ slowdown, an MD run's thread scaling learned from its own segments, and a job ta
   use the corrections (`vib_zpe_kcal`, `vib_h_corr_kcal`, `vib_g_corr_kcal`), not the absolute H and G.
 - `--optimizer native` (MOPAC's own optimizer) is 3-15x faster than ASE stepping MOPAC.
 - **Properties.** `pm7_heat_of_formation_kcal`, dipole, HOMO/LUMO/gap, ionization energy,
-  `pm7_polarizability_iso_A3` (POLAR, closed shell; water 1.26, methanol 2.99 Å³) and, with COSMO,
-  `pm7_cosmo_area_A2` and `pm7_cosmo_volume_A3`.
+  `pm7_polarizability_iso_A3` (POLAR, closed shell; water 1.35, methanol 3.22 Å³; a POLAR tensor more than 0.5 %
+  off symmetric, as conda-forge's linux-64 MOPAC 23.2.5 prints, is replaced by MOPAC's finite-field STATIC value,
+  with a note) and, with COSMO, `pm7_cosmo_area_A2` and `pm7_cosmo_volume_A3`.
 - MOPAC exits with code 0 on errors; QuantaBench reads its error messages instead.
 - **COSMO is not smooth:** energies and gradients jump as surface segments switch. Optimizations in COSMO
   can stop short of fmax, and COSMO frequencies are approximate (CF3COO⁻ in water: a −28 cm⁻¹ spurious
@@ -1161,6 +1162,7 @@ quantabench-cli build "OC(=O)C(F)(F)C(F)(F)C(F)(F)F PFBA" --method xtb-gfn2 --so
   - pint ≥ 0.25 breaks qcelemental 0.30, so every optimization fails: pin `pint<0.25`. The driver
     patches this for its own process and warns.
   - `-d3bj`/`-d4` functionals need `dftd3-python` / `dftd4-python`.
+  - `quantabench-cli doctor` checks both in the Psi4 environment (its `Psi4 units` and `Psi4 -D3` / `-D4` lines).
   - PCM has no analytic gradients in Psi4: optimizations and frequencies run in the gas phase;
     energies and properties are PCM single points (noted).
   - DFT frequencies by finite differences cost 2(3N−6)+1 gradients (≈145 for PFOA).
