@@ -1517,11 +1517,12 @@ doc: "MD surface tension for PFAS: validation and scale-up plan" (Claude Docs). 
   - Gate built, not run (`Runs\ff-2-2026-12-06\gate\`: build_gate.py, run_gate.ps1, analyze_gate.py,
     params_compared.md).
 - Next:
-  - The gate's runs (8 bulk NPT + 8 gas, CPU) and its verdict; then the density screen of the 64 against measured
+  - The gate's runs (three arms: 12 bulk NPT + 12 gas, CPU) and its verdict; then the density screen of the 64 against measured
     densities (to be collected), then set 2b's films.
   - PR 2: the 1.2·CM5 arm from Psi4 (CM5 from a Hirshfeld analysis, one molecule at a time) with LigParGen's types.
-  - Open: average the charges of symmetry-equivalent atoms (LigParGen's differ by up to 0.05 e in the 64); a shared
-    cache folder for the workstation and the MacBook.
+  - `--ligpargen-charges raw|symmetric` (the main chat, 2026-12-06): averaging over symmetry-equivalent atoms as an
+    option, off by default until Brandon decides; the gate runs both (arms `ff2`, `ff2sym`).
+  - Open: a shared cache folder for the workstation and the MacBook.
 
 ## FF-3: Our own fluorine force field, tuned to measured liquid properties · planned (Brandon, 2026-11-28)
 Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked for a literature review first (started

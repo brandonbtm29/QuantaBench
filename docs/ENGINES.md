@@ -1606,7 +1606,9 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   molecule by graph isomorphism (elements and bonds, hydrogens explicit), never by index. Atoms with the same type
   name and Lennard-Jones parameters share a LAMMPS atom type (`lpg_CF`, `lpg_F`, ...); charges stay per atom, as
   LigParGen computed them on its own geometry (symmetry-equivalent atoms can differ by up to a few hundredths of e:
-  noted, not averaged). Finding it: Settings > Engines or `quantabench-cli settings --engine-path ligpargen=PATH`,
+  noted, not averaged; `--ligpargen-charges symmetric` gives each symmetry class, from RDKit's canonical ranks
+  without tie-breaking, its mean charge, keeps the net charge and records it; `raw`, the default, until the gate
+  decides). Finding it: Settings > Engines or `quantabench-cli settings --engine-path ligpargen=PATH`,
   `QUANTABENCH_LIGPARGEN`, PATH, then inside the app (Windows `...\LigParGen\resources\bin\ligpargen.cmd` under
   Program Files or AppData\Local\Programs; macOS `/Applications/LigParGen.app/Contents/Resources/bin/ligpargen`), so
   the app's About > "Set up the ligpargen command" is needed only for a Linux AppImage. The cache keeps each result,

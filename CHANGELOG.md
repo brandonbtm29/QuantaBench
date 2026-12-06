@@ -17,6 +17,9 @@
   molecule, with a note.
 - **Provenance** (LigParGen 3.0.1, BOSS 5.1, 1.14*CM1A-LBCC and BOSS's own "CM1L x1.14", when LigParGen made the
   parameters, the cache entry) in README.txt, ff.params, liquid_setup.json and run.json.
+- **`--ligpargen-charges symmetric`** averages LigParGen's charges over symmetry-equivalent atoms (they differ by up
+  to 0.055 e in the σ set's liquids: CM1A on one 3D geometry); the net charge is kept and the choice recorded.
+  `raw`, LigParGen's charges as given, stays the default until the FF-2 gate has compared the two.
 - **Ions are refused** (1.14*CM1A-LBCC is for neutral molecules; LigParGen offers CM1A for ions, which
   `md.ligpargen.typed_molecule(..., cgen="CM1A")` uses for later work). `oplsaa-pf` stays the choice wherever it
   types: FF-2 is never picked without `--ff`, and the default's refusal message now names it.

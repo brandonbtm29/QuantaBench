@@ -2097,8 +2097,8 @@ when the parameters were made.
   replaces Watkins and Jorgensen's, the F-C-C-F torsion has V3 = 0.25 kcal/mol, and fitted group torsions
   (Black et al.'s perfluoroethers) become generic ones. The charges come from one 3D structure, so atoms that
   are equivalent by symmetry can differ by a few hundredths of e; QuantaBench keeps them as LigParGen gives
-  them. Neutral molecules only: LigParGen offers plain CM1A for ions, and the liquid builder refuses ions
-  anyway.
+  them unless `--ligpargen-charges symmetric` averages each symmetry class (the net charge stays). Neutral
+  molecules only: LigParGen offers plain CM1A for ions, and the liquid builder refuses ions anyway.
 - **Cost:** A few seconds per molecule (BOSS, one AM1 calculation, no geometry optimization); a cached
   molecule types in under a second. It needs LigParGen 3 from the Jorgensen group (its terms apply);
   QuantaBench finds its command inside the app on Windows and macOS.

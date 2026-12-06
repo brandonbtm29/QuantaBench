@@ -292,7 +292,8 @@ is run and read (the atom map, the cache, provenance, ions): docs/ENGINES.md, "F
   Charges: RMS difference 0.022-0.058 e per atom (C6F14: CF2 +0.17 against +0.24, CF3 +0.41 against +0.36).
 - **Charges come from one geometry.** LigParGen computes CM1A on its own 3D structure from the SMILES and does not
   average symmetry-equivalent atoms: in the 64 they differ by up to 0.05 e (perfluorotributylamine 0.045). QuantaBench
-  keeps them as LigParGen gives them and says so in the molecule's notes (open question: average them).
+  keeps them as LigParGen gives them and says so in the molecule's notes; `--ligpargen-charges symmetric` averages
+  them over symmetry classes (off by default; the gate runs both, as arms `ff2` and `ff2sym`).
 - **The gate** (the plan doc; built, not run: `Runs/ff-2-2026-12-06/gate/`): C6F14, C6F6, 3:1 FTOH and
   perfluorodiglyme, each with FF-1 and FF-2, FF-1's protocol (bulk NPT ~2,000 atoms, 12 Å + tail, PPPM; gas from 64
   non-interacting copies under Langevin). FF-2 passes a liquid if its density is within ~2 % and its ΔHvap within

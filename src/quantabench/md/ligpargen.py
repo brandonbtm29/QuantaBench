@@ -14,7 +14,9 @@ closed source and the Jorgensen group sets LigParGen's terms, so it is never bun
 3. LigParGen numbers the atoms its own way, so its atoms are mapped onto QuantaBench's molecule by graph
    isomorphism (elements and bonds, hydrogens explicit; ``map_atoms``), never by index.
 4. Atoms with the same element, type name and Lennard-Jones parameters share one LAMMPS atom type (LigParGen gives
-   every atom its own: opls_800, opls_801, ...); the charges stay per atom.
+   every atom its own: opls_800, opls_801, ...); the charges stay per atom. LigParGen computes them on one 3D
+   geometry and does not average symmetry-equivalent atoms (they differ by up to 0.055 e in the σ set's liquids);
+   ``charges="symmetric"`` (``--ligpargen-charges symmetric``) averages them, off by default.
 
 Charges: ``CM1A-LBCC`` (LigParGen's default, 1.14*CM1A-LBCC: AM1 CM1A charges scaled by 1.14 with localized
 bond-charge corrections, fitted for neutral molecules); LigParGen refuses it for ions and offers ``CM1A`` instead,
@@ -54,6 +56,8 @@ FF_KEY = "ligpargen-cm1a-lbcc"
 #: LigParGen's -cgen values -> what the charges are (CM1A for ions: its output says "CM1Ax1.00")
 CHARGE_MODELS = {"CM1A-LBCC": "1.14*CM1A-LBCC", "CM1A": "CM1A (x1.00)"}
 DEFAULT_CGEN = "CM1A-LBCC"
+#: ``--ligpargen-charges``: LigParGen's charges as it gives them, or averaged over symmetry-equivalent atoms
+CHARGE_OPTIONS = ("raw", "symmetric")
 #: the files kept from a run (the cache and the test fixtures); the LAMMPS data file and the PDB are required
 FILES = ("lammps.lmp", "openmm.pdb", "gmx.itp", "log", "z")
 STEM = "MOL"
@@ -540,9 +544,14 @@ def _ends(syms: list[str]) -> list[str]:
 
 
 def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str = DEFAULT_CGEN,
-                   refresh: bool = False, program=_AUTO) -> TypedMolecule:
+                   refresh: bool = False, program=_AUTO, charges: str = "raw") -> TypedMolecule:
     """The ``ligpargen-cm1a-lbcc`` model of ``mol`` (explicit H, one conformer; atom order kept). ``cgen="CM1A"``
-    types an ion with LigParGen's charges for ions (not used by the liquid builder)."""
+    types an ion with LigParGen's charges for ions (not used by the liquid builder). ``charges``: ``raw`` keeps
+    LigParGen's charges (the default), ``symmetric`` averages them over symmetry-equivalent atoms (RDKit canonical
+    ranks without tie-breaking; the net charge is kept)."""
+    if charges not in CHARGE_OPTIONS:
+        raise LigParGenError(f"charges {charges!r}: choose {' or '.join(CHARGE_OPTIONS)}")
+    charges_mode = charges
     formal = Chem.GetFormalCharge(mol)
     if cgen == "CM1A-LBCC" and formal != 0:
         raise LigParGenError(f"1.14*CM1A-LBCC is for neutral molecules only (LigParGen's rule); this one has charge "
@@ -595,13 +604,29 @@ def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str
             notes.append(f"LigParGen's charges summed to {formal - resid:+.6f} e (6 decimals); {resid / n:+.2e} e added "
                          "to every atom")
     ranks = list(Chem.CanonicalRankAtoms(mol, breakTies=False))
-    spread = max((float(np.ptp([charges[i] for i in range(n) if ranks[i] == r])) for r in set(ranks)), default=0.0)
-    if spread > 1e-4:
-        notes.append(f"charges of symmetry-equivalent atoms differ by up to {spread:.4f} e (CM1A on one 3D geometry; "
-                     "LigParGen does not average them, and neither does QuantaBench)")
+    classes = {r: [i for i in range(n) if ranks[i] == r] for r in dict.fromkeys(ranks)}
+    spread = max((float(np.ptp(charges[idx])) for idx in classes.values()), default=0.0)
+    prov = dict(prov)
+    if charges_mode == "symmetric":
+        averaged = [idx for idx in classes.values() if len(idx) > 1]
+        for idx in averaged:
+            charges[idx] = charges[idx].mean()
+        resid = formal - float(charges.sum())            # averaging keeps the sum; this is float rounding only
+        if abs(resid) > 1e-12:
+            charges = charges + resid / n
+        prov.update(charges_averaged=True, averaged_classes=len(averaged), raw_spread_e=round(spread, 6))
+        notes.append(f"charges averaged over symmetry-equivalent atoms ({len(averaged)} classes, RDKit canonical ranks "
+                     f"without tie-breaking; LigParGen's raw charges differed by up to {spread:.4f} e within a class; "
+                     "net charge unchanged; --ligpargen-charges symmetric)")
+    else:
+        prov.update(charges_averaged=False, raw_spread_e=round(spread, 6))
+        if spread > 1e-4:
+            notes.append(f"charges of symmetry-equivalent atoms differ by up to {spread:.4f} e (CM1A on one 3D "
+                         "geometry; LigParGen does not average them; --ligpargen-charges symmetric averages them)")
     tm = TypedMolecule(
         name=name, smiles=smiles, forcefield=FF_KEY,
-        label=f"OPLS-AA from {who} with {CHARGE_MODELS[cgen]} charges (FF-2)",
+        label=f"OPLS-AA from {who} with {CHARGE_MODELS[cgen]} charges"
+              + (", averaged over symmetry-equivalent atoms" if charges_mode == "symmetric" else "") + " (FF-2)",
         elements=elements,
         positions=(mol.GetConformer().GetPositions() if mol.GetNumConformers() else np.zeros((n, 3))),
         atom_types=atom_types, charges=charges, lj_types=lj,
@@ -653,6 +678,8 @@ def provenance_line(tm: TypedMolecule) -> str:
     p = (tm.options or {}).get("ligpargen")
     if not p:
         return ""
-    return (f"LigParGen {p.get('version', '?')} (BOSS {p.get('boss', '?')}), charges {p.get('charges', '?')}, "
+    avg = (", averaged over symmetry-equivalent atoms (--ligpargen-charges symmetric)" if p.get("charges_averaged")
+           else "")
+    return (f"LigParGen {p.get('version', '?')} (BOSS {p.get('boss', '?')}), charges {p.get('charges', '?')}{avg}, "
             f"made {p.get('generated') or 'at an unknown time'}; {p.get('cache', '')} "
             f"({p.get('cache_entry', '')}).")

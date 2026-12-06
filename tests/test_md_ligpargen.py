@@ -204,6 +204,48 @@ def test_ions_refused_for_liquids_typed_with_cm1a(cache):
     tm.check()
 
 
+def test_symmetric_charges_option(cache):
+    """--ligpargen-charges symmetric: one charge per symmetry class (its LigParGen mean), the net charge kept."""
+    mol, _e = _seed(cache, "c6f14")
+    raw = F.type_molecule(C6F14, "C6F14", F.LIGPARGEN_FF, mol=mol)
+    sym = F.type_molecule(C6F14, "C6F14", F.LIGPARGEN_FF, mol=mol, ligpargen_charges="symmetric")
+    ranks = np.array(list(Chem.CanonicalRankAtoms(mol, breakTies=False)))
+    spreads = []
+    for r in set(ranks.tolist()):
+        idx = np.flatnonzero(ranks == r)
+        spreads.append(np.ptp(raw.charges[idx]))
+        assert np.ptp(sym.charges[idx]) < 1e-12
+        assert sym.charges[idx].mean() == pytest.approx(raw.charges[idx].mean(), abs=1e-12)
+    assert max(spreads) > 0.005 and abs(sym.net_charge) < 1e-12 and len(set(ranks.tolist())) == 6
+    p, q = sym.options["ligpargen"], raw.options["ligpargen"]
+    assert p["charges_averaged"] and p["averaged_classes"] == 6 and p["raw_spread_e"] == pytest.approx(max(spreads))
+    assert q["charges_averaged"] is False and "averaged" not in raw.label
+    assert "averaged over symmetry-equivalent atoms" in sym.label and "--ligpargen-charges symmetric" in \
+        F.choice_lines(sym)[1]
+    assert any(n.startswith("charges averaged over symmetry-equivalent atoms (6 classes") for n in sym.notes)
+    assert sym.lj_types == raw.lj_types and sym.dihedral_types == raw.dihedral_types
+    with pytest.raises(F.ForceFieldError, match="LigParGen charge option"):
+        F.type_molecule(C6F14, "m", "oplsaa", ligpargen_charges="symmetric")
+    with pytest.raises(F.ForceFieldError, match="raw or symmetric"):
+        F.type_molecule(C6F14, "m", F.LIGPARGEN_FF, mol=mol, ligpargen_charges="mean")
+
+
+def test_cli_ligpargen_charges(cache, tmp_path, capsys):
+    from quantabench import cli
+
+    _seed(cache, "mtfa")
+    base = ["md", "liquid-slab", "--smiles", MTFA, "--name", "mtfa", "--lateral", "25.5", "--thickness", "18",
+            "--packing", "lattice", "--dispersion", "cutoff12", "--engine", "lammps", "--gpu", "no", "--force",
+            "--ff", F.LIGPARGEN_FF]
+    assert cli.main([*base, "-o", str(tmp_path / "sym"), "--ligpargen-charges", "symmetric"]) == 0
+    out = capsys.readouterr().out
+    assert "Parameters: LigParGen 3.0.1 (BOSS 5.1), charges 1.14*CM1A-LBCC, averaged over symmetry-equivalent" in out
+    meta = json.loads((tmp_path / "sym" / "liquid_setup.json").read_text(encoding="utf-8"))
+    assert meta["forcefield"]["options"]["ligpargen"]["charges_averaged"] is True
+    assert cli.main([*base[:-2], "-o", str(tmp_path / "x"), "--ligpargen-charges", "symmetric"]) == 2
+    assert "LigParGen charge option" in capsys.readouterr().err
+
+
 def test_backend_listed_and_options():
     assert F.LIGPARGEN_FF == LPG.FF_KEY and F.LIGPARGEN_FF in F.BACKENDS and F.BACKENDS[F.LIGPARGEN_FF].external
     text = io.StringIO()
