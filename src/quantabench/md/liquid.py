@@ -361,6 +361,37 @@ class LiquidSetup:
     findings: list = field(default_factory=list)     # SIM-3: md.preflight's findings (also in run.json)
 
 
+#: the config's intervals counted in steps that ``at_timestep`` scales, so each sample, frame, profile block and check
+#: falls at the same time in fs at another time step (the 2 fs runs of 2026-12-02 halved exactly these). The OpenMM
+#: barostat stays every ``barostat_every`` steps; the test-area default follows the time step by itself.
+STEP_INTERVALS = ("pressure_every", "profile_every", "profile_freq", "thermo_every", "dump_every", "restart_every",
+                  "momentum_every", "frame_every", "kb_every", "kb_every_double")
+
+
+def at_timestep(cfg: LiquidSlabConfig, timestep: float) -> LiquidSlabConfig:
+    """``cfg`` at another time step (fs), with every interval counted in steps (``STEP_INTERVALS``, and a numeric
+    ``ta_every`` or ``pause_every``) scaled so it stays the same in fs: at 2 fs the pressure tensor is still sampled
+    every 10 fs and the density profiles still written every 10 ps. Raises ValueError when an interval would not be a
+    whole number of steps. The NVT warm-up keeps running at half the time step (``protocol_for``). The pre-flight
+    check of the time step (SIM-3) decides whether the molecule takes it: 2 fs is for molecules without hydrogen."""
+    new = float(timestep)
+    if not 0.0 < new <= 5.0:
+        raise ValueError(f"time step {timestep!r} fs: more than 0 and at most 5")
+    factor = float(cfg.timestep) / new
+    changes: dict = {"timestep": new}
+    names = list(STEP_INTERVALS) + [n for n in ("ta_every", "pause_every") if isinstance(getattr(cfg, n), int)]
+    for name in names:
+        v = getattr(cfg, name)
+        if not v:
+            continue
+        scaled = v * factor
+        if abs(scaled - round(scaled)) > 1e-9 or round(scaled) < 1:
+            raise ValueError(f"{name} = {v} steps at {float(cfg.timestep):g} fs is not a whole number of steps at "
+                             f"{new:g} fs")
+        changes[name] = int(round(scaled))
+    return replace(cfg, **changes)
+
+
 # ---------------------------------------------------------------------------------------------- the box
 def plan_box(tm: TypedMolecule, density: float, cfg: LiquidSlabConfig, check: bool = True
              ) -> tuple[int, tuple[float, float, float]]:
