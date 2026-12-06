@@ -1745,7 +1745,7 @@ not try to match Spartan exactly.
 - Follow-ups: an entry for each new engine or QM list item (the tests ask for it); entries for the frequency and
   thermochemistry choices (qRRHO, symmetry number) and the Properties page if those raise questions.
 
-## DOCS-ST-1: A methods-guide chapter on surface tension from MD · done 2026-11-30 (PR #78); its numbers wait for the reruns
+## DOCS-ST-1: A methods-guide chapter on surface tension from MD · done 2026-11-30 (PR #78); its numbers in-PR 2026-12-05 (branch `docs/methods-guide-numbers`; the second 2x-thick and 3x-area runs pending)
 Brandon (2026-11-29), after a discussion of how the liquid-slab σ runs work: "I think these would be great points to
 include in QuantaBench help guide."
 - In the PR (branch `docs/surface-tension-guide`): a new family of the methods guide, "Surface tension from MD"
@@ -1774,10 +1774,13 @@ include in QuantaBench help guide."
   is a separate systematic term; `--sigma-estimator`), `st-error-bars` and `st-vs-experiment`; the test pins those
   defaults too.
 - `st-other-routes` follows SIGMA-TA as merged (`md test-area`, PR #85, 2026-11-30).
-- Next: the σ-against-experiment numbers in `st-overview` and `st-vs-experiment`, and `st-slab-size` /
-  `st-error-bars`, with the reruns and the C8F18 controls (replicas, 2x and 4x the area, 2x the thickness).
+- Numbers (2026-12-05, branch `docs/methods-guide-numbers`): σ against ThermoML for the six OPLS-AA/PF liquids in
+  `st-overview` and `st-vs-experiment` (C9F20 as the mean of the three runs that agree); the C8F18 box fit and costs
+  in `st-slab-size`; the seven replicas and the C9F20 outlier in `st-error-bars`; the start reruns in
+  `st-slab-build`; the reviewer checks' answers in `st-vs-experiment`. Next: the second 2x-thick and 3x-area C8F18
+  runs (both running on 2026-12-05) in `st-slab-size` and `st-vs-experiment`.
 
-## DOCS-MD-1: Methods-guide chapters on MD force fields and MD basics · done 2026-11-30 (PR #82); its numbers wait for the reruns
+## DOCS-MD-1: Methods-guide chapters on MD force fields and MD basics · done 2026-11-30 (PR #82); its numbers in-PR 2026-12-05 (branch `docs/methods-guide-numbers`)
 Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields and the MD basics. Follows DOCS-ST-1
 (PR #78; this branch is based on it).
 - In the PR (branch `docs/methods-md-forcefields`): two new families of `chem/method_guide.py`, before "Surface
@@ -1813,8 +1816,10 @@ Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields
   (Pádua's title) go to the small fix PR of 2026-11-30. Updated to SLAB-START-1 as merged (#77): `md-equilibration`
   (the melt-and-cool stage, the isotropy check, the guard), `md-precision` (the frame check beside σ); the test pins
   the anneal stage lengths, the random orientation and the guard.
-- Next: update `oplsaa` / `oplsaa-pf` with the SLAB-START-1 reruns, the C8F18 `--fccf-torsion wj2001` slab and the
-  C8F18 controls, `md-water-ions` when an aqueous setup lands.
+- Numbers (2026-12-05, branch `docs/methods-guide-numbers`): `oplsaa` and `oplsaa-pf` (σ against ThermoML, the box,
+  the `wj2001` C8F18 slab), `md-timestep` (the 2 fs runs; the pre-flight thresholds, pinned by the test),
+  `md-equilibration` (the start reruns), `md-precision` (single-precision frame-check offsets), `md-block-averaging`
+  (the replicas). Next: `md-water-ions` when an aqueous setup lands.
 
 ## USER-GUIDE-1: A task-oriented User guide in Help · in progress (the format, the viewer and chapters 00 and 10: PR #84; chapter 60: PR #83; chapter 40: PR #81; chapter 30: PR #89; chapter 70: PR #92; all merged 2026-11-30; chapters 20 and 50: PR #96, 2026-12-02; left: pictures)
 - **Brandon, 2026-12-02:** screenshots in chapters 20 and 40, once the app's windows settle (#81 Q4, #84 Q3);
