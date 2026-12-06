@@ -150,6 +150,8 @@ def test_find_runs_attachable_and_the_thermo_series(tmp_path):
     _run_folder(a, "running")
     _run_folder(tmp_path / "b")
     (tmp_path / "c").mkdir()                                            # not a run folder
+    _run_folder(tmp_path / "batch" / "x")                               # under a batch run folder: not looked at
+    (tmp_path / "batch" / "jobs.sqlite").write_bytes(b"")
     found = SIM.find_runs(tmp_path)
     assert {r["name"] for r in found} == {"a", "b"}
     assert next(r for r in found if r["name"] == "a")["state"] == "stopped"      # running with no supervisor

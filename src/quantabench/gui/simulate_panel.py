@@ -1095,6 +1095,9 @@ class SimulatePanel(QWidget):
         if alerts:
             text += "<br>" + "<br>".join(f"<span style='color:{SEVERITY_COLORS['warning']}'>⚠ {html.escape(a)}</span>"
                                          for a in alerts[-3:])
+        pf = st.get("preflight") or {}
+        if pf.get("summary"):                   # SIM-3: what the pre-flight checks found, as run.json keeps it
+            text += "<br>" + html.escape(f"Pre-flight checks: {pf['summary']}")
         self.run_status.setText(text)
         for r in self.runs:
             if r["folder"] == str(folder) and st.get("state") and r.get("state") != st["state"]:
