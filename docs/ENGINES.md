@@ -1890,7 +1890,9 @@ was 19 mN/m off there: Runs/mac-gpu-2026-11-23). Two series are written instead:
   an "impulsive" jump (without it +1 to +2 mN/m on a small hexane slab at 8 Å); and ε = 1e-4, because the LJ force
   jumps at rc and a central difference across that kink is biased in proportion to ε (−0.16 mN/m at 1e-3, −0.04 at
   2e-4 on that slab).
-- **The frames** (`slab.dcd`, every `frame_every` = 1000 steps) are evaluated again on the CPU in double precision by
+- **The frames** (`slab.dcd`, every `frame_every` = 1000 steps, from the production's first step: OPENMM-2, since the
+  check and the frame analyses skip the settle part; `--frames-in-settle` saves those too, for viewing, and folders
+  written before 2026-12-05 keep them) are evaluated again on the CPU in double precision by
   `md surface-tension` (`md.openmm_sigma.rerun`): a LAMMPS `rerun` with the folder's own model (`compute pressure NULL
   virial`) where QuantaBench finds LAMMPS, else OpenMM's CPU platform (or `openmm-reference`, double throughout), into
   `pressure_tensor.txt` (the equipartition kinetic part added). The rerun's Coulomb k-space accuracy is at least 1e-6:

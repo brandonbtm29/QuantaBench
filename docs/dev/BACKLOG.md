@@ -3260,12 +3260,20 @@ selection process (MD Engine: OpenMM, LAMMPS etc) and explain that OpenMM runs m
   - the Mac's own LAMMPS path points at the `qb-lammps` conda `lmp` (set with `quantabench-cli`, on the Mac).
 - Follow-ups: OPENMM-2 (below).
 
-### OPENMM-2: OpenMM follow-ups · ready (OPENMM-1 merged 2026-11-25)
+### OPENMM-2: OpenMM follow-ups · ready (OPENMM-1 merged 2026-11-25; the frames bullet in-PR 2026-12-05)
 - GAFF2 with LJ-PME on OpenMM against the Mac's GAFF2 `pppm/disp` LAMMPS run; OpenMM's LJ-PME (OPLS-AA, geometric
   correction table) against A-fine (done 2026-11-25: GPU-SCREEN-1, below).
 - The upstream Metal platform (OpenMM PR #5488) when it ships: add it to the platform order and measure it.
 - Frames (done in OPENMM-1, Brandon 2026-11-24): every 10th kept after a passing check. Left: save them only in the
-  production part (the settle part's frames are rerun too).
+  production part (the settle part's frames are rerun too). **In-PR 2026-12-05** (branch `fix/openmm-2-cpu-followups`):
+  `slab.dcd` starts at the production's first step (`openmm_run.first_frame_step`; the rerun, its check, test area
+  and isotropy skip the settle part anyway): 1/6 less disk and rerun time at 2 + 10 ns. `frames_in_settle`
+  (`md liquid-slab --frames-in-settle`) keeps them for viewing; folders written before have no such key and keep
+  theirs (`load_folder`, the runner), so a resumed run's frames stay one series. Not checked on a real OpenMM run
+  yet (`tests/test_md_openmm.py::test_openmm_run_pauses_resumes_and_gives_sigma` updated, to run when the GPU is free).
+- Left, needing the GPU or a decision: the 1e-6 Coulomb cost on the GPU package; GAFF2 LJ-PME against the Mac's
+  `pppm/disp` run; the Metal platform (not shipped upstream); longer production or 10-fs samples for a 0.3 mN/m error
+  bar (a run choice); MPICH's netmod in the PyPI wheel (upstream packaging).
 - Coulomb accuracy (done in OPENMM-1, Brandon 2026-11-24: 1e-6 for cutoff runs). At PPPM 1e-5 the virial σ was
   **+0.252 ± 0.004 mN/m** high on pilot B's system (2,501 frames of the OPENMM-1 validation run at 1e-5 vs 1e-6; +0.9
   on a small hexane slab at 8 Å); pilots B and C carry it. Left: measure what 1e-6 costs on the GPU package (PPPM on

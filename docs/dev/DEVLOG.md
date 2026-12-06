@@ -2175,3 +2175,22 @@ Brandon picked SIM-3 on 2026-12-01. Design: `docs/SIMULATE_DESIGN.md` §15.2; bu
   not load; the lines; the probe's failures; the real `qb-psi4`, marked external): 5 passed on the workstation with
   `test_missing_psi4`; ruff clean. Chapter 60 (the table, the excerpt, the Psi4 section) and ENGINES.md updated.
   Not run there: a full `doctor` (it probes the GPU, which an MD run had).
+
+## 2026-12-05: OPENMM-2's CPU follow-up, slab frames from the production on (branch `fix/openmm-2-cpu-followups`)
+- `md.openmm_run.Frames(first=)` writes nothing before `first`; `first_frame_step(cfg)` is the production's first step
+  (`settle_steps(cfg)`, the same number `slab_box.txt` records) unless `frames_in_settle`. `LiquidSlabConfig.frames_in_settle`
+  (default False; `md liquid-slab --frames-in-settle`) is written into every new `liquid_setup.json`; a folder written
+  before has no such key, and both `load_folder` (setdefault True) and the runner (`cfg.get(..., True)`) keep its frames
+  from step 0, so a resumed old run's `slab.dcd` stays one series (`DCDWriter` refuses a gap). README's OpenMM section
+  says which. Every user of the frames already skipped the settle part: `openmm_sigma`'s check (`compare_series`
+  after `skip_steps`), `surface_tension`'s rerun σ, `test_area` and `isotropy` (`after=skip_steps - 1`).
+- Not changed: pre-flight's disk estimate still counts the settle part's frames (an over-estimate by 1/6).
+- Tests (workstation, CPU, `QUANTABENCH_OPENMM_PYTHON` pointed at a Python without OpenMM so nothing probes the GPU an
+  MD run had): `test_frames_start_with_the_production` (Frames with a stand-in engine: production start, a resume in the
+  production and one in the settle part, the old behaviour) and `test_new_folders_save_frames_from_the_production`
+  (config, README, legacy folders, the CLI flag); with `test_md_openmm` (no real OpenMM), `test_md_liquid`,
+  `test_md_ta_default`, `test_md_test_area`, `test_md_sim`, `test_md_preflight`, `test_md_supervisor`,
+  `test_md_slab_start`: 134 passed, 1 failed only because of that stand-in (`test_md_test_area`'s OpenMM Reference
+  test needs the real environment). `test_openmm_run_pauses_resumes_and_gives_sigma`'s frame steps are updated
+  (from step 500, its settle) but not run: it runs OpenMM, which waits for a free GPU.
+- OPENMM-2's other open bullets need the GPU or a decision (BACKLOG).

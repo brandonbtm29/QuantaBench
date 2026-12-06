@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### OpenMM slab frames from the production on (OPENMM-2, 2026-12-05)
+- **A new OpenMM liquid slab saves `slab.dcd` from the production's first step**, not from the start of the settle
+  part: the double-precision rerun, its check and the frame analyses (test area, isotropy) use only the production,
+  so the settle part's frames cost rerun time and disk for nothing (1/6 of both at 2 + 10 ns).
+  `md liquid-slab --frames-in-settle` (`frames_in_settle` in `liquid_setup.json`) keeps them, to watch the slab settle.
+  Folders written before keep their frames from step 0, also when resumed.
+
 ### `doctor` checks the Psi4 environment (DOCTOR-1, 2026-12-05)
 - Under its `psi4 Python` line, `quantabench-cli doctor` now shows whether qcelemental can convert units with the
   installed pint (`!!` with `conda install "pint<0.25"` when pint 0.25+ breaks it, which would fail every QM
