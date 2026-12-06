@@ -106,6 +106,9 @@ def register(msub) -> None:
     en.add_argument("--frame-keep-every", type=int, metavar="N",
                     help="openmm: once md surface-tension's σ check has passed, keep every Nth saved frame and delete "
                          "the rest (default 10; 0 = keep all)")
+    en.add_argument("--frames-in-settle", action="store_true", default=None,
+                    help="openmm: save slab frames in the settle part too, to view the slab settle (by default they "
+                         "start with the production: the σ rerun, its check and the frame analyses use only those)")
     en.add_argument("--kb-every", type=int, metavar="STEPS",
                     help="openmm: steps between on-the-fly Kirkwood-Buff σ samples at the run's precision (default "
                          "20; 0 = off)")
@@ -579,6 +582,8 @@ def _engine_kwargs(args) -> dict:
             if v < 0:
                 raise SystemExit(f"--{key.replace('_', '-')} must be 0 or more")
             out[key] = v
+    if getattr(args, "frames_in_settle", None):  # OPENMM-2: off by default
+        out["frames_in_settle"] = True
     ta = getattr(args, "ta_every", None)
     if ta is not None:                         # "auto" is the config's default (None); a number is used as given
         out["ta_every"] = None if ta == "auto" else int(ta)

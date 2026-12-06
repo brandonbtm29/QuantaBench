@@ -43,6 +43,15 @@ merges in the morning.
    questions for Brandon.
 9. Stop. Do not start a second item.
 
+## Tests on the Windows workstation
+
+- Run them with Qt's offscreen platform (`$env:QT_QPA_PLATFORM = "offscreen"`), so no window opens on the
+  desktop; `tests/conftest.py` then sets `PYVISTA_OFF_SCREEN=true` (without it pyvistaqt's on-screen
+  `QtInteractor` crashes the process). VTK cannot draw there: the 3D view is "unavailable", the tests that need
+  a drawn view skip, the rest run. CI's Windows runner has Mesa's on-screen OpenGL and runs them all.
+- While an MD run has the GPU: point `QUANTABENCH_LAMMPS` at a CPU LAMMPS, and leave out the tests that open
+  GPU contexts (BACKLOG TEST-WIN-1's last bullet).
+
 ## When things go wrong
 
 - Baseline tests fail on `main`: if the fix is small and obvious, make that the run's item (`FIX-<n>`);

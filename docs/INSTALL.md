@@ -425,9 +425,10 @@ What to expect on a Mac (first run on Brandon's MacBook Pro, Apple Silicon, macO
   works and running LAMMPS fails with `Library not loaded: @rpath/libmpi.12.dylib`. The `md` extra installs
   `lammps[mpi]` on macOS, which brings PyPI's `mpich` wheel; an older install needs `pip install mpich` (or a
   rerun of the installer).
-- MOPAC 23.2.5's PM7 polarizability differs from the Linux build's (water 1.347 vs 1.259 Å³, the same on
-  Windows); the heat of formation, dipole and orbital energies agree. Don't mix MOPAC polarizabilities from
-  Linux and macOS/Windows in one table (WIN-2 in the backlog).
+- MOPAC 23.2.5's PM7 polarizability (water 1.347 Å³) agrees on macOS, Windows and Linux. The Linux build's own
+  POLAR result is wrong (a lopsided tensor, 3-11 % low: water 1.259), so QuantaBench replaces it with MOPAC's
+  finite-field STATIC value and says so in the notes (TEST-WIN-1 in the backlog); Linux tables made before
+  2026-12-05 have the low values.
 - A worker (`quantabench-cli worker`) should be started from Terminal in your own session (or the LaunchAgent
   in docs/WORKERS.md), not over SSH: a worker started over SSH listened on its Tailscale address but received
   no connections.
