@@ -225,10 +225,15 @@ supervisor's, from `log.bulk` / `log.slab` thermo rows as they are written, stop
   No false trip on the real LAMMPS and OpenMM logs of 2026-11-27 to 11-30 (largest healthy jump 1.6 kT per atom); l4x
   trips at its step 248,000. DEVLOG 2026-12-02.
 
-## DOCTOR-1: `doctor` does not check the Psi4 environment's pint/qcelemental break or dftd3/dftd4 · ready
+## DOCTOR-1: `doctor` does not check the Psi4 environment's pint/qcelemental break or dftd3/dftd4 · in-PR 2026-12-05
 `quantabench-cli doctor` does not probe the Psi4 environment for the pint >= 0.25 / qcelemental break or for missing
 dftd3/dftd4, which the User guide's Troubleshooting chapter (60) describes by their messages at run time. The work is
 ENG-3's bullet "`doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4".
+- **Done (2026-12-05, branch `fix/doctor-1-psi4-env`):** under its `psi4 Python` line, `doctor` runs
+  `qm.ENV_PROBE` in that Python (`-I`, ~1 s): `Psi4 units (qcelemental)` is `!!` when qcelemental cannot convert
+  units with the installed pint, with the QM stage's own text and `conda install "pint<0.25"`; `Psi4 -D3 (dftd3)`
+  and `Psi4 -D4 (dftd4)` are `--` with the driver's `DFTD3_HINT` / `DFTD4_HINT` when the module is missing (and the
+  import error when it is there but does not load). `doctor --json` has it as `psi4_env`. Chapter 60 says so.
 
 ## FIX-9: No user name in the tests' example paths · done 2026-11-24 (PR #57)
 Found 2026-11-23: two tests held a real Windows user name in example paths (`tests/test_eng_xtb.py`, the xtbout
@@ -1764,7 +1769,7 @@ not try to match Spartan exactly.
 - Follow-ups: an entry for each new engine or QM list item (the tests ask for it); entries for the frequency and
   thermochemistry choices (qRRHO, symmetry number) and the Properties page if those raise questions.
 
-## DOCS-ST-1: A methods-guide chapter on surface tension from MD · done 2026-11-30 (PR #78); its numbers wait for the reruns
+## DOCS-ST-1: A methods-guide chapter on surface tension from MD · done 2026-11-30 (PR #78); its numbers in-PR 2026-12-05 (branch `docs/methods-guide-numbers`; the second 2x-thick and 3x-area runs pending)
 Brandon (2026-11-29), after a discussion of how the liquid-slab σ runs work: "I think these would be great points to
 include in QuantaBench help guide."
 - In the PR (branch `docs/surface-tension-guide`): a new family of the methods guide, "Surface tension from MD"
@@ -1793,10 +1798,13 @@ include in QuantaBench help guide."
   is a separate systematic term; `--sigma-estimator`), `st-error-bars` and `st-vs-experiment`; the test pins those
   defaults too.
 - `st-other-routes` follows SIGMA-TA as merged (`md test-area`, PR #85, 2026-11-30).
-- Next: the σ-against-experiment numbers in `st-overview` and `st-vs-experiment`, and `st-slab-size` /
-  `st-error-bars`, with the reruns and the C8F18 controls (replicas, 2x and 4x the area, 2x the thickness).
+- Numbers (2026-12-05, branch `docs/methods-guide-numbers`): σ against ThermoML for the six OPLS-AA/PF liquids in
+  `st-overview` and `st-vs-experiment` (C9F20 as the mean of the three runs that agree); the C8F18 box fit and costs
+  in `st-slab-size`; the seven replicas and the C9F20 outlier in `st-error-bars`; the start reruns in
+  `st-slab-build`; the reviewer checks' answers in `st-vs-experiment`. Next: the second 2x-thick and 3x-area C8F18
+  runs (both running on 2026-12-05) in `st-slab-size` and `st-vs-experiment`.
 
-## DOCS-MD-1: Methods-guide chapters on MD force fields and MD basics · done 2026-11-30 (PR #82); its numbers wait for the reruns
+## DOCS-MD-1: Methods-guide chapters on MD force fields and MD basics · done 2026-11-30 (PR #82); its numbers in-PR 2026-12-05 (branch `docs/methods-guide-numbers`)
 Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields and the MD basics. Follows DOCS-ST-1
 (PR #78; this branch is based on it).
 - In the PR (branch `docs/methods-md-forcefields`): two new families of `chem/method_guide.py`, before "Surface
@@ -1832,8 +1840,10 @@ Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields
   (Pádua's title) go to the small fix PR of 2026-11-30. Updated to SLAB-START-1 as merged (#77): `md-equilibration`
   (the melt-and-cool stage, the isotropy check, the guard), `md-precision` (the frame check beside σ); the test pins
   the anneal stage lengths, the random orientation and the guard.
-- Next: update `oplsaa` / `oplsaa-pf` with the SLAB-START-1 reruns, the C8F18 `--fccf-torsion wj2001` slab and the
-  C8F18 controls, `md-water-ions` when an aqueous setup lands.
+- Numbers (2026-12-05, branch `docs/methods-guide-numbers`): `oplsaa` and `oplsaa-pf` (σ against ThermoML, the box,
+  the `wj2001` C8F18 slab), `md-timestep` (the 2 fs runs; the pre-flight thresholds, pinned by the test),
+  `md-equilibration` (the start reruns), `md-precision` (single-precision frame-check offsets), `md-block-averaging`
+  (the replicas). Next: `md-water-ions` when an aqueous setup lands.
 
 ## USER-GUIDE-1: A task-oriented User guide in Help · in progress (the format, the viewer and chapters 00 and 10: PR #84; chapter 60: PR #83; chapter 40: PR #81; chapter 30: PR #89; chapter 70: PR #92; all merged 2026-11-30; chapters 20 and 50: PR #96, 2026-12-02; left: pictures)
 - **Brandon, 2026-12-02:** screenshots in chapters 20 and 40, once the app's windows settle (#81 Q4, #84 Q3);
@@ -1873,7 +1883,8 @@ are, the User guide how to use the app.
   stops duplicating it (see the QM builder's suggested signature in DEVLOG 2026-11-01) · done 2026-11-28 (PR #69).
 - QM charges (MBIS/Löwdin) as an option for the exported conformer charges (extxyz, LAMMPS data).
 - Surfaces: a color bar in the 3D view; split A₊/A₋ at the V = 0 line instead of per vertex.
-- `doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4.
+- `doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4 · in-PR 2026-12-05
+  (DOCTOR-1).
 - tblite on Windows: document or support running QuantaBench inside the conda env that has tblite-python.
 - GBSA as a user choice (factories accept `solvation_model`; BuildConfig always uses ALPB). The xtb program
   stops with "not parametrized" for GBSA ethanol/octanol/ethyl acetate (GFN1 also DMF, hexane): fall back to
@@ -2000,17 +2011,34 @@ awkward, and asked for this item.
   been measured in `.venv-rocm`, whose CPU math is ~17x slower (PERF-1); re-run `machines --refresh --bench aimnet2`
   from "QuantaBench" (when no MD run is on the GPU) so both numbers come from the one launcher.
 
-## TEST-WIN-1: The full suite on the workstation: failures that are not the code's · ready (the first bullet done 2026-11-27, PR #64; the memory-guard bullet done 2026-11-30, PR #76)
+## TEST-WIN-1: The full suite on the workstation: failures that are not the code's · ready (the first bullet done 2026-11-27, PR #64; the memory-guard bullet done 2026-11-30, PR #76; the MOPAC and offscreen-GUI bullets and the test_gui flake in-PR 2026-12-05; open: the GPU-probing tests)
 Found 2026-11-22 (ENG-3), each also on `main`:
 - `test_eng_mopac.py::test_real_pipeline_native_cosmo` leaves this process's tblite CPCM helper running (it lives
   until exit, `chem.cpcm_worker`), so the 14 `test_lanes.py` tests that check for no child processes fail after it
   when the real MOPAC is installed. Close the helpers at the end of that test, or count them out in `lane_processes`.
   **Fixed (PR #64):** `lane_processes` leaves out this process's own CPCM helpers.
-- The same two real-MOPAC tests miss their reference values with MOPAC 23.2.5 (water dipole 1.347 vs 1.259 D; the
-  COSMO pipeline's 3.22 vs 3.0 ± 0.2).
+- The same two real-MOPAC tests miss their reference values with MOPAC 23.2.5 (water polarizability 1.347 vs
+  1.259 Å³; the COSMO pipeline's 3.22 vs 3.0 ± 0.2).
+  **Fixed (2026-12-05, branch `fix/test-win-1-mopac-refs-gui`):** not a version change (every build is 23.2.5) nor
+  the input: the references came from conda-forge's linux-64 build, whose TDHF POLAR prints a lopsided tensor (water
+  in its principal axes: 0.385 a.u. above the diagonal, 0 below) with a low average: water 1.259, methanol 2.99,
+  benzene 10.02, PFOA 15.07, C8F18 14.38 Å³, against 1.347, 3.218, 10.354, 16.798, 16.125 from win-64's and
+  osx-arm64's symmetric tensors. MOPAC's finite-field `STATIC` gives the latter in both linux-64 and win-64 (to
+  1e-4; BLAS is not the cause: linux-64 with MKL or OpenBLAS prints the same). `eng_mopac` now checks the tensor:
+  more than 0.5 % off symmetric (linux-64: 1.9-14 %; the others < 0.02 %) and the polarizability comes from a
+  STATIC job, with a note. The references are 1.347 and 3.22 ± 0.03 on every OS. Values from Windows and macOS
+  are unchanged; any table made on Linux before this has polarizabilities 3-11 % low.
 - With `QT_QPA_PLATFORM=offscreen`, `tests/test_gui.py` crashes the process (access violation in pyvistaqt's
   `QtInteractor` initialize); with `PYVISTA_OFF_SCREEN=true` as well, 3 tests that need a rendered view fail. RUNBOOK
   or conftest could say how to run the suite there.
+  **Fixed (2026-12-05, same branch):** conftest sets `PYVISTA_OFF_SCREEN=true` when `QT_QPA_PLATFORM=offscreen`;
+  `test_gui.py`'s Esc test skips without a 3D view and the measurement check is left out there (now 2 tests needed
+  it; their windows were left open on failure, and the process then ended with 0xC0000409). RUNBOOK says how to
+  run the suite on the workstation. Also the Windows CI flake in
+  `test_surface_preview_survives_list_selection_and_selection_resets_on_build` (`assert 57 != 57`, #94's merge run):
+  timing. Only the selected molecule's result stays in memory, so after the Surface Builder closes, the other
+  molecule's result is read off the GUI thread and the view keeps the slab until then; the test now waits for it
+  (with a 1.5 s read the old single `processEvents()` failed every time, the wait passed).
 - `test_vibrations.py` (3) stop at the memory guard late in a full run (2.9 GB in use against a 2.8 GB budget); alone
   they pass. Also `test_properties_solvent.py` (2), `test_pipeline.py::test_gfn1_xtb_real` and
   `test_spectra_panel.py::test_pipeline_frequencies_and_qm_trace` (the full runs of 2026-11-24 and -27: budgets
@@ -2290,7 +2318,7 @@ workers by `dist.worker.validate_config`); display settings never rename or resc
 
 ## Platform and multi-machine track (plan: docs/PLATFORMS.md)
 
-### WIN-2: xtb and MOPAC on Windows disagree with the Linux reference values · ready
+### WIN-2: xtb and MOPAC on Windows disagree with the Linux reference values · in-PR 2026-12-05 (xtb fixed 2026-11-05; MOPAC with TEST-WIN-1)
 - First full run of the external-engine tests on the workstation (2026-11-05, conda envs `qb-tools`/`qb-psi4` from
   `install_windows.ps1 -WithEngines`): 4 failures, all values the program prints, not QuantaBench's math:
   - xtb 6.7.1 (conda-forge win-64 build of 2026-06-10): water GFN2 dipole z -0.332 e·Å instead of -0.474
@@ -2305,6 +2333,8 @@ workers by `dist.worker.validate_config`); display settings never rename or resc
   where the reference output has 8.49573: a version difference in TDHF POLAR, not a parsing problem. Record
   the version that produced the reference and make the test version-aware. Until then, don't mix MOPAC
   polarizabilities from different versions in one QSAR table.
+  **Resolved 2026-12-05 (TEST-WIN-1):** a build difference, not a version one; linux-64's POLAR was the wrong one
+  (finite-field STATIC agrees with win-64 and osx-arm64), and `eng_mopac` replaces a lopsided POLAR tensor by STATIC.
 
 ### PLAT-1: First run on the MacBook · done 2026-11-06 (the GUI by hand needs-Brandon)
 - INSTALL.md's macOS steps on the MacBook: `doctor --bench`, full suite, `pytest -m external` with
@@ -3249,12 +3279,20 @@ selection process (MD Engine: OpenMM, LAMMPS etc) and explain that OpenMM runs m
   - the Mac's own LAMMPS path points at the `qb-lammps` conda `lmp` (set with `quantabench-cli`, on the Mac).
 - Follow-ups: OPENMM-2 (below).
 
-### OPENMM-2: OpenMM follow-ups · ready (OPENMM-1 merged 2026-11-25)
+### OPENMM-2: OpenMM follow-ups · ready (OPENMM-1 merged 2026-11-25; the frames bullet in-PR 2026-12-05)
 - GAFF2 with LJ-PME on OpenMM against the Mac's GAFF2 `pppm/disp` LAMMPS run; OpenMM's LJ-PME (OPLS-AA, geometric
   correction table) against A-fine (done 2026-11-25: GPU-SCREEN-1, below).
 - The upstream Metal platform (OpenMM PR #5488) when it ships: add it to the platform order and measure it.
 - Frames (done in OPENMM-1, Brandon 2026-11-24): every 10th kept after a passing check. Left: save them only in the
-  production part (the settle part's frames are rerun too).
+  production part (the settle part's frames are rerun too). **In-PR 2026-12-05** (branch `fix/openmm-2-cpu-followups`):
+  `slab.dcd` starts at the production's first step (`openmm_run.first_frame_step`; the rerun, its check, test area
+  and isotropy skip the settle part anyway): 1/6 less disk and rerun time at 2 + 10 ns. `frames_in_settle`
+  (`md liquid-slab --frames-in-settle`) keeps them for viewing; folders written before have no such key and keep
+  theirs (`load_folder`, the runner), so a resumed run's frames stay one series. Not checked on a real OpenMM run
+  yet (`tests/test_md_openmm.py::test_openmm_run_pauses_resumes_and_gives_sigma` updated, to run when the GPU is free).
+- Left, needing the GPU or a decision: the 1e-6 Coulomb cost on the GPU package; GAFF2 LJ-PME against the Mac's
+  `pppm/disp` run; the Metal platform (not shipped upstream); longer production or 10-fs samples for a 0.3 mN/m error
+  bar (a run choice); MPICH's netmod in the PyPI wheel (upstream packaging).
 - Coulomb accuracy (done in OPENMM-1, Brandon 2026-11-24: 1e-6 for cutoff runs). At PPPM 1e-5 the virial σ was
   **+0.252 ± 0.004 mN/m** high on pilot B's system (2,501 frames of the OPENMM-1 validation run at 1e-5 vs 1e-6; +0.9
   on a small hexane slab at 8 Å); pilots B and C carry it. Left: measure what 1e-6 costs on the GPU package (PPPM on

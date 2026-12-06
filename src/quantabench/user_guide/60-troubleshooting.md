@@ -60,7 +60,7 @@ else 0.
 | Engines | every built-in method and plugin: `OK`, or why it is not available (with the install line) |
 | GPU engines | for each GPU: which AIMNet2 path it gets, and where dxtb runs |
 | External programs | xtb, CREST, g-xTB, MOPAC, Psi4, Open Babel, Packmol, AmberTools, LAMMPS: the version, the path and where it was found (`settings (this machine)`, `settings`, `environment variable`, `PATH`, `this environment`, `conda env <name>`), or the install hint |
-| psi4 Python | the Python that runs the QM stage |
+| psi4 Python | the Python that runs the QM stage, and under it its environment: whether qcelemental can convert units with the installed pint (`Psi4 units`), and whether the -D3 and -D4 dispersion modules load (`Psi4 -D3`, `Psi4 -D4`). See [The Psi4 (QM) environment](#the-psi4-qm-environment) |
 | OpenMM (MD engine) | the OpenMM environment, each platform (CUDA, HIP, OpenCL, CPU, Reference) with the precisions it allows and whether FP64 was verified, and which one MD runs use |
 | MD engine for new folders | LAMMPS or OpenMM, and why |
 | Optional | which optional packages are installed |
@@ -75,7 +75,7 @@ else 0.
 - `OK` works.
 - `--` is not available. The rest of the line says why, usually with the command that installs it.
 - `!!` is a problem to act on: a plugin that failed to load, a CREST build known to be broken (conda-forge's macOS
-  build), a g-xTB that is not the pinned build.
+  build), a g-xTB that is not the pinned build, a Psi4 environment whose pint breaks qcelemental.
 
 An excerpt from a Windows PC (user names in paths replaced by `<you>`):
 
@@ -109,6 +109,9 @@ QuantaBench 0.3.0
     --  packmol                        not found: conda install -c conda-forge packmol (or a build from https://github.com/m3g/packmol)
     OK  lammps 4 Jul 2026              C:\Users\<you>\AppData\Local\LAMMPS\bin\lmp.exe (PATH)
     OK  psi4 Python                    C:\Users\<you>\miniforge3\envs\qb-psi4\python.exe
+    OK  Psi4 units (qcelemental)       qcelemental 0.51.4, pint 0.24.4
+    OK  Psi4 -D3 (dftd3)               dftd3 1.6.0
+    OK  Psi4 -D4 (dftd4)               dftd4 4.2.0
   Run priority  priority background (set for this machine); free threads 9 (set for this machine): ...
 ```
 
@@ -281,11 +284,13 @@ installer's engines option), or point QuantaBench at its Python:
 
 **`QM: pint ... is incompatible with qcelemental ...` in the run's log.** pint 0.25 and newer break qcelemental
 0.30, and every optimization would fail. QuantaBench patches it for the run and warns; fix the environment with
-`conda install "pint<0.25"` in `qb-psi4`. `doctor` does not check for this yet.
+`conda install "pint<0.25"` in `qb-psi4`. `doctor` shows it before a run: its `Psi4 units (qcelemental)` line is
+`!!` with the same message.
 
 **A `-d3bj` or `-d4` method fails with "(the -D3 dispersion correction needs simple-dftd3: conda install -c
 conda-forge dftd3-python ...)"** (or the same for `dftd4-python`). Install it in the Psi4 environment.
-`envs/psi4.yml` includes both.
+`envs/psi4.yml` includes both. `doctor`'s `Psi4 -D3 (dftd3)` and `Psi4 -D4 (dftd4)` lines show `--` with this message
+when the module is missing, and the error in brackets when it is there but does not load.
 
 **Psi4 crashes in its first SCF, or `import psi4` fails.** libint 2.13 makes Psi4 1.9.1 crash, and libxc 7 dropped
 functionals Psi4 1.9.1 needs at import. The environment file pins `libint=2.9` and `libxc-c<7`: update the

@@ -1953,15 +1953,18 @@ torsion.
   bulk density 1.667 g/cm³ against the measured 1.675 (−0.5 %), ΔHvap 31.7 against 31.4 kJ/mol (FF-1); σ 12.62
   ± 0.40 mN/m with converged pppm/disp (pilot A-fine, +3.2 % against ThermoML's 12.23 ± 0.14), 12.46 ± 0.23
   pooled over four LAMMPS runs (+1.9 %), 12.52 ± 0.39 with OpenMM's LJ-PME and double-precision samples (+2.4
-  %). n-Hexane's density: −1.0 % (FF-1's method check).
+  %). n-Hexane's density: −1.0 % (FF-1's method check). C7F16 to C9F20, the ring liquids and the box-size
+  check, run with [OPLS-AA/PF](#oplsaa-pf) (the same model for the perfluoroalkanes): [Comparing with
+  experiment, and what a reviewer asks](#st-vs-experiment).
 - **Watch out:** The chains are too trans. Borodin, Smith and Bedrov found 7.2 % gauche dihedrals in liquid
   C6F14 with OPLS-AA, about half the 15-18 % their quantum-chemistry-based force field gives for C5F12-C7F16,
   while Raman bands of the longer liquid perfluoroalkanes (C9F20-C20F42) give 19-24 %. QuantaBench's slabs
-  agree: 7.2 % (C6F14) down to 6.2 % (C9F20) of the C-C-C-C dihedrals with |φ| \< 120° (2026-11-29). That is
-  one candidate for the chains' σ reading high ([OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf)); a C8F18 slab with W&J's
-  own F-C-C-F term (`--fccf-torsion wj2001`) tests it. Long chains: OPLS-AA puts the melting point of long
-  perfluoroalkanes too high (Tsige and Grest), so above about C10 expect crystallization in a slab at 25 °C;
-  up to C9 QuantaBench's slabs showed no ordering ([Building the slab](#st-slab-build)'s isotropy checks).
+  agree: 7.2 % (C6F14) down to 6.2 % (C9F20) of the C-C-C-C dihedrals with |φ| \< 120° (2026-11-29). That was
+  one candidate for the chains' σ reading high ([OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf)), but a C8F18 slab with
+  W&J's own F-C-C-F term (`--fccf-torsion wj2001`) did not bring σ down: 17.22 ± 1.05 mN/m, 1.1 ± 1.1 above
+  seven runs with the default term, with a 0.85 % denser bulk. Long chains: OPLS-AA puts the melting point of
+  long perfluoroalkanes too high (Tsige and Grest), so above about C10 expect crystallization in a slab at 25
+  °C; up to C9 QuantaBench's slabs showed no ordering ([Building the slab](#st-slab-build)'s isotropy checks).
   GROMACS' table carries revisions made after 1996 (its H-C-C-H torsion is marked 'new 11/99'): these are the
   parameters GROMACS and foyer users run.
 - **Cost:** Typing takes milliseconds (core install, no external program). OpenMM needs a CustomNonbondedForce
@@ -2017,12 +2020,17 @@ al.'s published rule. Each molecule is labelled with its tier: `published` (it f
   fluorinated molecules of the PFAS QSAR set (298 published, 66 composed, 20 transferred; `oplsaa`: 75).
   Accuracy, QuantaBench measured: bulk densities 0.5-2.5 % below the measured ones (C6F14 −0.5 %, C6F6 −1.9 %,
   1-fluoroheptane −2.5 %) and ΔHvap within 1 kJ/mol, but for the 3:1 FTOH's +5.6 (the recipe's own: Silva et
-  al.'s MD has it too); σ against ThermoML reads high, for perfluoromethylcyclohexane and hexafluorobenzene
-  more than for the chains: the slabs are being rerun with the new starts (SLAB-START-1), so the numbers are
-  not quoted here yet. The F-C-C-F torsion (`--fccf-torsion`, both OPLS-AA backends): `gromacs`, the default,
-  is GROMACS' 1,2-difluoride term (V3 = 0), which the validated C6F14 pilots ran; `wj2001` is W&J's own (V3 =
-  0.25 kcal/mol). C6F14's bulk density: 1.668 ± 0.007 g/cm³ with the first, 1.687 ± 0.006 with the second,
-  1.675 measured; which gives the better σ needs slabs.
+  al.'s MD has it too). σ against ThermoML reads high: in the default 40 Å box, with full long-range
+  dispersion, C6F14 +2.4 %, C7F16 +4.6 %, C8F18 +11.6 % and C9F20 +4.1 %, and the two ring liquids,
+  perfluoromethylcyclohexane +13.5 % and hexafluorobenzene +8.3 %. Part of that is the box, not the force
+  field: for C8F18, boxes up to four times the area extrapolate to +4.2 % for an infinitely wide surface
+  ([Slab size and shape](#st-slab-size)); the other liquids have not had that check yet. The values with their
+  error bars: [Comparing with experiment, and what a reviewer asks](#st-vs-experiment). The F-C-C-F torsion
+  (`--fccf-torsion`, both OPLS-AA backends): `gromacs`, the default, is GROMACS' 1,2-difluoride term (V3 = 0),
+  which the validated C6F14 pilots ran; `wj2001` is W&J's own (V3 = 0.25 kcal/mol). C6F14's bulk density:
+  1.668 ± 0.007 g/cm³ with the first, 1.687 ± 0.006 with the second, 1.675 measured. In a C8F18 slab `wj2001`
+  gave 17.22 ± 1.05 mN/m, 1.1 ± 1.1 above seven runs with `gromacs`, and a 0.85 % denser bulk: no improvement
+  on the default.
 - **Watch out:** What it refuses, and why: most functional PFAS have no published OPLS-AA group parameters
   (above all charges) for the carbon next to the group, and FF-1's rule is to use published parameters as
   published, never to guess a type or redistribute a charge. So it refuses, with the atom and the reason, CHF2
@@ -2333,10 +2341,19 @@ flexible one.
   bonded terms.
 - **Watch out:** Constraints would change what was validated: σ's virial is dominated by the bonds' vibrations
   (several mN/m per sample), and fixed bond lengths change it; QuantaBench has no constraint option for liquid
-  slabs. A perfluorocarbon has no hydrogen, so its fastest motion is the slower C-F stretch, but 1 fs is the
-  step that was validated. A step that is too long shows as a drifting total energy in NVE, heat the
-  thermostat has to keep removing, or a run that stops with lost or out-of-range atoms.
-- **Cost:** A run costs its number of steps: the slab's 13 ns at 1 fs are 13 million steps.
+  slabs. A perfluorocarbon has no hydrogen, so its fastest motion is the slower C-F stretch (a period of 30.8
+  fs: 15.4 steps at 2 fs), and 2 fs was tested on two such liquids: four C8F18 slabs at 2 fs gave 16.02 ± 0.34
+  mN/m against 16.15 ± 0.28 from seven at 1 fs, with bulk densities of 1.7545-1.7598 g/cm³ against 1.7557, and
+  a C6F14 slab 12.84 ± 0.46 against 12.52 ± 0.39. So for these hydrogen-free liquids 2 fs gives the same σ; 1
+  fs stays the default, and `md liquid-slab` has no time-step option yet. With free C-H bonds 2 fs is too
+  long: the pre-flight check counts the steps per period of the fastest free bond and refuses fewer than 7 (a
+  free C-H bond at 2 fs gets 5.7), warns below 9 and notes 9-10. A step that is too long shows as a drifting
+  total energy in NVE, heat the thermostat has to keep removing, or a run that stops with lost or out-of-range
+  atoms.
+- **Cost:** A run costs its number of steps: the slab's 13 ns at 1 fs are 13 million steps. Doubling the step
+  halves the cost of the dynamics but not of what is sampled per fs (double-precision σ samples, the test
+  area): a whole C8F18 run was 1.19 times faster at 2 fs on a Radeon RX 9060 XT with both, and 1.62 times on
+  an Apple M3 Max without either.
 - **Dispersion:** Not applicable.
 - **Solvation:** Rigid water models (SPC/E, TIP4P/2005) are constrained by design; none is used yet ([Water
   and ion models](#md-water-ions)).
@@ -2380,10 +2397,11 @@ interface, with its capillary waves, longer still.
   gauche dihedrals when its 1-ns NPT ended, against 6.2 % in the production: the settle finished the job, but
   a longer or stiffer molecule may need more, so look at the running σ, the bulk density file and the halves
   check. A lattice start has to melt as well: its molecules are turned at random by default, `--conformers`
-  seeds several conformers and `--anneal-temperature` adds a melt-and-cool; the blow-up guard stops a run
-  whose temperature or energy runs away ([Building the slab](#st-slab-build)). An automatic choice of the
-  equilibration time (Chodera's: discard the start that leaves the most uncorrelated samples) is not in
-  QuantaBench.
+  seeds several conformers and `--anneal-temperature` adds a melt-and-cool; in reruns neither option moved σ
+  beyond its error, and C8F18 chains started 73-80 % gauche (MMFF94s conformers) were at 6-8 % by the end of
+  the 1-ns NPT. The blow-up guard stops a run whose temperature or energy runs away ([Building the
+  slab](#st-slab-build)). An automatic choice of the equilibration time (Chodera's: discard the start that
+  leaves the most uncorrelated samples) is not in QuantaBench.
 - **Cost:** About 3 of the slab run's 13 ns.
 - **Dispersion:** The bulk NPT of a cutoff folder includes the homogeneous tail, so the density the slab
   inherits is right ([Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range)).
@@ -2468,9 +2486,11 @@ precision. Consumer GPUs have little FP64 hardware, and Apple's have none.
 - **Watch out:** Mixed precision with LJ-PME read σ 0.30 ± 0.08 mN/m high on a Radeon RX 9060 XT (its meshes
   and its direct space both contribute); with a 12 Å cutoff the same comparison gave +0.024 ± 0.012.
   Single-precision samples are noisy (one was 19 mN/m off on an Apple GPU) but were unbiased on average in a
-  cutoff run (−0.10 ± 0.09 mN/m over 10,001 frames). FP64 is verified, not assumed: a double-precision context
-  must get the energy of two slightly stretched bonds far from the origin within 2 % (single and mixed: 49-78
-  % off). A LAMMPS GPU build gets a CPU/GPU check at run 0 (`machines --bench md`): on the Radeon, LAMMPS'
+  cutoff run (−0.10 ± 0.09 mN/m over 10,001 frames); in LJ-PME C8F18 slabs on an Apple M3 Max, though, the
+  frame check found offsets from −0.504 ± 0.086 to +0.513 ± 0.085 mN/m from run to run, so a single-precision
+  run needs its double-precision frame check. FP64 is verified, not assumed: a double-precision context must
+  get the energy of two slightly stretched bonds far from the origin within 2 % (single and mixed: 49-78 %
+  off). A LAMMPS GPU build gets a CPU/GPU check at run 0 (`machines --bench md`): on the Radeon, LAMMPS'
   default OpenCL tuning built empty neighbour lists, with no forces and no error. Runs are reproducible
   statistically, not bitwise, across machines and precisions.
 - **Cost:** On the RX 9060 XT a double-precision step cost 11.1 ms against 0.80 ms mixed (14 times): the whole
@@ -2509,12 +2529,15 @@ and levels off at the true standard error (Flyvbjerg and Petersen's blocking cur
   matter ([Error bars and the report's checks](#st-error-bars)).
 - **Watch out:** Block errors understate the error when (1) the quantity has fluctuations as long as the
   blocks: the blocking curve still rises at the longest blocks, and neighbouring block means are correlated
-  (as in some of QuantaBench's perfluorocarbon slabs, whose block errors are then lower bounds); (2) there are
-  few blocks: with 10 the error estimate is itself uncertain by about 24 % (1/√(2(n − 1))); (3) one trajectory
-  sees only part of what matters: a slow mode, a start that has not fully relaxed or a rare event shows up
-  only between runs. Independent replicas (a new `--seed`: another packing and new velocities) give the honest
-  error, the SD of their means over √n. And no statistical error contains the systematic ones: the force
-  field, the box size, the long-range treatment.
+  (as in some of QuantaBench's perfluorocarbon slabs; for C8F18 in the default box, though, seven replicas
+  scattered no more than the block errors said, [Error bars and the report's checks](#st-error-bars)); (2)
+  there are few blocks: with 10 the error estimate is itself uncertain by about 24 % (1/√(2(n − 1))); (3) one
+  trajectory sees only part of what matters: a slow mode, a start that has not fully relaxed or a rare event
+  shows up only between runs (one of four C9F20 slabs read 4 standard errors above the other three).
+  Independent replicas (a new `--seed`: another packing and new velocities) give the honest error, the SD of
+  their means over √n. And no statistical error contains the systematic ones: the force field, the box size
+  (for C8F18 the default box adds about 1 mN/m, [Slab size and shape](#st-slab-size)), the long-range
+  treatment.
 - **Cost:** Nothing extra to run; a replica, the honest check, is a whole run.
 - **Dispersion:** Not applicable.
 - **Solvation:** Not applicable.
@@ -2554,11 +2577,13 @@ experiment](#st-vs-experiment).
   docs/SURFACE\_TENSION.md), not the γ of a surfactant solution in water.
 - **Watch out:** The σ is the force field's: test a force field against measured σ before trusting it for
   other molecules ([Comparing with experiment, and what a reviewer asks](#st-vs-experiment)). QuantaBench's
-  OPLS-AA/PF slabs against ThermoML are being rerun with the new starts ([Building the slab](#st-slab-build)),
-  so their numbers are not quoted here yet; GAFF2 put C6F14's σ 2.6 times too high (docs/ENGINES.md). No page
-  of the app sets up a slab yet: write the folder on the command line.
-- **Cost:** About 13 ns of MD for about 10,000 atoms: some 6 h on a GPU with FP64 (OpenMM, LJ-PME, 55 ns/day
-  on a Radeon RX 9060 XT), about 2 days on 8 CPU threads (LAMMPS, pppm/disp, 5.85 ns/day; docs/ENGINES.md).
+  OPLS-AA/PF slabs in the default 40 Å box read 2.4 % (C6F14) to 13.5 % (perfluoromethylcyclohexane) above the
+  measured σ, and part of that is the box: for C8F18 the 40 Å box adds about 1 mN/m ([Slab size and
+  shape](#st-slab-size)). GAFF2 put C6F14's σ 2.6 times too high (docs/ENGINES.md). No page of the app sets up
+  a slab yet: write the folder on the command line.
+- **Cost:** About 13 ns of MD for about 10,000 atoms: about 5 h on a GPU with FP64 (OpenMM, LJ-PME: a C8F18
+  slab took 4.6 h on a Radeon RX 9060 XT with double-precision σ samples, 5.1 h with the test area on as
+  well), about 2 days on 8 CPU threads (LAMMPS, pppm/disp, 5.85 ns/day; docs/ENGINES.md).
 - **Dispersion:** Full long-range dispersion (LJ-PME or pppm/disp) wherever the machine affords it:
   [Long-range dispersion and σ](#st-long-range).
 - **Solvation:** None: the liquid faces its own vapour; there is no water or air in the box.
@@ -2604,16 +2629,19 @@ steps): 2 ns to settle, then 10 ns of production that record the pressure tensor
   melt. The aligned starts of the earlier builds left no order in the slabs checked (nematic order at the
   value random directions give), but chain conformers relax slowly (C9F20's were still relaxing at the end of
   the 1-ns NPT; the 2-ns settle finished it), so the start is now random, and a melt-and-cool at about 0.8 of
-  the critical temperature (400 K for C8F18 or C6F6, about 360 K for C6F14) helps the liquid forget it. A
-  random lattice is 2-5 times less dense than an aligned one before the compression. `md surface-tension`
-  checks what is left: the nematic order S of the molecules' axes after the bulk NPT and in the slab's centre
-  in each production block, against the value for as many randomly turned molecules (`--no-isotropy` skips
-  it); the interfacial layers are reported, never judged. A blow-up guard (on by default, both engines;
-  `--no-guard`) stops a run whose temperature leaves 0.5-2 times the thermostat's, whose potential energy
-  moves by more than 100 kT per atom from one thermo row to the next (for LAMMPS the run supervisor reads it
-  in the log), or whose bulk ends outside 0.8-1.2 times T, 0.75-1.25 times the packing density or 5 % of the
-  NPT's own density plateau (`--guard-temperature`, `--guard-energy`, `--guard-bulk-temperature`,
-  `--guard-bulk-density`, `--guard-bulk-plateau`); a run that blew up is started over, not resumed.
+  the critical temperature (400 K for C8F18 or C6F6, about 360 K for C6F14) can help the liquid forget it.
+  Reruns with the new starts found that the start does not move σ: a melt-and-cool changed it by +0.12 ± 0.53
+  mN/m (C8F18, C6F6 and C9F20 together) and an 8-conformer start by +0.45 ± 0.80 (C8F18), while adding 15 %
+  and 8 % to the run time; both are off by default. A random lattice is 2-5 times less dense than an aligned
+  one before the compression. `md surface-tension` checks what is left: the nematic order S of the molecules'
+  axes after the bulk NPT and in the slab's centre in each production block, against the value for as many
+  randomly turned molecules (`--no-isotropy` skips it); the interfacial layers are reported, never judged. A
+  blow-up guard (on by default, both engines; `--no-guard`) stops a run whose temperature leaves 0.5-2 times
+  the thermostat's, whose potential energy moves by more than 100 kT per atom from one thermo row to the next
+  (for LAMMPS the run supervisor reads it in the log), or whose bulk ends outside 0.8-1.2 times T, 0.75-1.25
+  times the packing density or 5 % of the NPT's own density plateau (`--guard-temperature`, `--guard-energy`,
+  `--guard-bulk-temperature`, `--guard-bulk-density`, `--guard-bulk-plateau`); a run that blew up is started
+  over, not resumed.
 - **Cost:** Writing the folder takes seconds (Packmol: up to minutes); about 3 of the run's 13 ns come before
   the production, 0.4 ns more with a melt-and-cool.
 - **Dispersion:** The bulk NPT uses the folder's long-range setting; with a plain cutoff it adds the tail
@@ -2680,10 +2708,20 @@ thinner than 100 Å (C6F14: a 40.3 x 40.3 x 100.9 Å bulk box, 200.9 Å long as 
   (refused otherwise). The thickness must leave a bulk-like plateau between the two interfaces: the report
   checks the plateau against the bulk density. A thicker slab adds liquid but no surface, so it costs more and
   its σ is noisier per ns (σ = (Lz/2)·ΔP scales the pressure noise by the box length); a larger area should
-  give a smaller error bar per ns. Control runs of C8F18 with 2x and 4x the area and 2x the thickness test
-  both (results to come).
-- **Cost:** The time grows about in proportion to the atoms (and the long-range mesh with the box volume):
-  twice the area is about twice the time.
+  give a smaller error bar per ns. Control runs of C8F18 (OPLS-AA/PF, LJ-PME) tested both. The area: σ falls
+  as the box widens, from 16.15 ± 0.28 mN/m at 40 Å (seven runs) to 15.24 ± 0.37 at twice the area (two runs),
+  15.91 ± 0.30 at three times (one run; a second is under way) and 14.97 ± 0.35 at four times (two runs). A
+  fit of σ = a + b/area gives a = 15.07 ± 0.33 for an infinitely wide surface (+4.2 % against ThermoML's
+  14.47) and b = 1.05 ± 0.51: the 40 Å box adds about 1 mN/m, twice the area about half that. So far this is
+  measured for C8F18 only. The thickness: one slab twice as thick read 19.57 ± 1.66, 3.4 ± 1.7 above the 40 Å
+  runs, with twice their block scatter; a second thick run is under way, so whether the thickness matters is
+  still open.
+- **Cost:** The time grows about in proportion to the atoms (and the long-range mesh with the box volume).
+  C8F18 on a Radeon RX 9060 XT: about 5 h per run at 40 Å, 9.4 h at twice the area, 15.7 h at three times,
+  21.9 h at four times, 8.6 h at twice the thickness. A wider box gives a smaller error per run (0.53 mN/m at
+  twice the area, against 0.78 at 40 Å) but not per hour of GPU: a GPU-day spent on 40 Å replicas gives ±
+  0.36, on twice-the-area runs ± 0.33, on four-times runs ± 0.47. A wider box removes the bias; it does not
+  buy precision.
 - **Dispersion:** The long-range mesh covers the whole box, vacuum included; QuantaBench sets its spacing from
   the box ([Long-range dispersion and σ](#st-long-range)).
 - **Solvation:** Not applicable.
@@ -2898,10 +2936,16 @@ production disagree beyond their error bars.
 - **Good for:** Deciding whether a number is ready to quote, and with what uncertainty.
 - **Watch out:** 1-ns blocks understate the error when σ itself drifts or fluctuates over a nanosecond or
   more: the blocking curve then still rises at the longest blocks, and the block means are correlated; in some
-  of QuantaBench's perfluorocarbon slabs it did not level off within 10 ns, so their block errors are lower
-  bounds. Independent replicas (a new `--seed`: another packing and new velocities) give an honest error, the
-  standard deviation of their σ over √n; until replicas agree with it, a single run's ± is a lower bound.
-- **Cost:** Each replica is a whole run (13 ns).
+  of QuantaBench's perfluorocarbon slabs it did not level off within 10 ns. Independent replicas (a new
+  `--seed`: another packing and new velocities) give an honest error, the standard deviation of their σ over
+  √n. QuantaBench checked the block error that way on C8F18 in the default box: seven independent 388-molecule
+  runs scattered with a standard deviation of 0.73 mN/m, against an average block error of 0.78, so there the
+  1-ns block error held. It has been checked only for that box; wider or thicker slabs relax more slowly, and
+  their block errors may be too small. And one run can still be off: of four C9F20 runs, three agreed (16.03 ±
+  0.55 together) and one read 19.04 ± 0.52, 4 standard errors higher, though its ordering checks passed. A
+  second run with a new seed shows such a disagreement; a single run cannot.
+- **Cost:** Each replica is a whole run (13 ns; about 5 h on a consumer GPU with FP64). Replicas or a wider
+  box for the same GPU time: [Slab size and shape](#st-slab-size).
 - **Dispersion:** Not applicable.
 - **Solvation:** Not applicable.
 - **See also:** [σ from the pressure tensor (Kirkwood-Buff)](#st-pressure-tensor), [Comparing with experiment,
@@ -2930,15 +2974,33 @@ in TRC's Web Thermo Tables and DIPPR 801 (subscriptions). `--sigma-ref` and `--d
 σ and density in the folder, and the report compares against them.
 
 - **Good for:** Validating a force field before trusting its σ for molecules without data, and writing a
-  result up.
-- **Watch out:** The questions a skeptical reviewer asks, and the run that answers each: replicas (the
-  run-to-run scatter, [Error bars and the report's checks](#st-error-bars)); box size (σ at twice the lateral
-  area); thickness (a bulk plateau at the bulk density); the start (another seed, `--orientation aligned`
-  against the random default, a conformer ensemble or a melt-and-cool, with the isotropy checks); the
-  estimator (the pressure tensor and the test-area method agree, with full long-range dispersion); temperature
-  (σ(T) with the measured slope, not one point); and a published number reproduced with the same setup:
-  QuantaBench's 16 Å + tail C6F14 slab gave 11.41 mN/m against Tsige and Grest's 11.25, which tests the method
-  apart from the force field. A difference of a few percent from experiment is usually the force field's.
+  result up. QuantaBench's own validation, [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf) with OpenMM's LJ-PME at 298 K
+  in the default 40 Å box, against Freire et al.'s values in ThermoML (mN/m): C6F14 12.52 ± 0.39 against 12.23
+  ± 0.14 (+2.4 %); C7F16 14.17 ± 0.38 against 13.55 ± 0.12 (+4.6 %); C8F18 16.15 ± 0.28, the mean of seven
+  independent runs, against 14.47 ± 0.18 (+11.6 %); C9F20 16.03 ± 0.55, the mean of three runs that agree,
+  against 15.39 ± 0.16 (+4.1 %); perfluoromethylcyclohexane 17.14 ± 0.78 against 15.10 ± 0.15 (+13.5 %);
+  hexafluorobenzene 23.85 ± 1.06 against 22.02 ± 0.18 (+8.3 %). A single run's ± is its 1-ns block error
+  ([Error bars and the report's checks](#st-error-bars)); the measured values carry their 95 % uncertainties.
+  For an infinitely wide surface C8F18 extrapolates to 15.07 ± 0.33 (+4.2 %, [Slab size and
+  shape](#st-slab-size)).
+- **Watch out:** The questions a skeptical reviewer asks, the run that answers each, and what QuantaBench's
+  C8F18 controls found: replicas (the run-to-run scatter, [Error bars and the report's
+  checks](#st-error-bars)): seven runs with new seeds, packings and starts scattered by 0.73 mN/m (standard
+  deviation), and every one read above ThermoML; box size (σ at twice the lateral area and more): the 40 Å box
+  reads about 1 mN/m high ([Slab size and shape](#st-slab-size)); thickness (a bulk plateau at the bulk
+  density): one slab twice as thick read 19.57 ± 1.66, and a second is under way, so this one is open; the
+  start (another seed, `--orientation aligned` against the random default, a conformer ensemble or a
+  melt-and-cool, with the isotropy checks): no effect on σ and no ordering ([Building the
+  slab](#st-slab-build)); the estimator (the pressure tensor and the test-area method agree, with full
+  long-range dispersion): the test area agreed within its larger error, 14.07 ± 1.14 against 14.83 ± 0.53 at
+  four times the area; the time step: 2 fs gave the same σ as 1 fs ([Time step and
+  constraints](#md-timestep)); the machine: runs on a Radeon RX 9060 XT (mixed precision, double-precision σ
+  samples) and on an Apple M3 Max (single precision) did not differ significantly (two 2 fs runs on each:
+  −0.40 ± 0.69 mN/m apart), but single-precision samples need the frame check ([Arithmetic precision on GPUs:
+  single, mixed, double (FP64)](#md-precision)); temperature (σ(T) with the measured slope, not one point);
+  and a published number reproduced with the same setup: QuantaBench's 16 Å + tail C6F14 slab gave 11.41 mN/m
+  against Tsige and Grest's 11.25, which tests the method apart from the force field. Once these checks are
+  done, a difference of a few percent from experiment is usually the force field's.
 - **Cost:** Each check is a run: a σ(T) curve one run per temperature, a box-size check one run at twice the
   area (about twice the time).
 - **Dispersion:** Compare full-dispersion σ with experiment; a cutoff σ with its tail reads low ([Long-range
