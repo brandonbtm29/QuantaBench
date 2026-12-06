@@ -1,3 +1,7 @@
+"""The main window. Under Qt's offscreen platform on Windows (``QT_QPA_PLATFORM=offscreen``, as the workstation's
+test runs use; conftest then sets ``PYVISTA_OFF_SCREEN``) VTK cannot make the 3D view, and the viewer shows "3D view
+unavailable" instead: what needs the drawn view is skipped there (TEST-WIN-1), and everything else still runs."""
+
 import pytest
 from conftest import HAS_DISPLAY
 
@@ -59,7 +63,8 @@ def test_shared_selection_and_measurement(tmp_path):
     w.selection.select([0, 1])
     app.processEvents()
     assert set(w.viewer2d.highlighted_atoms) == {0, 1}
-    assert w.measure_label.text().startswith("distance:")
+    if w.viewer.plotter is not None:      # the 3D view measures (and draws) the selection; offscreen it has none
+        assert w.measure_label.text().startswith("distance:")
     w.label_box.setCurrentIndex(w.label_box.findData("index"))
     assert w.viewer.label_mode == "index" and w.viewer2d.atom_indices
     w.set_view_mode("select")
@@ -157,6 +162,9 @@ def test_esc_does_not_cancel_and_close_does_not_block(tmp_path, monkeypatch):
     app = _app()
     w = MainWindow(sm.Settings(output_dir=str(tmp_path)))
     w.show()
+    if w.viewer.plotter is None:          # the key goes to the VTK widget, which offscreen Windows cannot make
+        _close(app, w)
+        pytest.skip(w.viewer.error)
     w.add_inputs([from_smiles("CCO", id="e")])
     fired = []
     w.a_cancel.triggered.connect(lambda *_: fired.append("cancel"))
@@ -220,8 +228,10 @@ def test_surface_preview_survives_list_selection_and_selection_resets_on_build(t
     w.viewer.translate_atoms([ads[0]], [3.0, 0, 0])
     assert "Warning: a bond" in dlg.status.text()
     dlg.close()
-    app.processEvents()
-    assert len(w.viewer.atoms) != n_system                # back to the molecule
+    # back to the molecule: "eth" was built but never kept in memory (only the selected molecule is), so its result
+    # is read off the GUI thread and shown when read; meanwhile the view keeps the slab. One processEvents() was not
+    # always enough on a busy runner (Windows CI, 2026-12-02: 57 != 57).
+    assert _wait(app, lambda: len(w.viewer.atoms) != n_system, 30)
     _close(app, w)
 
 
