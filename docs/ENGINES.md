@@ -2171,9 +2171,9 @@ in force group 7; everything else is fast). The bulk runs without it.
 from the end state of a 12-ns run. Every variant started from the same state and ran 20 ps of dynamics alone,
 50 ps with the slab's production outputs, 100 ps with each force group's energy every 100 fs, and 20 ps without
 friction (NVE). On the MacBook's M3 Max (OpenCL single precision), production means the σ samples in the run's own
-context every ~20 fs and no test area, as on any GPU without FP64. The workstation's RX 9060 XT (OpenCL mixed, with
-the double-precision σ samples and the test area) is measured with the same script; its numbers follow here when
-that benchmark has run.
+context every ~20 fs and no test area, as on any GPU without FP64. On the workstation's RX 9060 XT (OpenCL mixed),
+production means the σ samples in a second double-precision context every 40 fs and the test area every 200 fs, as
+on any GPU with FP64 (the second table).
 
 | slow forces every / the rest every (fs) | dynamics alone, ns/day | production, ns/day |
 |---|---:|---:|
@@ -2187,11 +2187,29 @@ that benchmark has run.
 | reciprocal 2 / 1 | 97.5 (1.34 x 1 fs) | 76.8 (1.27 x 1 fs) |
 | nonbonded 4 / 1 | 191.1 (2.63 x 1 fs) | 125.9 (2.08 x 1 fs) |
 
+The workstation's RX 9060 XT, same slab and script (OpenCL mixed; production with the double-precision σ samples
+every 40 fs and the test area every 200 fs):
+
+| slow forces every / the rest every (fs) | dynamics alone, ns/day | production, ns/day |
+|---|---:|---:|
+| plain 2 fs | 258.7 | 76.3 |
+| reciprocal 4 / 2 | 315.7 (1.22 x) | 80.8 (1.06 x) |
+| nonbonded 4 / 2 | 373.7 (1.44 x) | 84.1 (1.10 x) |
+| plain 3 fs | 384.2 (1.49 x) | 83.2 (1.09 x) |
+| nonbonded 6 / 3 | 553.2 (2.14 x) | 94.0 (1.23 x) |
+| reciprocal 8 / 2 | 383.3 (1.48 x) | 85.0 (1.11 x) |
+| plain 1 fs | 129.0 | 58.3 |
+| reciprocal 2 / 1 | 160.6 (1.25 x 1 fs) | 64.5 (1.11 x 1 fs) |
+| nonbonded 4 / 1 | 340.4 (2.64 x 1 fs) | 82.8 (1.42 x 1 fs) |
+
 - **Where the time goes.** One force evaluation of this slab took 1.59 ms on the Mac's GPU, 0.93 ms of it in the
   reciprocal space (the Coulomb and dispersion meshes), so on the Mac the meshes are the expensive part. On a
   40,352-atom slab the production gain is the same or larger: 1.27 x for reciprocal 4 / 2 and 1.39 x for nonbonded
-  4 / 2 (28.0, 35.6 and 39.0 ns/day). Where the double-precision σ samples take a large share of the time (the
-  workstation: about two thirds of a 2 fs run, from its 1 fs and 2 fs speeds), MTS can only shorten the rest.
+  4 / 2 (28.0, 35.6 and 39.0 ns/day). On the workstation one force evaluation takes 1.01 ms (0.61 ms reciprocal), but
+  one double-precision σ energy takes 12.4 ms. Two of those every 40 fs, plus the test area, are most of a
+  production step, and MTS cannot shorten them. So the dynamics gain as on the Mac (1.44 x), but production gains
+  only 1.10 x (nonbonded 4 / 2) and 1.23 x (6 / 3). The 40,352-atom slab there: 17.0, 19.2 and 19.6 ns/day (1.13 x
+  and 1.16 x).
 - **The GPU keeps a group's forces** (OpenCL: reciprocal 4 / 2 ran at 191 ns/day without kept forces and 195 with
   them). The custom integrator costs 5 % against LangevinMiddleIntegrator (plain BAOAB at 2 fs: 142.4 against
   150.5 ns/day).
@@ -2199,9 +2217,15 @@ that benchmark has run.
   Plain 1 fs drifted +103 ± 7, so that is single precision's own floor, and MTS adds nothing visible above it. On
   the CPU platform over 10 ps, no variant's drift (plain 2 fs; reciprocal 4 / 2 and 8 / 2; nonbonded 4 / 2 and
   4 / 1) differs from zero (±60 kcal/mol/ns). The total energy's fluctuation grows 10-16 % with the slow forces at
-  the same inner step.
+  the same inner step. On the workstation in mixed precision (kcal/mol/ns):
+  - with a 2 fs inner step: plain 2 fs +44 ± 21; reciprocal 4 / 2 −53 ± 22; nonbonded 4 / 2 −35 ± 24; reciprocal
+    8 / 2 +9 ± 19.
+  - with a 1 fs inner step: plain 1 fs −19 ± 5; reciprocal 2 / 1 −13 ± 5; nonbonded 4 / 1 +11 ± 7.
+  - with a 3 fs inner step (plain 3 fs and nonbonded 6 / 3): −111 ± 49 and −197 ± 50. That drift comes with the 3 fs
+    step itself, not with MTS; the 3 fs study decides that step.
 - **Configurations**: over 100 ps the bond and angle energies of every MTS variant agree with plain 2 fs within
-  0.4 % (13 kcal/mol of 3,488 and 4,633), which bounds the configurational temperature within ~1 K.
+  0.4 % (13 kcal/mol of 3,488 and 4,633), which bounds the configurational temperature within ~1 K. On the workstation
+  they agree within 6 kcal/mol, inside their errors.
 - **Temperature**: BAOAB's on-step velocities read the temperature low by O(dt²): 292 K for 298 with any 2 fs inner
   step (plain BAOAB too) and 285 K at 3 fs. The integrator reports the velocities after its last O step, as
   LangevinMiddleIntegrator does. On the CPU platform over 4 ps those read 299.7 ± 0.6 K for nonbonded 4 / 2,
@@ -2212,7 +2236,7 @@ that benchmark has run.
 
 So until that validation, MTS is an option to try where the dynamics take most of the time, as on the Mac (nonbonded
 4 / 2 at a 2 fs step: as fast as plain 3 fs; with 3 fs, if the 3 fs study passes, 6 / 3 gains another 1.21 x), not a
-default.
+default. On a GPU whose σ samples go to the double-precision context (the workstation), it gains 10 % at 4 / 2.
 
 ## Not available yet
 
