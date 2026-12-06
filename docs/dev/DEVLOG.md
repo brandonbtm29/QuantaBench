@@ -2222,3 +2222,25 @@ Brandon picked SIM-3 on 2026-12-01. Design: `docs/SIMULATE_DESIGN.md` §15.2; bu
   on main too (profiles dated 2026-11-04 are now over 30 days old; another worker's `fix/test-plan-stale-date`).
 - Left (BACKLOG SIM-1): frames on the playback bar, Open in OVITO for a run, Add to table, the minimize/NVT/NPT
   templates on their own (SIM-2's bulk liquid), several components, the choices remembered between sessions.
+
+## 2026-12-05: SIM-2 PR 1, setup templates, branch `feat/sim-2-templates` (on `feat/sim-1-pr2`)
+- `md.templates`: `SetupTemplate` (key, title, kind, summary, measures, help, values for `SlabChoices`, status,
+  hydrogen_free), `TEMPLATES` in the panel's order, `applies` (planned ones refused; the 2 fs one refused for a
+  molecule with hydrogen, by RDKit's H count), `apply` (the molecule, temperature, seed and references stay),
+  `describe`. Ready: `liquid-slab`, `liquid-slab-validated`, `liquid-slab-2fs`, `liquid-slab-reference`,
+  `rigid-pull`; planned: `bulk-liquid`, `solvation-box`, `polymer-melt`, `liquid-liquid`.
+- The help texts quote the runs: the setup-effects table (box size: 40 Å 16.15 ± 0.28 against the infinite-box fit
+  15.07 ± 0.33 mN/m, GPU hours 2.1x/3.4x/4.8x, error per GPU-day; 2 fs: C8F18 −0.12 ± 0.44, C6F14 +0.32 ± 0.60,
+  1.19x/1.62x faster; the start changes did nothing and cost 8-15 %) and the 2 fs README (C-F 30.8 fs, 15.4 steps).
+  They describe the box size and 2 fs without choosing; no default changed. The texts avoid the words that turn an ⓘ
+  into a ⚠ (`collapsible.WARN_WORDS`).
+- CLI: `md templates [NAME] [--json]`, `md setup --template NAME --smiles ... [-o DIR] [--lateral] [--molecules]
+  [--thickness] [--temperature] [--production-ns] [--engine] [--gpu] [--seed] [--check] [--force]` (through
+  `md.simulate.review` and `write`). The validated template's folder equals `md liquid-slab --ff oplsaa-pf --engine
+  openmm --long-range ewald --cutoff 12 --packing lattice` (test).
+- Panel: the Protocol step's template list (planned ones disabled) with the help behind an ⓘ, the 2 fs time step
+  (a warning at once with hydrogen; the review's time-step error and Apply → 1 fs), the rigid pull switching to the
+  surface kind; the System step's ⓘ carries the box-size trade-off.
+- Tests: `tests/test_md_templates.py` (4), `tests/test_gui_simulate_panel.py::test_setup_templates_fill_the_form`.
+- Left (BACKLOG SIM-2): the bulk liquid, solvation box, polymer melt and liquid-liquid interface themselves, and a
+  smoke run per template under `md run`.

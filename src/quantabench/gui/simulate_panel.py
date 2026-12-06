@@ -54,8 +54,9 @@ from PySide6.QtWidgets import (
 )
 
 from ..md import simulate as SIM
+from ..md import templates as TPL
 from . import workers
-from .collapsible import Accordion, InfoButton, Section
+from .collapsible import Accordion, InfoButton, InfoLabel, Section, with_info
 
 SEVERITY_COLORS = {"error": "#c0392b", "warning": "#d35400", "note": "#2471a3", "ok": "#1e8449"}
 SEVERITY_MARKS = {"error": "✗", "warning": "⚠", "note": "ⓘ", "ok": "✓"}
@@ -72,7 +73,8 @@ BOX_INFO = ("<b>The box.</b> The lateral edge sets the interface's area. The val
             "the pre-flight checks warn below 40 Å, and the edge must be over 2 x the LJ cutoff + 1 Å. The slab is "
             "100 Å of liquid at the packing density (or a number of molecules), with 50 Å of vacuum on each side "
             "(at least 3 x the cutoff). The packing starts at QuantaBench's density estimate unless a measured "
-            "density is given; the bulk NPT stage then finds the force field's own density.")
+            "density is given; the bulk NPT stage then finds the force field's own density.<br><br>"
+            + html.escape(TPL.BOX_SIZE_HELP))
 FF_INFO = ("<b>Force field.</b> One component: the molecule, typed by the force field chosen here (Check typing tries "
            "it now; it runs again when the folder is written). OPLS-AA/PF is the validated route for perfluoroalkanes "
            "and the fluorinated groups it covers; OpenFF and GAFF2 need their conda environment, and GAFF2 is not for "
@@ -343,18 +345,27 @@ class SimulatePanel(QWidget):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(4, 2, 4, 4)
         form = QFormLayout()
-        self.template_box = _combo((("liquid-slab", "Liquid slab (surface tension)"),), "simulate_template")
-        form.addRow("Template", self.template_box)
-        self.template_help = _label("Minimize, warm up, bulk NPT, open the box, then NVT: the settle time and the "
-                                    "production that σ is averaged over.", "simulate_template_help", gray=True)
+        self.template_box = _combo((), "simulate_template")
+        model = self.template_box.model()
+        for t in TPL.TEMPLATES:              # SIM-2: the setup templates; planned ones listed, not selectable
+            self.template_box.addItem(t.title, t.key)
+            if not t.ready:
+                model.item(self.template_box.count() - 1).setEnabled(False)
+        self.template_box.setMinimumContentsLength(24)
+        self.template_info = InfoLabel()
+        self.template_info.setObjectName("simulate_template_info")
+        form.addRow("Template", with_info(self.template_box, self.template_info))
+        self.template_help = _label("", "simulate_template_help", gray=True)
         form.addRow("", self.template_help)
+        self._template_key = TPL.DEFAULT
         self.bulk_ns = _spin(0.01, 100.0, 1.0, 0.5, 2, " ns", "simulate_bulk_ns")
         self.settle_ns = _spin(0.0, 100.0, 2.0, 0.5, 2, " ns", "simulate_settle_ns")
         self.production_ns = _spin(0.01, 1000.0, 10.0, 1.0, 2, " ns", "simulate_production_ns")
         form.addRow("Bulk NPT", self.bulk_ns)
         form.addRow("Slab: settle", self.settle_ns)
         form.addRow("Slab: production", self.production_ns)
-        self.timestep_box = _combo(((1.0, "1 fs"),), "simulate_timestep")
+        self.timestep_box = _combo(((1.0, "1 fs"), (2.0, "2 fs (molecules without hydrogen)")), "simulate_timestep")
+        self.timestep_box.setToolTip(TPL.TIMESTEP_HELP)
         form.addRow("Time step", self.timestep_box)
         self.seed = QSpinBox()
         self.seed.setObjectName("simulate_seed")
@@ -371,8 +382,9 @@ class SimulatePanel(QWidget):
         for wdg in (self.bulk_ns, self.settle_ns, self.production_ns):
             wdg.valueChanged.connect(self._changed)
         self.seed.valueChanged.connect(self._changed)
-        self.template_box.currentIndexChanged.connect(self._changed)
+        self.template_box.currentIndexChanged.connect(lambda _i: self.choose_template(self.template_box.currentData()))
         self.timestep_box.currentIndexChanged.connect(self._changed)
+        self._show_template(TPL.get(TPL.DEFAULT))
         return w
 
     def _build_engine(self) -> QWidget:
@@ -638,6 +650,38 @@ class SimulatePanel(QWidget):
         self.choices = ch
         self._changed()
 
+    def choose_template(self, key: str) -> bool:
+        """Put a setup template's values into the form (SIM-2, ``md.templates``). A template that does not suit the
+        molecule (2 fs with hydrogen) is refused with the reason under the list; the rigid pull opens the surface
+        kind. Returns whether the template was applied."""
+        if self._filling or not key:
+            return False
+        t = TPL.get(key)
+        ok, why = TPL.applies(t, self.choices.smiles)
+        if not ok:
+            self._filling = True
+            _select(self.template_box, self._template_key)
+            self._filling = False
+            self.template_help.setText(f"<span style='color:{SEVERITY_COLORS['warning']}'>⚠ "
+                                       f"{html.escape(why)}</span>")
+            return False
+        if t.kind == "surface":
+            self._filling = True
+            _select(self.template_box, self._template_key)
+            self._filling = False
+            _select(self.kind, "surface")
+            return True
+        self._template_key = t.key
+        self.set_form(TPL.apply(t, self.read_form()))
+        self._show_template(t)
+        if hasattr(self.win, "log"):
+            self.win.log(f"Simulate: template {t.title}")
+        return True
+
+    def _show_template(self, t) -> None:
+        self.template_help.setText(html.escape(f"{t.summary}. Measures: {t.measures}."))
+        self.template_info.setText(f"<b>{html.escape(t.title)}</b><br>{html.escape(t.help)}")
+
     def _changed(self, *_args) -> None:
         if self._filling:
             return
@@ -659,6 +703,11 @@ class SimulatePanel(QWidget):
         self.review = None
         self.review_status.setText("Changed since the last check." if self.findings.topLevelItemCount() else
                                    "Not checked yet.")
+        if float(ch.timestep) > 1.0 and ch.smiles and TPL.has_hydrogen(ch.smiles):
+            self.template_help.setText(f"<span style='color:{SEVERITY_COLORS['warning']}'>⚠ "
+                                       + html.escape(f"{ch.timestep:g} fs with hydrogen in the molecule: the "
+                                                     "pre-flight check refuses it (1 fs, or a molecule without "
+                                                     "hydrogen)") + "</span>")
         self._update_summaries()
         self._sync_protocol()
         self._update_buttons()
@@ -675,7 +724,7 @@ class SimulatePanel(QWidget):
               "cutoff": "LJ cutoff + tail"}[ch.long_range]
         self.sec_ff.set_summary(f"{ff} · {lr}" + (f" · {ch.cutoff:g} Å" if ch.cutoff else ""))
         self.sec_ff.set_status("✓" if self.typed is not None else "")
-        self.sec_protocol.set_summary(f"{self.template_box.currentText()} · bulk {ch.bulk_ns:g} + "
+        self.sec_protocol.set_summary(f"{TPL.get(self._template_key).title.split(' (')[0]} · bulk {ch.bulk_ns:g} + "
                                       f"{ch.settle_ns:g} + {ch.production_ns:g} ns · {ch.timestep:g} fs")
         eng = SIM.ENGINE_LABELS.get(ch.engine, ch.engine).split(" (")[0]
         self.sec_engine.set_summary(f"{eng} · {self.accel_box.currentText().split(':')[0]} · this computer")

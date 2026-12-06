@@ -1153,7 +1153,7 @@ the setups he asked for). Docs: docs/ENGINES.md, "MD runs as jobs".
   - Done 2026-11-23: the CPU-then-GPU segment test passed on the workstation's RX 9060 XT
     (`QB_TEST_MD_GPU=1 pytest tests/test_md_supervisor.py -k gpu`).
 
-## SIM-2: Setup templates (default geometries and common setups) · ready (after SIM-1 PR 1; GUI after PR 2)
+## SIM-2: Setup templates (default geometries and common setups) · PR 1 in-PR 2026-12-05 (branch `feat/sim-2-templates`, on SIM-1 PR 2); the other geometries planned
 Brandon (2026-11-23): "For the MD, I would like to eventually have some default geometries and common set ups." Design:
 `docs/SIMULATE_DESIGN.md` §15.1 (inputs, defaults, stages and what each measures).
 - Templates, each writing a SIM-1 run folder (`run.json`, inputs with the STOP lines, README with every source):
@@ -1166,6 +1166,19 @@ Brandon (2026-11-23): "For the MD, I would like to eventually have some default 
 - CLI first (`md bulk`, `md solvate`, ... or `md setup --template NAME`), then the panel's template list (PR 2).
 - Acceptance per template: a folder that runs under `md run` in the cloud (tiny smoke run) and its analysis; the
   bulk liquid against the measured density and ΔHvap of hexane and C6F14 and the force field's published values.
+- **PR 1 (in-PR 2026-12-05):** `md.templates` (`SetupTemplate`, `TEMPLATES`, `applies`, `apply`, `describe`, the
+  box-size and 2 fs help); ready: `liquid-slab` (the CLI's defaults), `liquid-slab-validated` (OPLS-AA/PF, OpenMM
+  LJ-PME 12 Å, lattice, 1 + 2 + 10 ns), `liquid-slab-2fs` (the same at 2 fs, refused for molecules with hydrogen;
+  `md.liquid.at_timestep` halves the step-counted intervals), `liquid-slab-reference` (LAMMPS pppm/disp, CPU),
+  `rigid-pull` (the Surface builder); planned and listed: bulk liquid, solvation box, polymer melt, liquid-liquid.
+  CLI `md templates [NAME] [--json]`, `md setup --template NAME --smiles ... [-o] [--check] [--force]`; the panel's
+  Protocol step lists them (planned ones disabled) and offers 2 fs. No default changed (Brandon has not decided the
+  box size or 2 fs for production; the help texts describe both trade-offs). Tests: `tests/test_md_templates.py`,
+  `tests/test_gui_simulate_panel.py`.
+  - **Left:** the bulk liquid (a bulk-only folder, the gas-phase molecule, the ΔHvap analysis; validation against
+    hexane and C6F14), the solvation box (MD-WATER-1), the polymer melt (a polymer builder), the liquid-liquid
+    interface (mixtures, a z-only barostat); the smoke runs under `md run` per template; SIM-3's checks for those
+    geometries (counter-ions, water models with their ion sets, the z-only barostat).
 
 ## SIM-3: Pre-flight checks for MD setups · PR 1 built 2026-12-02 (PR #98, branch `feat/sim-3-preflight`); the rest waits for SIM-1 PR 2 and SIM-2
 - **Brandon, 2026-12-02 (#98's questions):** a 9-10-step time step is a note; an error after the bulk stops

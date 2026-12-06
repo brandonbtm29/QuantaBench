@@ -186,7 +186,7 @@ def resolve_engine(engine: str = "") -> tuple[str, str]:
     """(engine, why): ``engine`` as chosen, or this computer's setting (``cli_md.default_engine``: "auto" is OpenMM
     where OpenMM has a usable GPU here, else LAMMPS)."""
     if engine in ("lammps", "openmm"):
-        return engine, "chosen in the panel"
+        return engine, "as chosen"
     from ..cli_md import default_engine
 
     return default_engine(with_reason=True)
