@@ -1750,7 +1750,7 @@ quantabench-cli md setup --template liquid-slab-validated --smiles "FC(F)(F)..."
 | `bulk-liquid`, `solvation-box`, `polymer-melt`, `liquid-liquid` | planned | Listed with what they will measure; not selectable yet |
 
 The slab templates' help describes the **box-size trade-off** without choosing: in the C8F18 controls the 40 Å box
-read about 1 mN/m above the infinite-box fit (16.15 ± 0.28 against 15.08 ± 0.33 mN/m), while 2x, 3x and 4x the area
+read about 1 mN/m above the infinite-box fit (16.15 ± 0.28 against 15.07 ± 0.33 mN/m), while 2x, 3x and 4x the area
 cost about 2.1x, 3.4x and 4.8x the GPU hours per run and were no more precise per GPU-day than 1x replicas. The
 templates keep the 40 Å box the recipe was validated with; a custom lateral edge is one field in the System step. In
 the panel the templates are the Protocol step's list (the 2 fs one says why when the molecule has hydrogen; the rigid

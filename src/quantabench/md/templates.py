@@ -30,7 +30,7 @@ STATUSES = ("ready", "planned")
 BOX_SIZE_HELP = (
     "Box size (the lateral edge): the one setup change that moved σ in the C8F18 controls of 2026-11-29 to 12-05. "
     "The 40 Å box (1x area) read 16.15 ± 0.28 mN/m over 7 replicas; a fit of σ = a + b/area over the 1x to 4x runs "
-    "puts an infinite box at 15.08 ± 0.33, so the 40 Å box reads about 1 mN/m high (+11.6 % against ThermoML's "
+    "puts an infinite box at 15.07 ± 0.33, so the 40 Å box reads about 1 mN/m high (+11.6 % against ThermoML's "
     "14.47, the infinite box +4.2 %). Larger boxes remove that bias but cost about 2.1x, 3.4x and 4.8x the GPU hours "
     "per run at 2x, 3x and 4x the area (lateral edges of about 56.6, 69.3 and 80 Å), and per GPU-day they were no "
     "more precise than 1x replicas (the error from 24 GPU-hours: 1x 0.36, 2x 0.33, 3x 0.24 from one run, 4x 0.47 "

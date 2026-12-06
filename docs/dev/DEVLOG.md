@@ -2173,7 +2173,7 @@ Brandon picked SIM-3 on 2026-12-01. Design: `docs/SIMULATE_DESIGN.md` §15.2; bu
   `describe`. Ready: `liquid-slab`, `liquid-slab-validated`, `liquid-slab-2fs`, `liquid-slab-reference`,
   `rigid-pull`; planned: `bulk-liquid`, `solvation-box`, `polymer-melt`, `liquid-liquid`.
 - The help texts quote the runs: the setup-effects table (box size: 40 Å 16.15 ± 0.28 against the infinite-box fit
-  15.08 ± 0.33 mN/m, GPU hours 2.1x/3.4x/4.8x, error per GPU-day; 2 fs: C8F18 −0.12 ± 0.44, C6F14 +0.32 ± 0.60,
+  15.07 ± 0.33 mN/m, GPU hours 2.1x/3.4x/4.8x, error per GPU-day; 2 fs: C8F18 −0.12 ± 0.44, C6F14 +0.32 ± 0.60,
   1.19x/1.62x faster; the start changes did nothing and cost 8-15 %) and the 2 fs README (C-F 30.8 fs, 15.4 steps).
   They describe the box size and 2 fs without choosing; no default changed. The texts avoid the words that turn an ⓘ
   into a ⚠ (`collapsible.WARN_WORDS`).
