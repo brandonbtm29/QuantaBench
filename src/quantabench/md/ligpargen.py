@@ -1,0 +1,658 @@
+"""FF-2: OPLS-AA from LigParGen (BOSS) with 1.14*CM1A-LBCC charges, as the ``ligpargen-cm1a-lbcc`` force field.
+
+LigParGen 3 is the Jorgensen group's OPLS-AA parameter generator as a desktop app (Windows, macOS, a Linux AppImage)
+with BOSS inside and a command-line engine, ``ligpargen``. QuantaBench runs that program as the user's own (BOSS is
+closed source and the Jorgensen group sets LigParGen's terms, so it is never bundled), once per molecule:
+
+1. ``ligpargen batch in.csv -o out -j 1 -f lammps,openmm,gromacs`` with one row (name, the molecule's canonical
+   SMILES, its charge, the charge model). A file, not ``-s SMILES`` on the command line: on Windows the command is
+   a ``.cmd`` file, and cmd.exe would read ``%``, ``^`` or ``&`` in a SMILES.
+2. ``out/MOL/MOL.lammps.lmp`` holds every parameter in LAMMPS ``real`` units and the styles QuantaBench writes
+   (harmonic bonds and angles, ``opls`` dihedrals, ``cvff`` impropers; LigParGen checked its LAMMPS files against
+   GROMACS and OpenMM); ``MOL.openmm.pdb`` the elements, atom names and bonds; ``MOL.gmx.itp`` the OPLS-AA atom
+   type names (CT, CF, F, HC, ...) used for labels; ``MOL.log`` and ``MOL.z`` the charge model and its scale.
+3. LigParGen numbers the atoms its own way, so its atoms are mapped onto QuantaBench's molecule by graph
+   isomorphism (elements and bonds, hydrogens explicit; ``map_atoms``), never by index.
+4. Atoms with the same element, type name and Lennard-Jones parameters share one LAMMPS atom type (LigParGen gives
+   every atom its own: opls_800, opls_801, ...); the charges stay per atom.
+
+Charges: ``CM1A-LBCC`` (LigParGen's default, 1.14*CM1A-LBCC: AM1 CM1A charges scaled by 1.14 with localized
+bond-charge corrections, fitted for neutral molecules); LigParGen refuses it for ions and offers ``CM1A`` instead,
+which its output labels "CM1Ax1.00" (no 1.14 scale). The liquid builder takes neutral molecules only, so the
+``ligpargen-cm1a-lbcc`` force field refuses ions; ``typed_molecule(..., cgen="CM1A")`` types one for later work.
+
+Cache: one folder per result, ``<cache>/<InChIKey>/lpg<version>-boss<version>_<cgen>_q<charge>`` (QuantaBench's
+per-machine cache folder, ``QUANTABENCH_CACHE_DIR``; ``QUANTABENCH_LIGPARGEN_CACHE`` points elsewhere, e.g. a folder
+two computers share). It keeps LigParGen's files and ``record.json``. Without LigParGen on this computer, a cached
+result is used (the newest version), with a note. A cached result whose graph does not match the molecule (a
+tautomer under the same standard InChIKey) is skipped, and a new run is kept beside it.
+
+Provenance (LigParGen's and BOSS's versions, the charge model, when LigParGen made the parameters, the cache entry)
+goes into ``TypedMolecule.options["ligpargen"]``, so into liquid_setup.json, run.json, ff.params and README.txt.
+"""
+
+from __future__ import annotations
+
+import csv
+import datetime as _dt
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import numpy as np
+from rdkit import Chem
+
+from .forcefield import ForceFieldError, LJType, TermType, TypedMolecule, _topology
+
+FF_KEY = "ligpargen-cm1a-lbcc"
+#: LigParGen's -cgen values -> what the charges are (CM1A for ions: its output says "CM1Ax1.00")
+CHARGE_MODELS = {"CM1A-LBCC": "1.14*CM1A-LBCC", "CM1A": "CM1A (x1.00)"}
+DEFAULT_CGEN = "CM1A-LBCC"
+#: the files kept from a run (the cache and the test fixtures); the LAMMPS data file and the PDB are required
+FILES = ("lammps.lmp", "openmm.pdb", "gmx.itp", "log", "z")
+STEM = "MOL"
+TIMEOUT_S = 600.0
+SITE = "https://jorgensenresearch.com/ligpargen/"
+#: the papers LigParGen asks its users to cite (its batch output), plus OPLS-AA itself
+REFERENCES = [
+    "Dodda, Cabeza de Vaca, Tirado-Rives, Jorgensen. LigParGen web server: an automatic OPLS-AA parameter generator "
+    "for organic ligands. Nucleic Acids Res. 2017, 45, W331-W336. doi:10.1093/nar/gkx312",
+    "Dodda, Vilseck, Tirado-Rives, Jorgensen. 1.14*CM1A-LBCC: localized bond-charge corrected CM1A charges for "
+    "condensed-phase simulations. J. Phys. Chem. B 2017, 121, 3864-3870. doi:10.1021/acs.jpcb.7b00272",
+    "Jorgensen, Tirado-Rives. Molecular modeling of organic and biomolecular systems using BOSS and MCPRO. "
+    "J. Comput. Chem. 2005, 26, 1689-1700. doi:10.1002/jcc.20297",
+    "Jorgensen, Maxwell, Tirado-Rives. Development and testing of the OPLS all-atom force field on conformational "
+    "energetics and properties of organic liquids. J. Am. Chem. Soc. 1996, 118, 11225-11236. doi:10.1021/ja9621760",
+]
+#: atomic weights LigParGen writes (its Masses section) -> element, a cross-check of the PDB's element column
+_MASS_ELEMENT = {1.008: "H", 12.011: "C", 14.007: "N", 15.999: "O", 18.998: "F", 28.086: "Si", 30.974: "P",
+                 32.06: "S", 32.065: "S", 35.453: "Cl", 79.904: "Br", 126.904: "I"}
+
+
+class LigParGenError(ForceFieldError):
+    """LigParGen is missing, refused the molecule, or wrote something QuantaBench cannot read or map."""
+
+
+def not_found_message() -> str:
+    return ("LigParGen not found. Install LigParGen 3 from " + SITE + " (the Jorgensen group's terms apply). It looks "
+            "in Settings > Engines (quantabench-cli settings --engine-path ligpargen=PATH), QUANTABENCH_LIGPARGEN, "
+            "PATH, and inside the app: Windows ...\\LigParGen\\resources\\bin\\ligpargen.cmd (Program Files or "
+            "AppData\\Local\\Programs), macOS /Applications/LigParGen.app/Contents/Resources/bin/ligpargen. On a Mac "
+            "or Linux you can also put the command on PATH with the app's About -> Set up the ligpargen command "
+            "(Linux: the AppImage needs it, or a two-line script that runs 'LigParGen-3.0.1.AppImage ligpargen \"$@\"')")
+
+
+# ----------------------------------------------------------------------------------------------- the program
+@dataclass(frozen=True)
+class Program:
+    path: str
+    version: str          # LigParGen's, e.g. "3.0.1"
+    boss: str             # BOSS's, e.g. "5.1"
+    source: str           # where it was found (chem.external)
+
+    def command(self) -> list[str]:
+        return [self.path]
+
+
+def find_program(refresh: bool = False) -> Program | None:
+    """The local ``ligpargen`` command (``chem.external``: settings, ``QUANTABENCH_LIGPARGEN``, PATH, the app's own
+    folder), with LigParGen's and BOSS's versions from ``ligpargen --version``; None if it is not installed."""
+    from ..chem import external
+
+    info = external.find_program("ligpargen", refresh=refresh)
+    if info is None or info.via_wsl:
+        return None
+    lpg, boss = split_version(info.version)
+    return Program(info.path, lpg, boss, info.source)
+
+
+def split_version(text: str) -> tuple[str, str]:
+    """'3.0.1 (BOSS 5.1)' (``chem.external``'s version string) or ``--version``'s whole line -> ('3.0.1', '5.1')."""
+    m = re.search(r"(\d+\.\d+(?:\.\d+)?)", text or "")
+    b = re.search(r"BOSS\s+(\d+(?:\.\d+)*)", text or "")
+    return (m.group(1) if m else ""), (b.group(1) if b else "")
+
+
+def run(smiles: str, charge: int, cgen: str, workdir: Path, program: Program, *,
+        timeout: float = TIMEOUT_S) -> Path:
+    """Run LigParGen on one molecule in ``workdir``; returns the folder with its files (``MOL.*``). Raises
+    ``LigParGenError`` with LigParGen's own reason when it refuses the molecule."""
+    workdir.mkdir(parents=True, exist_ok=True)
+    with (workdir / "in.csv").open("w", newline="", encoding="ascii") as f:
+        w = csv.writer(f)
+        w.writerow(["name", "smiles", "charge", "cgen"])
+        w.writerow([STEM, smiles, int(charge), cgen])
+    cmd = [*program.command(), "batch", "in.csv", "-o", "out", "-j", "1", "-f", "lammps,openmm,gromacs"]
+    try:
+        cp = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, timeout=timeout,  # noqa: S603
+                            stdin=subprocess.DEVNULL, errors="replace")
+    except subprocess.TimeoutExpired as exc:
+        raise LigParGenError(f"LigParGen did not finish within {timeout:g} s") from exc
+    except OSError as exc:
+        raise LigParGenError(f"LigParGen could not be started ({program.path}): {exc}") from exc
+    (workdir / "ligpargen.out").write_text((cp.stdout or "") + (cp.stderr or ""), encoding="utf-8")
+    why = ""
+    summary = workdir / "out" / "summary.json"
+    if summary.is_file():
+        try:
+            rows = json.loads(summary.read_text(encoding="utf-8"))
+            row = next((r for r in rows if r.get("name") == STEM), {})
+            if not row.get("ok"):
+                why = str(row.get("why") or "no reason given")
+        except (ValueError, AttributeError) as exc:
+            why = f"unreadable summary.json ({exc})"
+    folder = workdir / "out" / STEM
+    if why or not (folder / f"{STEM}.lammps.lmp").is_file():
+        tail = "\n".join((cp.stdout + "\n" + cp.stderr).strip().splitlines()[-8:])
+        raise LigParGenError(f"LigParGen refused the molecule: {why}" if why else
+                             f"LigParGen wrote no LAMMPS file (exit {cp.returncode}):\n{tail}")
+    return folder
+
+
+# ---------------------------------------------------------------------------------------------- its files
+@dataclass
+class Output:
+    """LigParGen's parameters for one molecule, in its own atom order (0-based indices, LAMMPS real units)."""
+
+    elements: list[str]
+    names: list[str]                       # LigParGen's atom names (C00, F0A, ...)
+    symbols: list[str]                     # OPLS-AA type names from the .itp (CT, CF, F, ...); else the elements
+    lpg_types: list[str]                   # LigParGen's per-atom types (opls_800, ...); else "1", "2", ...
+    masses: list[float]
+    charges: list[float]
+    lj: list[tuple[float, float]]          # (epsilon kcal/mol, sigma Å) per atom
+    coords: list[list[float]]              # Å, LigParGen's geometry
+    bonds: list[tuple[int, int, list[float]]]                      # i, j, [K, r0]
+    angles: list[tuple[int, int, int, list[float]]]                # i, j, k, [K, theta0]
+    dihedrals: list[tuple[int, int, int, int, list[float]]]        # i, j, k, l, [K1, K2, K3, K4]
+    impropers: list[tuple[int, int, int, int, list[float]]]        # i, j, k, l, [K, d, n] (cvff)
+    version: str = ""                      # from the data file's first line
+    cgen: str = ""                         # the log's CHARGE ALGORITHM USED
+    charge_scale: str = ""                 # the .z's "AM1 CM1Lx1.14" -> "CM1L x1.14"
+    net_charge: int = 0                    # the log's MOLECULE CHARGE USED
+    optimizations: int = 0
+    generated: str = ""                    # the log's first time stamp (LigParGen's local time)
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def n_atoms(self) -> int:
+        return len(self.elements)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> Output:
+        d = dict(d)
+        for key, k in (("bonds", 2), ("angles", 3), ("dihedrals", 4), ("impropers", 4)):
+            d[key] = [(*map(int, t[:k]), [float(x) for x in t[k]]) for t in d.get(key, [])]
+        d["lj"] = [tuple(map(float, x)) for x in d["lj"]]
+        return cls(**d)
+
+
+_SECTIONS = ("Masses", "Pair Coeffs", "Bond Coeffs", "Angle Coeffs", "Dihedral Coeffs", "Improper Coeffs", "Atoms",
+             "Velocities", "Bonds", "Angles", "Dihedrals", "Impropers")
+_COUNTS = re.compile(r"^\s*(\d+)\s+(atoms|bonds|angles|dihedrals|impropers|atom types|bond types|angle types|"
+                     r"dihedral types|improper types)\s*$")
+
+
+def parse_lammps_data(text: str) -> dict:
+    """LigParGen's LAMMPS data file (atom_style full): header counts and every section as rows of numbers."""
+    counts: dict[str, int] = {}
+    sections: dict[str, list[list[float]]] = {}
+    current = None
+    lines = text.splitlines()
+    version = ""
+    m = re.search(r"LigParGen\s+(\d+(?:\.\d+)+)", lines[0] if lines else "")
+    if m:
+        version = m.group(1)
+    for line in lines[1:]:
+        s = line.split("#", 1)[0].strip()
+        if not s:
+            continue
+        if s in _SECTIONS:                       # "Atoms # full": the comment is already cut
+            current = s
+            sections[current] = []
+            continue
+        if current is None:
+            c = _COUNTS.match(s)
+            if c:
+                counts[c.group(2)] = int(c.group(1))
+            continue
+        try:
+            sections[current].append([float(x) for x in s.split()])
+        except ValueError as exc:
+            raise LigParGenError(f"LAMMPS data file: cannot read {line!r} in {current}") from exc
+    for key, sec in (("atoms", "Atoms"), ("bonds", "Bonds"), ("angles", "Angles"), ("dihedrals", "Dihedrals"),
+                     ("impropers", "Impropers")):
+        if len(sections.get(sec, [])) != counts.get(key, 0):
+            raise LigParGenError(f"LAMMPS data file: {counts.get(key, 0)} {key} in the header, "
+                                 f"{len(sections.get(sec, []))} listed")
+    return {"version": version, "counts": counts, "sections": sections}
+
+
+def parse_pdb(text: str) -> tuple[list[str], list[str], list[list[float]], set[tuple[int, int]]]:
+    """(elements, atom names, coordinates, bonds) of LigParGen's PDB (0-based bonds from CONECT)."""
+    elements, names, xyz, serial = [], [], [], {}
+    bonds: set[tuple[int, int]] = set()
+    for line in text.splitlines():
+        if line.startswith(("ATOM", "HETATM")):
+            serial[int(line[6:11])] = len(names)
+            name = line[12:16].strip()
+            el = line[76:78].strip() if len(line) >= 78 else ""
+            if not el:
+                el = re.sub(r"[^A-Za-z]", "", name)[:2]
+            el = el[0].upper() + el[1:].lower()
+            names.append(name)
+            elements.append(el)
+            xyz.append([float(line[30:38]), float(line[38:46]), float(line[46:54])])
+        elif line.startswith("CONECT"):
+            ids = [int(x) for x in line[6:].split()]
+            for j in ids[1:]:
+                a, b = serial[ids[0]], serial[j]
+                bonds.add((min(a, b), max(a, b)))
+    return elements, names, xyz, bonds
+
+
+def parse_itp_types(text: str) -> tuple[list[str], list[str]]:
+    """(per-atom LigParGen type, per-atom OPLS-AA type name) from the GROMACS .itp's [atomtypes] and [atoms]."""
+    section, symbol, per_atom = "", {}, []
+    for line in text.splitlines():
+        s = line.split(";", 1)[0].strip()
+        if not s:
+            continue
+        m = re.match(r"^\[\s*(\w+)\s*\]$", s)
+        if m:
+            section = m.group(1)
+            continue
+        w = s.split()
+        if section == "atomtypes" and len(w) >= 2:
+            symbol[w[0]] = w[1]
+        elif section == "atoms" and len(w) >= 5:
+            per_atom.append(w[1])
+    return per_atom, [symbol.get(t, "") for t in per_atom]
+
+
+def parse_log(text: str) -> dict:
+    out: dict = {}
+    for key, pat, conv in (("cgen", r"CHARGE ALGORITHM USED:\s*(\S+)", str),
+                           ("net_charge", r"MOLECULE CHARGE USED:\s*(-?\d+)", int),
+                           ("optimizations", r"NUMBER OF OPTIMIZATIONS:\s*(\d+)", int),
+                           ("generated", r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", str)):
+        m = re.search(pat, text, re.M)
+        if m:
+            out[key] = conv(m.group(1))
+    return out
+
+
+def parse_z_scale(text: str) -> str:
+    """The charge model BOSS used, from the .z's 'Final Non-Bonded Parameters for QM (AM1 CM1Lx1.14) Atoms': 'CM1L
+    x1.14' (CM1L = CM1A-LBCC); '' when absent."""
+    m = re.search(r"QM \(AM1\s+(CM1\w*)x([\d.]+)\)", text)
+    return f"{m.group(1)} x{m.group(2)}" if m else ""
+
+
+def _read(folder: Path, ext: str) -> str:
+    p = folder / f"{STEM}.{ext}"
+    return p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
+
+
+def read_output(folder: str | Path) -> Output:
+    """Read LigParGen's files for ``MOL`` in ``folder`` (``FILES``; the LAMMPS data file and the PDB required)."""
+    folder = Path(folder)
+    lmp_text, pdb_text = _read(folder, "lammps.lmp"), _read(folder, "openmm.pdb")
+    if not lmp_text or not pdb_text:
+        raise LigParGenError(f"{folder}: {STEM}.lammps.lmp and {STEM}.openmm.pdb are needed")
+    data = parse_lammps_data(lmp_text)
+    sec = data["sections"]
+    elements, names, xyz, pdb_bonds = parse_pdb(pdb_text)
+    atoms = sorted(sec["Atoms"], key=lambda r: r[0])
+    n = len(atoms)
+    if n != len(elements) or [int(r[0]) for r in atoms] != list(range(1, n + 1)):
+        raise LigParGenError(f"{folder}: the LAMMPS data file has {n} atoms, the PDB {len(elements)}")
+    tmass = {int(r[0]): r[1] for r in sec.get("Masses", [])}
+    pair = {int(r[0]): (r[1], r[2]) for r in sec.get("Pair Coeffs", [])}
+    types = [int(r[2]) for r in atoms]
+    masses = [float(tmass[t]) for t in types]
+    for i, (m, el) in enumerate(zip(masses, elements)):
+        guess = min(_MASS_ELEMENT, key=lambda k: abs(k - m))
+        if abs(guess - m) < 0.05 and _MASS_ELEMENT[guess] != el:
+            raise LigParGenError(f"atom {i + 1}: the PDB says {el}, its mass {m} says {_MASS_ELEMENT[guess]}")
+    lmp_xyz = np.array([r[4:7] for r in atoms])
+    if np.max(np.abs(lmp_xyz - np.array(xyz))) > 0.01:
+        raise LigParGenError(f"{folder}: the LAMMPS data file and the PDB list the atoms in different orders")
+
+    def coeffs(name: str) -> dict[int, list[float]]:
+        return {int(r[0]): list(r[1:]) for r in sec.get(name, [])}
+
+    bc, ac, dc, ic = (coeffs(x) for x in ("Bond Coeffs", "Angle Coeffs", "Dihedral Coeffs", "Improper Coeffs"))
+
+    def terms(name: str, k: int, table: dict[int, list[float]]) -> list:
+        out = []
+        for r in sec.get(name, []):
+            idx = [int(x) - 1 for x in r[2:2 + k]]
+            out.append((*idx, list(table[int(r[1])])))
+        return out
+
+    bonds = terms("Bonds", 2, bc)
+    lmp_bonds = {(min(i, j), max(i, j)) for i, j, _c in bonds}
+    if lmp_bonds != pdb_bonds:
+        raise LigParGenError(f"{folder}: the LAMMPS data file's bonds and the PDB's CONECT records differ")
+    itp = _read(folder, "gmx.itp")
+    lpg_types, symbols = parse_itp_types(itp) if itp else ([], [])
+    if len(symbols) != n or not all(symbols):
+        lpg_types, symbols = [str(t) for t in types], list(elements)
+    log = parse_log(_read(folder, "log"))
+    return Output(elements=elements, names=names, symbols=symbols, lpg_types=lpg_types, masses=masses,
+                  charges=[float(r[3]) for r in atoms], lj=[tuple(map(float, pair[t])) for t in types],
+                  coords=[list(map(float, r[4:7])) for r in atoms], bonds=bonds,
+                  angles=terms("Angles", 3, ac), dihedrals=terms("Dihedrals", 4, dc),
+                  impropers=terms("Impropers", 4, ic), version=data["version"], cgen=log.get("cgen", ""),
+                  charge_scale=parse_z_scale(_read(folder, "z")), net_charge=int(log.get("net_charge", 0)),
+                  optimizations=int(log.get("optimizations", 0)), generated=log.get("generated", ""))
+
+
+# ------------------------------------------------------------------------------------------ the atom mapping
+def _graph(elements: list[str], bonds) -> Chem.Mol:
+    """A molecule of only elements and single bonds: the graph both sides are matched on."""
+    rw = Chem.RWMol()
+    for el in elements:
+        a = Chem.Atom(el)
+        a.SetNoImplicit(True)
+        rw.AddAtom(a)
+    for i, j in bonds:
+        rw.AddBond(int(i), int(j), Chem.BondType.SINGLE)
+    m = rw.GetMol()
+    m.UpdatePropertyCache(strict=False)
+    return m
+
+
+def map_atoms(mol: Chem.Mol, out: Output) -> list[int]:
+    """``perm[i]`` = LigParGen's index of the molecule's atom ``i``: a graph isomorphism of the two molecules'
+    elements and bonds (hydrogens explicit), so symmetry-equivalent atoms may swap but never two different ones."""
+    n = mol.GetNumAtoms()
+    if n != out.n_atoms:
+        raise LigParGenError(f"LigParGen's molecule has {out.n_atoms} atoms, this one {n} (explicit hydrogens)")
+    q = _graph([a.GetSymbol() for a in mol.GetAtoms()], [(b.GetBeginAtomIdx(), b.GetEndAtomIdx())
+                                                          for b in mol.GetBonds()])
+    t = _graph(out.elements, [(i, j) for i, j, _c in out.bonds])
+    if q.GetNumBonds() != t.GetNumBonds():
+        raise LigParGenError(f"LigParGen's molecule has {t.GetNumBonds()} bonds, this one {q.GetNumBonds()}")
+    match = t.GetSubstructMatch(q)
+    if len(match) != n or len(set(match)) != n:
+        raise LigParGenError("LigParGen's molecule is not this one: no atom-to-atom match of elements and bonds")
+    return [int(x) for x in match]
+
+
+# --------------------------------------------------------------------------------------------------- cache
+def cache_root() -> Path:
+    """``QUANTABENCH_LIGPARGEN_CACHE``, else ``ligpargen/`` in QuantaBench's per-machine cache folder."""
+    env = os.environ.get("QUANTABENCH_LIGPARGEN_CACHE", "").strip()
+    if env:
+        return Path(env).expanduser()
+    from platformdirs import user_cache_dir
+
+    root = os.environ.get("QUANTABENCH_CACHE_DIR", "").strip() or user_cache_dir("QuantaBench", appauthor=False)
+    return Path(root) / "ligpargen"
+
+
+def molecule_key(mol: Chem.Mol) -> tuple[str, str]:
+    """(InChIKey, the canonical isomeric SMILES LigParGen gets); a molecule without an InChI gets a hash instead."""
+    smiles = Chem.MolToSmiles(Chem.RemoveHs(mol))
+    try:
+        ik = Chem.MolToInchiKey(mol)
+    except Exception:          # RDKit built without InChI
+        ik = ""
+    return (ik or "NOINCHI-" + hashlib.sha256(smiles.encode()).hexdigest()[:16]), smiles
+
+
+def entry_name(version: str, boss: str, cgen: str, charge: int) -> str:
+    return f"lpg{version or 'unknown'}-boss{boss or 'unknown'}_{cgen}_q{int(charge):+d}"
+
+
+def _version_key(name: str) -> tuple:
+    m = re.match(r"lpg([\d.]+)", name)
+    return tuple(int(x) for x in m.group(1).split(".") if x.isdigit()) if m else ()
+
+
+def _cached(mol: Chem.Mol, root: Path, pattern: str) -> tuple[Output, list[int], dict, Path] | None:
+    """The first cache entry matching ``pattern`` whose molecule maps onto ``mol`` (newest LigParGen first)."""
+    if not root.is_dir():
+        return None
+    for d in sorted(root.glob(pattern), key=lambda p: (_version_key(p.name), p.name), reverse=True):
+        rec = d / "record.json"
+        if not rec.is_file():
+            continue
+        try:
+            r = json.loads(rec.read_text(encoding="utf-8"))
+            out = Output.from_dict(r["output"])
+            return out, map_atoms(mol, out), dict(r.get("provenance") or {}), d
+        except (LigParGenError, KeyError, TypeError, ValueError):
+            continue                  # a tautomer under the same InChIKey, or an unreadable entry: look further
+    return None
+
+
+def _store(root: Path, name: str, folder: Path, out: Output, prov: dict, replace: Path | None = None) -> Path:
+    """Keep LigParGen's files and record.json as a new entry (``name``, or ``name_2``... if a tautomer has it), or in
+    place of ``replace`` (a refresh)."""
+    root.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=".tmp_", dir=root))
+    for ext in FILES:
+        src = folder / f"{STEM}.{ext}"
+        if src.is_file():
+            shutil.copy2(src, tmp / src.name)
+    (tmp / "record.json").write_text(json.dumps({"provenance": prov, "output": out.to_dict()}, indent=1),
+                                     encoding="utf-8")
+    if replace is not None and replace.is_dir():
+        shutil.rmtree(replace)
+        tmp.rename(replace)
+        return replace
+    k = 1
+    while True:
+        dest = root / (name if k == 1 else f"{name}_{k}")
+        if not dest.exists():
+            try:
+                tmp.rename(dest)
+                return dest
+            except OSError:           # another process stored it a moment ago
+                pass
+        k += 1
+        if k > 50:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise LigParGenError(f"cannot store LigParGen's result in {root}")
+
+
+_AUTO = object()
+
+
+def parameters(mol: Chem.Mol, cgen: str = DEFAULT_CGEN, *, refresh: bool = False, program=_AUTO,
+               timeout: float = TIMEOUT_S) -> tuple[Output, list[int], dict]:
+    """LigParGen's parameters for ``mol`` (explicit H): (its output, the atom map, provenance). From the cache when
+    an entry for this InChIKey, LigParGen version, charge model and charge maps onto ``mol``; else LigParGen runs
+    and the result is cached. Without LigParGen here, any cached version is used (the newest)."""
+    if cgen not in CHARGE_MODELS:
+        raise LigParGenError(f"charge model {cgen!r}: LigParGen's are {', '.join(CHARGE_MODELS)}")
+    charge = Chem.GetFormalCharge(mol)
+    ik, smiles = molecule_key(mol)
+    root = cache_root() / ik
+    prog = find_program() if program is _AUTO else program
+    replace = None
+    if prog is not None:
+        name = entry_name(prog.version, prog.boss, cgen, charge)
+        hit = _cached(mol, root, f"{name}*")
+        how = "cached"
+        if refresh and hit is not None:
+            replace, hit = hit[3], None
+    else:
+        name = ""
+        hit = _cached(mol, root, f"lpg*_{cgen}_q{charge:+d}*")
+        how = "cached (LigParGen is not installed on this computer)"
+        if hit is None:
+            raise LigParGenError(not_found_message() + f". No cached parameters for {ik} ({cgen}) either.")
+    if hit is not None:
+        out, perm, prov, d = hit
+        prov.update(cache=how, cache_entry=f"{ik}/{d.name}")
+        return out, perm, prov
+    with tempfile.TemporaryDirectory(prefix="qb_lpg_") as tmp:
+        folder = run(smiles, charge, cgen, Path(tmp), prog, timeout=timeout)
+        out = read_output(folder)
+        perm = map_atoms(mol, out)
+        if out.net_charge != charge:
+            raise LigParGenError(f"LigParGen used charge {out.net_charge}, the molecule has {charge}")
+        if out.cgen and out.cgen != cgen:
+            raise LigParGenError(f"LigParGen used charge model {out.cgen}, not {cgen}")
+        from .. import __version__
+
+        prov = {"program": "LigParGen", "version": prog.version or out.version, "boss": prog.boss, "cgen": cgen,
+                "charges": CHARGE_MODELS[cgen], "boss_charge_model": out.charge_scale, "net_charge": charge,
+                "optimizations": out.optimizations, "generated": out.generated, "inchikey": ik, "smiles_sent": smiles,
+                "stored_by": f"QuantaBench {__version__}",
+                "stored": _dt.datetime.now().isoformat(timespec="seconds")}
+        if out.version and prog.version and out.version != prog.version:
+            out.notes.append(f"the data file says LigParGen {out.version}, the program {prog.version}")
+        d = _store(root, name, folder, out, prov, replace=replace)
+    prov.update(cache="new" if replace is None else "new (refreshed)", cache_entry=f"{ik}/{d.name}")
+    return out, perm, prov
+
+
+# ---------------------------------------------------------------------------------------- the typed molecule
+def _term(types: dict[str, TermType], label: str, style: str, coeffs, source: str) -> str:
+    """The type key of these coefficients under ``label`` (``label#2`` ... when the same atom types carry other
+    coefficients)."""
+    c = [float(x) for x in coeffs]
+    key, k = label, 1
+    while key in types and types[key].coeffs != c:
+        k += 1
+        key = f"{label}#{k}"
+    types.setdefault(key, TermType(style, c, source))
+    return key
+
+
+def _ends(syms: list[str]) -> list[str]:
+    """A bond, angle or dihedral's type names read from the end that sorts first (so A-B and B-A get one label)."""
+    return syms if syms <= syms[::-1] else syms[::-1]
+
+
+def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str = DEFAULT_CGEN,
+                   refresh: bool = False, program=_AUTO) -> TypedMolecule:
+    """The ``ligpargen-cm1a-lbcc`` model of ``mol`` (explicit H, one conformer; atom order kept). ``cgen="CM1A"``
+    types an ion with LigParGen's charges for ions (not used by the liquid builder)."""
+    formal = Chem.GetFormalCharge(mol)
+    if cgen == "CM1A-LBCC" and formal != 0:
+        raise LigParGenError(f"1.14*CM1A-LBCC is for neutral molecules only (LigParGen's rule); this one has charge "
+                             f"{formal:+d}. LigParGen offers CM1A charges for ions (its output says 'CM1Ax1.00'), which "
+                             "typed_molecule(..., cgen='CM1A') uses; a liquid of ions is not set up")
+    out, perm, prov = parameters(mol, cgen, refresh=refresh, program=program)
+    smiles = smiles or Chem.MolToSmiles(Chem.RemoveHs(mol))
+    name = name or smiles
+    n = mol.GetNumAtoms()
+    inv = {p: i for i, p in enumerate(perm)}
+    elements = [a.GetSymbol() for a in mol.GetAtoms()]
+    ver, boss = prov.get("version", out.version), prov.get("boss", "")
+    who = f"LigParGen {ver}" + (f" (BOSS {boss})" if boss else "")
+    groups: dict[tuple, str] = {}
+    members: dict[str, list[str]] = {}
+    lj: dict[str, LJType] = {}
+    atom_types = []
+    for i in range(n):
+        p = perm[i]
+        sym = out.symbols[p] or elements[i]
+        eps, sig = out.lj[p]
+        sig_key = (sym, elements[i], round(eps, 6), round(sig, 6), round(out.masses[p], 4))
+        if sig_key not in groups:
+            key, k = f"lpg_{sym}", 1
+            while key in lj:
+                k += 1
+                key = f"lpg_{sym}_{k}"
+            groups[sig_key] = key
+            lj[key] = LJType(key, elements[i], float(out.masses[p]), float(eps), float(sig), "")
+            members[key] = []
+        atom_types.append(groups[sig_key])
+        members[groups[sig_key]].append(out.lpg_types[p] if out.lpg_types[p].startswith("opls") else out.names[p])
+    for key, t in lj.items():
+        m = members[key]
+        listed = ", ".join(m[:6]) + (f" and {len(m) - 6} more" if len(m) > 6 else "")
+        t.source = f"{who} OPLS-AA type {key[4:].split('_')[0]}; LigParGen's per-atom types {listed}"
+    charges = np.array([out.charges[perm[i]] for i in range(n)], dtype=float)
+    notes = [f"OPLS-AA atom types, Lennard-Jones and bonded parameters and {CHARGE_MODELS[cgen]} charges from {who}"
+             + (f" (BOSS: {prov['boss_charge_model']})" if prov.get("boss_charge_model") else "")
+             + f", computed by LigParGen from the SMILES {prov.get('smiles_sent', smiles)} on its own geometry "
+             f"({prov.get('optimizations', 0)} optimizations)",
+             "LigParGen's atoms are mapped onto this molecule by graph isomorphism (elements and bonds, hydrogens "
+             "explicit), not by index",
+             f"{n} LigParGen atom types merged into {len(lj)} LAMMPS atom types (same element, OPLS-AA type and "
+             "Lennard-Jones parameters); the charges stay per atom"]
+    resid = formal - float(charges.sum())
+    if abs(resid) > 1e-9:
+        charges = charges + resid / n
+        if abs(resid) > 1e-5:
+            notes.append(f"LigParGen's charges summed to {formal - resid:+.6f} e (6 decimals); {resid / n:+.2e} e added "
+                         "to every atom")
+    ranks = list(Chem.CanonicalRankAtoms(mol, breakTies=False))
+    spread = max((float(np.ptp([charges[i] for i in range(n) if ranks[i] == r])) for r in set(ranks)), default=0.0)
+    if spread > 1e-4:
+        notes.append(f"charges of symmetry-equivalent atoms differ by up to {spread:.4f} e (CM1A on one 3D geometry; "
+                     "LigParGen does not average them, and neither does QuantaBench)")
+    tm = TypedMolecule(
+        name=name, smiles=smiles, forcefield=FF_KEY,
+        label=f"OPLS-AA from {who} with {CHARGE_MODELS[cgen]} charges (FF-2)",
+        elements=elements,
+        positions=(mol.GetConformer().GetPositions() if mol.GetNumConformers() else np.zeros((n, 3))),
+        atom_types=atom_types, charges=charges, lj_types=lj,
+        styles={"bond": "harmonic", "angle": "harmonic", "dihedral": "opls", "improper": "cvff"},
+        mixing="geometric", special_lj=(0.0, 0.0, 0.5), special_coul=(0.0, 0.0, 0.5), formal_charge=formal,
+        references=list(REFERENCES), versions={"ligpargen": str(ver), "boss": str(boss)},
+        options={"ligpargen": dict(prov)})
+    syms = [tm.atom_types[i][4:] for i in range(n)]
+    src = f"{who}, {CHARGE_MODELS[cgen]} run"
+    for i, j, c in out.bonds:
+        a, b = inv[i], inv[j]
+        key = _term(tm.bond_types, "-".join(_ends([syms[a], syms[b]])), "harmonic", c, src)
+        tm.bonds.append((min(a, b), max(a, b), key))
+    for i, j, k, c in out.angles:
+        a, b, d = inv[i], inv[j], inv[k]
+        key = _term(tm.angle_types, "-".join(_ends([syms[a], syms[b], syms[d]])), "harmonic", c, src)
+        tm.angles.append((a, b, d, key))
+    for i, j, k, m, c in out.dihedrals:
+        a, b, d, e = inv[i], inv[j], inv[k], inv[m]
+        key = _term(tm.dihedral_types, "-".join(_ends([syms[a], syms[b], syms[d], syms[e]])), "opls", c, src)
+        tm.dihedrals.append((a, b, d, e, key))
+    for i, j, k, m, c in out.impropers:
+        a, b, d, e = inv[i], inv[j], inv[k], inv[m]
+        key = _term(tm.improper_types, "improper " + "-".join([syms[a], syms[b], syms[d], syms[e]]), "cvff", c, src)
+        tm.impropers.append((a, b, d, e, key))
+    _bonds, angles, dihedrals = _topology(mol)
+    have_a = {(min(a, d), b, max(a, d)) for a, b, d, _k in tm.angles}
+    want_a = {(min(a, d), b, max(a, d)) for a, b, d in angles}
+    if have_a != want_a:
+        notes.append(f"LigParGen lists {len(have_a)} angles, the molecule has {len(want_a)}: "
+                     f"{len(want_a - have_a)} without an angle term")
+    have_d = {min((a, b, d, e), (e, d, b, a)) for a, b, d, e, _k in tm.dihedrals}
+    want_d = {min(t, t[::-1]) for t in dihedrals}
+    if have_d != want_d:
+        notes.append(f"LigParGen lists {len(have_d)} proper dihedrals, the molecule has {len(want_d)}: "
+                     f"{len(want_d - have_d)} without a torsion term in LigParGen's model")
+    zero = sum(1 for t in tm.dihedral_types.values() if not any(t.coeffs))
+    if zero:
+        notes.append(f"{zero} of LigParGen's dihedral types have all four coefficients 0 (kept as LigParGen lists them)")
+    c = prov.get("cache", "")
+    notes.append(f"LigParGen's result: {c}, cache entry {prov.get('cache_entry', '')}"
+                 + (f"; LigParGen made it {prov['generated']}" if prov.get("generated") else ""))
+    tm.notes = notes + list(out.notes)
+    return tm
+
+
+def provenance_line(tm: TypedMolecule) -> str:
+    """One line on where a LigParGen model came from (README.txt, ff.params, the CLI); '' for other models."""
+    p = (tm.options or {}).get("ligpargen")
+    if not p:
+        return ""
+    return (f"LigParGen {p.get('version', '?')} (BOSS {p.get('boss', '?')}), charges {p.get('charges', '?')}, "
+            f"made {p.get('generated') or 'at an unknown time'}; {p.get('cache', '')} "
+            f"({p.get('cache_entry', '')}).")

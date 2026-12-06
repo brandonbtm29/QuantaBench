@@ -1492,6 +1492,37 @@ C6F6 +16 % with a large block scatter; C8F18's running σ climbed after ~6 ns). 
 - Next: compare with the originals (σ, block means, S per block, gauche fraction); if the start explains none of the
   excess, the force field does (FF-3).
 
+## FF-2: OPLS-AA with LigParGen's 1.14·CM1A-LBCC charges (`--ff ligpargen-cm1a-lbcc`) · PR 1 in review 2026-12-06
+Brandon (2026-12-02, ~21:40): force fields first; production MD for 100-500 PFAS waits for FF-2's gate (planned ~Dec
+11) and Gate B (~Jan 5). OPLS-AA/PF types 29 of the 93 measured fluorinated σ liquids; the other 64 need FF-2. Plan
+doc: "MD surface tension for PFAS: validation and scale-up plan" (Claude Docs). Design note: docs/FORCEFIELDS.md,
+"FF-2"; how to run it: docs/ENGINES.md, "FF-2: LigParGen"; data and runs: `Runs\ff-2-2026-12-06\`.
+- PR 1 (branch `feat/ff-2-ligpargen`):
+  - `md/ligpargen.py`: runs the user's own LigParGen 3 (`ligpargen batch in.csv -o out -j 1 -f
+    lammps,openmm,gromacs`, the canonical SMILES in a CSV so cmd.exe never reads it), reads its LAMMPS data file
+    (all parameters, real units, harmonic / harmonic / opls / cvff), PDB and .itp, maps its atoms onto the molecule
+    by graph isomorphism (RDKit, elements and bonds with explicit H), merges atoms with equal type name and LJ into
+    one LAMMPS type (charges per atom), caches by InChIKey with LigParGen's and BOSS's versions, the charge model and
+    the charge, records provenance in `TypedMolecule.options["ligpargen"]` (README.txt, ff.params, liquid_setup.json,
+    run.json). `md.forcefield`: backend `ligpargen-cm1a-lbcc` (external), never automatic; the default's refusal
+    names it. `chem.external`: `PROGRAMS["ligpargen"]` with `app_paths` (the app's own folder on Windows and macOS).
+  - Ions: refused for liquids (LigParGen allows 1.14·CM1A-LBCC for neutral molecules only and offers CM1A, which its
+    output labels "CM1Ax1.00"); `typed_molecule(..., cgen="CM1A")` types one for later aqueous work.
+  - Tests (`tests/test_md_ligpargen.py`, fixtures in `tests/data/ligpargen/`: LigParGen 3.0.1's output for C6F14,
+    3:1 FTOH, methyl trifluoroacetate and the trifluoroacetate anion): parsing, the graph map under shuffled atom
+    orders, cache hits and refreshes with a stand-in program, provenance in a liquid folder, the OpenMM model check,
+    LAMMPS energies equal to LigParGen's own term by term (needs the `lammps` module), and the real program
+    (`external`, where installed).
+  - Coverage (the workstation, 2026-12-06): all 64 refused σ liquids typed (`Runs\ff-2-2026-12-06\coverage_ff2.md`).
+  - Gate built, not run (`Runs\ff-2-2026-12-06\gate\`: build_gate.py, run_gate.ps1, analyze_gate.py,
+    params_compared.md).
+- Next:
+  - The gate's runs (8 bulk NPT + 8 gas, CPU) and its verdict; then the density screen of the 64 against measured
+    densities (to be collected), then set 2b's films.
+  - PR 2: the 1.2·CM5 arm from Psi4 (CM5 from a Hirshfeld analysis, one molecule at a time) with LigParGen's types.
+  - Open: average the charges of symmetry-equivalent atoms (LigParGen's differ by up to 0.05 e in the 64); a shared
+    cache folder for the workstation and the MacBook.
+
 ## FF-3: Our own fluorine force field, tuned to measured liquid properties · planned (Brandon, 2026-11-28)
 Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked for a literature review first (started
 2026-11-28: published fluorinated force fields and how well they do, charge models, fitting methods).

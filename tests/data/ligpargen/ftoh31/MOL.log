@@ -1,0 +1,37 @@
+2026-12-06 10:33:10 — INFO — INPUT SMILE: OCC(F)(F)C(F)(F)C(F)(F)F
+2026-12-06 10:33:10 — INFO — NUMBER OF OPTIMIZATIONS: 0
+2026-12-06 10:33:10 — INFO — Generating molecule from input SMILES: OCC(F)(F)C(F)(F)C(F)(F)F
+2026-12-06 10:33:10 — INFO — Center of mass position: -0.371 -0.232 -0.128
+2026-12-06 10:33:10 — INFO — Closest atom to the center of mass: C  5 with distance :  0.731  (A) 
+2026-12-06 10:33:10 — INFO — MOLECULE CHARGE USED: 0
+2026-12-06 10:33:10 — INFO — CHARGE ALGORITHM USED: CM1A-LBCC
+2026-12-06 10:33:10 — INFO — RESIDUE NAME USED: MOL
+2026-12-06 10:33:10 — INFO — Parsing Bonds, Angles and dihedrals
+2026-12-06 10:33:10 — INFO — Parsing Atoms
+2026-12-06 10:33:10 — INFO — --- SUMMARY MOLECULE STRUCTURE ---
+2026-12-06 10:33:10 — INFO — Number of Atoms: 18
+2026-12-06 10:33:10 — INFO — Number of Variable Bonds: 14
+2026-12-06 10:33:10 — INFO — Number of Additional Bonds: 0
+2026-12-06 10:33:10 — INFO — Number of Variable Angles: 13
+2026-12-06 10:33:10 — INFO — Number of Additional Angles: 12
+2026-12-06 10:33:10 — INFO — Number of Variable Torsions: 11
+2026-12-06 10:33:10 — INFO — Number of Additional Torsions: 19
+2026-12-06 10:33:10 — INFO — Number of excluded Atoms: 0
+2026-12-06 10:33:10 — INFO — Generating Zmat
+2026-12-06 10:33:10 — INFO — Running BOSS
+2026-12-06 10:33:11 — INFO — Parsing BOSS molecule outputs
+2026-12-06 10:33:11 — INFO — Generating Gromacs inputs
+2026-12-06 10:33:11 — INFO — Generating openMM inputs
+2026-12-06 10:33:11 — INFO — Generating LAMMPS inputs
+2026-12-06 10:33:11 — INFO —             
+    
+                    LigParGen finished succesfully!
+    
+    Please do not forget to cite the following references: 
+
+        1. LigParGen web server: an automatic OPLS-AA parameter generator for organic ligands  
+           Leela S. Dodda  Israel Cabeza de Vaca  Julian Tirado-Rives William L. Jorgensen 
+           Nucleic Acids Research, Volume 45, Issue W1, 3 July 2017, Pages W331–W336
+
+        2. 1.14*CM1A-LBCC: Localized Bond-Charge Corrected CM1A Charges for Condensed-Phase Simulations
+    

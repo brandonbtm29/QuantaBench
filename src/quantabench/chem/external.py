@@ -99,6 +99,9 @@ class ProgramSpec:
     install_hint: str = ""
     engine: bool = True                # a compute engine (machine profiles list these); False for file tools
     conda_package: str = ""            # its conda package, when not ``name`` (the conda scan reads its version)
+    #: where the program's own installer puts it (``~`` and ``%VAR%``/``$VAR`` expanded), looked at after PATH and
+    #: the running environment: a desktop app whose command is not on PATH (LigParGen)
+    app_paths: tuple[str, ...] = ()
 
 
 PROGRAMS: dict[str, ProgramSpec] = {
@@ -139,6 +142,18 @@ PROGRAMS: dict[str, ProgramSpec] = {
                           r"(?: - Update \d+)?)",
                           "Windows: the installer from https://packages.lammps.org/windows.html (its lmp.exe has the "
                           "GPU package); Linux/macOS: conda install -c conda-forge lammps, or pip install lammps"),
+    # LigParGen 3 (FF-2, md.ligpargen): the Jorgensen group's desktop app with BOSS inside. Its `ligpargen` command
+    # sits in the app's resources folder, where QuantaBench finds it without the app's "Set up the ligpargen command"
+    # (that puts it on PATH; a Linux AppImage needs it). Closed (BOSS), the group's terms: run as the user's own
+    # program, never bundled. `ligpargen --version`: "LigParGen 3.0.1 (BOSS 5.1) - Jorgensen Research Group, ..."
+    "ligpargen": ProgramSpec("ligpargen", ("ligpargen", "ligpargen.cmd"), ("--version",),
+                             r"LigParGen (\d+\.\d+(?:\.\d+)?(?: \(BOSS [\d.]+\))?)",
+                             "the installer from https://jorgensenresearch.com/ligpargen/ (Windows, macOS, a Linux "
+                             "AppImage; on Linux also its About > Set up the ligpargen command)", engine=False,
+                             app_paths=("%LOCALAPPDATA%/Programs/LigParGen/resources/bin/ligpargen.cmd",
+                                        "%ProgramFiles%/LigParGen/resources/bin/ligpargen.cmd",
+                                        "/Applications/LigParGen.app/Contents/Resources/bin/ligpargen",
+                                        "~/Applications/LigParGen.app/Contents/Resources/bin/ligpargen")),
 }
 
 
@@ -349,8 +364,20 @@ def _disk_cached_version(path: str) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _app_paths(spec: ProgramSpec) -> list[Path]:
+    """``spec.app_paths`` with ``~`` and environment variables expanded; a path whose variable is unset is left out."""
+    out = []
+    for t in spec.app_paths:
+        p = os.path.expandvars(os.path.expanduser(t))
+        if "%" in p or "$" in p or (t.startswith("/") and IS_WINDOWS):
+            continue
+        out.append(Path(p))
+    return out
+
+
 def _search(spec: ProgramSpec) -> tuple[str, str] | None:
-    """PATH, then the running environment, then the conda/mamba environments (``conda_env_prefixes``). Several
+    """PATH, then the running environment, then the app's own folder (``ProgramSpec.app_paths``), then the conda/mamba
+    environments (``conda_env_prefixes``). Several
     environments with the program: the newest version wins (from the environment's conda-meta record, else the
     version cache; nothing runs), the first in the scan's order among equals or when no version is known."""
     names = _exe_names(spec)
@@ -361,6 +388,9 @@ def _search(spec: ProgramSpec) -> tuple[str, str] | None:
     here = _in_env(Path(sys.prefix), names)
     if here:
         return here, "this environment"
+    for app in _app_paths(spec):
+        if app.is_file():
+            return str(app), "its app's folder"
     hits = [(prefix, path) for prefix in conda_env_prefixes() if (path := _in_env(prefix, names))]
     if not hits:
         return None

@@ -53,7 +53,8 @@ def register(msub) -> None:
     ls.add_argument("-o", "--out", help="folder for system.data, ff.params, in.bulk, in.slab, README.txt")
     ls.add_argument("--ff", default=None, help="force field: oplsaa (the default; without --ff a molecule it refuses but "
                     "oplsaa-pf types gets oplsaa-pf, with a note; --ff oplsaa refuses it), oplsaa-pf (OPLS-AA + published "
-                    "fluorinated groups, FF-1), openff, gaff2 (--list-ff)")
+                    "fluorinated groups, FF-1), ligpargen-cm1a-lbcc (OPLS-AA + 1.14*CM1A-LBCC charges from the local "
+                    "LigParGen, FF-2), openff, gaff2 (--list-ff)")
     ls.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
                     help="oplsaa / oplsaa-pf: the F-C-C-F torsion of fluoroalkyl chains: gromacs (default; GROMACS' "
                          "1,2-difluoride term, V3 = 0, as the validated pilots ran) or wj2001 (Watkins & Jorgensen "

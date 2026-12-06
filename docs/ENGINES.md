@@ -1366,7 +1366,7 @@ A pure liquid's surface tension σ from a liquid-vapour slab in LAMMPS, starting
 
 ```
 quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name c6f14 -o c6f14_ewald \
-    [--ff oplsaa|oplsaa-pf|openff|gaff2] [--fccf-torsion gromacs|wj2001] \
+    [--ff oplsaa|oplsaa-pf|ligpargen-cm1a-lbcc|openff|gaff2] [--fccf-torsion gromacs|wj2001] \
     [--long-range auto|ewald|cutoff] [--cutoff RC] [--purpose screen|reference] \
     [--gpu auto|yes|no] [--size pilot|full] [--molecules N] [--sigma-ref 12.23 --density-ref 1.67 --ref-note "..."]
 cd c6f14_ewald && lmp -in in.bulk && lmp -in in.slab          # README.txt: OpenMP, MPI and GPU commands
@@ -1577,6 +1577,7 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
 |---|---|---|---|---|---|
 | `oplsaa` (default) | OPLS-AA with Watkins & Jorgensen's 2001 perfluoroalkane types (opls_961-965) | the force field's | geometric, 0.5 / 0.5 | alkanes, perfluoroalkanes (CF4, branched, cyclic), benzene and fluorobenzenes (GROMACS' ring C-F types: 718/719, 727/728 next to one ring F, 720/721 between two); everything else is refused with a pointer to the others | in process, core install |
 | `oplsaa-pf` | OPLS-AA/PF (FF-1, `md.oplsaa_pf`): `oplsaa` plus published fluorinated-group parameters (GROMACS' other fluorine types, Pádua 2002's fluorocarbon/hydrocarbon junction torsions, Silva et al. 2016's 1H,1H-perfluoroalcohols, Black et al. 2017's perfluoroethers, CL&P's sulfonate and trifluoroacetate heads) | the published group charges, never redistributed | geometric, 0.5 / 0.5 | everything `oplsaa` covers (same model), plus semifluorinated chains, ring F/CF3/CH3/Br, monoalkyl fluorides, alcohols, TFE and n:1 FTOHs, open-chain perfluoroethers (written with `dihedral_style fourier`); anions and Li+/Na+/K+ typed but not run as liquids | in process, core install |
+| `ligpargen-cm1a-lbcc` | FF-2 (`md.ligpargen`): OPLS-AA atom types, Lennard-Jones and bonded terms from LigParGen 3 (BOSS 5.1), the Jorgensen group's local program | 1.14·CM1A-LBCC from LigParGen (neutral molecules only) | geometric, 0.5 / 0.5 | any neutral organic molecule LigParGen types (all 64 σ liquids `oplsaa-pf` refuses: below); never picked without `--ff` | the user's own LigParGen (below) |
 | `gaff2` | GAFF2 (AmberTools' gaff2.dat + parmchk2) | AM1-BCC (antechamber, sqm) | Lorentz-Berthelot, 0.5 / 0.8333 | any organic molecule | AmberTools' Python (below) |
 | `openff` | OpenFF Sage, `openff-2.3.0.offxml` (`--offxml` for another) | AM1-BCC (AmberTools sqm through the OpenFF toolkit) | Lorentz-Berthelot, 0.5 / 0.8333 | any organic molecule Sage covers | AmberTools' Python, exported by OpenFF Interchange |
 
@@ -1596,6 +1597,31 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   term (V1 -2.5, V3 0 kcal/mol), what the validated C6F14 pilots ran; `wj2001` is Watkins & Jorgensen's own term
   (Table 5: V3 0.25 kcal/mol). The choice is in ff.params (a header line, and the term's label `F-CT-CT-F W&J 2001`),
   liquid_setup.json and run.json (`options`). C6F14's bulk density with either: docs/FORCEFIELDS.md, caveat 2.
+- **FF-2: LigParGen** (`--ff ligpargen-cm1a-lbcc`, `md.ligpargen`; design and gate: docs/FORCEFIELDS.md, "FF-2").
+  QuantaBench runs the user's own LigParGen 3 (https://jorgensenresearch.com/ligpargen/; BOSS inside, the Jorgensen
+  group's terms, never bundled) once per molecule: `ligpargen batch in.csv -o out -j 1 -f lammps,openmm,gromacs`
+  with the molecule's canonical SMILES (a file, so cmd.exe never reads a SMILES), then reads LigParGen's LAMMPS data
+  file (every parameter, in the styles QuantaBench writes: harmonic, harmonic, `opls`, `cvff`), its PDB (elements and
+  bonds) and its .itp (the OPLS-AA type names CT, CF, F, HC ... used as labels), and maps LigParGen's atoms onto the
+  molecule by graph isomorphism (elements and bonds, hydrogens explicit), never by index. Atoms with the same type
+  name and Lennard-Jones parameters share a LAMMPS atom type (`lpg_CF`, `lpg_F`, ...); charges stay per atom, as
+  LigParGen computed them on its own geometry (symmetry-equivalent atoms can differ by a few 0.001 e: noted, not
+  averaged). Finding it: Settings > Engines or `quantabench-cli settings --engine-path ligpargen=PATH`,
+  `QUANTABENCH_LIGPARGEN`, PATH, then inside the app (Windows `...\LigParGen\resources\bin\ligpargen.cmd` under
+  Program Files or AppData\Local\Programs; macOS `/Applications/LigParGen.app/Contents/Resources/bin/ligpargen`), so
+  the app's About > "Set up the ligpargen command" is needed only for a Linux AppImage. The cache keeps each result,
+  with LigParGen's files, in `<cache>/<InChIKey>/lpg<version>-boss<version>_<cgen>_q<charge>/`
+  (`QUANTABENCH_LIGPARGEN_CACHE`, else `ligpargen/` in QuantaBench's per-machine cache folder): a new LigParGen
+  version makes a new entry, a computer without LigParGen uses the newest cached one (with a note), and a cached
+  graph that does not match (a tautomer under the same standard InChIKey) is skipped. Provenance (LigParGen and BOSS
+  versions, the charge model and BOSS's own label for it, "CM1L x1.14", when LigParGen made the parameters, the
+  cache entry) is in README.txt, ff.params' header, liquid_setup.json and run.json (`options.ligpargen`). Ions:
+  LigParGen allows 1.14·CM1A-LBCC for neutral molecules only and offers CM1A for ions (its output: "CM1Ax1.00", no
+  1.14 scale); the liquid builder refuses ions with every force field, and `md.ligpargen.typed_molecule(...,
+  cgen="CM1A")` types one for later aqueous work. `oplsaa-pf` stays the choice wherever it types; FF-2 is used only
+  with `--ff`, and the default's refusal names it. Checked: QuantaBench's files for C6F14, 3:1 FTOH and methyl
+  trifluoroacetate at LigParGen's geometry give LigParGen's own LAMMPS energy term by term
+  (tests/test_md_ligpargen.py).
 - **Where the OPLS-AA/PF numbers come from.** `md/oplsaa_pf.py` keeps each value as GROMACS' oplsaa.ff or CL&P's
   il.ff (github.com/paduagroup/clandp, commit 898c19d5a4, MIT) or Black et al.'s PFE.xml
   (github.com/mosdef-hub/forcefield_perfluoroethers, commit f8fa0aff6c) writes it, with its line;

@@ -2,6 +2,31 @@
 
 ## Unreleased (after 0.3.0)
 
+### FF-2: OPLS-AA with LigParGen's 1.14*CM1A-LBCC charges, `--ff ligpargen-cm1a-lbcc` (2026-12-06)
+- **A second force-field route for the fluorinated liquids OPLS-AA/PF refuses** (`md.ligpargen`): QuantaBench runs
+  your own LigParGen 3 (the Jorgensen group's local app with BOSS inside; https://jorgensenresearch.com/ligpargen/)
+  once per molecule and takes its OPLS-AA atom types, Lennard-Jones and bonded terms and 1.14*CM1A-LBCC charges.
+  LigParGen's atoms are mapped onto the molecule by graph isomorphism, never by index; atoms of the same type share a
+  LAMMPS atom type, charges stay per atom. Both engines run it (LAMMPS styles harmonic, harmonic, opls, cvff).
+- **Found without setup** on Windows and macOS: inside the app (`...\LigParGen\resources\bin\ligpargen.cmd`,
+  `/Applications/LigParGen.app/Contents/Resources/bin/ligpargen`), after Settings > Engines
+  (`--engine-path ligpargen=...`), `QUANTABENCH_LIGPARGEN` and PATH. A missing LigParGen gives a message with the
+  download page and the app's "Set up the ligpargen command" (needed for a Linux AppImage).
+- **Cached by InChIKey** with LigParGen's and BOSS's versions, the charge model and the charge
+  (`QUANTABENCH_LIGPARGEN_CACHE`, else the per-machine cache folder): a computer without LigParGen types a cached
+  molecule, with a note.
+- **Provenance** (LigParGen 3.0.1, BOSS 5.1, 1.14*CM1A-LBCC and BOSS's own "CM1L x1.14", when LigParGen made the
+  parameters, the cache entry) in README.txt, ff.params, liquid_setup.json and run.json.
+- **Ions are refused** (1.14*CM1A-LBCC is for neutral molecules; LigParGen offers CM1A for ions, which
+  `md.ligpargen.typed_molecule(..., cgen="CM1A")` uses for later work). `oplsaa-pf` stays the choice wherever it
+  types: FF-2 is never picked without `--ff`, and the default's refusal message now names it.
+- Checked: QuantaBench's files give LigParGen's own LAMMPS energy term by term (C6F14, 3:1 FTOH, methyl
+  trifluoroacetate); LigParGen types all 64 of the 93 fluorinated σ liquids that OPLS-AA/PF refuses. The FF-2 gate
+  (density and ΔHvap against OPLS-AA/PF on C6F14, C6F6, 3:1 FTOH and perfluorodiglyme) is built, not run.
+- `chem.external`: a program can be found in its app's own install folder (`ProgramSpec.app_paths`; `doctor` shows
+  "its app's folder"). Docs: ENGINES.md, FORCEFIELDS.md ("FF-2"), the methods guide's new LigParGen entry, user
+  guide chapter 60. Test fixtures: LigParGen 3.0.1's own output for four small molecules (tests/data/ligpargen/).
+
 ### Follow-ups to the 2 December PRs (Brandon's answers, 2026-12-02)
 - **Test area by default also on a GPU run that is itself in double precision** (its own σ samples are double).
 - **`quantabench-cli settings` hides the workers' token** (`--show-token` prints it); the unused
