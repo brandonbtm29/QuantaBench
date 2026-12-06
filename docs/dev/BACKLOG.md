@@ -3350,6 +3350,26 @@ GPU σ-screen default if it reproduces A-fine (12.62 ± 0.40 mN/m) and the frame
 - Decided (Brandon, 2026-11-27): option 2, σ samples in double precision on GPUs with FP64, and OpenMM LJ-PME the GPU
   σ screen there; done in GPU-SCREEN-2 (below).
 
+### SIGMA-F32-1: single-precision σ samples off by a constant per run: the strained boxes' float32 rounding ✅ fixed 2026-12-06
+Brandon (2026-12-06): find where the MacBook's single-precision σ error comes from. Report: `Runs\sigma-single-2026-12-06\`
+(README; scripts and results there).
+- **Found:** in 16 single- and mixed-precision runs, the on-the-fly samples minus the double-precision rerun of the same
+  frames is a constant per run, −0.50 to +0.51 mN/m. The SD between runs is 0.28. Within each run the two halves agree,
+  and the per-frame differences are Gaussian (rms 5.7-8.8) with no outliers. The constant comes from the strained
+  boxes' float32 rounding: OpenMM's kernels take float(L) for the direct space and float(1/L) for PME and LJ-PME, and
+  the rounding errors of the +ε and −ε boxes differ. That difference is fixed for a whole NVT run and multiplies large
+  box derivatives of the energy. Offset against the lateral rounding difference: correlation −0.82, weighted R² 0.75
+  (`results\box_rounding.txt`). GPU-SCREEN-1's mixed-precision +0.30 for C6F14 is the same term for that box.
+- **Fixed:** below double precision the samples' strain moves by at most 5 % from `kb_strain` to where the two strained
+  boxes round to float32 alike (`openmm_run.float32_matched_strain`; `sigma_kb.txt` notes it). On the CPU platform,
+  400 frames each: C9F20 +0.54 ± 0.04 → +0.03 ± 0.04, C6F14 +0.42 ± 0.04 → +0.01 ± 0.04 against the double-precision
+  rerun. At the worst strain within 5 % they read −0.63 / +0.77 and −1.91 / +1.84.
+- The MacBook's GPU (OpenCL single), same test on the frames of two finished runs (offsets −0.50 and +0.51): pending
+  (`results\mac\`).
+- Not changed: test-area samples at single precision keep the box term (off by default there). The per-frame noise
+  (rms ~8.5 on the MacBook) comes from rounding the strained positions to float32. It averages out; a force
+  correction, Σ F·(x_f32 − x), would remove it if the frame check's rms ever matters.
+
 ### GPU-SCREEN-2: double-precision σ samples on FP64 GPUs; OpenMM LJ-PME the GPU σ screen there · done 2026-11-28 (PR #70)
 Brandon's choice of GPU-SCREEN-1's option 2 (2026-11-27). Report: `Runs\md-pilot-2026-11-20\pilot_openmm_ljpme_fp64_report.md`;
 the run: `c6f14_oplsaa_openmm_ljpme_fp64\`.

@@ -2036,6 +2036,35 @@ passes `--sigma-precision` to `md.openmm_run`, which checks again in its own pro
 `QB_SIGMA` line, and `md surface-tension` puts it in `surface_tension.json` (`sigma.sigma_precision`, per segment) and
 in the report's engine row ("on the fly in double precision"); a run resumed on a machine without FP64 is noted.
 
+**σ samples below double precision: the strain is matched to float32** (SIGMA-F32-1, 2026-12-06;
+`Runs\sigma-single-2026-12-06\`). Where the samples stay at the run's precision (Apple GPUs; a GPU without verified
+FP64; `sigma_precision run`; the CPU platform), each run's samples were off the double-precision rerun of its frames
+by a constant of its own: −0.50 to +0.51 mN/m over 16 single- and mixed-precision runs, SD 0.28 between runs, the
+same in both halves of each run, with Gaussian per-frame differences (rms 5.7-8.8 mN/m) and no outliers. The constant
+comes from the float32 rounding of the strained boxes. OpenMM's GPU kernels get a box twice, as float(L) (the direct
+space's minimum image) and as float(1/L) (PME and LJ-PME: fractional coordinates, k vectors, volume). Their rounding
+errors differ between the +ε and −ε boxes by up to ~1e-7, and that difference multiplies large box derivatives of the
+direct and reciprocal energies. In an NVT slab the box is fixed, so the error is the same in every sample of a run
+and changes sign from one box to the next. Across the 16 runs, the offset against the boxes' lateral rounding
+difference has a correlation of −0.82 (weighted R² 0.75); the double-precision runs' offsets are +0.003 to +0.034.
+GPU-SCREEN-1's mixed-precision offset for C6F14 (+0.30 ± 0.08 mN/m, in both the direct space and the meshes) fits
+it too: the fit predicts +0.40 for that run's box, and the CPU platform with that box and strain gives +0.42 (below).
+The samples of such runs now take a strain within 5 % of `kb_strain` (1e-4) at which the two strained boxes round to
+float32 alike, to ~1e-9 (`md.openmm_run.float32_matched_strain`). It is still a symmetric central difference at
+constant volume, at the same cost; `sigma_kb.txt` notes it (`# strain ... (SIGMA-F32-1)`), and samples in double
+precision keep 1e-4. On the CPU platform, whose float kernels show the same effect, 400 frames of each slab against
+its double-precision rerun (mN/m):
+
+| strain of the samples | C9F20 (box 39.75 Å) | C6F14 (box 40.45 Å) |
+|---|---:|---:|
+| 1e-4, as before | +0.54 ± 0.04 | +0.42 ± 0.04 |
+| matched to float32 (now) | +0.03 ± 0.04 | +0.01 ± 0.04 |
+| within 5 % of 1e-4, the rounding difference at its largest (either sign) | −0.63 / +0.77 | −1.91 / +1.84 |
+
+The per-frame noise of single-precision samples (rms ~8.5 mN/m on the MacBook's GPU) is a separate error: it comes
+from rounding the strained positions to float32, scaled by the forces. It is unbiased and averages out. Test-area
+samples at single precision keep the box term (they are off by default there; the saved frames give the test area).
+
 How the design was chosen (on the workstation's RX 9060 XT, OpenCL, A-fine's 9,780-atom C6F14 slab with LJ-PME;
 `Runs\md-pilot-2026-11-20\pilot_openmm_ljpme_fp64_report.md`):
 
@@ -2096,7 +2125,8 @@ slab 2 + 10 ns on the M3 Max's GPU in single precision, 4.6 h; `Runs\openmm-vali
 The difference in σ is −0.65 ± 0.61 mN/m (1.1 σ); B's own Coulomb PPPM at 1e-5 puts it 0.252 ± 0.004 mN/m too high
 (2,501 of the run's frames at 1e-5 and 1e-6), which leaves −0.40 ± 0.61; MD-LR-2's full correction of B's Coulomb
 mesh (0.30 mN/m: 9.30 raw, 11.41 with the tail) leaves −0.35 ± 0.61 (0.6 σ). The on-the-fly samples of the Apple GPU minus
-the double-precision rerun of the same 10,001 frames: −0.10 ± 0.09 mN/m, so single precision does not bias σ. The
+the double-precision rerun of the same 10,001 frames: −0.10 ± 0.09 mN/m, so single precision did not bias σ in this
+run's box (others' boxes put their samples off by up to ±0.5 mN/m until SIGMA-F32-1 matched the strain to float32). The
 error bar (0.53) is above B's 0.30 for the same number of samples (white noise 0.45 in both): B's ten 1-ns blocks
 scattered less than this run's; a run ~2.5 times longer, or samples every 10 fs, would make sure of 0.30.
 
