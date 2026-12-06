@@ -26,6 +26,13 @@ accessible area and volume (MOPAC computes this surface in the gas phase too; go
 and, for closed shells, the static polarizability from MOPAC's TDHF ``POLAR`` (gas phase, like the
 tblite polarizability; MOPAC's POLAR does not work with UHF).
 
+The TDHF result is checked: a molecule's polarizability tensor is symmetric, but conda-forge's linux-64 build of
+MOPAC 23.2.5 prints a lopsided one (water: 0.385 a.u. above the diagonal, 0 below) whose average is 3-11 % low
+(water 1.259 Å³, PFOA 15.07), where the Windows and macOS builds print a symmetric tensor (1.347, 16.80). MOPAC's
+finite-field ``STATIC`` (36 SCF runs in a field) gives 1.347 and 16.80 in every build. So a tensor more than
+``POLAR_ASYMMETRY_MAX`` of its average away from symmetric is not used: the polarizability is computed again with
+``STATIC`` (about 2-7 times POLAR's time) and a note says so (TEST-WIN-1, 2026-12-05).
+
 Elements: H-La and Lu-Bi (the PM6/PM7 main-group and d-block parameters). MOPAC also accepts Ce-Yb, but
 only as Sparkle +3 cores, valid only for Ln(III) complexes, so they are left out.
 """
@@ -69,8 +76,9 @@ def available() -> tuple[bool, str]:
 # ---------------------------------------------------------------------------- input
 def keywords(method: str, charge: int = 0, multiplicity: int = 1, *, solvent: str = "", threads: int = 1,
              task: str = "gradient", gnorm: float | None = None, cycles: int | None = None, polar: bool = False,
-             precise: bool = True) -> str:
-    """MOPAC keyword line. ``task``: "gradient" (1SCF GRADIENTS), "opt" (GNORM/CYCLES) or "sp" (1SCF)."""
+             precise: bool = True, static: bool = False) -> str:
+    """MOPAC keyword line. ``task``: "gradient" (1SCF GRADIENTS), "opt" (GNORM/CYCLES) or "sp" (1SCF).
+    ``polar``: TDHF static polarizability; ``static``: the finite-field one (``polarizability_checked``)."""
     kw = [method]
     if task == "gradient":
         kw += ["1SCF", "GRADIENTS"]
@@ -87,6 +95,8 @@ def keywords(method: str, charge: int = 0, multiplicity: int = 1, *, solvent: st
         raise ValueError(f"unknown MOPAC task {task!r}")
     if polar:   # static alpha only: no 0.25/0.5 eV frequencies, no hyperpolarizabilities (10x faster for PFOA)
         kw.append("POLAR(E=(0.0),BETA=0,GAMMA=0)")
+    if static:
+        kw.append("STATIC")
     if precise:
         kw.append("PRECISE")
     kw.append(f"CHARGE={int(charge)}")
@@ -216,6 +226,62 @@ def polarizability_from_out(out_text: str) -> float | None:
     i = out_text.find("STATIC FIELD QUANTITIES")
     m = _POLAR.search(out_text, max(i, 0))
     return float(m.group(2)) if m else None
+
+
+#: The largest |alpha_ij - alpha_ji| accepted from POLAR, as a fraction of the isotropic average. Symmetric builds
+#: print up to ~2e-4 (water's 0.0014 a.u.; PFOA, C8F18, methanol, benzene < 1e-4); linux-64 23.2.5's lopsided
+#: tensors are 1.9 % (methanol) to 14 % (benzene) off.
+POLAR_ASYMMETRY_MAX = 0.005
+_ALPHA_ROW = re.compile(r"^\s*\*=([XYZ]):\s+(\S+)\s+(\S+)\s+(\S+)\s*$", re.M)
+_STATIC = re.compile(r"Average Polarizability from:.*\n.*A\.U\.\s*\n\s*(\S+)\s+(\S+)\s+ANG\.\*\*3")
+
+
+def polarizability_tensor_from_out(out_text: str) -> np.ndarray | None:
+    """The 3x3 "COMPONENTS OF ALPHA" (a.u.) printed with the first static polarizability of a POLAR job."""
+    i = out_text.find("STATIC FIELD QUANTITIES")
+    j = out_text.find("COMPONENTS OF ALPHA", max(i, 0))
+    if i < 0 or j < 0:
+        return None
+    rows = _ALPHA_ROW.findall(out_text, j, j + 800)[:3]
+    if [r[0] for r in rows] != ["X", "Y", "Z"]:
+        return None
+    try:
+        return np.array([[float(x) for x in r[1:]] for r in rows])
+    except ValueError:
+        return None
+
+
+def polar_asymmetry(tensor: np.ndarray) -> float:
+    """max |alpha_ij - alpha_ji| over the isotropic average (0 for a symmetric tensor)."""
+    iso = abs(float(np.trace(tensor))) / 3
+    return float(np.abs(tensor - tensor.T).max() / iso) if iso > 0 else float("inf")
+
+
+def static_polarizability_from_out(out_text: str) -> float | None:
+    """Isotropic polarizability (Å³) of a ``STATIC`` job: the one from the dipole's response to the field (MOPAC
+    prints it beside the one from the heat of formation; they agree to ~1e-4)."""
+    m = _STATIC.search(out_text)
+    return float(m.group(2)) if m else None
+
+
+def polarizability_checked(polar_out: str, run_static: Callable[[], str], label: str = "MOPAC"
+                           ) -> tuple[float | None, str]:
+    """The POLAR job's static polarizability (Å³) if its tensor is symmetric (within ``POLAR_ASYMMETRY_MAX``), else
+    the finite-field one of ``run_static()`` (a STATIC job's .out text), with a note saying so. A POLAR output without
+    a readable tensor is taken as it is (older outputs, stand-ins)."""
+    alpha = polarizability_from_out(polar_out)
+    tensor = polarizability_tensor_from_out(polar_out)
+    if alpha is None or tensor is None:
+        return alpha, ""
+    asym = polar_asymmetry(tensor)
+    if asym <= POLAR_ASYMMETRY_MAX:
+        return alpha, ""
+    static = static_polarizability_from_out(run_static())
+    why = (f"its TDHF POLAR tensor was {asym:.1%} off symmetric (average {alpha:.3f} Å³), a fault of some MOPAC builds "
+           "such as conda-forge's linux-64 23.2.5")
+    if static is None:
+        return None, f"{label} polarizability left out: {why}, and STATIC printed none"
+    return static, f"{label} polarizability: finite-field STATIC, because {why}"
 
 
 @dataclass
@@ -400,19 +466,28 @@ def _properties(method: str, prefix: str, label: str):
             out[f"{prefix}_gap_ev"] = lumo - homo
         if polarizability:
             alpha = None
+
+            def run_static() -> str:          # gas phase, as POLAR
+                return run_job(numbers, positions, keywords(method, charge, 1, threads=threads, task="sp", static=True),
+                               threads=threads, prefix=f"mopac_{method}_static", should_stop=should_stop).out
+
             if multiplicity > 1:
                 notes.append(f"{label} polarizability skipped: MOPAC POLAR does not work with UHF (open shell)")
-            elif polar_here:
-                alpha = polarizability_from_out(job.out)
-            else:     # in a solvent: the polarizability is a gas-phase property (as for tblite)
-                gas = run_job(numbers, positions, keywords(method, charge, 1, threads=threads, task="sp", polar=True),
-                              threads=threads, prefix=f"mopac_{method}_polar", should_stop=should_stop)
-                alpha = polarizability_from_out(gas.out)
-                notes.append(f"{label} polarizability: gas phase (other {prefix} properties: COSMO {solvent})")
+            else:
+                if polar_here:
+                    polar_out = job.out
+                else:     # in a solvent: the polarizability is a gas-phase property (as for tblite)
+                    polar_out = run_job(numbers, positions,
+                                        keywords(method, charge, 1, threads=threads, task="sp", polar=True),
+                                        threads=threads, prefix=f"mopac_{method}_polar", should_stop=should_stop).out
+                    notes.append(f"{label} polarizability: gas phase (other {prefix} properties: COSMO {solvent})")
+                alpha, note = polarizability_checked(polar_out, run_static, label)
+                if note:
+                    notes.append(note)
+                elif alpha is None:
+                    notes.append(f"{label} polarizability: MOPAC POLAR printed no static polarizability")
             if alpha is not None:
                 out[f"{prefix}_polarizability_iso_A3"] = alpha
-            elif multiplicity == 1:
-                notes.append(f"{label} polarizability: MOPAC POLAR printed no static polarizability")
         q = last(aux, "ATOM_CHARGES")
         if isinstance(q, np.ndarray) and q.size == len(numbers):
             out["charges"] = [float(x) for x in q]

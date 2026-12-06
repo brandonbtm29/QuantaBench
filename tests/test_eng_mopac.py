@@ -95,6 +95,8 @@ OUT_ERROR = """\
  ******************************************************************************
 """
 
+# Captured from conda-forge's linux-64 MOPAC 23.2.5 (h8876d29_0), water: its TDHF tensor is lopsided (0.385 a.u.
+# above the diagonal, 0 below, for a C2v molecule in its principal axes) and its average 6.5 % low (TEST-WIN-1).
 OUT_POLAR = """\
  ENERGY OF "REORIENTED" SYSTEM WITHOUT FIELD:      -57.6961588431
  *****************************************************************
@@ -114,6 +116,33 @@ OUT_POLAR = """\
 
  +++++ ALPHA AT       0.00000 EV.
   ISOTROPIC AVERAGE ALPHA =       8.49040 A.U. =      1.25815 ANG.**3
+"""
+
+# The same water with conda-forge's win-64 MOPAC 23.2.5 (the workstation; osx-arm64 prints the same average).
+OUT_POLAR_SYMMETRIC = """\
+ *****************************************************************
+ CALCULATION OF STATIC FIELD QUANTITIES
+ *****************************************************************
+
+ +++++ ALPHA AT       0.00000 EV.
+
+                           COMPONENTS OF ALPHA
+
+                     *X           *Y           *Z
+           *=X:      10.0946       0.0000      -0.0000
+           *=Y:       0.0000       9.5752       0.0014
+           *=Z:      -0.0000       0.0000       7.6000
+
+  ISOTROPIC AVERAGE ALPHA =       9.08994 A.U. =      1.34699 ANG.**3
+"""
+
+# Water, "PM7 1SCF STATIC PRECISE ...", linux-64 build: the finite-field polarizability agrees with the symmetric
+# builds' POLAR (1.347 Å³); win-64 prints the same.
+OUT_STATIC = """\
+ Average Polarizability from:     H.o.F         Dipole
+                                9.090408       9.089729  A.U.
+                                1.347017       1.346916  ANG.**3
+                            2.693961D-24   2.693759D-24  ESU
 """
 
 
@@ -185,7 +214,15 @@ aux.append(" EIGENVALUES[03]=\\n -15.0 -12.0 4.0\\n MOLECULAR_ORBITAL_OCCUPANCIE
 Path(f"{stem}.aux").write_text(" START OF MOPAC FILE\\n" + "".join(aux) + " END OF MOPAC FILE\\n")
 out = " FINAL HEAT OF FORMATION\\n"
 if any(k.startswith("POLAR") for k in kw):
-    out += " CALCULATION OF STATIC FIELD QUANTITIES\\n  ISOTROPIC AVERAGE ALPHA =   8.0 A.U. =   1.18548 ANG.**3\\n"
+    out += " CALCULATION OF STATIC FIELD QUANTITIES\\n"
+    if os.environ.get("FAKE_MOPAC_LOPSIDED"):   # as conda-forge's linux-64 23.2.5 build prints it
+        out += ("     COMPONENTS OF ALPHA\\n           *=X:       9.0000       0.4000       0.0000\\n"
+                "           *=Y:       0.0000       8.0000       0.0000\\n"
+                "           *=Z:       0.0000       0.0000       7.0000\\n")
+    out += "  ISOTROPIC AVERAGE ALPHA =   8.0 A.U. =   1.18548 ANG.**3\\n"
+if "STATIC" in kw:
+    out += (" Average Polarizability from:     H.o.F         Dipole\\n          9.0001     9.0000  A.U.\\n"
+            "          1.33368    1.33367  ANG.**3\\n")
 Path(f"{stem}.out").write_text(out)
 '''
 
@@ -292,6 +329,35 @@ def test_messages_and_polarizability_from_out():
     assert em.polarizability_from_out("no polar here") is None
 
 
+def test_lopsided_polar_tensor_is_not_used():
+    """TEST-WIN-1: linux-64 MOPAC 23.2.5's TDHF tensor is not symmetric and its average is low; the finite-field
+    STATIC value agrees with the symmetric builds' POLAR."""
+    lop = em.polarizability_tensor_from_out(OUT_POLAR)
+    assert lop.shape == (3, 3) and lop[0, 1] == pytest.approx(0.3851) and lop[1, 0] == 0.0
+    assert em.polar_asymmetry(lop) == pytest.approx(0.3851 / 8.4957, rel=1e-3)
+    assert em.polar_asymmetry(lop) > 5 * em.POLAR_ASYMMETRY_MAX
+    sym = em.polarizability_tensor_from_out(OUT_POLAR_SYMMETRIC)
+    assert np.trace(sym) / 3 == pytest.approx(9.08994, abs=1e-4)
+    assert em.polar_asymmetry(sym) == pytest.approx(0.0014 / 9.08993, rel=1e-3)
+    assert em.polar_asymmetry(sym) < em.POLAR_ASYMMETRY_MAX / 10
+    assert em.polarizability_tensor_from_out("no polar here") is None
+    assert em.static_polarizability_from_out(OUT_STATIC) == pytest.approx(1.346916)
+    assert em.static_polarizability_from_out(OUT_POLAR) is None
+
+    def no_static() -> str:
+        raise AssertionError("STATIC must not run for a symmetric tensor")
+
+    assert em.polarizability_checked(OUT_POLAR_SYMMETRIC, no_static) == (pytest.approx(1.34699), "")
+    assert em.polarizability_checked(" STATIC FIELD QUANTITIES\n  ISOTROPIC AVERAGE ALPHA = 8.0 A.U. = 1.18548 "
+                                     "ANG.**3\n", no_static) == (pytest.approx(1.18548), "")   # no tensor printed
+    alpha, note = em.polarizability_checked(OUT_POLAR, lambda: OUT_STATIC, "PM7 (MOPAC)")
+    assert alpha == pytest.approx(1.346916)
+    assert note.startswith("PM7 (MOPAC) polarizability: finite-field STATIC") and "4.5% off symmetric" in note
+    assert "1.259" in note
+    alpha, note = em.polarizability_checked(OUT_POLAR, lambda: "", "PM7 (MOPAC)")
+    assert alpha is None and "STATIC printed none" in note
+
+
 # ----------------------------------------------------------------------------- availability
 @pytest.mark.parametrize("version_line,ok,match", [
     ("MOPAC version 23.2.5", True, ""),
@@ -376,6 +442,22 @@ def test_properties_with_fake_program(fake_mopac):
     assert "pm7_polarizability_iso_A3" not in rad and any("UHF" in n for n in rad["_notes"])
 
 
+def test_lopsided_polar_falls_back_to_static_with_fake_program(fake_mopac, monkeypatch):
+    monkeypatch.setenv("FAKE_MOPAC_LOPSIDED", "1")
+    props = engines.properties_function("mopac-pm7")([8, 1, 1], [[0, 0, 0.1]] * 3, 0, 1, solvent="", threads=2)
+    assert props["pm7_polarizability_iso_A3"] == pytest.approx(1.33367)          # STATIC's, not POLAR's 1.185
+    assert any(n.startswith("PM7 (MOPAC) polarizability: finite-field STATIC") for n in props["_notes"])
+    inputs = fake_mopac.read_text().split("@@@")
+    assert len(inputs) == 3 and "POLAR(E=(0.0),BETA=0,GAMMA=0)" in inputs[0]
+    kw = inputs[1].strip().splitlines()[0].split()
+    assert "STATIC" in kw and "POLAR(E=(0.0),BETA=0,GAMMA=0)" not in kw and "THREADS=2" in kw and "EPS=78.36" not in kw
+    solv = engines.properties_function("mopac-pm7")([8, 1, 1], [[0, 0, 0.1]] * 3, 0, 1, solvent="water")
+    assert solv["pm7_polarizability_iso_A3"] == pytest.approx(1.33367)          # gas-phase POLAR, then STATIC
+    assert any("gas phase" in n for n in solv["_notes"]) and any("STATIC" in n for n in solv["_notes"])
+    static_kw = fake_mopac.read_text().split("@@@")[-2].strip().splitlines()[0].split()
+    assert "STATIC" in static_kw and not any(k.startswith("EPS=") for k in static_kw)
+
+
 def test_failure_reports_mopac_message(fake_mopac, tmp_path):
     with pytest.raises(external.ExternalProgramError, match="MISSING VAN DER WAALS RADIUS FOR PO"):
         em.run_job([84, 1, 1], [[0, 0, 0], [0, 0, 1.7], [1.7, 0, 0]], em.keywords("PM7"))
@@ -407,12 +489,15 @@ def test_real_water_energy_forces_and_properties(real_mopac):
     assert props["pm7_lumo_ev"] == pytest.approx(3.971, abs=1e-3)
     assert props["pm7_cosmo_area_A2"] == pytest.approx(42.50, abs=0.01)
     assert props["pm7_cosmo_volume_A3"] == pytest.approx(25.25, abs=0.01)
-    assert props["pm7_polarizability_iso_A3"] == pytest.approx(1.25894, abs=1e-3)
+    # 1.347 Å³ in every build: win-64's and osx-arm64's POLAR (9.08994 a.u.) and the finite-field STATIC of linux-64
+    # and win-64 (9.0897); linux-64's own POLAR prints a lopsided tensor averaging 1.259, which is not used
+    # (OUT_POLAR, TEST-WIN-1). The reference was 1.259 until 2026-12-05, captured from the linux-64 build.
+    assert props["pm7_polarizability_iso_A3"] == pytest.approx(1.347, abs=1e-3)
     assert props["charges"][0] == pytest.approx(-0.642603, abs=1e-4)
     cosmo = engines.properties_function("mopac-pm7")(atoms.numbers, atoms.positions, 0, 1, solvent="water")
     assert cosmo["pm7_heat_of_formation_kcal"] == pytest.approx(-65.2076, abs=2e-3)
     assert cosmo["pm7_dipole_debye"] == pytest.approx(2.4515, abs=2e-3)
-    assert cosmo["pm7_polarizability_iso_A3"] == pytest.approx(1.25894, abs=1e-3)
+    assert cosmo["pm7_polarizability_iso_A3"] == pytest.approx(1.347, abs=1e-3)
 
 
 @pytest.mark.external
@@ -456,7 +541,9 @@ def test_real_pipeline_native_cosmo(real_mopac):
     assert res.status == "ok", res.error
     assert res.solvent == "water" and res.conformers[0].converged
     d = res.descriptors
-    assert d["pm7_heat_of_formation_kcal"] < -50 and d["pm7_polarizability_iso_A3"] == pytest.approx(3.0, abs=0.2)
+    # 3.22 Å³ at the PM7/COSMO geometry in every build (macOS CI 3.21885; ASE's methanol: POLAR win-64 3.2176, STATIC
+    # linux-64 3.2175); it was 3.0 ± 0.2 from linux-64's lopsided POLAR (2.986 for ASE's methanol), TEST-WIN-1
+    assert d["pm7_heat_of_formation_kcal"] < -50 and d["pm7_polarizability_iso_A3"] == pytest.approx(3.22, abs=0.03)
     assert res.conformers[0].charges is not None
     vib = res.vibrations
     assert vib and vib["n_imaginary"] == 0 and len(vib["frequencies_cm1"]) == 12, res.notes

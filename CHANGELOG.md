@@ -30,6 +30,14 @@
   "its app's folder"). Docs: ENGINES.md, FORCEFIELDS.md ("FF-2"), the methods guide's new LigParGen entry, user
   guide chapter 60. Test fixtures: LigParGen 3.0.1's own output for four small molecules (tests/data/ligpargen/).
 
+### MOPAC polarizability on Linux; Windows test runs (TEST-WIN-1, 2026-12-05)
+- **Fixed: PM7/PM6 polarizabilities on Linux were 3-11 % low.** conda-forge's linux-64 MOPAC 23.2.5 prints a
+  lopsided TDHF POLAR tensor (water 1.259 Å³, PFOA 15.07); its Windows and macOS builds, and MOPAC's finite-field
+  STATIC in every build, give 1.347 and 16.80. A POLAR tensor more than 0.5 % off symmetric is now replaced by a
+  STATIC run, with a note. Windows and macOS values are unchanged.
+- Tests: the real-MOPAC references are the right values (1.347, 3.22) on every OS; under Qt's offscreen platform
+  the test suite sets `PYVISTA_OFF_SCREEN` and skips what needs a drawn 3D view; a timing flake in `test_gui.py` fixed.
+
 ### Methods guide: the MD and surface-tension chapters' numbers (DOCS-ST-1, DOCS-MD-1, 2026-12-05)
 - **The reruns' results are in the Methods guide:** σ against ThermoML for six OPLS-AA/PF liquids, the C8F18 box-size
   fit (the 40 Å box adds about 1 mN/m; 15.07 ± 0.33 for an infinitely wide surface), the replicas behind the error
