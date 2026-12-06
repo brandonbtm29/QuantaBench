@@ -2137,3 +2137,53 @@ Brandon picked SIM-3 on 2026-12-01. Design: `docs/SIMULATE_DESIGN.md` §15.2; bu
 - **#81-#84:** chapter 60 links GitHub issues and five developer documents; screenshots for chapters 20 and 40 in
   BACKLOG USER-GUIDE-1; the rest as built.
 - Tests on the workstation used `QUANTABENCH_LAMMPS` = the .venv's CPU-only lmp (an MD run had its GPU).
+
+## 2026-12-05: SIM-1 PR 2, the Simulate panel, branch `feat/sim-1-pr2`
+- **The Simulate dock is a stepper** (`gui.simulate_panel`, design §4 and §12): a "Set up" choice (a liquid slab, or a
+  molecule on a surface, which opens the Surface builder), then six `collapsible.Section`s in an exclusive
+  `Accordion` (the open one remembered): System, Force field, Protocol, Engine, Review and write, Runs. Each folds
+  to a one-line summary with a ✓/⚠/✗ status. The window keeps `simulate_info` (the intro with the Methods guide
+  links) and `run_md_btn`; the dock's default width in Simulate is 460.
+- **The model is Qt-free** (`md.simulate`): `SlabChoices` (every default is `md liquid-slab`'s, checked against its
+  argparse defaults), `type_choices`, `apply_long_range` (moved from the CLI, which now calls it: the panel and the CLI
+  write the same folder, checked file by file), `build_config`, `review` (typing, the long-range record, the stage
+  list from `protocol_for`, the SIM-3 findings of `check_liquid` before anything is written, the run time from
+  `bench.estimate_lines`), `fix_for` (Apply: vacuum, slab thickness, lateral edge, 1 fs), `write`, `default_folder`,
+  `find_runs`, `attachable`, `thermo_series` (the parts' logs one after another; a later segment's rows replace an
+  earlier one's at the same step), `status_line`, `sigma_line`, `analyze_sigma`.
+- `md.liquid.at_timestep(cfg, dt)` scales every interval counted in steps (`STEP_INTERVALS`, the 2 fs runs' list) so
+  samples stay at the same fs; the panel offers only 1 fs here (SIM-2 adds the 2 fs option). No default changed.
+- **Re-attach:** `simulate_panel.install` (in `_install_panels` after the Jobs dock) scans the output folder 3 s after
+  the start on a worker thread and follows each run whose supervisor lock is this computer's and alive
+  (`JobQueue.attach_md`); a closing window starts no scan. All the panel's workers are owned by the window, whose
+  close waits for them (a QThread destroyed while running aborts).
+- Tests: `tests/test_md_simulate.py` (8: defaults, review, the same folder as the CLI, an error refused and fixed,
+  Apply's fixes, `at_timestep`, runs/attach/thermo series, folder names), `tests/test_gui_simulate_panel.py` (4,
+  screenshots of the steps into the test folder: Check typing, Check with a warning and Apply, Write and run as an MD
+  job with a stand-in supervisor, an error that blocks the folder, the Runs step's plot, Resume and Pause, the surface
+  kind, re-attach). Full suite in the cloud under xvfb: 2353 passed, 125 skipped; two failures in `test_plan.py` are
+  on main too (profiles dated 2026-11-04 are now over 30 days old; another worker's `fix/test-plan-stale-date`).
+- Left (BACKLOG SIM-1): frames on the playback bar, Open in OVITO for a run, Add to table, the minimize/NVT/NPT
+  templates on their own (SIM-2's bulk liquid), several components, the choices remembered between sessions.
+
+## 2026-12-05: SIM-2 PR 1, setup templates, branch `feat/sim-2-templates` (on `feat/sim-1-pr2`)
+- `md.templates`: `SetupTemplate` (key, title, kind, summary, measures, help, values for `SlabChoices`, status,
+  hydrogen_free), `TEMPLATES` in the panel's order, `applies` (planned ones refused; the 2 fs one refused for a
+  molecule with hydrogen, by RDKit's H count), `apply` (the molecule, temperature, seed and references stay),
+  `describe`. Ready: `liquid-slab`, `liquid-slab-validated`, `liquid-slab-2fs`, `liquid-slab-reference`,
+  `rigid-pull`; planned: `bulk-liquid`, `solvation-box`, `polymer-melt`, `liquid-liquid`.
+- The help texts quote the runs: the setup-effects table (box size: 40 Å 16.15 ± 0.28 against the infinite-box fit
+  15.08 ± 0.33 mN/m, GPU hours 2.1x/3.4x/4.8x, error per GPU-day; 2 fs: C8F18 −0.12 ± 0.44, C6F14 +0.32 ± 0.60,
+  1.19x/1.62x faster; the start changes did nothing and cost 8-15 %) and the 2 fs README (C-F 30.8 fs, 15.4 steps).
+  They describe the box size and 2 fs without choosing; no default changed. The texts avoid the words that turn an ⓘ
+  into a ⚠ (`collapsible.WARN_WORDS`).
+- CLI: `md templates [NAME] [--json]`, `md setup --template NAME --smiles ... [-o DIR] [--lateral] [--molecules]
+  [--thickness] [--temperature] [--production-ns] [--engine] [--gpu] [--seed] [--check] [--force]` (through
+  `md.simulate.review` and `write`). The validated template's folder equals `md liquid-slab --ff oplsaa-pf --engine
+  openmm --long-range ewald --cutoff 12 --packing lattice` (test).
+- Panel: the Protocol step's template list (planned ones disabled) with the help behind an ⓘ, the 2 fs time step
+  (a warning at once with hydrogen; the review's time-step error and Apply → 1 fs), the rigid pull switching to the
+  surface kind; the System step's ⓘ carries the box-size trade-off.
+- Tests: `tests/test_md_templates.py` (4), `tests/test_gui_simulate_panel.py::test_setup_templates_fill_the_form`.
+- Left (BACKLOG SIM-2): the bulk liquid, solvation box, polymer melt and liquid-liquid interface themselves, and a
+  smoke run per template under `md run`.

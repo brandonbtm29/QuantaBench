@@ -2,6 +2,33 @@
 
 ## Unreleased (after 0.3.0)
 
+### Setup templates (SIM-2 PR 1, 2026-12-05)
+- **Common MD setups as templates:** `quantabench-cli md templates` lists them and `md setup --template NAME
+  --smiles ...` writes one's folder; the Simulate panel's Protocol step offers the same list. Ready: the liquid slab
+  with this computer's recommended settings, the validated surface-tension recipe (OPLS-AA/PF, OpenMM LJ-PME, lattice
+  start, 1 + 2 + 10 ns), the same at a 2 fs time step for molecules without hydrogen (refused for others), a LAMMPS
+  reference value, and the rigid pull (Surface builder). Planned and listed: bulk liquid, solvation box, polymer
+  melt, liquid-liquid interface.
+- Each template's help says what it measures, where its values come from and what the choices cost, including the
+  lateral box size and the 2 fs time step, which stay options: no default changed.
+
+### The Simulate panel (SIM-1 PR 2, 2026-12-05)
+- **The Simulate dock is a stepper:** System, Force field, Protocol, Engine, Review and write, Runs, each a step that
+  folds to one line. It sets up a liquid slab for its surface tension from the selected molecule and writes the folder
+  `md liquid-slab` writes for the same choices (same defaults); a molecule on a surface still goes through the
+  Surface builder.
+- **Force field step:** the force field with Check typing (on a worker thread), the F-C-C-F torsion option, the
+  long-range treatment, the LJ cutoff (screening length), the purpose and the Coulomb accuracy, with the
+  recommendation for the setup and how the choice differs from it.
+- **Review and write:** Check runs the pre-flight checks without writing; errors block the folder, Apply makes the
+  change a finding's fix names (vacuum, slab thickness, lateral edge, time step); the run time from each machine's
+  MD benchmark; Write folder, or Write and run as an MD job.
+- **Runs step:** the output folder's MD runs, the selected run's state, speed and ETA, a plot of its temperature,
+  energy, density or pressure, Run / Resume, Pause, Stop now, Open folder and Surface tension (σ ± error and the
+  report).
+- **A new window follows the MD runs a supervisor on this computer runs** (started from the command line, or before
+  the window was closed) in the Jobs dock.
+
 ### Follow-ups to the 2 December PRs (Brandon's answers, 2026-12-02)
 - **Test area by default also on a GPU run that is itself in double precision** (its own σ samples are double).
 - **`quantabench-cli settings` hides the workers' token** (`--show-token` prints it); the unused

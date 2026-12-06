@@ -819,6 +819,12 @@ The plan as written:
 - Re-attaching to running runs when a project opens.
 - A scripted smoke test under xvfb with screenshots.
 
+**As built (SIM-1 PR 2, 2026-12-05):** the stepper (`gui.simulate_panel`) over a Qt-free model (`md.simulate`) for
+the liquid slab, with the surface kind opening today's Surface builder; the Force field step's component node and
+physics nodes, the review with the SIM-3 findings and Apply, the Runs step's plots from the engine's logs, Pause,
+Resume, Stop now and the σ report; re-attach at the window's start. Left: frames on the playback bar, Open in OVITO
+for a run, Add to table, and the minimize, NVT and NPT templates on their own (SIM-2's bulk liquid).
+
 **Not in v1:** workers for MD and splitting across machines, OpenMM, mixtures and solutions, repeated pulls, RDF/MSD,
 editable inputs.
 
@@ -965,6 +971,11 @@ runs, pauses and resumes the same way.
 | Rigid pull or adsorption on a surface | An adsorbate on a slab (graphite layers, a metal), its height; vacuum (v1) or water (v2) | Graphite, 2-3 frozen layers; 3.5 Å start height; spring 10 kcal/mol/Å²; 1e-4 Å/fs over 15 Å; v2: 10 pulls from independent starts | Soft start, NVT 50 ps, the pull (`fix smd`; v2 Colvars) | Work and peak force per pull; v2: the Jarzynski PMF with a bootstrap error, the adsorption energy at contact | The rigid pull is built (0.2; a "rerun" part in SIM-1); flexible and solvated pulls v2 |
 | Polymer melt | N chains of a repeat unit: degree of polymerization, tacticity, end groups | About 20 chains of 40 repeat units (at least ~5,000 atoms); packed at a low density and compressed; annealed from well above Tg (CHARMM-GUI's melts: Tm + 50 K to 298 K ([9](#sources))) | Minimize, compression NPT, annealing cycles (section 10's template), NPT production 10 ns | Density; Tg from density against T on cooling; radius of gyration and end-to-end distance; cohesive energy density and the solubility parameter | v3 (builders; a typing route for polymers) |
 | Liquid-liquid interface | Two immiscible liquids stacked along z, periodic, no vacuum | 40 × 40 Å, 50 Å of each liquid; NPT with the barostat on z only (fixed area); one combining rule for both liquids or explicit cross terms (section 9.1) | Minimize, NVT warm-up, z-only NPT, production | Interfacial tension by Kirkwood-Buff (two interfaces, no vacuum); each component's density profile; interface width; mutual solubility; molecular orientation at the interface | v2 (mixtures) |
+
+**As built (SIM-2 PR 1, 2026-12-05):** `md.templates` and `md setup` / `md templates`, the panel's Protocol step:
+the liquid slab as three ready variants (the CLI's defaults, the validated OPLS-AA/PF + OpenMM LJ-PME recipe, the same
+at 2 fs for molecules without hydrogen) plus a LAMMPS reference and the rigid pull; the other four geometries are
+listed as planned.
 
 Rules for every template:
 - **The same folder.** `run.json` with its parts and stages, inputs with the STOP lines, a README with every

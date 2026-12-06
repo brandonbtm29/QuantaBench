@@ -278,6 +278,111 @@ def register(msub) -> None:
                     help="stop LAMMPS if the run has not paused within 30 s (the next segment then starts from the "
                          "last restart file)")
     pp.set_defaults(func=_md_pause)
+    # SIM-2: setup templates (md.templates)
+    tp = msub.add_parser("templates", help="the MD setup templates (SIM-2): default geometries and common setups, "
+                                           "with what each measures and where its values come from")
+    tp.add_argument("name", nargs="?", help="one template's full description (default: the list)")
+    tp.add_argument("--json", action="store_true")
+    tp.set_defaults(func=_md_templates)
+    su = msub.add_parser("setup", help="write an MD folder from a setup template (SIM-2): the folder md liquid-slab "
+                                       "writes, with the template's values (md templates lists them)")
+    su.add_argument("--template", default="liquid-slab", help="the template (default liquid-slab: md liquid-slab's "
+                                                               "own defaults)")
+    su.add_argument("--smiles", required=True, help="the molecule (neutral; one fragment)")
+    su.add_argument("--name", default="", help="a short name for files and reports")
+    su.add_argument("-o", "--out", help="the folder to write (default: a new md-<name>-<date> in the output folder)")
+    su.add_argument("--lateral", type=float, help="lateral box edge, Å (default: the template's, 40)")
+    su.add_argument("--molecules", type=int, help="number of molecules (sets the slab thickness)")
+    su.add_argument("--thickness", type=float, help="liquid slab thickness at the packing density, Å")
+    su.add_argument("--temperature", type=float, help="K (default 298.15)")
+    su.add_argument("--production-ns", type=float, help="ns of production (default: the template's)")
+    su.add_argument("--engine", choices=["lammps", "openmm"], help="override the template's engine")
+    su.add_argument("--gpu", default=None, metavar="auto|yes|no",
+                    help="can the engine use a GPU on the machine that runs the folder (default: the template's)")
+    su.add_argument("--seed", type=int, help="random seed (default 20261120)")
+    su.add_argument("--check", action="store_true",
+                    help="type the molecule and run the pre-flight checks only; write nothing")
+    su.add_argument("--force", action="store_true",
+                    help="write the folder even when a pre-flight check finds an error (recorded as overridden)")
+    su.set_defaults(func=_md_setup)
+
+
+def _md_templates(args) -> int:
+    from .md import templates as T
+
+    if args.name:
+        try:
+            t = T.get(args.name)
+        except KeyError as exc:
+            print(exc.args[0], file=sys.stderr)
+            return 2
+        print(json.dumps(t.to_dict(), indent=1) if args.json else T.describe(t))
+        return 0
+    if args.json:
+        print(json.dumps([t.to_dict() for t in T.TEMPLATES], indent=1))
+        return 0
+    for t in T.TEMPLATES:
+        mark = "" if t.ready or "(planned)" in t.title else "  (planned)"
+        print(f"{t.key:24s} {t.title}{mark}")
+        print(f"{'':24s} {t.summary}")
+    print("quantabench-cli md templates NAME: what a template sets and why; md setup --template NAME --smiles ... "
+          "writes its folder")
+    return 0
+
+
+def _md_setup(args) -> int:
+    from dataclasses import replace
+
+    from .md import preflight as PF
+    from .md import simulate as SIM
+    from .md import templates as T
+
+    try:
+        t = T.get(args.template)
+    except KeyError as exc:
+        print(exc.args[0], file=sys.stderr)
+        return 2
+    if t.kind == "surface":
+        print(f"{t.title}: set it up with the Surface builder (Simulate) or quantabench-cli md smd", file=sys.stderr)
+        return 2
+    ok, why = T.applies(t, args.smiles)
+    if not ok:
+        print(f"Refused: {why}", file=sys.stderr)
+        return 2
+    ch = T.apply(t, SIM.SlabChoices(smiles=args.smiles, name=args.name))
+    over = {k: v for k, v in (("lateral", args.lateral), ("molecules", args.molecules), ("thickness", args.thickness),
+                              ("temperature", args.temperature), ("production_ns", args.production_ns),
+                              ("engine", args.engine), ("gpu", args.gpu), ("seed", args.seed)) if v is not None}
+    ch = replace(ch, **over)
+    out = args.out
+    if not out:
+        from . import settings as settings_mod
+
+        out = SIM.default_folder(settings_mod.load().output_dir, ch)
+    try:
+        typed = SIM.type_choices(ch)
+        rv = SIM.review(ch, typed, folder=Path(out).expanduser().parent)
+    except (ValueError, RuntimeError, ImportError) as exc:
+        print(f"Refused: {exc}", file=sys.stderr)
+        return 2
+    print(f"Template: {t.title} [{t.key}]")
+    for line in rv.lines():
+        print(f"  {line}")
+    for line in PF.format_findings(rv.findings, indent="    "):
+        print(f"  {line}")
+    for line in rv.estimate:
+        print(f"  run time: {line}")
+    if args.check:
+        return 1 if rv.errors else 0
+    try:
+        s = SIM.write(ch, out, typed, force=args.force)
+    except (ValueError, RuntimeError) as exc:
+        print(f"Refused: {exc}", file=sys.stderr)
+        return 2
+    print(f"Wrote {', '.join(p.name for p in s.files)} to {s.out_dir}")
+    print(f"  Run: quantabench-cli md run {s.out_dir} [--detach]   (or Simulate > Run MD folder...)")
+    print(f"  Then: quantabench-cli md surface-tension {s.out_dir}")
+    return 0
 
 
 def _md_run(args) -> int:
@@ -651,33 +756,10 @@ def _long_range_choice(args) -> dict:
 
 def _apply_long_range(cfg, explicit: dict, args, tm, density: float):
     """(config with the long-range settings, the record for README/JSON): the recommendation for this setup, and the
-    user's explicit choices on top of it."""
-    from dataclasses import replace
+    user's explicit choices on top of it (``md.simulate.apply_long_range``, which the Simulate panel calls too)."""
+    from .md import simulate as SIM
 
-    from .md import liquid as L
-    from .md import long_range as LR
-
-    base = cfg.resolved()
-    n, box = L.plan_box(tm, density, base, check=False)
-    slab_box = (box[0], box[1], box[2] + 2.0 * float(base.vacuum))
-    machine = LR.machine_for(args.gpu, getattr(cfg, "engine", "lammps"))
-    rec = LR.recommend_long_range("slab", slab_box, n_molecules=n, n_atoms=n * tm.n_atoms, machine=machine,
-                                  purpose=args.purpose)
-    method = explicit.get("method", rec.method)
-    if "cutoff" in explicit:
-        rc = explicit["cutoff"]
-    elif method == rec.method:
-        rc = rec.cutoff
-    else:
-        rc = LR.DEFAULT_CUTOFF[method]
-    chosen = LR.settings(method, rc, **{k: v for k, v in explicit.items() if k not in ("method", "cutoff")})
-    new = replace(cfg, **LR.config_kwargs(chosen))
-    record = {"chosen_by": "user" if explicit else "recommendation", "explicit": dict(explicit),
-              "machine": machine.to_dict(), "purpose": args.purpose, "recommendation": rec.to_dict(),
-              "differences": LR.differences(chosen, rec),
-              "warnings": LR.check_settings(chosen, "slab", slab_box, machine, args.purpose),
-              "notes": LR.notes_for(chosen, "slab", machine)}
-    return new, record
+    return SIM.apply_long_range(cfg, explicit, tm, density, gpu=args.gpu, purpose=args.purpose)
 
 
 def _print_long_range(cfg, record: dict) -> None:
