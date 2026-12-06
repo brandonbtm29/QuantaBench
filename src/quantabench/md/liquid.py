@@ -754,6 +754,10 @@ def _ff_choice_comments(tm: TypedMolecule) -> list[str]:
     if "fccf_torsion" in tm.options:
         out.append(f"# Option fccf_torsion = {tm.options['fccf_torsion']} (F-C-C-F torsion; "
                    f"{tm.options.get('fccf_dihedrals', 0)} per molecule).")
+    if tm.options.get("ligpargen"):                # FF-2: where the parameters came from
+        from .ligpargen import provenance_line
+
+        out.append(f"# Parameters: {provenance_line(tm)}")
     return [_ascii(x) for x in out]
 
 

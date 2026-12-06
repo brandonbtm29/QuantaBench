@@ -59,7 +59,7 @@ else 0.
 | Libraries | that RDKit, ASE, Qt, VTK (and PyTorch, dxtb, AIMNet2 when installed) import. A failure prints the error and, for blocked or missing DLLs, a hint |
 | Engines | every built-in method and plugin: `OK`, or why it is not available (with the install line) |
 | GPU engines | for each GPU: which AIMNet2 path it gets, and where dxtb runs |
-| External programs | xtb, CREST, g-xTB, MOPAC, Psi4, Open Babel, Packmol, AmberTools, LAMMPS: the version, the path and where it was found (`settings (this machine)`, `settings`, `environment variable`, `PATH`, `this environment`, `conda env <name>`), or the install hint |
+| External programs | xtb, CREST, g-xTB, MOPAC, Psi4, Open Babel, Packmol, AmberTools, LAMMPS, LigParGen: the version, the path and where it was found (`settings (this machine)`, `settings`, `environment variable`, `PATH`, `this environment`, `its app's folder`, `conda env <name>`), or the install hint |
 | psi4 Python | the Python that runs the QM stage |
 | OpenMM (MD engine) | the OpenMM environment, each platform (CUDA, HIP, OpenCL, CPU, Reference) with the precisions it allows and whether FP64 was verified, and which one MD runs use |
 | MD engine for new folders | LAMMPS or OpenMM, and why |
@@ -192,9 +192,9 @@ quantabench-cli settings --engine-path xtb=C:\path\to\xtb.exe
 ```
 
 `--engine-path` takes `xtb`, `crest`, `gxtb`, `mopac`, `psi4`, `obabel`, `packmol`, `antechamber`, `lammps`,
-`psi4_python` and `openmm_python`. It sets the path for this computer only, because the settings file is shared
-between computers; `NAME=` (empty) goes back to finding it automatically. Settings > Engines > **Detect now** looks
-again after you install something; the command line looks every time.
+`ligpargen`, `psi4_python` and `openmm_python`. It sets the path for this computer only, because the settings file
+is shared between computers; `NAME=` (empty) goes back to finding it automatically. Settings > Engines > **Detect
+now** looks again after you install something; the command line looks every time.
 
 **A path you set is ignored.** A path that does not exist on this computer is skipped and the search goes on. The
 `doctor` line then says so in brackets after the source, for example `(settings (this machine): ... not found)`.
@@ -395,6 +395,17 @@ stops with the reason instead.
 
 `quantabench-cli md status DIR` shows a run's state, ns done, speed, ETA, alerts and every segment, with the error
 of a failed one.
+
+**`md liquid-slab --ff ligpargen-cm1a-lbcc` says "LigParGen not found".** This force field (FF-2: OPLS-AA with
+LigParGen's 1.14*CM1A-LBCC charges, for the fluorinated liquids `oplsaa-pf` refuses) runs your own copy of
+LigParGen 3, the Jorgensen group's desktop app (https://jorgensenresearch.com/ligpargen/). After installing it,
+QuantaBench finds its command inside the app on Windows and macOS, so nothing else is needed there; `md liquid-slab
+--list-ff` shows the version it found. On Linux, or if the app is somewhere else, either use the app's About > *Set
+up the ligpargen command* or point QuantaBench at it: `quantabench-cli settings --engine-path
+ligpargen=/path/to/ligpargen`. A molecule LigParGen has typed before is kept in QuantaBench's cache (the
+`QUANTABENCH_LIGPARGEN_CACHE` variable moves it, for example to a folder two computers share), so it types even where
+LigParGen is not installed. Ions are refused: LigParGen's 1.14*CM1A-LBCC charges are for neutral molecules. The
+methods guide's [LigParGen entry](methods:ligpargen) says what the model is and how far it has been checked.
 
 **A segment failed.** The supervisor marks a segment failed when the engine's log has an `ERROR` or `QB_ERROR` line,
 the engine exits with a non-zero code, or its input ends without the part's done tag. `supervisor.log` ends with

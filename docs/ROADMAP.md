@@ -15,7 +15,8 @@ drag-and-drop (UI-4) and the model kit's build mode (UI-7). What comes next, in 
 2. **The Simulate panel** (SIM-1 PR 2), then setup templates (SIM-2: bulk liquid, solvation box, polymer melt,
    liquid-liquid interface) and pre-flight checks for MD setups (SIM-3).
 3. **Force fields for PFAS in MD:** OPLS-AA/PF (FF-1, done 2026-11-28: 29 of the 93 fluorinated σ liquids) and its
-   follow-ups (FF-1b, done 2026-11-28), a charge route for the groups no paper covers (FF-2), then our own fluorine force field tuned
+   follow-ups (FF-1b, done 2026-11-28), a charge route for the groups no paper covers (FF-2: LigParGen's
+   1.14·CM1A-LBCC, `--ff ligpargen-cm1a-lbcc`, PR 1 2026-12-06, types all 64 the others refuse; its gate next), then our own fluorine force field tuned
    to measured density, ΔHvap and σ (FF-3), and force-field development as a pipeline in the app, in its own Force Fields workspace (FF-PIPE); σ from a third
    estimator, the test-area method, beside the pressure tensor and its frame rerun (SIGMA-TA).
 4. **Clean up** for a molecule's 2D layout and 3D structure (BUILD-CLEAN, done 2026-11-28).

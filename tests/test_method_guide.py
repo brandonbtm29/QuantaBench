@@ -306,7 +306,8 @@ def test_entry_figures_render_everywhere():
 
 
 # ------------------------------------------------------------------ MD force fields and MD basics (DOCS-MD-1)
-MDFF_KEYS = ("mdff-overview", "oplsaa", "oplsaa-pf", "openff-sage", "gaff2", "md-rigid-uff", "md-water-ions")
+MDFF_KEYS = ("mdff-overview", "oplsaa", "oplsaa-pf", "ligpargen", "openff-sage", "gaff2", "md-rigid-uff",
+             "md-water-ions")
 MDB_KEYS = ("md-ensembles", "md-thermostats", "md-timestep", "md-equilibration", "md-long-range", "md-precision",
             "md-block-averaging")
 
@@ -323,6 +324,7 @@ def test_md_chapters():
         assert f"[[{key}" in overview.what, key
     assert set(MDB_KEYS) <= {e.key for e in guide.search("MD basics")}
     for name, key in (("OPLS-AA", "oplsaa"), ("OPLS-AA/PF", "oplsaa-pf"), ("--fccf-torsion", "oplsaa-pf"),
+                      ("LigParGen", "ligpargen"), ("ligpargen-cm1a-lbcc", "ligpargen"), ("FF-2", "ligpargen"),
                       ("OpenFF", "openff-sage"), ("Sage", "openff-sage"), ("AM1-BCC", "openff-sage"),
                       ("NAGL", "openff-sage"), ("GAFF", "gaff2"), ("rigid UFF", "md-rigid-uff"),
                       ("TIP4P/2005", "md-water-ions"), ("Joung-Cheatham", "md-water-ions"), ("NPT", "md-ensembles"),
@@ -341,7 +343,7 @@ def test_md_chapters():
     for key in (*MDFF_KEYS, *MDB_KEYS):                    # the CLI's text fits 100 columns (a long DOI may not)
         lines = [x for x in guide.text_entry(guide.get(key)).splitlines() if not x.strip().startswith("https://")]
         assert max(len(line) for line in lines) <= 100, key
-    for key in ("oplsaa", "oplsaa-pf", "openff-sage", "gaff2", "md-rigid-uff"):
+    for key in ("oplsaa", "oplsaa-pf", "ligpargen", "openff-sage", "gaff2", "md-rigid-uff"):
         assert guide.get(key).use_for and guide.get(key).avoid_for, key
 
 
@@ -356,6 +358,7 @@ def test_md_chapters_match_the_code():
     from quantabench.md import oplsaa as O
 
     assert (F.DEFAULT_FF, F.FALLBACK_FF, F.DEFAULT_OPENFF) == ("oplsaa", "oplsaa-pf", "openff-2.3.0.offxml")
+    assert F.LIGPARGEN_FF == "ligpargen-cm1a-lbcc" and F.LIGPARGEN_FF in guide.get("ligpargen").what
     assert set(F.FCCF_TORSIONS) == {"gromacs", "wj2001"}
     assert (O.MIXING, O.SPECIAL_LJ, O.SPECIAL_COUL) == ("geometric", (0.0, 0.0, 0.5), (0.0, 0.0, 0.5))
     cfg = L.LiquidSlabConfig()

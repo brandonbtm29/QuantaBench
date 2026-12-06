@@ -343,6 +343,11 @@ R_SAGE = _ref("Boothroyd et al.", "Development and benchmarking of Open Force Fi
               "field", "J. Chem. Theory Comput.", 2023, "19", "3251-3275", "10.1021/acs.jctc.3c00039")
 R_AM1BCC = _ref("Jakalian, Jack, Bayly", "Fast, efficient generation of high-quality atomic charges. AM1-BCC model: II. "
                 "Parameterization and validation", "J. Comput. Chem.", 2002, "23", "1623-1641", "10.1002/jcc.10128")
+R_LIGPARGEN = _ref("Dodda, Cabeza de Vaca, Tirado-Rives, Jorgensen", "LigParGen web server: an automatic OPLS-AA "
+                   "parameter generator for organic ligands", "Nucleic Acids Res.", 2017, "45", "W331-W336",
+                   "10.1093/nar/gkx312")
+R_LBCC = _ref("Dodda, Vilseck, Tirado-Rives, Jorgensen", "1.14*CM1A-LBCC: localized bond-charge corrected CM1A charges "
+              "for condensed-phase simulations", "J. Phys. Chem. B", 2017, "121", "3864-3870", "10.1021/acs.jpcb.7b00272")
 R_GAFF = _ref("Wang, Wolf, Caldwell, Kollman, Case", "Development and testing of a general amber force field",
               "J. Comput. Chem.", 2004, "25", "1157-1174", "10.1002/jcc.20035")
 R_TRAG_ZAHN = _ref("Träg, Zahn", "Improved GAFF2 parameters for fluorinated alkanes and mixed hydro- and fluorocarbons",
@@ -1683,8 +1688,9 @@ _ENTRIES: tuple[Entry, ...] = (
         "Lennard-Jones parameters (the mixing rule) and a scaling of the interactions of atoms three bonds apart (1-4 "
         "scaling). Unlike the [[mmff94s|conformer-search force fields]], an MD force field has to reproduce a liquid: "
         "its density, its heat of vaporization and, for QuantaBench's slabs, its surface tension. `md liquid-slab "
-        "--ff` chooses one: [[oplsaa]], [[oplsaa-pf]], [[openff-sage|openff]] or [[gaff2]] (`--list-ff` lists those "
-        "installed). The default is `oplsaa`, which switches to `oplsaa-pf` for a molecule `oplsaa` refuses. The "
+        "--ff` chooses one: [[oplsaa]], [[oplsaa-pf]], [[ligpargen|ligpargen-cm1a-lbcc]], [[openff-sage|openff]] or "
+        "[[gaff2]] (`--list-ff` lists those installed). The default is `oplsaa`, which switches to `oplsaa-pf` for a "
+        "molecule `oplsaa` refuses; the LigParGen route is used only when asked for. The "
         "steered pull uses [[md-rigid-uff|rigid UFF]]; water and ions: [[md-water-ions]]. Every parameter goes into "
         "the run folder with its source (`ff.params`, README.txt, `liquid_setup.json`), so the run needs only the MD "
         "program, and anyone can check what it ran.",
@@ -1795,7 +1801,7 @@ _ENTRIES: tuple[Entry, ...] = (
         "open-chain perfluoroethers, perfluoroalkanoates longer than trifluoroacetate (the α-CF2 has no published "
         "type), chlorine, iodine, P and Si. In the PFAS set the most common first refusals are N (1,153 molecules), O "
         "in ethers, esters, carbonyls and acids (827), I (234), S outside a sulfonate (231) and Cl (212). A "
-        "per-molecule charge route inside OPLS-AA (1.14·CM1A-LBCC or 1.2·CM5) is the planned next step. No H-F cross "
+        "per-molecule charge route inside OPLS-AA is [[ligpargen|FF-2]] (1.14·CM1A-LBCC; 1.2·CM5 next). No H-F cross "
         "term: semifluorinated molecules use plain geometric mixing, so their density and σ may come out high. GROMACS "
         "marks the monoalkyl fluoride types 'tentative'. Check a `composed` or `transferred` molecule's bulk density "
         "against a measured one before a slab.",
@@ -1808,6 +1814,39 @@ _ENTRIES: tuple[Entry, ...] = (
         (R_PADUA, R_SILVA2016, R_BLACK2017),
         aliases=("opls-aa/pf", "oplsaa/pf", "opls-pf", "ff-1", "fccf-torsion", "F-C-C-F torsion", "pfas force field"),
         see_also=("oplsaa", "mdff-overview", "openff-sage", "st-vs-experiment"),
+    ),
+    Entry(
+        "ligpargen", "OPLS-AA from LigParGen (ligpargen-cm1a-lbcc)", _FAMILY_MDFF,
+        "OPLS-AA typed by LigParGen (BOSS) with 1.14*CM1A-LBCC charges: the neutral molecules OPLS-AA/PF refuses (FF-2).",
+        "LigParGen is the Jorgensen group's OPLS-AA parameter generator: BOSS assigns OPLS-AA atom types, "
+        "Lennard-Jones and bonded terms to any organic molecule, and the charges are 1.14*CM1A-LBCC, AM1 CM1A "
+        "charges scaled by 1.14 with localized bond-charge corrections fitted to liquid properties. LigParGen 3 is a "
+        "desktop app with a command line, so it runs on this computer and the molecule never leaves it. `--ff "
+        "ligpargen-cm1a-lbcc` runs the user's own copy once per molecule, reads its LAMMPS file, maps its atoms onto "
+        "QuantaBench's molecule by matching the bond graph (never by atom number) and caches the result by InChIKey, "
+        "with LigParGen's version and the charge model. Geometric mixing, 1-4 scaling 0.5/0.5, like [[oplsaa]]. "
+        "README.txt, `ff.params`, `liquid_setup.json` and `run.json` record LigParGen's and BOSS's versions, the "
+        "charge model and when the parameters were made.",
+        "The fluorinated liquids [[oplsaa-pf]] refuses: esters, ethers, ketones, acids, CHF2 groups, amines, "
+        "chlorofluorocarbons. In a check on 2026-12-06 it typed all 64 of the 93 measured fluorinated σ liquids that "
+        "OPLS-AA/PF refuses. Never chosen automatically: `oplsaa-pf` stays the choice wherever it types.",
+        "Typed is not validated: the FF-2 gate compares its density and ΔHvap with OPLS-AA/PF's on four liquids "
+        "(C6F14, C6F6, 3:1 FTOH, perfluorodiglyme), and the refused liquids get a density screen before any slab. "
+        "It is not OPLS-AA/PF with other charges: BOSS's generic fluorine (σ 2.90 Å, ε 0.060 kcal/mol) replaces "
+        "Watkins and Jorgensen's, the F-C-C-F torsion has V3 = 0.25 kcal/mol, and fitted group torsions (Black et "
+        "al.'s perfluoroethers) become generic ones. The charges come from one 3D structure, so atoms that are "
+        "equivalent by symmetry can differ by a few hundredths of e; QuantaBench keeps them as LigParGen gives them "
+        "unless `--ligpargen-charges symmetric` averages each symmetry class (the net charge stays). "
+        "Neutral molecules only: LigParGen offers plain CM1A for ions, and the liquid builder refuses ions anyway.",
+        "A few seconds per molecule (BOSS, one AM1 calculation, no geometry optimization); a cached molecule types "
+        "in under a second. It needs LigParGen 3 from the Jorgensen group (its terms apply); QuantaBench finds its "
+        "command inside the app on Windows and macOS.",
+        "As [[oplsaa]]: Lennard-Jones 12-6, geometric mixing; a slab needs full long-range dispersion "
+        "([[st-long-range]]).",
+        "None set up yet ([[md-water-ions]]).",
+        (R_LIGPARGEN, R_LBCC, R_OPLSAA),
+        aliases=("ligpargen-cm1a-lbcc", "lpg", "cm1a-lbcc", "1.14*cm1a-lbcc", "ff-2", "ligpargen 3"),
+        see_also=("oplsaa-pf", "mdff-overview", "oplsaa", "st-vs-experiment"),
     ),
     Entry(
         "openff-sage", "OpenFF Sage (openff)", _FAMILY_MDFF,
@@ -2650,6 +2689,9 @@ DECISIONS: dict[str, tuple[str, str, str]] = {
         "", "The fluorinated liquids its published groups cover: perfluoroalkanes, semifluorinated chains, "
         "fluoroaromatics, alkyl fluorides, n:1 FTOHs, perfluoroethers.",
         "Esters, amides, acids, CHF2 groups and most other functional PFAS: no published groups (it refuses them)."),
+    "ligpargen": ("", "Neutral fluorinated liquids OPLS-AA/PF refuses (esters, ethers, CHF2 groups, ...), after the "
+                  "FF-2 gate and a density check.",
+                  "Molecules OPLS-AA/PF types (it stays the choice there) and ions."),
     "openff-sage": ("", "A cross-check on molecules the OPLS-AA backends refuse, marked as not benchmarked.",
                     "Fluorocarbon densities and σ until a bulk-density check says otherwise."),
     "gaff2": ("", "A cross-check for general organic liquids.",
