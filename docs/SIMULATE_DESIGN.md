@@ -972,6 +972,11 @@ runs, pauses and resumes the same way.
 | Polymer melt | N chains of a repeat unit: degree of polymerization, tacticity, end groups | About 20 chains of 40 repeat units (at least ~5,000 atoms); packed at a low density and compressed; annealed from well above Tg (CHARMM-GUI's melts: Tm + 50 K to 298 K ([9](#sources))) | Minimize, compression NPT, annealing cycles (section 10's template), NPT production 10 ns | Density; Tg from density against T on cooling; radius of gyration and end-to-end distance; cohesive energy density and the solubility parameter | v3 (builders; a typing route for polymers) |
 | Liquid-liquid interface | Two immiscible liquids stacked along z, periodic, no vacuum | 40 × 40 Å, 50 Å of each liquid; NPT with the barostat on z only (fixed area); one combining rule for both liquids or explicit cross terms (section 9.1) | Minimize, NVT warm-up, z-only NPT, production | Interfacial tension by Kirkwood-Buff (two interfaces, no vacuum); each component's density profile; interface width; mutual solubility; molecular orientation at the interface | v2 (mixtures) |
 
+**As built (SIM-2 PR 1, 2026-12-05):** `md.templates` and `md setup` / `md templates`, the panel's Protocol step:
+the liquid slab as three ready variants (the CLI's defaults, the validated OPLS-AA/PF + OpenMM LJ-PME recipe, the same
+at 2 fs for molecules without hydrogen) plus a LAMMPS reference and the rigid pull; the other four geometries are
+listed as planned.
+
 Rules for every template:
 - **The same folder.** `run.json` with its parts and stages, inputs with the STOP lines, a README with every
   parameter and its source, so `md run/pause/resume`, the Jobs dock and the analyses work for all of them.

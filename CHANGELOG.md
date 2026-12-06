@@ -2,6 +2,16 @@
 
 ## Unreleased (after 0.3.0)
 
+### Setup templates (SIM-2 PR 1, 2026-12-05)
+- **Common MD setups as templates:** `quantabench-cli md templates` lists them and `md setup --template NAME
+  --smiles ...` writes one's folder; the Simulate panel's Protocol step offers the same list. Ready: the liquid slab
+  with this computer's recommended settings, the validated surface-tension recipe (OPLS-AA/PF, OpenMM LJ-PME, lattice
+  start, 1 + 2 + 10 ns), the same at a 2 fs time step for molecules without hydrogen (refused for others), a LAMMPS
+  reference value, and the rigid pull (Surface builder). Planned and listed: bulk liquid, solvation box, polymer
+  melt, liquid-liquid interface.
+- Each template's help says what it measures, where its values come from and what the choices cost, including the
+  lateral box size and the 2 fs time step, which stay options: no default changed.
+
 ### The Simulate panel (SIM-1 PR 2, 2026-12-05)
 - **The Simulate dock is a stepper:** System, Force field, Protocol, Engine, Review and write, Runs, each a step that
   folds to one line. It sets up a liquid slab for its surface tension from the selected molecule and writes the folder

@@ -190,8 +190,12 @@ line that says what it holds, with ✓ when it is done and ⚠ or ✗ when somet
    and which parameters it used; then the physics: the long-range treatment (Recommended for this setup, full
    long-range dispersion, or an LJ cutoff with a tail correction), the LJ cutoff (screening length), the purpose
    (a quick screen or a reference value) and the electrostatics' accuracy.
-3. **Protocol:** the stages the run will go through (minimize, warm up, bulk NPT, open the box, settle, production),
-   their lengths, the time step and the random seed.
+3. **Protocol:** a **template** (a common setup: the liquid slab with this computer's recommended settings, the
+   validated surface-tension recipe, the same at a 2 fs time step for molecules without hydrogen, a LAMMPS reference
+   value, the rigid pull; the ⓘ says what each measures and what its choices cost, including the box size), then the
+   stages the run will go through (minimize, warm up, bulk NPT, open the box, settle, production), their lengths, the
+   time step and the random seed. A template only fills in the form; everything stays editable. The same templates
+   are on the command line: `quantabench-cli md templates` and `md setup --template NAME`.
 4. **Engine:** LAMMPS or OpenMM, the accelerator and threads, and where it runs (this computer for now). **Find
    LAMMPS** shows which LAMMPS this computer has and what its build can run.
 5. **Review and write:** **Check** runs the pre-flight checks without writing anything: errors stop the folder from

@@ -221,3 +221,46 @@ def test_surface_kind_and_reattach(tmp_path):
         (folder / sim.LOCK_FILE).unlink()
     finally:
         _close(app, w)
+
+
+def test_setup_templates_fill_the_form(tmp_path):
+    """SIM-2: the Protocol step's templates: planned ones listed but not selectable, the validated recipe fills the
+    force field, engine, long range and packing, the 2 fs one is refused for a molecule with hydrogen, the rigid pull
+    opens the surface kind."""
+    from quantabench.md import templates as T
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        box = p.template_box
+        assert box.count() == len(T.TEMPLATES)
+        model = box.model()
+        for i, t in enumerate(T.TEMPLATES):
+            assert box.itemData(i) == t.key and model.item(i).isEnabled() == t.ready
+        assert "Box size" in p.template_info.text()                       # the default template's help
+        p.set_molecule("CCCCCC", "hexane")
+        _select(box, "liquid-slab-2fs")
+        assert box.currentData() == "liquid-slab" and "hydrogen" in p.template_help.text()   # refused, reverted
+        p.set_molecule(C6F14, "C6F14")
+        _select(box, "liquid-slab-validated")
+        ch = p.read_form()
+        assert (ch.ff, ch.engine, ch.long_range, ch.cutoff, ch.packing) == ("oplsaa-pf", "openmm", "ewald", 12.0,
+                                                                          "lattice")
+        assert p.cutoff_on.isChecked() and "validated" in p.sec_protocol.summary.text()
+        _select(box, "liquid-slab-2fs")
+        assert p.read_form().timestep == 2.0 and p.timestep_box.currentData() == 2.0
+        stages = [p.stage_tree.topLevelItem(i).text(2) for i in range(p.stage_tree.topLevelItemCount())]
+        assert any("at 1 fs" in s for s in stages)                         # the warm-up at half the time step
+        p.steps.open("protocol")
+        _shot(p, tmp_path / "templates.png")
+        p.run_review()
+        assert _wait(app, lambda: not p.busy and p.review is not None)
+        assert not p.review.errors and p.review.config.timestep == 2.0
+        # a 2 fs time step chosen by hand with hydrogen: said at once, and the review refuses it
+        p.set_molecule("CCCCCC", "hexane")
+        assert "hydrogen" in p.template_help.text()
+        _select(box, "rigid-pull")
+        assert p.kind.currentData() == "surface" and box.currentData() == "liquid-slab-2fs"
+    finally:
+        _close(app, w)
