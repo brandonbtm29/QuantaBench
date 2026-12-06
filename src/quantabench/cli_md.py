@@ -651,33 +651,10 @@ def _long_range_choice(args) -> dict:
 
 def _apply_long_range(cfg, explicit: dict, args, tm, density: float):
     """(config with the long-range settings, the record for README/JSON): the recommendation for this setup, and the
-    user's explicit choices on top of it."""
-    from dataclasses import replace
+    user's explicit choices on top of it (``md.simulate.apply_long_range``, which the Simulate panel calls too)."""
+    from .md import simulate as SIM
 
-    from .md import liquid as L
-    from .md import long_range as LR
-
-    base = cfg.resolved()
-    n, box = L.plan_box(tm, density, base, check=False)
-    slab_box = (box[0], box[1], box[2] + 2.0 * float(base.vacuum))
-    machine = LR.machine_for(args.gpu, getattr(cfg, "engine", "lammps"))
-    rec = LR.recommend_long_range("slab", slab_box, n_molecules=n, n_atoms=n * tm.n_atoms, machine=machine,
-                                  purpose=args.purpose)
-    method = explicit.get("method", rec.method)
-    if "cutoff" in explicit:
-        rc = explicit["cutoff"]
-    elif method == rec.method:
-        rc = rec.cutoff
-    else:
-        rc = LR.DEFAULT_CUTOFF[method]
-    chosen = LR.settings(method, rc, **{k: v for k, v in explicit.items() if k not in ("method", "cutoff")})
-    new = replace(cfg, **LR.config_kwargs(chosen))
-    record = {"chosen_by": "user" if explicit else "recommendation", "explicit": dict(explicit),
-              "machine": machine.to_dict(), "purpose": args.purpose, "recommendation": rec.to_dict(),
-              "differences": LR.differences(chosen, rec),
-              "warnings": LR.check_settings(chosen, "slab", slab_box, machine, args.purpose),
-              "notes": LR.notes_for(chosen, "slab", machine)}
-    return new, record
+    return SIM.apply_long_range(cfg, explicit, tm, density, gpu=args.gpu, purpose=args.purpose)
 
 
 def _print_long_range(cfg, record: dict) -> None:
