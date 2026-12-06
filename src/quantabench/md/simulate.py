@@ -412,8 +412,8 @@ def _md_folders(root: Path, depth: int, should_stop=None) -> list[Path]:
             if sim.is_run_folder(folder):
                 found.append(folder)
                 continue
-            if level >= depth:
-                continue
+            if level >= depth or (folder / "jobs.sqlite").is_file():
+                continue                    # a batch run folder (chem.jobs): its subfolders are molecules
             with os.scandir(folder) as it:
                 for e in it:
                     if e.is_dir(follow_symlinks=False) and not e.name.startswith((".", "_")):
