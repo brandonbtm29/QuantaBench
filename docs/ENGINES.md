@@ -1605,8 +1605,8 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   bonds) and its .itp (the OPLS-AA type names CT, CF, F, HC ... used as labels), and maps LigParGen's atoms onto the
   molecule by graph isomorphism (elements and bonds, hydrogens explicit), never by index. Atoms with the same type
   name and Lennard-Jones parameters share a LAMMPS atom type (`lpg_CF`, `lpg_F`, ...); charges stay per atom, as
-  LigParGen computed them on its own geometry (symmetry-equivalent atoms can differ by a few 0.001 e: noted, not
-  averaged). Finding it: Settings > Engines or `quantabench-cli settings --engine-path ligpargen=PATH`,
+  LigParGen computed them on its own geometry (symmetry-equivalent atoms can differ by up to a few hundredths of e:
+  noted, not averaged). Finding it: Settings > Engines or `quantabench-cli settings --engine-path ligpargen=PATH`,
   `QUANTABENCH_LIGPARGEN`, PATH, then inside the app (Windows `...\LigParGen\resources\bin\ligpargen.cmd` under
   Program Files or AppData\Local\Programs; macOS `/Applications/LigParGen.app/Contents/Resources/bin/ligpargen`), so
   the app's About > "Set up the ligpargen command" is needed only for a Linux AppImage. The cache keeps each result,
