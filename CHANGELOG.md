@@ -2,6 +2,60 @@
 
 ## Unreleased (after 0.3.0)
 
+### Setup templates (SIM-2 PR 1, 2026-12-05)
+- **Common MD setups as templates:** `quantabench-cli md templates` lists them and `md setup --template NAME
+  --smiles ...` writes one's folder; the Simulate panel's Protocol step offers the same list. Ready: the liquid slab
+  with this computer's recommended settings, the validated surface-tension recipe (OPLS-AA/PF, OpenMM LJ-PME, lattice
+  start, 1 + 2 + 10 ns), the same at a 2 fs time step for molecules without hydrogen (refused for others), a LAMMPS
+  reference value, and the rigid pull (Surface builder). Planned and listed: bulk liquid, solvation box, polymer
+  melt, liquid-liquid interface.
+- Each template's help says what it measures, where its values come from and what the choices cost, including the
+  lateral box size and the 2 fs time step, which stay options: no default changed.
+
+### The Simulate panel (SIM-1 PR 2, 2026-12-05)
+- **The Simulate dock is a stepper:** System, Force field, Protocol, Engine, Review and write, Runs, each a step that
+  folds to one line. It sets up a liquid slab for its surface tension from the selected molecule and writes the folder
+  `md liquid-slab` writes for the same choices (same defaults); a molecule on a surface still goes through the
+  Surface builder.
+- **Force field step:** the force field with Check typing (on a worker thread), the F-C-C-F torsion option, the
+  long-range treatment, the LJ cutoff (screening length), the purpose and the Coulomb accuracy, with the
+  recommendation for the setup and how the choice differs from it.
+- **Review and write:** Check runs the pre-flight checks without writing; errors block the folder, Apply makes the
+  change a finding's fix names (vacuum, slab thickness, lateral edge, time step); the run time from each machine's
+  MD benchmark; Write folder, or Write and run as an MD job.
+- **Runs step:** the output folder's MD runs, the selected run's state, speed and ETA, a plot of its temperature,
+  energy, density or pressure, Run / Resume, Pause, Stop now, Open folder and Surface tension (σ ± error and the
+  report).
+- **A new window follows the MD runs a supervisor on this computer runs** (started from the command line, or before
+  the window was closed) in the Jobs dock.
+
+### OpenMM slab frames from the production on (OPENMM-2, 2026-12-05)
+- **A new OpenMM liquid slab saves `slab.dcd` from the production's first step**, not from the start of the settle
+  part: the double-precision rerun, its check and the frame analyses (test area, isotropy) use only the production,
+  so the settle part's frames cost rerun time and disk for nothing (1/6 of both at 2 + 10 ns).
+  `md liquid-slab --frames-in-settle` (`frames_in_settle` in `liquid_setup.json`) keeps them, to watch the slab settle.
+  Folders written before keep their frames from step 0, also when resumed.
+
+### `doctor` checks the Psi4 environment (DOCTOR-1, 2026-12-05)
+- Under its `psi4 Python` line, `quantabench-cli doctor` now shows whether qcelemental can convert units with the
+  installed pint (`!!` with `conda install "pint<0.25"` when pint 0.25+ breaks it, which would fail every QM
+  optimization) and whether the -D3 and -D4 dispersion modules load (`--` with the install line when not), with the
+  messages a QM run gives. `doctor --json` has them as `psi4_env`.
+
+### MOPAC polarizability on Linux; Windows test runs (TEST-WIN-1, 2026-12-05)
+- **Fixed: PM7/PM6 polarizabilities on Linux were 3-11 % low.** conda-forge's linux-64 MOPAC 23.2.5 prints a
+  lopsided TDHF POLAR tensor (water 1.259 Å³, PFOA 15.07); its Windows and macOS builds, and MOPAC's finite-field
+  STATIC in every build, give 1.347 and 16.80. A POLAR tensor more than 0.5 % off symmetric is now replaced by a
+  STATIC run, with a note. Windows and macOS values are unchanged.
+- Tests: the real-MOPAC references are the right values (1.347, 3.22) on every OS; under Qt's offscreen platform
+  the test suite sets `PYVISTA_OFF_SCREEN` and skips what needs a drawn 3D view; a timing flake in `test_gui.py` fixed.
+
+### Methods guide: the MD and surface-tension chapters' numbers (DOCS-ST-1, DOCS-MD-1, 2026-12-05)
+- **The reruns' results are in the Methods guide:** σ against ThermoML for six OPLS-AA/PF liquids, the C8F18 box-size
+  fit (the 40 Å box adds about 1 mN/m; 15.07 ± 0.33 for an infinitely wide surface), the replicas behind the error
+  bars, the start options (no effect on σ), 2 fs for hydrogen-free liquids (same σ, faster) and the cost of each
+  choice; the slab-thickness question stays open until its second run.
+
 ### Follow-ups to the 2 December PRs (Brandon's answers, 2026-12-02)
 - **Test area by default also on a GPU run that is itself in double precision** (its own σ samples are double).
 - **`quantabench-cli settings` hides the workers' token** (`--show-token` prints it); the unused

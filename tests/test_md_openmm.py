@@ -414,6 +414,88 @@ def test_dcd_append_read_truncate(tmp_path):
     assert dcd.DCDWriter(tmp_path / "t.dcd", 7, 10, 0.01).next_step() == 20
 
 
+def test_frames_start_with_the_production(tmp_path, monkeypatch):
+    """OPENMM-2: md.openmm_run's Frames writes slab.dcd from ``first`` on (the production's first step): the settle
+    part's frames were rerun in double precision for nothing (the σ check and the frame analyses skip them). A resumed
+    segment continues the one series, from the production or from a checkpoint still in the settle part."""
+    from types import SimpleNamespace
+
+    from quantabench.md import dcd, sim
+    from quantabench.md import openmm_run as OR
+
+    monkeypatch.setattr(OR, "wrap_molecules", lambda x, box, masses, mols: x)
+
+    class Eng:                                  # what Frames asks of the run's engine
+        step = 0
+
+        def state(self, positions=False):
+            return self.step
+
+        def box_A(self, st):
+            return np.array([10.0, 11.0, 30.0])
+
+        def pos_A(self, st):
+            return np.full((3, 3), float(st))
+
+    model, eng, path = SimpleNamespace(n_atoms=3, masses=np.ones(3)), Eng(), tmp_path / "slab.dcd"
+
+    def run(first: int, start: int, end: int) -> None:
+        fr = OR.Frames(path, model, None, 100, 1.0, first=first)
+        eng.step = start
+        fr.start(eng, start)
+        for s in range(start + 1, end + 1):
+            eng.step = s
+            fr.after(eng, s)
+
+    run(first=550, start=0, end=1000)
+    assert dcd.frame_steps(path) == [600, 700, 800, 900, 1000]            # the first multiple of 100 from 550
+    sim.cut_at(path, "dcd", 800, keep_step=False)                          # a resume at step 800 rewrites it
+    run(first=550, start=800, end=1200)
+    assert dcd.frame_steps(path) == list(range(600, 1201, 100))
+    got = list(dcd.read_frames(path))
+    assert got[0][0] == 600 and np.all(got[0][1] == 600.0) and list(got[0][2]) == [10.0, 11.0, 30.0]
+    assert sim.cut_at(path, "dcd", 300, keep_step=False) == 7               # back into the settle part
+    run(first=550, start=300, end=700)
+    assert dcd.frame_steps(path) == [600, 700]
+    path.unlink()
+    run(first=0, start=0, end=300)                                         # frames_in_settle, or a folder from before
+    assert dcd.frame_steps(path) == [0, 100, 200, 300]
+    assert OR.settle_steps({"settle_ns": 2.0, "timestep": 2.0}) == 1_000_000
+    assert OR.first_frame_step({"settle_ns": 2.0, "timestep": 1.0, "frames_in_settle": False}) == 2_000_000
+    assert OR.first_frame_step({"settle_ns": 2.0, "timestep": 1.0, "frames_in_settle": True}) == 0
+    assert OR.first_frame_step({"settle_ns": 2.0, "timestep": 1.0}) == 0    # liquid_setup.json from before OPENMM-2
+
+
+def test_new_folders_save_frames_from_the_production(molecules, tmp_path):
+    """OPENMM-2: a new OpenMM folder records frames_in_settle false (its README says the frames start with the
+    production); md liquid-slab --frames-in-settle sets it; a folder written before has no such key and keeps its
+    frames from step 0, in load_folder as in md.openmm_run."""
+    import json
+    from types import SimpleNamespace
+
+    from quantabench import cli_md
+    from quantabench.md import openmm_run as OR
+
+    tm = molecules["c6f14"]
+    cfg = L.LiquidSlabConfig(lateral=25.5, slab_thickness=25.5, packing="lattice", dispersion="cutoff12",
+                             dump_every=0, engine="openmm")
+    assert cfg.frames_in_settle is False
+    L.write_liquid_slab(tm, tmp_path, cfg, density_estimate=1.6)
+    setup = json.loads((tmp_path / "liquid_setup.json").read_text(encoding="utf-8"))
+    assert setup["config"]["frames_in_settle"] is False
+    assert OR.first_frame_step(setup["config"]) == 2_000_000
+    readme = (tmp_path / "README.txt").read_text(encoding="utf-8")
+    assert "slab.dcd: frames every 1000 steps (1 ps), from the production (after the 2 ns settle" in readme
+    assert L.load_folder(tmp_path)[1].frames_in_settle is False
+    del setup["config"]["frames_in_settle"]                                # a folder written before OPENMM-2
+    (tmp_path / "liquid_setup.json").write_text(json.dumps(setup), encoding="utf-8")
+    assert L.load_folder(tmp_path)[1].frames_in_settle is True and OR.first_frame_step(setup["config"]) == 0
+    assert "from the start of the slab" in "\n".join(L.openmm_section(L.load_folder(tmp_path)[1]))
+    ns = SimpleNamespace(engine="openmm", frames_in_settle=True)
+    assert cli_md._engine_kwargs(ns)["frames_in_settle"] is True
+    assert "frames_in_settle" not in cli_md._engine_kwargs(SimpleNamespace(engine="openmm"))
+
+
 def test_set_engine_rewrites_an_unstarted_folder(molecules, tmp_path):
     from quantabench.md import sim
 
@@ -833,7 +915,8 @@ def test_openmm_run_pauses_resumes_and_gives_sigma(omm_python, tmp_path):
     end = run.protocol.parts[1].last_step
     kb = np.loadtxt(folder / "sigma_kb.txt", comments="#")
     assert kb[0, 0] == 0 and kb[-1, 0] == end and np.all(np.diff(kb[:, 0]) == 20)
-    assert dcd.frame_steps(folder / "slab.dcd") == list(range(0, end + 1, 100))
+    settle = 500                                    # settle_ns 0.0005 at 1 fs: frames from the production (OPENMM-2)
+    assert dcd.frame_steps(folder / "slab.dcd") == list(range(settle, end + 1, 100))
     steps, _z, _rho = S.read_profiles(folder / "density_profile.txt")
     assert list(steps) == list(range(100, end + 1, 100))
     b = S.read_bulk_density(folder / "bulk_density.txt")
@@ -851,10 +934,10 @@ def test_openmm_run_pauses_resumes_and_gives_sigma(omm_python, tmp_path):
     from quantabench.md import openmm_sigma as OS
 
     if chk["ok"]:                     # every 10th frame kept once the check passed; the analysis is unchanged
-        assert dcd.frame_steps(folder / "slab.dcd") == list(range(0, end + 1, 1000)) and OS.thinned(folder)
+        assert dcd.frame_steps(folder / "slab.dcd") == list(range(1000, end + 1, 1000)) and OS.thinned(folder)
         assert OS.pending_frames(folder) == 0 and S.analyze(folder, skip_ns=0.0002)["sigma"] == r["sigma"]
     else:
-        assert dcd.frame_steps(folder / "slab.dcd") == list(range(0, end + 1, 100))
+        assert dcd.frame_steps(folder / "slab.dcd") == list(range(settle, end + 1, 100))
 
 
 def test_openmm_run_slab_with_mts(omm_python, tmp_path):

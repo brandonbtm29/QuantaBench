@@ -7,7 +7,7 @@ either one is highlighted in both, and the measurement for the last 2-4 picked a
 
 Around the views, the activity bar on the left switches between task workspaces (``gui.workspaces``, UI-1): Build
 (molecule list, the Model Kit, Appearance, the 2D sketcher), Calculate (the pipeline: select a stage to edit its parameters and see
-its status for the selected molecule; the Machines dock), Simulate, Analyze (the molecules x properties table and its
+its status for the selected molecule; the Machines dock), Simulate (the MD stepper, ``gui.simulate_panel``), Analyze (the molecules x properties table and its
 plot, conformers, spectra, surfaces) and Library (run folders). A workspace only arranges the docks; every dock
 exists once and keeps its state, and each workspace remembers how the user arranged it. The status bar shows the
 molecule count, the shown molecule and conformer, the CPU threads and the GPU (with the memory in use while a GPU
@@ -264,6 +264,7 @@ class MainWindow(QMainWindow):
             project_actions,
             results_fold,
             review_panel,
+            simulate_panel,
             sketcher_dock,
             spectra_panel,
             surface_panel,
@@ -273,8 +274,9 @@ class MainWindow(QMainWindow):
         )
 
         for panel in (spectra_panel, surface_panel, table_panel, plot_panel, project_actions, import_action,
-                      machines_panel, machine_monitor, job_monitor, update_action, help_search, user_guide_window,
-                      clipboard, sketcher_dock, model_kit, clean_up, review_panel, results_fold, popout):
+                      machines_panel, machine_monitor, job_monitor, simulate_panel, update_action, help_search,
+                      user_guide_window, clipboard, sketcher_dock, model_kit, clean_up, review_panel, results_fold,
+                      popout):
             try:
                 panel.install(self)
             except Exception as exc:  # a broken panel must not stop the app from starting
@@ -991,50 +993,14 @@ class MainWindow(QMainWindow):
         self.appearance_dock = dock
 
     def _build_workspace_docks(self) -> None:
-        """The Simulate and Library docks (``gui.library_panel``)."""
+        """The Simulate and Library docks (``gui.simulate_panel``, ``gui.library_panel``)."""
         from .library_panel import LibraryPanel
+        from .simulate_panel import SimulatePanel
 
-        sim = QWidget()
-        lay = QVBoxLayout(sim)
-        text = QLabel(
-            "<b>Molecular dynamics</b><br>What runs today: the <b>Surface builder</b> puts the selected molecule on a "
-            "graphite slab, lets you move it in the 3D view, and writes the system and a LAMMPS steered-MD set-up "
-            "(<code>system.data</code>, <code>in.smd</code>). <code>quantabench-cli md smd</code> does the same from "
-            "the command line and <code>md parse</code> reads the run back.<br><br>"
-            "<b>Run MD folder...</b> runs a folder written by <code>md liquid-slab</code>, <code>md smd</code> or "
-            "the Surface builder as a job: one LAMMPS segment at a time in a process of its own, with its progress in "
-            "ns, ns/day and the ETA in the Jobs dock, Pause (a checkpoint) and Resume. Closing the window leaves it "
-            "running; <code>quantabench-cli md status</code> follows it too. Before a run starts, its setup goes "
-            "through the pre-flight checks (box against the cutoff, charges, time step, vacuum, parameters, ...): an "
-            "error stops it, a warning asks first; <code>quantabench-cli md check</code> lists them.<br><br>"
-            "<b>Surface tension from MD:</b> how a liquid slab is built, how its σ is computed and how to read the "
-            'result, in the <a href="guide:st-overview">Methods guide</a>.<br><br>'
-            "<b>MD force fields and basics:</b> which force field a run uses and why, ensembles, thermostats, the "
-            "time step, long-range interactions, GPU precision and error bars, in the "
-            '<a href="guide:mdff-overview">Methods guide</a>.<br><br>'
-            "Next: the Simulate workspace proper (system, force field, protocol, engine, live telemetry), designed "
-            "in docs/SIMULATE_DESIGN.md (SIM-1).")
-        text.setWordWrap(True)
-        text.setTextFormat(Qt.TextFormat.RichText)
-        text.setOpenExternalLinks(False)
-        text.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
-        text.linkActivated.connect(self._on_guide_link)          # the methods guide's MD chapters
-        self.simulate_info = text
-        lay.addWidget(text)
-        btn = QPushButton("Surface builder...")
-        btn.clicked.connect(self.open_surface_builder)
-        lay.addWidget(btn)
-        md_btn = QPushButton("Run MD folder...")
-        md_btn.setObjectName("run_md_folder_btn")
-        md_btn.setToolTip("Run, resume or follow an MD run folder as a job (pause and resume, live ns/day and ETA)")
-        md_btn.clicked.connect(lambda _c=False: self.run_md_folder())
-        lay.addWidget(md_btn)
-        self.run_md_btn = md_btn
-        ovito = QPushButton(self.a_ovito.text())
-        ovito.setEnabled(self.a_ovito.isEnabled())
-        ovito.clicked.connect(self.open_in_ovito)
-        lay.addWidget(ovito)
-        lay.addStretch(1)
+        sim = SimulatePanel(self)            # SIM-1 PR 2: the stepper (system, force field, protocol, engine, ...)
+        self.simulate_panel = sim
+        self.simulate_info = sim.intro       # its text links the Methods guide's MD chapters
+        self.run_md_btn = sim.run_md_btn
         dock = QDockWidget("Simulate", self)
         dock.setObjectName("simulate")
         dock.setWidget(sim)
@@ -1085,7 +1051,7 @@ class MainWindow(QMainWindow):
         if left:
             self.resizeDocks(left, [270], Qt.Orientation.Horizontal)
         if right:      # the Library's table wants room; the pipeline's forms and Analyze's plot a little more
-            width = {"calculate": 440, "library": 640, "analyze": 420}.get(key, 380)
+            width = {"calculate": 440, "library": 640, "analyze": 420, "simulate": 460}.get(key, 380)
             self.resizeDocks(right[:1], [width], Qt.Orientation.Horizontal)
         if not self.bottom_dock.isHidden():    # Analyze's table: room for a dozen rows; elsewhere the conformers
             self.resizeDocks([self.bottom_dock], [300 if key == "analyze" else 190], Qt.Orientation.Vertical)

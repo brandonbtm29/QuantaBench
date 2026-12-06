@@ -99,6 +99,92 @@ def available() -> tuple[bool, str]:
     return True, ""
 
 
+# ----------------------------------------------------------------------------------- the Psi4 environment (doctor)
+#: Run in the Psi4 environment's Python (``-I -c``) by ``environment_check``: the versions of pint and qcelemental and
+#: whether qcelemental can convert units with them (pint >= 0.25 breaks qcelemental 0.30's registry: every
+#: optimization fails, ``psi4_driver.pint_compat``), and whether the -D3/-D4 dispersion modules import (Psi4 runs
+#: them through QCEngine's ``dftd3`` / ``dftd4`` Python harnesses). One JSON line on stdout. Psi4 itself is not
+#: imported (``find_python_with`` checked it can be).
+ENV_PROBE = r"""
+import importlib, json
+out = {}
+def load(name):
+    try:
+        m = importlib.import_module(name)
+    except Exception as exc:
+        out[name + "_error"] = f"{type(exc).__name__}: {exc}".strip()[:300]
+        return None
+    out[name] = str(getattr(m, "__version__", "") or "?")
+    return m
+load("pint")
+qcel = load("qcelemental")
+if qcel is not None:
+    try:
+        qcel.constants.conversion_factor("bohr", "angstrom")
+        out["units_ok"] = True
+    except Exception as exc:
+        out["units_ok"] = False
+        out["units_error"] = f"{type(exc).__name__}: {exc}".strip()[:300]
+load("dftd3")
+load("dftd4")
+print(json.dumps(out))
+"""
+
+
+def environment_check(python: str | None = None, timeout: float = 60.0) -> dict | None:
+    """What ``doctor`` checks in the Psi4 environment (DOCTOR-1): ``ENV_PROBE``'s answers, plus ``python``, or
+    ``{"python", "error"}`` when the probe could not run; None without a Psi4 Python."""
+    import subprocess
+
+    from . import external
+
+    python = python or external.find_python_with("psi4", "psi4_python")
+    if python is None:
+        return None
+    try:
+        cp = subprocess.run([python, "-I", "-c", ENV_PROBE], capture_output=True, text=True, timeout=timeout,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"python": python, "error": f"{type(exc).__name__}: {exc}"}
+    lines = [ln for ln in (cp.stdout or "").splitlines() if ln.startswith("{")]
+    try:
+        out = json.loads(lines[-1])
+    except (IndexError, ValueError):
+        tail = " ".join((cp.stderr or cp.stdout or "").strip().splitlines()[-2:])
+        return {"python": python, "error": f"exit {cp.returncode}" + (f": {tail}" if tail else "")}
+    return {"python": python, **out}
+
+
+def environment_lines(check: dict | None) -> list[tuple[str, str, str]]:
+    """``doctor``'s lines for ``environment_check``: (mark, label, text), mark "OK" / "--" (not available) / "!!"
+    (to fix). The texts are the ones the QM stage's own messages use (User guide, Troubleshooting)."""
+    from .psi4_driver import DFTD3_HINT, DFTD4_HINT
+
+    if not check:
+        return []
+    if check.get("error"):
+        return [("!!", "Psi4 environment", f"could not be checked ({check['error']})")]
+    out = []
+    pint, qcel = check.get("pint"), check.get("qcelemental")
+    label = "Psi4 units (qcelemental)"
+    if qcel is None:
+        out.append(("!!", label, f"qcelemental does not import ({check.get('qcelemental_error')}): Psi4 needs it; "
+                    "update the environment from envs/psi4.yml"))
+    elif check.get("units_ok"):
+        out.append(("OK", label, f"qcelemental {qcel}" + (f", pint {pint}" if pint else "")))
+    else:
+        out.append(("!!", label, f"pint {pint or '?'} is incompatible with qcelemental {qcel} "
+                    f"({check.get('units_error')}): every QM optimization fails unless the run patches it (it does, "
+                    'and warns); fix the environment with: conda install "pint<0.25" (in the Psi4 environment)'))
+    for mod, title, hint in (("dftd3", "Psi4 -D3 (dftd3)", DFTD3_HINT), ("dftd4", "Psi4 -D4 (dftd4)", DFTD4_HINT)):
+        if check.get(mod):
+            out.append(("OK", title, f"{mod} {check[mod]}"))
+        else:          # a module that is there but fails to load (a DLL) says why
+            why = check.get(f"{mod}_error", "")
+            out.append(("--", title, hint + (f" [{why}]" if why and "No module named" not in why else "")))
+    return out
+
+
 # ----------------------------------------------------------------------------------- level and task
 def parse_level(level: str) -> tuple[str, str]:
     """'wB97X-D/def2-SVP' -> ('wb97x-d', 'def2-svp'). Raises ValueError with an example on bad input."""

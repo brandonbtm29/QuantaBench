@@ -1098,8 +1098,9 @@ slowdown, an MD run's thread scaling learned from its own segments, and a job ta
   use the corrections (`vib_zpe_kcal`, `vib_h_corr_kcal`, `vib_g_corr_kcal`), not the absolute H and G.
 - `--optimizer native` (MOPAC's own optimizer) is 3-15x faster than ASE stepping MOPAC.
 - **Properties.** `pm7_heat_of_formation_kcal`, dipole, HOMO/LUMO/gap, ionization energy,
-  `pm7_polarizability_iso_A3` (POLAR, closed shell; water 1.26, methanol 2.99 Å³) and, with COSMO,
-  `pm7_cosmo_area_A2` and `pm7_cosmo_volume_A3`.
+  `pm7_polarizability_iso_A3` (POLAR, closed shell; water 1.35, methanol 3.22 Å³; a POLAR tensor more than 0.5 %
+  off symmetric, as conda-forge's linux-64 MOPAC 23.2.5 prints, is replaced by MOPAC's finite-field STATIC value,
+  with a note) and, with COSMO, `pm7_cosmo_area_A2` and `pm7_cosmo_volume_A3`.
 - MOPAC exits with code 0 on errors; QuantaBench reads its error messages instead.
 - **COSMO is not smooth:** energies and gradients jump as surface segments switch. Optimizations in COSMO
   can stop short of fmax, and COSMO frequencies are approximate (CF3COO⁻ in water: a −28 cm⁻¹ spurious
@@ -1161,6 +1162,7 @@ quantabench-cli build "OC(=O)C(F)(F)C(F)(F)C(F)(F)F PFBA" --method xtb-gfn2 --so
   - pint ≥ 0.25 breaks qcelemental 0.30, so every optimization fails: pin `pint<0.25`. The driver
     patches this for its own process and warns.
   - `-d3bj`/`-d4` functionals need `dftd3-python` / `dftd4-python`.
+  - `quantabench-cli doctor` checks both in the Psi4 environment (its `Psi4 units` and `Psi4 -D3` / `-D4` lines).
   - PCM has no analytic gradients in Psi4: optimizations and frequencies run in the gas phase;
     energies and properties are PCM single points (noted).
   - DFT frequencies by finite differences cost 2(3N−6)+1 gradients (≈145 for PFOA).
@@ -1686,6 +1688,76 @@ quantabench-cli md resume c6f14_cutoff16 [--variant gpu] [--threads 6] [--detach
 In the GUI, Simulate > **Run MD folder...** does the same as a job: the Jobs dock shows its ns, ns/day and ETA, Cancel
 becomes **Pause**, and **Resume** queues the folder again. An MD job runs in a process of its own beside the window's
 builds (one MD job at a time on this computer until SCHED-3's scheduler), and closing the window leaves it running.
+The next window follows it again: a few seconds after the start it looks in the output folder for runs whose
+supervisor runs on this computer and puts each in the Jobs dock (design §5, re-attach).
+
+### The Simulate panel (SIM-1 PR 2)
+
+The Simulate dock sets up a liquid slab step by step and writes the folder `md liquid-slab` writes for the same
+choices (`md.simulate`, no Qt: `SlabChoices` keeps the CLI's defaults, and the CLI's long-range step is
+`md.simulate.apply_long_range`). A molecule on a surface goes through the Surface builder, as before. Six collapsible
+steps, one open at a time, each with a one-line summary:
+
+1. **System:** the molecule selected in the Molecules dock, the lateral box (40 Å pilot, 50 Å full, or a custom
+   edge), the slab's thickness or number of molecules, the vacuum, the temperature, the packing density (the estimate
+   or a measured one), the packing and the start's orientations.
+2. **Force field** (the parameterization builder's v1, design §9.1): one component node (the force field, with
+   OpenFF and GAFF2 in their conda environment; the F-C-C-F torsion option of the OPLS-AA force fields; **Check
+   typing**, which types the molecule on a worker thread and shows the force field used, or why it refuses the
+   molecule) and the physics nodes: the long-range treatment (Recommended, full long-range dispersion, or LJ cutoff +
+   tail), the LJ cutoff (screening length), the purpose (screen or reference), the Coulomb PPPM accuracy, and the
+   combining rule and 1-4 scaling read-only. After a check it shows the recommendation for this setup and how the
+   choice differs from it (`md.long_range`).
+3. **Protocol:** the template (the liquid slab) and its stages as the writer will write them
+   (`md.liquid.protocol_for`), the bulk, settle and production lengths, the time step and the seed.
+4. **Engine:** LAMMPS or OpenMM (with the note on what each gives; empty = Settings > Engines > MD engine), the
+   accelerator and CPU threads of the job, **Run on: this computer** (workers in v2), and **Find LAMMPS**: this
+   computer's LAMMPS and which of the benchmark's variants its build can run (`md.bench.can_run`).
+5. **Review and write:** **Check** types the molecule, applies the long-range settings and runs the pre-flight checks
+   (SIM-3) without writing anything; the findings are listed like the build review (errors block **Write folder**
+   and **Write and run**, warnings and notes explain; **Apply** makes the change a finding's fix names where it is a
+   value of the form: the vacuum, the slab's thickness, the lateral edge, a 1 fs time step), with the run time from
+   each machine's MD benchmark. The folder is a new `md-<name>-<date>` in the output folder unless one is chosen.
+   Writing runs the checks again and refuses an error; **Write and run** submits the folder as an MD job.
+6. **Runs:** the MD run folders under the output folder (two levels), the selected run's state, ns, ns/day and ETA,
+   a plot of its temperature, potential energy, density or pressure over the simulated time from the engine's logs
+   (`md.simulate.thermo_series`; refreshed every 5 s while the step is open), **Run**/**Resume**, **Pause**, **Stop
+   now**, **Open folder** and **Surface tension** (`md surface-tension` on a worker thread: σ ± error in the panel,
+   `surface_tension.md` in the folder).
+
+Not in the panel yet: the frames on the playback bar, Open in OVITO for a run, Add to table (σ_md into the Analyze
+table), several components, and workers for MD (design §12, v2).
+
+### Setup templates (`md templates`, `md setup`; SIM-2)
+
+A setup template is a named starting point: a geometry, a protocol and values for the panel's choices, with help that
+says what it measures, where its values come from and what each trade-off costs (`md.templates`; design §15.1). It
+only fills in choices (every value stays editable), and the folder is an ordinary `md liquid-slab` folder with the
+pre-flight checks. **No template changes a default**: `md liquid-slab` without options, and the "Liquid slab"
+template, are as before.
+
+```
+quantabench-cli md templates                          # the list (planned ones marked)
+quantabench-cli md templates liquid-slab-2fs [--json] # what it sets and why
+quantabench-cli md setup --template liquid-slab-validated --smiles "FC(F)(F)..." --name C6F14 [-o DIR] [--check]
+```
+
+| Template | Sets | Notes |
+|---|---|---|
+| `liquid-slab` | nothing: `md liquid-slab`'s defaults (the recommendation picks the long range, Settings the engine) | |
+| `liquid-slab-validated` | OPLS-AA/PF, OpenMM, LJ-PME (full long-range dispersion) 12 Å, lattice start with random orientations, 40 Å lateral, 50 Å vacuum, 1 + 2 + 10 ns, 1 fs | The recipe of the surface-tension runs since FF-1: σ samples in double precision and a test-area σ every 200 fs on GPUs with FP64; on Apple GPUs single precision, so the frame check matters |
+| `liquid-slab-2fs` | the same at 2 fs, every step-counted interval halved (`md.liquid.at_timestep`) | Molecules without hydrogen only (refused otherwise): C-F's period is 30.8 fs, 15.4 steps at 2 fs; the pre-flight check asks for 10. In the 2 fs comparison σ agreed with 1 fs (C8F18 −0.12 ± 0.44, C6F14 +0.32 ± 0.60 mN/m) and a run was 1.19x faster on the workstation, 1.62x on the MacBook. An option, not the default |
+| `liquid-slab-reference` | LAMMPS, converged pppm/disp on the CPU, purpose reference | The pilots' reference protocol (A-fine); slow, no tail approximation |
+| `rigid-pull` | (the Surface builder) | The rigid pull off graphite, as before |
+| `bulk-liquid`, `solvation-box`, `polymer-melt`, `liquid-liquid` | planned | Listed with what they will measure; not selectable yet |
+
+The slab templates' help describes the **box-size trade-off** without choosing: in the C8F18 controls the 40 Å box
+read about 1 mN/m above the infinite-box fit (16.15 ± 0.28 against 15.07 ± 0.33 mN/m), while 2x, 3x and 4x the area
+cost about 2.1x, 3.4x and 4.8x the GPU hours per run and were no more precise per GPU-day than 1x replicas. The
+templates keep the 40 Å box the recipe was validated with; a custom lateral edge is one field in the System step. In
+the panel the templates are the Protocol step's list (the 2 fs one says why when the molecule has hydrogen; the rigid
+pull switches to the surface kind), and the Protocol step's time step offers 2 fs as well, labelled for molecules
+without hydrogen.
 
 **What the folder holds.** Besides the inputs, `run.json` (`md.sim.Run`): the system, the parameterization (the force
 field as applied, the long-range "physics"), the protocol as parts (`bulk` = `in.bulk`, `slab` = `in.slab`; `smd` =
@@ -1888,7 +1960,9 @@ was 19 mN/m off there: Runs/mac-gpu-2026-11-23). Two series are written instead:
   an "impulsive" jump (without it +1 to +2 mN/m on a small hexane slab at 8 Å); and ε = 1e-4, because the LJ force
   jumps at rc and a central difference across that kink is biased in proportion to ε (−0.16 mN/m at 1e-3, −0.04 at
   2e-4 on that slab).
-- **The frames** (`slab.dcd`, every `frame_every` = 1000 steps) are evaluated again on the CPU in double precision by
+- **The frames** (`slab.dcd`, every `frame_every` = 1000 steps, from the production's first step: OPENMM-2, since the
+  check and the frame analyses skip the settle part; `--frames-in-settle` saves those too, for viewing, and folders
+  written before 2026-12-05 keep them) are evaluated again on the CPU in double precision by
   `md surface-tension` (`md.openmm_sigma.rerun`): a LAMMPS `rerun` with the folder's own model (`compute pressure NULL
   virial`) where QuantaBench finds LAMMPS, else OpenMM's CPU platform (or `openmm-reference`, double throughout), into
   `pressure_tensor.txt` (the equipartition kinetic part added). The rerun's Coulomb k-space accuracy is at least 1e-6:

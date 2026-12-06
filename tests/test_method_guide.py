@@ -287,7 +287,11 @@ def test_surface_tension_chapter_matches_the_defaults():
     text = " ".join(guide.text_entry(guide.get(k)) for k in ("st-slab-build", "st-pressure-tensor"))
     for word in ("--orientation", "--conformers", "--anneal-temperature", "--no-guard", "--sigma-estimator"):
         assert word in text, word
-    assert "2026-11-29" not in " ".join(guide.text_entry(guide.get(k)) for k in ST_KEYS)   # numbers wait for reruns
+    # the reruns' numbers are in (2026-12-05): nothing says they are still to come, and the box fit reads the same
+    texts = {k: " ".join(guide.text_entry(guide.get(k)).split()) for k in (*ST_KEYS, "oplsaa", "oplsaa-pf")}
+    assert not any("not quoted here yet" in t or "results to come" in t for t in texts.values())
+    for key in ("st-slab-size", "st-vs-experiment"):
+        assert "15.07 ± 0.33" in texts[key], key
 
 
 def test_entry_figures_render_everywhere():
@@ -361,6 +365,10 @@ def test_md_chapters_match_the_code():
     assert (cfg.anneal_temperature, cfg.anneal_ps, cfg.cool_ps, cfg.orientation, cfg.guard) == \
         (None, 200.0, 200.0, "random", True)                        # md-equilibration's stages (SLAB-START-1)
     assert OR.WARMUP_FRICTION == 20.0 and OE.OPENMM_EWALD_TOLERANCE == 1e-5
+    from quantabench.md import preflight as PF
+
+    # md-timestep's steps per period of the fastest free bond: refused below 7, a warning below 9, a note below 10
+    assert (PF.STEPS_PER_PERIOD_ERROR, PF.STEPS_PER_PERIOD_NOTE, PF.STEPS_PER_PERIOD_WARN) == (7.0, 9.0, 10.0)
     assert LR.DEFAULT_CUTOFF == {"ewald": 12.0, "cutoff": 16.0} and LR.COULOMB_ACCURACY["ewald"] == 1e-6
     assert (LR.DISP_G_RC, LR.DISP_H_G, LR.COUL_H_G) == (2.77, 0.52, 0.47)
     smd = SMD.SMDConfig()

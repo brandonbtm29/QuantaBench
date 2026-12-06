@@ -15,8 +15,9 @@ the Jobs dock and ``md surface-tension`` read an OpenMM run like a LAMMPS one:
   and ``bulk_final.xml``.
 * **slab**: the bulk box opened along z with ``vacuum`` Å on each side (molecules whole, the slab in the middle of the
   new box, which starts at 0), ``slab_start.data`` (the opened box, for the σ rerun), ``slab_box.txt``, then NVT:
-  ``density_profile.txt`` (fix ave/chunk's layout), ``slab.dcd`` (frames every ``frame_every`` steps, molecules
-  whole and their centres in the box), ``sigma_kb.txt`` (on-the-fly Kirkwood-Buff samples, below), optionally
+  ``density_profile.txt`` (fix ave/chunk's layout), ``slab.dcd`` (frames every ``frame_every`` steps from the
+  production on, or from step 0 with ``frames_in_settle``: ``first_frame_step``; molecules whole and their centres in
+  the box), ``sigma_kb.txt`` (on-the-fly Kirkwood-Buff samples, below), optionally
   ``test_area.txt``, and ``slab_final.data`` / ``slab_final.xml``.
 * the log (``log.bulk``, ``log.slab``, ``log.<part>.segN``) has LAMMPS' shape: a ``Step ...`` header and thermo rows,
   ``Loop time ...`` and ``Performance: X ns/day ...`` after each stage, and the tags ``QB_PAUSED <part> step N``,
@@ -812,13 +813,13 @@ class Runner:
         self.header(eng, f"liquid-vapour slab, {model.n_atoms} atoms")
         if mts_text(cfg):
             self.log.line(f"QB_MTS {mts_text(cfg)}")
+        settle = settle_steps(cfg)
         if start is None:
             OE.set_state(eng.context, model, velocities=True)
             eng.forces_changed()
             step = 0
             bulk_lz = box[2] - 2.0 * vac
             st_ = self.part.stages[-1]
-            settle = int(round(float(cfg.get("settle_ns", 2.0)) * 1e6 / float(cfg.get("timestep", 1.0))))
             pe = int(cfg.get("kb_every") or 0) or int(cfg.get("frame_every") or 0) or int(cfg.get("pressure_every") or 10)
             (folder / "slab_box.txt").write_text(
                 f"QB_SLAB lx {box[0]:.6f} ly {box[1]:.6f} lz {box[2]:.6f} zlo {0.0:.6f} zhi {box[2]:.6f} "
@@ -831,7 +832,8 @@ class Runner:
         outputs: list = [Profile(folder / "density_profile.txt", model, cfg, fresh=fresh)]
         fe = int(cfg.get("frame_every") or 0)
         if fe:
-            outputs.append(Frames(folder / "slab.dcd", model, mols, fe, float(cfg.get("timestep", 1.0))))
+            outputs.append(Frames(folder / "slab.dcd", model, mols, fe, float(cfg.get("timestep", 1.0)),
+                                  first=first_frame_step(cfg)))
         ev = eng
         ke = 0
         if int(cfg.get("kb_every") or 0) or te:
@@ -1018,15 +1020,31 @@ class Profile(Output):
             self.sum, self.cnt, self.n = None, None, 0
 
 
-class Frames(Output):
-    """Frames for OVITO and the σ rerun: ``slab.dcd`` every ``every`` steps (molecules whole, centres in the box)."""
+def settle_steps(cfg: dict) -> int:
+    """The slab's settle time in steps (``slab_box.txt``'s ``settle_steps``): the production starts there."""
+    return int(round(float(cfg.get("settle_ns", 2.0)) * 1e6 / float(cfg.get("timestep", 1.0))))
 
-    def __init__(self, path: Path, model: OE.LammpsModel, mols, every: int, dt_fs: float):
+
+def first_frame_step(cfg: dict) -> int:
+    """The first step ``slab.dcd`` gets a frame at or after (OPENMM-2): the production's first, since the σ rerun, its
+    check and the frame analyses (test area, isotropy) skip the settle part, so its frames only cost rerun time and
+    disk; 0 with ``frames_in_settle`` (to view the slab settle), and for a folder written before OPENMM-2, which
+    has no such key and keeps one series of frames from step 0."""
+    return 0 if cfg.get("frames_in_settle", True) else settle_steps(cfg)
+
+
+class Frames(Output):
+    """Frames for OVITO and the σ rerun: ``slab.dcd`` every ``every`` steps (molecules whole, centres in the box), from
+    step ``first`` on (``first_frame_step``)."""
+
+    def __init__(self, path: Path, model: OE.LammpsModel, mols, every: int, dt_fs: float, first: int = 0):
         self.writer = dcd.DCDWriter(path, model.n_atoms, every, dt_fs * every / 1000.0,
                                     title=f"QuantaBench OpenMM engine: slab frames every {every} steps")
-        self.model, self.mols, self.every = model, mols, every
+        self.model, self.mols, self.every, self.first = model, mols, every, int(first)
 
     def _write(self, eng: Engine, step: int) -> None:
+        if step < self.first:
+            return
         nxt = self.writer.next_step()
         if nxt is not None and step != nxt:
             return

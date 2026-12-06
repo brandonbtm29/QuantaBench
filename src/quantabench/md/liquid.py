@@ -191,6 +191,10 @@ class LiquidSlabConfig:
     frame_keep_every: int = 10               # OpenMM: once md surface-tension's σ check has passed, keep every Nth
                                              # frame of slab.dcd and delete the rest; 0 or 1 = keep all (Brandon,
                                              # 2026-11-24: 12 ns of 9,780 atoms every 1 ps is 1.45 GB)
+    frames_in_settle: bool = False           # OpenMM: also save slab.dcd frames in the settle part (for viewing); off,
+                                             # the frames start with the production, the only part the σ rerun, its
+                                             # check and the frame analyses use (OPENMM-2). Folders written before
+                                             # OPENMM-2 have none and keep them (load_folder, md.openmm_run)
     kb_every: int = 20                       # OpenMM: steps between on-the-fly Kirkwood-Buff σ samples; 0 = off
     kb_strain: float = 1.0e-4                # ... the area strain of their central difference (bias ∝ strain: 0.16
                                              # mN/m at 1e-3 for hexane at 8 Å, from the LJ force jump at rc)
@@ -401,6 +405,37 @@ class LiquidSetup:
     long_range: dict = field(default_factory=dict)   # the choice and the recommendation (md.long_range), if any
     start: dict = field(default_factory=dict)        # SLAB-START-1: orientations, conformers, melt-and-cool, order
     findings: list = field(default_factory=list)     # SIM-3: md.preflight's findings (also in run.json)
+
+
+#: the config's intervals counted in steps that ``at_timestep`` scales, so each sample, frame, profile block and check
+#: falls at the same time in fs at another time step (the 2 fs runs of 2026-12-02 halved exactly these). The OpenMM
+#: barostat stays every ``barostat_every`` steps; the test-area default follows the time step by itself.
+STEP_INTERVALS = ("pressure_every", "profile_every", "profile_freq", "thermo_every", "dump_every", "restart_every",
+                  "momentum_every", "frame_every", "kb_every", "kb_every_double")
+
+
+def at_timestep(cfg: LiquidSlabConfig, timestep: float) -> LiquidSlabConfig:
+    """``cfg`` at another time step (fs), with every interval counted in steps (``STEP_INTERVALS``, and a numeric
+    ``ta_every`` or ``pause_every``) scaled so it stays the same in fs: at 2 fs the pressure tensor is still sampled
+    every 10 fs and the density profiles still written every 10 ps. Raises ValueError when an interval would not be a
+    whole number of steps. The NVT warm-up keeps running at half the time step (``protocol_for``). The pre-flight
+    check of the time step (SIM-3) decides whether the molecule takes it: 2 fs is for molecules without hydrogen."""
+    new = float(timestep)
+    if not 0.0 < new <= 5.0:
+        raise ValueError(f"time step {timestep!r} fs: more than 0 and at most 5")
+    factor = float(cfg.timestep) / new
+    changes: dict = {"timestep": new}
+    names = list(STEP_INTERVALS) + [n for n in ("ta_every", "pause_every") if isinstance(getattr(cfg, n), int)]
+    for name in names:
+        v = getattr(cfg, name)
+        if not v:
+            continue
+        scaled = v * factor
+        if abs(scaled - round(scaled)) > 1e-9 or round(scaled) < 1:
+            raise ValueError(f"{name} = {v} steps at {float(cfg.timestep):g} fs is not a whole number of steps at "
+                             f"{new:g} fs")
+        changes[name] = int(round(scaled))
+    return replace(cfg, **changes)
 
 
 # ---------------------------------------------------------------------------------------------- the box
@@ -1498,6 +1533,7 @@ def load_folder(folder: str | Path) -> tuple[TypedMolecule, LiquidSlabConfig, di
     if "coul_grid" not in raw:            # written before MD-LR-2: its in.slab lets LAMMPS pick the Coulomb mesh, and
         raw["coul_grid"] = "accuracy"     # a resumed segment must keep it (one model per run)
     raw.setdefault("orientation", "aligned")   # written before SLAB-START-1: its lattice was aligned
+    raw.setdefault("frames_in_settle", True)   # written before OPENMM-2: its OpenMM slab saves the settle part's frames
     cfg = LiquidSlabConfig(**raw).resolved()
     return TypedMolecule.from_dict(meta["molecule"]), cfg, meta
 
@@ -1647,7 +1683,10 @@ def openmm_section(cfg: LiquidSlabConfig) -> list[str]:
             f"  Platform: {cfg.openmm_platform}, precision {cfg.openmm_precision} (md run --variant opencl-mixed, "
             "cuda, cpu, ...).",
             "  Checkpoints: <part>.pause.xml and <part>.state.a/b.xml (OpenMM state XML: any machine, platform or build).",
-            f"  slab.dcd: frames every {fe} steps ({fe * cfg.timestep / 1000:g} ps)" if fe else "  No frames are saved.",
+            (f"  slab.dcd: frames every {fe} steps ({fe * cfg.timestep / 1000:g} ps), "
+             + ("from the start of the slab (frames_in_settle)" if cfg.frames_in_settle else
+                f"from the production (after the {cfg.settle_ns:g} ns settle; --frames-in-settle saves those too)")
+             if fe else "  No frames are saved."),
             (f"  Once md surface-tension's sigma check has passed, every {keep}th frame is kept and the rest deleted "
              "(--keep-frames keeps them all; frame_keep_every in liquid_setup.json)" if fe and keep > 1 else ""),
             f"  sigma_kb.txt: Kirkwood-Buff sigma on the fly (finite difference of the energy over the area), "
