@@ -1161,6 +1161,7 @@ quantabench-cli build "OC(=O)C(F)(F)C(F)(F)C(F)(F)F PFBA" --method xtb-gfn2 --so
   - pint ≥ 0.25 breaks qcelemental 0.30, so every optimization fails: pin `pint<0.25`. The driver
     patches this for its own process and warns.
   - `-d3bj`/`-d4` functionals need `dftd3-python` / `dftd4-python`.
+  - `quantabench-cli doctor` checks both in the Psi4 environment (its `Psi4 units` and `Psi4 -D3` / `-D4` lines).
   - PCM has no analytic gradients in Psi4: optimizations and frequencies run in the gas phase;
     energies and properties are PCM single points (noted).
   - DFT frequencies by finite differences cost 2(3N−6)+1 gradients (≈145 for PFOA).

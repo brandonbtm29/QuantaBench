@@ -2,6 +2,12 @@
 
 ## Unreleased (after 0.3.0)
 
+### `doctor` checks the Psi4 environment (DOCTOR-1, 2026-12-05)
+- Under its `psi4 Python` line, `quantabench-cli doctor` now shows whether qcelemental can convert units with the
+  installed pint (`!!` with `conda install "pint<0.25"` when pint 0.25+ breaks it, which would fail every QM
+  optimization) and whether the -D3 and -D4 dispersion modules load (`--` with the install line when not), with the
+  messages a QM run gives. `doctor --json` has them as `psi4_env`.
+
 ### Follow-ups to the 2 December PRs (Brandon's answers, 2026-12-02)
 - **Test area by default also on a GPU run that is itself in double precision** (its own σ samples are double).
 - **`quantabench-cli settings` hides the workers' token** (`--show-token` prints it); the unused
