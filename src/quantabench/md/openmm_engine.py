@@ -78,6 +78,11 @@ NONBONDED = {4, 5}
 OPENMM_EWALD_TOLERANCE = 1e-5
 #: ``add_cutoff_shift``'s group: never integrated, only added to the strained energies of σ samples
 SHIFT_GROUP = 6
+#: multiple time stepping (MTS-1, ``mts_integrator``): the group of the NonbondedForce's reciprocal space when the
+#: "reciprocal" split puts it apart; ``NONBONDED_ALL`` is every group of the nonbonded energy
+RECIP_GROUP = 7
+NONBONDED_ALL = NONBONDED | {RECIP_GROUP}
+MTS_SPLITS = ("nonbonded", "reciprocal")
 SUPPORTED_STYLES = {"bond": ("harmonic",), "angle": ("harmonic",),
                     "dihedral": ("opls", "fourier", "harmonic"), "improper": ("cvff",)}
 
@@ -515,6 +520,151 @@ def add_cutoff_shift(system, model: LammpsModel, phys: Physics) -> int | None:
     f.setForceGroup(SHIFT_GROUP)
     system.addForce(f)
     return SHIFT_GROUP
+
+
+# ------------------------------------------------------------------------------------------- multiple time stepping
+def mts_split(system, split: str, groups) -> tuple[list[int], set[int], set[int]]:
+    """(slow groups, fast groups, every group of the energy) of an MTS run (MTS-1) whose dynamics use ``groups``.
+    "nonbonded": the NonbondedForce (direct and reciprocal space, the 1-4 pairs) and the geometric LJ table are slow,
+    the bonded terms fast. "reciprocal": the NonbondedForce's reciprocal space (the Coulomb PME and LJ-PME meshes) goes
+    to ``RECIP_GROUP`` (``system`` is changed) and is slow, everything else fast. The groups of the energy then name
+    the reciprocal group too, so thermo rows and σ samples see the whole energy."""
+    import openmm as mm
+
+    groups = set(int(g) for g in groups)
+    if split == "nonbonded":
+        slow = sorted(NONBONDED & groups)
+        return slow, groups - set(slow), groups
+    if split == "reciprocal":
+        nb = next((f for f in system.getForces() if isinstance(f, mm.NonbondedForce)), None)
+        if nb is None or nb.getNonbondedMethod() not in (mm.NonbondedForce.PME, mm.NonbondedForce.LJPME):
+            raise OpenMMModelError("mts_split reciprocal: the model has no PME reciprocal space")
+        nb.setReciprocalSpaceForceGroup(RECIP_GROUP)
+        return [RECIP_GROUP], groups, groups | {RECIP_GROUP}
+    raise ValueError(f"mts_split {split!r}: {' or '.join(MTS_SPLITS)}")
+
+
+_RESPA_CLASS = None
+
+
+def mts_integrator(temperature: float, friction: float, dt_ps: float, slow, fast, inner: int,
+                   constraints: bool = False):
+    """A Langevin integrator with two time steps (MTS-1): BAOAB-RESPA, the scheme of OpenMM's
+    ``MTSLangevinIntegrator`` (Tuckerman et al. 1992; Lagardère et al. 2019) with the slow forces kept between steps.
+    One step of ``dt_ps`` (the outer step) is
+
+        B(slow, dt/2) [B(fast, h/2) A(h/2) O(h) A(h/2) B(fast, h/2)] x inner  B(slow, dt/2),   h = dt / inner
+
+    The slow force is the sum of the groups ``slow``; the fast one is the integration force groups ``fast``; the
+    Langevin step O is at every inner step (friction 1/ps, ``temperature`` K). Both forces are kept in per-DOF
+    variables, so a step evaluates the slow groups once and the fast ones ``inner`` times whatever the platform caches
+    (OpenMM's CPU platform evaluates a group again after another one was evaluated at the same positions: there the
+    "nonbonded" split at 4 / 2 fs ran 1.0 x a plain 2 fs step without kept forces and 1.6 x with them, on a
+    10,088-atom slab). ``invalidate()`` must follow every change of the positions or the box from
+    outside (a checkpoint, a compression step); the next step then evaluates both again. Positions put back exactly
+    (a σ sample's ``restore``) keep them. Not for a barostat: its moves change the positions inside the step.
+    ``setTemperature``, ``setFriction`` and ``setStepSize`` keep the Langevin coefficients right (OpenMM's own class
+    fixes them when it is made). The context's velocities are on-step; the kinetic energy it reports (the thermo
+    rows' temperature) is from the velocities just after the last O step, as LangevinMiddleIntegrator reports, since
+    BAOAB's on-step velocities read the temperature low by O(dt²) (292 K for 298 at 2 fs on a C8F18 slab, measured
+    2026-12-06; the positions are not affected: the bond energies agreed with LangevinMiddleIntegrator's within
+    0.3 %). ``sync_velocities(context)`` copies the context's velocities there after they were set from outside."""
+    global _RESPA_CLASS
+    if _RESPA_CLASS is None:
+        _RESPA_CLASS = _respa_class()
+    return _RESPA_CLASS(temperature, friction, dt_ps, slow, fast, inner, constraints)
+
+
+def _respa_class():
+    import openmm as mm
+
+    boltz = 0.00831446261815324                      # kJ/mol/K
+
+    class RespaLangevinIntegrator(mm.CustomIntegrator):
+        def __init__(self, temperature, friction, dt_ps, slow, fast, inner, constraints=False):
+            super().__init__(float(dt_ps))
+            self._dt, self._T, self._gamma = float(dt_ps), float(temperature), float(friction)
+            self.inner, self.slow = int(inner), [int(g) for g in slow]
+            k = self.inner
+            for name in ("a", "b", "kT", "fvalid"):
+                self.addGlobalVariable(name, 0.0)
+            self.addPerDofVariable("fs", 0.0)
+            self.addPerDofVariable("ff", 0.0)
+            self.addPerDofVariable("vm", 0.0)
+            if constraints:
+                self.addPerDofVariable("x1", 0.0)
+            # the kinetic energy (and so the temperature a run reports) from the velocities just after the last O
+            # step, which BAOAB samples without the O(dt²) deficit of its on-step velocities (-2 % at 2 fs for C8F18:
+            # 292 K for 298); LangevinMiddleIntegrator reports the same velocities
+            self.setKineticEnergyExpression("m*vm*vm/2")
+            self.addUpdateContextState()
+            self.beginIfBlock("fvalid < 0.5")
+            self._slow_force()
+            self.addComputePerDof("ff", "f")
+            self.addComputeGlobal("fvalid", "1")
+            self.endBlock()
+            if self.slow:
+                self.addComputePerDof("v", "v+0.5*dt*fs/m")
+            for _ in range(k):
+                self.addComputePerDof("v", f"v+0.5*(dt/{k})*ff/m")
+                self.addComputePerDof("x", f"x+0.5*(dt/{k})*v")
+                self.addComputePerDof("v", "a*v+b*sqrt(kT/m)*gaussian")
+                self.addComputePerDof("vm", "v")
+                self.addComputePerDof("x", f"x+0.5*(dt/{k})*v")
+                if constraints:
+                    self.addComputePerDof("x1", "x")
+                    self.addConstrainPositions()
+                    self.addComputePerDof("v", f"v+(x-x1)/(dt/{k})")
+                    self.addConstrainVelocities()
+                self.addComputePerDof("ff", "f")
+                self.addComputePerDof("v", f"v+0.5*(dt/{k})*ff/m")
+            if self.slow:
+                self._slow_force()
+                self.addComputePerDof("v", "v+0.5*dt*fs/m")
+            self.setIntegrationForceGroups({int(g) for g in fast})
+            self._coefficients()
+
+        def _slow_force(self):                      # one force variable per computation: fs = f4, then fs + f5, ...
+            if not self.slow:
+                self.addComputePerDof("fs", "0")
+            for n, g in enumerate(self.slow):
+                self.addComputePerDof("fs", f"f{g}" if n == 0 else f"fs+f{g}")
+
+        def _coefficients(self):
+            h = self._dt / self.inner
+            self.setGlobalVariableByName("a", math.exp(-self._gamma * h))
+            self.setGlobalVariableByName("b", math.sqrt(max(0.0, 1.0 - math.exp(-2.0 * self._gamma * h))))
+            self.setGlobalVariableByName("kT", boltz * self._T)
+
+        def invalidate(self):
+            self.setGlobalVariableByName("fvalid", 0.0)
+
+        def sync_velocities(self, context):
+            """The reported velocities (``vm``) from the context's own, before the first step after the velocities
+            were set from outside (else the first thermo row would read 0 K)."""
+            v = context.getState(getVelocities=True).getVelocities(asNumpy=True)._value
+            self.setPerDofVariableByName("vm", [mm.Vec3(*row) for row in v.tolist()])
+
+        def setStepSize(self, dt):  # noqa: N802 - OpenMM's names
+            self._dt = float(getattr(dt, "_value", dt))
+            mm.CustomIntegrator.setStepSize(self, self._dt)
+            self._coefficients()
+
+        def setTemperature(self, t):  # noqa: N802
+            self._T = float(getattr(t, "_value", t))
+            self._coefficients()
+
+        def getTemperature(self):  # noqa: N802
+            return self._T
+
+        def setFriction(self, g):  # noqa: N802
+            self._gamma = float(getattr(g, "_value", g))
+            self._coefficients()
+
+        def getFriction(self):  # noqa: N802
+            return self._gamma
+
+    return RespaLangevinIntegrator
 
 
 # ------------------------------------------------------------------------------------------- contexts and energies

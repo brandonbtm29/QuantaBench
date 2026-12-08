@@ -236,6 +236,161 @@ def test_sigma_context_samples_in_double_without_touching_the_run(molecules, tmp
     assert r.kb_interval(ev) == 0
 
 
+# --------------------------------------------------------------------------------------- multiple time stepping (MTS-1)
+#: run by the OpenMM environment's Python (CPU and Reference platforms only): a plain and an MTS slab engine on the
+#: same configuration, then three outer steps of the MTS integrator without friction against velocity-Verlet RESPA
+#: written out in numpy on the Reference platform (and three more after an exact restore, which keeps its forces)
+_MTS_SCRIPT = r'''
+import json, sys
+import numpy as np
+import openmm as mm
+from pathlib import Path
+from quantabench.md import openmm_engine as OE
+from quantabench.md import openmm_run as OR
+
+folder, split = Path(sys.argv[1]), sys.argv[2]
+model = OE.load_model(folder / "system.data", folder / "ff.params")
+meta = OE.read_setup(folder)
+phys = OE.physics_from_setup(meta, "slab")
+cfg = {**meta["config"], "mts_every": 2, "mts_split": split}
+kw = dict(platform="CPU", precision="mixed", device=None, threads=1, box_A=model.box_len, barostat=False, shift=True)
+plain, mts = OR.Engine(model, phys, cfg, **kw), OR.Engine(model, phys, cfg, mts=True, **kw)
+v = np.random.default_rng(3).normal(0.0, 0.3, (model.n_atoms, 3))
+v -= (model.masses[:, None] * v).sum(axis=0) / model.masses.sum()          # no net momentum (CMMotionRemover)
+for e in (plain, mts):
+    OE.set_state(e.context, model, velocities=False)
+    e.context.setVelocities(v)
+    e.forces_changed()
+out = {"mts_every": mts.mts_every, "plain_every": plain.mts_every, "dyn": sorted(mts.dyn_groups)}
+masses = model.masses[:, None]
+out["ke_synced"] = [mts.context.getState(getEnergy=True).getKineticEnergy()._value,
+                    float(0.5 * (masses * v**2).sum())]                 # reported = on-step after a set
+st_p, st_m = plain.state(energy=True), mts.state(energy=True)
+out["pe"] = [st_p.getPotentialEnergy()._value, st_m.getPotentialEnergy()._value]
+fp = plain.context.getState(getForces=True, groups=plain.dyn_groups).getForces(asNumpy=True)._value
+fm = mts.context.getState(getForces=True, groups=mts.dyn_groups).getForces(asNumpy=True)._value
+out["max_dF_rel"] = float(np.abs(fm - fp).max() / np.abs(fp).max())
+for name, e in (("plain", plain), ("mts", mts)):
+    kb = OR.KBSampler(folder / f"kb_{name}.txt", e, 20, 1e-4, fresh=True)
+    kb.sample(e, 0)
+    kb.close()
+    ta = OR.TestArea(folder / f"ta_{name}.txt", e, model, model.molecules(), 50, 2e-4, fresh=True)
+    out[f"ta_groups_{name}"] = sorted(ta.groups)
+    ta.sample(e, 0)
+    ta.close()
+    out[f"kb_{name}"] = float(np.loadtxt(folder / f"kb_{name}.txt", comments="#", ndmin=2)[0, 1])
+    out[f"ta_{name}"] = [float(x) for x in np.loadtxt(folder / f"ta_{name}.txt", comments="#", ndmin=2)[0, 1:3]]
+
+# RESPA: three outer steps (2 x 1 fs inner), friction 0
+mts.integrator.setFriction(0.0)
+st = mts.context.getState(getPositions=True, getVelocities=True)
+x0, v0 = st.getPositions(asNumpy=True)._value, st.getVelocities(asNumpy=True)._value
+mts.step(6)
+mid = mts.context.getState(getPositions=True, getVelocities=True)
+mts.restore(mid)                                         # exact: the kept forces stay valid
+mts.step(6)
+xm = mts.context.getState(getPositions=True).getPositions(asNumpy=True)._value
+vm = np.array([[c for c in r] for r in mts.integrator.getPerDofVariableByName("vm")])
+out["ke_reported"] = [mts.context.getState(getEnergy=True).getKineticEnergy()._value,
+                      float(0.5 * (masses * vm**2).sum())]              # the velocities after the last O step
+ref = OE.build_system(model, phys)
+slow, fast, _ = OE.mts_split(ref, split, plain.dyn_groups)
+ctx = mm.Context(ref, mm.VerletIntegrator(0.001), mm.Platform.getPlatformByName("Reference"))
+x, vel, m, dt, k = x0.copy(), v0.copy(), model.masses[:, None], 0.002, 2
+
+def force(groups):
+    ctx.setPositions(x)
+    return ctx.getState(getForces=True, groups=set(groups)).getForces(asNumpy=True)._value
+
+for _ in range(6):
+    vel = vel + 0.5 * dt * force(slow) / m
+    for _ in range(k):
+        vel = vel + 0.5 * (dt / k) * force(fast) / m
+        x = x + (dt / k) * vel
+        vel = vel + 0.5 * (dt / k) * force(fast) / m
+    vel = vel + 0.5 * dt * force(slow) / m
+out["respa_max_dx_nm"] = float(np.abs(xm - x).max())
+out["moved_nm"] = float(np.abs(xm - x0).max())
+print(json.dumps(out))
+'''
+
+
+@pytest.mark.parametrize("split", ["nonbonded", "reciprocal"])
+def test_mts_engine_sees_the_whole_energy_and_steps_as_respa(omm_python, molecules, tmp_path, split):
+    """MTS-1 on OpenMM's CPU platform: the MTS engine's energy and forces are the plain engine's (the reciprocal
+    group included), its σ and test-area samples in the run's own context agree with the plain engine's within
+    single-precision noise, and its integrator (forces kept between steps) takes the steps of velocity-Verlet RESPA
+    without friction, computed independently in double precision, also after an exact restore."""
+    tm = molecules["c6f14"]
+    cfg = L.LiquidSlabConfig(lateral=25.5, slab_thickness=25.5, packing="lattice", dispersion="ewald",
+                             dump_every=0, engine="openmm")
+    L.write_liquid_slab(tm, tmp_path, cfg, density_estimate=1.6)
+    (tmp_path / "mts_check.py").write_text(_MTS_SCRIPT, encoding="utf-8")
+    out = subprocess.run([omm_python, str(tmp_path / "mts_check.py"), str(tmp_path), split], capture_output=True,
+                         text=True, timeout=900, env=OE.openmm_env(omm_python, 1))
+    assert out.returncode == 0, out.stderr[-3000:]
+    r = json.loads(out.stdout.strip().splitlines()[-1])
+    assert r["mts_every"] == 2 and r["plain_every"] == 1
+    assert (OE.RECIP_GROUP in r["dyn"]) == (split == "reciprocal")
+    assert OE.RECIP_GROUP in r["ta_groups_mts"] or split == "nonbonded"
+    assert r["pe"][1] == pytest.approx(r["pe"][0], rel=1e-5, abs=1e-3) and r["max_dF_rel"] < 1e-4
+    assert abs(r["kb_mts"] - r["kb_plain"]) < 0.05 * max(50.0, abs(r["kb_plain"]))
+    assert np.allclose(r["ta_mts"], r["ta_plain"], rtol=0.05, atol=0.02)
+    assert r["moved_nm"] > 1e-3 and r["respa_max_dx_nm"] < 1e-5, r
+    for reported, expected in (r["ke_synced"], r["ke_reported"]):            # kJ/mol
+        assert reported == pytest.approx(expected, rel=1e-5)
+
+
+def test_mts_is_opt_in_checked_and_recorded(molecules, tmp_path):
+    """MTS-1: off by default; only with OpenMM; every interval of the slab counted in steps a multiple of mts_every;
+    --mts OUTER/INNER with INNER the time step; recorded in liquid_setup.json, run.json and README.txt; the
+    pre-flight check puts the outer step against the fastest bond's period."""
+    import argparse
+    from dataclasses import asdict
+
+    from quantabench import cli_md
+    from quantabench.md import preflight as PF
+
+    base = dict(size="pilot", dispersion="ewald", engine="openmm")
+    assert L.LiquidSlabConfig(**base).resolved().mts_every == 1
+    assert "2/1 fs" in L.LiquidSlabConfig(**base, mts_every=2).resolved().mts_text()
+    with pytest.raises(ValueError, match="multiples of 3"):
+        L.LiquidSlabConfig(**base, mts_every=3).resolved()                    # kb_every 20, profile_every 100, ...
+    with pytest.raises(ValueError, match="OpenMM option"):
+        L.LiquidSlabConfig(size="pilot", dispersion="ewald", engine="lammps", mts_every=2).resolved()
+    with pytest.raises(ValueError, match="mts_split"):
+        L.LiquidSlabConfig(**base, mts_every=2, mts_split="bonded").resolved()
+    assert cli_md._mts_arg("4/2") == (4.0, 2.0) and cli_md._mts_arg("off") is None
+    with pytest.raises(argparse.ArgumentTypeError):
+        cli_md._mts_arg("3/2")
+    ns = argparse.Namespace(mts=(2.0, 1.0), mts_split="reciprocal")
+    assert cli_md._mts_kwargs(ns) == {"mts_every": 2, "mts_split": "reciprocal"}
+    with pytest.raises(SystemExit, match="INNER must be the time step"):
+        cli_md._mts_kwargs(argparse.Namespace(mts=(4.0, 2.0), mts_split=None))
+    with pytest.raises(SystemExit, match="needs --mts"):
+        cli_md._mts_kwargs(argparse.Namespace(mts=None, mts_split="reciprocal"))
+
+    tm = molecules["c6f14"]
+    cfg = L.LiquidSlabConfig(lateral=25.5, slab_thickness=25.5, packing="lattice", dispersion="ewald",
+                             dump_every=0, engine="openmm", mts_every=2)
+    L.write_liquid_slab(tm, tmp_path, cfg, density_estimate=1.6)
+    meta = json.loads((tmp_path / "liquid_setup.json").read_text(encoding="utf-8"))
+    assert meta["config"]["mts_every"] == 2 and meta["config"]["mts_split"] == "nonbonded"
+    run = json.loads((tmp_path / "run.json").read_text(encoding="utf-8"))
+    eng = run["parameterization"]["physics"]["engine"]
+    assert eng["mts_every"] == 2 and "BAOAB-RESPA" in eng["mts"]
+    assert "Multiple time stepping: 2/1 fs" in (tmp_path / "README.txt").read_text(encoding="utf-8")
+    ok = [c for c in run["parameterization"]["checks"] if c["id"] == "mts"]
+    assert ok and ok[0]["severity"] == "ok" and ok[0]["values"]["outer_fs"] == 2.0
+    resolved = L.LiquidSlabConfig(**{**asdict(cfg), "mts_every": 1}).resolved()
+    every16 = dict(kb_every=80, kb_every_double=80, profile_every=400, ta_every=400, thermo_every=2000,
+                   frame_every=2000, momentum_every=2000)                     # multiples of 8 and 16 steps
+    for k, severity in ((8, "warning"), (16, "error")):                       # C-F: a period of ~30.7 fs
+        d = {**asdict(resolved), **every16, "mts_every": k}
+        found = [f for f in PF.check_liquid(tm, d, meta, inputs={}, disk_free=10**12) if f.id == "mts"]
+        assert [f.severity for f in found] == [severity], [f.message for f in found]
+
+
 # --------------------------------------------------------------------------------------- the run's pieces (no OpenMM)
 def test_sigma_strain_is_matched_to_float32_rounding():
     """SIGMA-F32-1: below double precision a σ sample's strain moves (at most 5 %) to where the boxes strained by +e
@@ -820,6 +975,36 @@ def test_openmm_run_pauses_resumes_and_gives_sigma(omm_python, tmp_path):
         assert OS.pending_frames(folder) == 0 and S.analyze(folder, skip_ns=0.0002)["sigma"] == r["sigma"]
     else:
         assert dcd.frame_steps(folder / "slab.dcd") == list(range(settle, end + 1, 100))
+
+
+def test_openmm_run_slab_with_mts(omm_python, tmp_path):
+    """MTS-1 through md.openmm_run on OpenMM's CPU platform (named, so no platform probe): a tiny hexane bulk without
+    MTS, then its slab with the nonbonded forces every 2 steps: the log says so, the σ samples keep their steps, the
+    temperature stays at the thermostat's, and a segment resumed from a periodic state file runs to the end."""
+    import re
+
+    folder = tmp_path / "hexane"
+    tm = F.type_molecule("CCCCCC", "hexane", "oplsaa")
+    L.write_liquid_slab(tm, folder, _tiny(mts_every=2), density_estimate=0.66)
+    env = OE.openmm_env(omm_python, 1)
+    base = [omm_python, "-m", "quantabench.md.openmm_run", str(folder), "--platform", "CPU", "--precision", "mixed",
+            "--threads", "1", "--sigma-precision", "run"]
+    for part, log, extra in (("bulk", "log.bulk", []), ("slab", "log.slab", []),
+                             ("slab", "log.slab.seg2", ["--checkpoint", "slab.state.a.xml"])):
+        out = subprocess.run([*base, "--part", part, "--log", log, *extra], capture_output=True, text=True,
+                             timeout=900, env=env)
+        assert out.returncode == 0, (folder / log).read_text(encoding="utf-8")[-3000:] + out.stderr[-2000:]
+    slab = (folder / "log.slab").read_text(encoding="utf-8")
+    assert "QB_MTS multiple time stepping (nonbonded)" in slab and "QB_SLAB done" in slab
+    assert "QB_MTS" not in (folder / "log.bulk").read_text(encoding="utf-8")
+    seg2 = (folder / "log.slab.seg2").read_text(encoding="utf-8")
+    assert "QB_RESUME slab from slab.state.a.xml at step 1000" in seg2 and "QB_SLAB done" in seg2
+    temps = [float(x.split()[2]) for x in slab.splitlines() if re.match(r"^\d+ \d+\.\d+ \d+\.\d+ ", x)]
+    assert len(temps) >= 10 and 250.0 < float(np.mean(temps[2:])) < 350.0, temps
+    kb = (folder / "sigma_kb.txt").read_text(encoding="utf-8").split("# segment from step 1000")
+    first = np.loadtxt(kb[0].splitlines(), comments="#", ndmin=2)
+    assert len(kb) == 2 and list(first[:, 0].astype(int)) == list(range(0, 3001, 20))
+    assert np.all(np.isfinite(first[:, 1]))
 
 
 def test_settings_engines_tab_has_the_md_engine_and_its_note(tmp_path):

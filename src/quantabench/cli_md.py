@@ -125,6 +125,13 @@ def register(msub) -> None:
                          "wall time on a 10,000-atom slab), off on GPUs without FP64 (Apple) and on the CPU "
                          "platform; decided per slab segment where it runs and recorded in run.json. A number is "
                          "used as given on any platform; 0 = off")
+    en.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER",
+                    help="openmm, opt-in (MTS-1): multiple time stepping in the slab, e.g. 2/1 at the 1 fs time step: "
+                         "the slow forces every OUTER fs, the rest and the thermostat every INNER fs (the folder's "
+                         "time step). Default off. See docs/ENGINES.md (Multiple time stepping)")
+    en.add_argument("--mts-split", choices=["nonbonded", "reciprocal"], default=None,
+                    help="openmm --mts: the slow forces: nonbonded (default: direct and reciprocal space) or "
+                         "reciprocal (only the PME meshes)")
     en.add_argument("--openmm-platform", default=None, metavar="P",
                     help="openmm: auto (default), OpenCL, CUDA, HIP or CPU")
     en.add_argument("--openmm-precision", default=None, metavar="P",
@@ -303,6 +310,11 @@ def register(msub) -> None:
     su.add_argument("--gpu", default=None, metavar="auto|yes|no",
                     help="can the engine use a GPU on the machine that runs the folder (default: the template's)")
     su.add_argument("--seed", type=int, help="random seed (default 20261120)")
+    su.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER",
+                    help="openmm, opt-in (MTS-1): multiple time stepping in the slab, INNER the template's time step "
+                         "(e.g. 4/2 with liquid-slab-2fs). Default off")
+    su.add_argument("--mts-split", choices=["nonbonded", "reciprocal"], default=None,
+                    help="--mts: the slow forces (default nonbonded)")
     su.add_argument("--check", action="store_true",
                     help="type the molecule and run the pre-flight checks only; write nothing")
     su.add_argument("--force", action="store_true",
@@ -356,7 +368,7 @@ def _md_setup(args) -> int:
     over = {k: v for k, v in (("lateral", args.lateral), ("molecules", args.molecules), ("thickness", args.thickness),
                               ("temperature", args.temperature), ("production_ns", args.production_ns),
                               ("engine", args.engine), ("gpu", args.gpu), ("seed", args.seed)) if v is not None}
-    ch = replace(ch, **over)
+    ch = replace(ch, **over, **_mts_kwargs(args, ch.timestep))
     out = args.out
     if not out:
         from . import settings as settings_mod
@@ -679,8 +691,44 @@ def _ta_every_arg(text: str):
     return n
 
 
+def _mts_arg(text: str):
+    """``--mts``: "OUTER/INNER" in fs (e.g. 2/1), or "off"."""
+    import argparse
+
+    t = str(text).strip().lower()
+    if t in ("off", "none", "1"):
+        return None
+    try:
+        outer, inner = (float(x) for x in t.split("/"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r}: OUTER/INNER in fs (e.g. 2/1) or off") from None
+    k = outer / inner if inner > 0 else 0.0
+    if inner <= 0 or k < 1 or abs(k - round(k)) > 1e-9:
+        raise argparse.ArgumentTypeError(f"{text!r}: OUTER must be a whole multiple of INNER (e.g. 2/1, 4/2)")
+    return outer, inner
+
+
+def _mts_kwargs(args, timestep: float = 1.0) -> dict:
+    """``--mts OUTER/INNER`` and ``--mts-split`` as LiquidSlabConfig fields (MTS-1): INNER must be the folder's time
+    step, and the slow forces go every OUTER / INNER steps."""
+    mts, split = getattr(args, "mts", None), getattr(args, "mts_split", None)
+    out: dict = {}
+    if mts:
+        outer, inner = mts
+        if abs(inner - float(timestep)) > 1e-9:
+            raise SystemExit(f"--mts {outer:g}/{inner:g}: INNER must be the time step, {float(timestep):g} fs "
+                             f"(e.g. --mts {2 * float(timestep):g}/{float(timestep):g})")
+        out["mts_every"] = int(round(outer / inner))
+    if split:
+        if not mts:
+            raise SystemExit("--mts-split needs --mts OUTER/INNER")
+        out["mts_split"] = split
+    return out
+
+
 def _engine_kwargs(args) -> dict:
     out: dict = {"engine": getattr(args, "engine", None) or default_engine()}
+    out.update(_mts_kwargs(args, getattr(args, "timestep", None) or 1.0))
     for key in ("frame_every", "frame_keep_every", "kb_every", "kb_every_double"):
         v = getattr(args, key, None)
         if v is not None:

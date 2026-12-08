@@ -407,6 +407,9 @@ def openmm_build_record(info: OpenMMInfo, accel: str, sigma: str | None = None, 
         rec["sigma_context"] = "separate (double)" if sigma == "double" else "the run's"
         if ke:
             rec["sigma_every"] = int(cfg.get("kb_every_double") or ke) if sigma == "double" else ke
+        if int(cfg.get("mts_every") or 1) > 1:          # MTS-1: the slab's NVT only
+            rec["mts_every"] = int(cfg["mts_every"])
+            rec["mts_split"] = str(cfg.get("mts_split") or "nonbonded")
     return rec
 
 

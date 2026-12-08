@@ -87,6 +87,8 @@ class SlabChoices:
     settle_ns: float = 2.0
     production_ns: float = 10.0
     timestep: float = 1.0                   # fs; 2 fs only for molecules without hydrogen (SIM-2's template)
+    mts_every: int = 1                      # OpenMM, opt-in (MTS-1): the slab's slow forces every this many steps
+    mts_split: str = "nonbonded"            # ... which forces are slow: nonbonded | reciprocal
     seed: int = 20261120
     # what the report compares against
     sigma_ref: float | None = None
@@ -202,7 +204,8 @@ def base_config(ch: SlabChoices, engine: str):
                              density=ch.density, packing=ch.packing, bulk_ns=float(ch.bulk_ns),
                              settle_ns=float(ch.settle_ns), production_ns=float(ch.production_ns), seed=int(ch.seed),
                              reference_sigma=ch.sigma_ref, reference_density=ch.density_ref,
-                             reference_note=ch.ref_note, orientation=ch.orientation, engine=engine)
+                             reference_note=ch.ref_note, orientation=ch.orientation, engine=engine,
+                             mts_every=int(ch.mts_every or 1), mts_split=ch.mts_split or "nonbonded")
     if float(ch.timestep) != float(cfg.timestep):
         cfg = L.at_timestep(cfg, float(ch.timestep))
     return cfg

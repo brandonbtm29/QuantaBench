@@ -98,3 +98,18 @@ def test_cli_templates_and_setup(tmp_path, capsys):
     assert cli.main(["md", "setup", "--template", "liquid-slab-2fs", "--smiles", C6F14, "--check", "-o",
                      str(tmp_path / "chk")]) == 0
     assert "time step 2 fs" in capsys.readouterr().out and not (tmp_path / "chk").exists()
+
+
+def test_md_setup_takes_mts(tmp_path, capsys):
+    """MTS-1: md setup --mts OUTER/INNER, INNER the template's time step: 4/2 with the 2 fs template writes a 2 fs
+    folder whose slab takes the nonbonded forces every 2 steps; an INNER that is not the time step is refused."""
+    out_dir = tmp_path / "mts"
+    assert cli.main(["md", "setup", "--template", "liquid-slab-2fs", "--smiles", C6F14, "-o", str(out_dir),
+                     "--mts", "4/2", "--production-ns", "4"]) == 0
+    cfg = json.loads((out_dir / "liquid_setup.json").read_text(encoding="utf-8"))["config"]
+    assert cfg["timestep"] == 2.0 and cfg["mts_every"] == 2 and cfg["mts_split"] == "nonbonded"
+    assert "Multiple time stepping: 4/2 fs" in (out_dir / "README.txt").read_text(encoding="utf-8")
+    with pytest.raises(SystemExit, match="INNER must be the time step"):
+        cli.main(["md", "setup", "--template", "liquid-slab-2fs", "--smiles", C6F14, "-o", str(tmp_path / "x"),
+                  "--mts", "2/1"])
+    assert not (tmp_path / "x").exists()
