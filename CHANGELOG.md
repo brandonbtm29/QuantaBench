@@ -2,6 +2,18 @@
 
 ## Unreleased (after 0.3.0)
 
+### A lattice start's compression in several LAMMPS runs (2026-12-07)
+- **Fixed: a lattice start's bulk could stop with "Out of range atoms - cannot compute PPPM" during its NVT
+  compression.** PPPM sets the margin of its grid for atoms that leave the box between neighbor-list builds when a
+  run starts, and the compression shrank the box under it in one 50 ps `fix deform` run: 100 C6F14 from 49.5 to
+  32.2 Å stopped at 34.7 Å, the box 30 % smaller (FF-2 gate, 2026-12-06). `in.bulk` now compresses in several runs
+  along the same straight path, each one set up anew: as few as keep every run's shrink of a box edge within 5 %
+  (that box: 11 runs of 4.5 ps). The target box, the stage's total time and its steps are unchanged, and a
+  compression within 5 % stays the single run it was.
+- A segment resumed inside the compression continues the runs (each skipped once its end step is past); folders
+  written before keep their `in.bulk`, and their resumed segments use the runs too. The MD benchmark's start box
+  (`in.prep`) is compressed the same way. OpenMM is not affected: it moves the box itself every 100 steps.
+
 ### Single-precision σ samples without the per-run offset (SIGMA-F32-1, 2026-12-06)
 - OpenMM σ samples taken at the run's own single or mixed precision (Apple GPUs, GPUs without FP64, the CPU platform)
   were each off by a constant of their own (−0.50 to +0.51 mN/m against the double-precision rerun of the frames).

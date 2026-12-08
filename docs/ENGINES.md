@@ -1383,7 +1383,9 @@ changed at run time, e.g. `lmp -in in.slab -var production_ns 2`.
 
 **Protocol.** The box (pilot: 4 x 4 nm lateral, full: 5 x 5 nm; a 10 nm liquid slab either way, about 490 and 760
 molecules of C6F14) is packed at QuantaBench's density estimate (`chem.estimates`) by Packmol, or, without
-Packmol, as a lattice that the bulk input compresses (NVT + `fix deform`). `in.bulk`: minimization, a 10 ps
+Packmol, as a lattice that the bulk input compresses (NVT + `fix deform`, in as many runs along one straight path
+as keep each run's shrink of a box edge within 5 %: PPPM sets its grid's margins when a run starts, and one run that
+shrank a C6F14 box by 30 % put an atom out of its range; `md.liquid.compress_chunks`). `in.bulk`: minimization, a 10 ps
 warm-up at 0.5 fs, 1 ns NPT at 298.15 K and 1 atm (Nosé-Hoover thermostat and barostat, 1 fs, isotropic),
 `bulk_final.data`. `in.slab`: every molecule made whole across z (unwrapped coordinates, centres of mass back in
 the bulk box), 5 nm of vacuum added on each side (still periodic in z), then NVT at 298.15 K, 2 ns to settle
