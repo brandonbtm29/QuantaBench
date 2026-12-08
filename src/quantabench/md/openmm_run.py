@@ -58,7 +58,10 @@ reads LJ-PME's σ ~0.3 mN/m high (its NonbondedForce: the dispersion and Coulomb
 +0.09; GPU-SCREEN-1/2), a whole double-precision run is ~14 times slower per step on a consumer GPU, and samples
 every 40 fs are as precise per ns as every 20 fs (the σ noise is the bonds' vibrations: ``thinning_table``) for
 half the double-precision evaluations. Elsewhere (Apple GPUs have no FP64; the CPU platform) the samples are taken in
-the run's own context every ``kb_every`` steps, as before. ``sigma_kb.txt`` says which at the top and at every
+the run's own context every ``kb_every`` steps, as before, with the strain moved by at most 5 % to where the two
+strained boxes round to float32 alike (``float32_matched_strain``, SIGMA-F32-1: the float32 rounding of the boxes,
+fixed for a whole NVT run, otherwise put each such run's σ off by its own constant, −0.50 to +0.51 mN/m against the
+double-precision rerun of its frames). ``sigma_kb.txt`` says which at the top and at every
 segment's start (``# sigma_precision ...``), and the log says it too. A resumed segment keeps the run's sample
 interval (``Runner.kb_interval``), so a run that moves between a GPU with FP64 and one without stays one evenly spaced
 series (its precision changes there, which ``md surface-tension`` notes).
@@ -431,6 +434,44 @@ def strained(x: np.ndarray, box: np.ndarray, eps: float, com: np.ndarray | None)
     if com is None:
         return x * s, box * s
     return x + com * (s - 1.0), box * s
+
+
+#: How far (a fraction of the strain) ``float32_matched_strain`` may move a σ sample's strain (SIGMA-F32-1)
+F32_STRAIN_TOLERANCE = 0.05
+
+
+def float32_rounding(box: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Relative float32 rounding errors of box lengths ``box`` (nm, shape (..., 3)) as OpenMM's GPU platforms get
+    them at single and mixed precision: float(L)/L − 1, the box of the direct space (minimum image), and
+    float(1/L)·L − 1, the reciprocal box of PME and LJ-PME (fractional coordinates, k vectors, volume), which OpenMM
+    computes in double first (recip_x = Ly·Lz / (Lx·Ly·Lz), ...)."""
+    L = np.asarray(box, dtype=np.float64)
+    a, b, c = L[..., 0], L[..., 1], L[..., 2]
+    scale = 1.0 / (a * b * c)
+    rec = np.stack([b * c * scale, a * c * scale, a * b * scale], axis=-1)
+    return L.astype(np.float32).astype(np.float64) / L - 1.0, rec.astype(np.float32).astype(np.float64) * L - 1.0
+
+
+def float32_matched_strain(box: Sequence[float], eps: float, tolerance: float = F32_STRAIN_TOLERANCE,
+                           n: int = 100001) -> float:
+    """The strain within ``tolerance``·eps of ``eps`` at which the boxes ``strained`` makes for +e and −e round to
+    float32 alike in x and y (SIGMA-F32-1). A sample at single or mixed precision sees its strained box through
+    float(L) and float(1/L) (``float32_rounding``): their rounding errors differ between the +e and −e boxes by up to
+    ~1e-7, which multiplies large box derivatives of the direct and reciprocal energies, and in an NVT slab the box,
+    so that difference, is the same for every sample of a run. It put each single-precision run's σ off by its own
+    constant, −0.50 to +0.51 mN/m, against the double-precision rerun of its frames. Here the strain moves (by ~5 %
+    at most) to where the two boxes' errors are equal (to ~1e-9), so they cancel in U(+e) − U(−e); the sample
+    stays a central difference of a constant-volume strain, at the same cost. The z length, across the vacuum, is
+    left as it falls."""
+    box = np.asarray(box, dtype=np.float64)
+    e = float(eps) * (1.0 + np.linspace(-tolerance, tolerance, n))[:, None]
+    lat = np.sqrt(1.0 + e), np.sqrt(1.0 - e)
+    plus = box * np.concatenate([lat[0], lat[0], 1.0 / (1.0 + e)], axis=1)
+    minus = box * np.concatenate([lat[1], lat[1], 1.0 / (1.0 - e)], axis=1)
+    lp, rp = float32_rounding(plus)
+    lm, rm = float32_rounding(minus)
+    score = np.abs(lp[:, :2] - lm[:, :2]).sum(axis=1) + np.abs(rp[:, :2] - rm[:, :2]).sum(axis=1)
+    return float(e[int(np.argmin(score)), 0])
 
 
 def molecule_com(x: np.ndarray, masses: np.ndarray, mols: list[np.ndarray]) -> np.ndarray:
@@ -1069,12 +1110,14 @@ def sigma_tag(ev, every: int) -> str:
 
 class KBSampler(Output):
     """σ_inst = [U(+ε) − U(−ε)] / (2ε · 2A) every ``every`` steps (atoms moved with the box; the module docstring),
-    evaluated by ``evaluator``: the run's ``Engine`` or a double-precision ``SigmaContext``."""
+    evaluated by ``evaluator``: the run's ``Engine`` or a double-precision ``SigmaContext``. Below double precision
+    ε is ``strain`` moved to where the two strained boxes round to float32 alike (``strain_for``, SIGMA-F32-1)."""
 
     def __init__(self, path: Path, eng: Engine, every: int, strain: float, fresh: bool, evaluator=None,
                  step: int | None = None):
         self.path, self.every, self.eps = path, int(every), float(strain)
         self.ev = evaluator if evaluator is not None else eng
+        self._strains: dict[tuple[float, ...], float] = {}
         if fresh or not path.is_file():
             path.write_text(f"# Kirkwood-Buff sigma on the fly (QuantaBench OpenMM engine, {eng.platform} "
                             f"{eng.precision}): central difference of U over the area at constant volume, "
@@ -1086,18 +1129,33 @@ class KBSampler(Output):
                 fh.write(f"# segment from step {int(step)}\n" + sigma_tag(self.ev, self.every))
         self.fh = open(path, "a", encoding="utf-8")  # noqa: SIM115
 
+    def strain_for(self, box: Sequence[float]) -> float:
+        """The strain of a sample in ``box`` (nm): ``strain`` in double precision; at single or mixed precision the
+        nearby strain whose two strained boxes round to float32 alike (``float32_matched_strain``), found once per
+        box and noted in the file (``# strain ...``)."""
+        if str(self.ev.precision).lower() == "double":
+            return self.eps
+        key = tuple(float(v) for v in box)
+        e = self._strains.get(key)
+        if e is None:
+            e = self._strains[key] = float32_matched_strain(key, self.eps)
+            self.fh.write(f"# strain {e:.12g} in the box {key[0]:.12g} {key[1]:.12g} {key[2]:.12g} nm: {self.eps:g} "
+                          "moved to where the strained boxes round to float32 alike (SIGMA-F32-1)\n")
+        return e
+
     def sample(self, eng: Engine, step: int) -> None:
         st = eng.state(positions=True)
         x, box = eng.raw(st)
         ev = self.ev
         g = eng.strain_groups()
-        up = ev.energy_at(*strained(x, box, self.eps, None), groups=g)
-        um = ev.energy_at(*strained(x, box, -self.eps, None), groups=g)
+        e = self.strain_for(box)
+        up = ev.energy_at(*strained(x, box, e, None), groups=g)
+        um = ev.energy_at(*strained(x, box, -e, None), groups=g)
         if not ev.separate:
             eng.restore(st)
         area2 = 2.0 * box[0] * box[1] * 100.0                          # nm² -> Å², both interfaces
         du = (up - um) / OE.KCAL
-        sig = du / (2.0 * self.eps * area2) * KCAL_MOL_A2_TO_MN_M
+        sig = du / (2.0 * e * area2) * KCAL_MOL_A2_TO_MN_M
         self.fh.write(f"{step} {sig:.8g} {du:.8g}\n")
 
     def start(self, eng: Engine, step: int) -> None:

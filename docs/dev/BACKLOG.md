@@ -3350,6 +3350,29 @@ GPU σ-screen default if it reproduces A-fine (12.62 ± 0.40 mN/m) and the frame
 - Decided (Brandon, 2026-11-27): option 2, σ samples in double precision on GPUs with FP64, and OpenMM LJ-PME the GPU
   σ screen there; done in GPU-SCREEN-2 (below).
 
+### SIGMA-F32-1: single-precision σ samples off by a constant per run: the strained boxes' float32 rounding ✅ fixed 2026-12-06
+Brandon (2026-12-06): find where the MacBook's single-precision σ error comes from. Report: `Runs\sigma-single-2026-12-06\`
+(README; scripts and results there).
+- **Found:** in 16 single- and mixed-precision runs, the on-the-fly samples minus the double-precision rerun of the same
+  frames is a constant per run, −0.50 to +0.51 mN/m. The SD between runs is 0.28. Within each run the two halves agree,
+  and the per-frame differences are Gaussian (rms 5.7-8.8) with no outliers. The constant comes from the strained
+  boxes' float32 rounding: OpenMM's kernels take float(L) for the direct space and float(1/L) for PME and LJ-PME, and
+  the rounding errors of the +ε and −ε boxes differ. That difference is fixed for a whole NVT run and multiplies large
+  box derivatives of the energy. Offset against the lateral rounding difference: correlation −0.82, weighted R² 0.75
+  (`results\box_rounding.txt`). GPU-SCREEN-1's mixed-precision +0.30 for C6F14 is the same term for that box.
+- **Fixed:** below double precision the samples' strain moves by at most 5 % from `kb_strain` to where the two strained
+  boxes round to float32 alike (`openmm_run.float32_matched_strain`; `sigma_kb.txt` notes it). On the CPU platform,
+  400 frames each: C9F20 +0.54 ± 0.04 → +0.03 ± 0.04, C6F14 +0.42 ± 0.04 → +0.01 ± 0.04 against the double-precision
+  rerun. At the worst strain within 5 % they read −0.63 / +0.77 and −1.91 / +1.84.
+- **The MacBook's GPU** (OpenCL single; all 10,001 frames of its two most-off C8F18 runs, 6 min): the old strain
+  −0.43 ± 0.08 and +0.39 ± 0.08 (the runs read −0.50 and +0.51); matched −0.01 ± 0.08 and −0.05 ± 0.07. With the
+  force correction below (per-frame rms 7.5 → 0.6): old −0.395 / +0.343 ± 0.006, matched −0.032 / +0.061 ± 0.006.
+  So ~90 % of the offset goes.
+- Not changed: test-area samples at single precision keep the box term (off by default there). The per-frame noise
+  (rms ~8.5 on the MacBook) comes from rounding the strained positions to float32. It averages out; a force
+  correction, Σ F·(x_f32 − x) from the same evaluation's forces, removes it (measured above). It could make the frame
+  check of single-precision runs ~13 times more precise if that ever matters.
+
 ### GPU-SCREEN-2: double-precision σ samples on FP64 GPUs; OpenMM LJ-PME the GPU σ screen there · done 2026-11-28 (PR #70)
 Brandon's choice of GPU-SCREEN-1's option 2 (2026-11-27). Report: `Runs\md-pilot-2026-11-20\pilot_openmm_ljpme_fp64_report.md`;
 the run: `c6f14_oplsaa_openmm_ljpme_fp64\`.
@@ -3378,7 +3401,7 @@ the run: `c6f14_oplsaa_openmm_ljpme_fp64\`.
   frames on the GPU); with double samples the frame rerun is a confirmation only (per frame within 0.07 mN/m of LAMMPS
   here), so fewer saved frames would do.
 
-### MTS-1: Multiple time stepping for OpenMM slabs · the opt-in option in-PR (2026-12-06); the σ validation set needs-Brandon (GPU time)
+### MTS-1: Multiple time stepping for OpenMM slabs · done 2026-12-08: the opt-in option, validated 2026-12-07
 From the QuantaBench chat (2026-12-06): does evaluating the expensive forces less often speed up the OpenMM slabs
 without changing σ? Report: `Runs\mts-bench-2026-12-06\README.md`.
 - **Built** (opt-in, default off): `md liquid-slab --mts OUTER/INNER [--mts-split nonbonded|reciprocal]` and
@@ -3393,7 +3416,14 @@ without changing σ? Report: `Runs\mts-bench-2026-12-06\README.md`.
   evaluation. The energy drift stayed at the plain runs' own level (mixed precision: 2 fs inner step −53 to +44
   ± ~22 kcal/mol/ns, plain 2 fs included; a 3 fs inner step drifts −111 to −197 with or without MTS). The bond and
   angle energies agreed within 0.4 %. σ cannot be judged from 170 ps (±5-6 mN/m).
-- **The validation set** (needs-Brandon: GPU time). It follows the 2 fs study (`Runs\timestep-2fs-2026-12-02`). The
+- **Validated (2026-12-07, `Runs\mts-validation-2026-12-06\`, code 8766592):** 4/2 fs, nonbonded split. MacBook
+  c8f18_mts_mac_a 16.04 ± 0.71 and _b 17.16 ± 0.91 (σ corrected by each run's FP64 frame check: this code predates
+  SIGMA-F32-1), workstation c8f18_mts_a 16.45 ± 0.99 (FP64 samples; test area 16.68 ± 0.81). The three pooled
+  (inverse-variance) 16.46 ± 0.49 against the 1 fs pool 16.11 ± 0.27 (+0.35 ± 0.56, z 0.6) and the four 2 fs runs
+  16.13 ± 0.34 (+0.33 ± 0.60). Slab speed: MacBook 137.3 ns/day against 100.5-101.3 at plain 2 fs (1.36 x);
+  workstation 85.5 against 72.4 and 76.6 (about 1.15 x). The second workstation run and the C6F14 run were not run.
+  Brandon OK'd the merge 2026-12-08.
+- **The validation set as planned** (2026-12-06). It follows the 2 fs study (`Runs\timestep-2fs-2026-12-02`). The
   C8F18 1x box gets 1 ns bulk + 2 ns settle + 10 ns production with `md setup --template liquid-slab-2fs --mts 4/2`
   (the nonbonded split) and new seeds: 2 runs on the MacBook and 2 on the workstation, plus 1 C6F14 run on the
   workstation, each with its FP64 frame rerun. It compares against the 1 fs pool (16.15 ± 0.28), the four 2 fs runs

@@ -996,7 +996,56 @@ def _steps(x: float) -> int:
     return int(math.floor(float(x) + 0.5))
 
 
-def _bulk_stage_vars(compress: bool, anneal: bool = False) -> list[str]:
+# ------------------------------------------------------------------------------------- the lattice start's compression
+#: The largest fraction of its length by which one LAMMPS ``run`` of a lattice start's compression shrinks a box edge
+#: (``compress_chunks``). PPPM sets the margin of its grid for atoms that leave their box between two neighbor-list
+#: builds (half the neighbor skin, counted in grid points) when a run starts, and ``fix deform`` then shrinks the box
+#: under that margin: after a shrink by a fraction s it covers only (1 - s) of the half skin. One 50 ps run from 49.5 to
+#: 32.2 Å (100 C6F14) stopped with "Out of range atoms - cannot compute PPPM" at 34.7 Å, the box 30 % smaller
+#: (2026-12-06); five runs along the same path (the last one shrinking it by 9.6 %) went through. Each run sets PPPM
+#: up again.
+COMPRESS_MAX_SHRINK = 0.05
+
+
+def compress_chunks(start: Sequence[float], target: Sequence[float],
+                    max_shrink: float = COMPRESS_MAX_SHRINK) -> list[tuple[float, float, float]]:
+    """The box (Å, every edge from 0) at the end of each run of a lattice start's compression from ``start`` (the
+    packed box) to ``target``: evenly spaced points of the straight line between them, the last exactly ``target``.
+    The runs share the stage's steps equally, so they pass these boxes at the steps one ``fix deform`` run over the
+    whole stage would. As few runs as keep each one's shrink of every edge within ``max_shrink`` of that edge's
+    length at the run's start (the last run's shrink is the largest); one run when no edge shrinks."""
+    a = [float(x) for x in start]
+    b = [float(x) for x in target]
+    if len(a) != 3 or len(b) != 3 or min(a + b) <= 0.0:
+        raise ValueError(f"compression from {list(start)} to {list(target)}: three positive box edges each")
+    if not 0.0 < float(max_shrink) < 1.0:
+        raise ValueError(f"max_shrink {max_shrink}: between 0 and 1")
+    s = float(max_shrink)
+    # n runs: the last goes from l1 + d to l1 (d = (l0 - l1) / n) and shrinks the edge by d / (l1 + d) <= s
+    n = max([1] + [math.ceil((l0 - l1) * (1.0 - s) / (s * l1) - 1e-9) for l0, l1 in zip(a, b) if l0 > l1])
+    return [tuple(l0 + (l1 - l0) * k / n for l0, l1 in zip(a, b)) for k in range(1, n)] + [(b[0], b[1], b[2])]
+
+
+def deform_line(box: Sequence[float]) -> str:
+    """The ``fix squeeze`` (``fix deform ... remap x``) of one compression run to ``box`` (Å, every edge from 0)."""
+    return (f"fix             squeeze all deform 1 x final 0.0 {box[0]:.6f} y final 0.0 {box[1]:.6f} "
+            f"z final 0.0 {box[2]:.6f} remap x")
+
+
+def _compress_boxes(compress_from: Sequence[float] | None,
+                    compress_to: Sequence[float] | None) -> list[tuple[float, float, float]]:
+    """``compress_chunks`` of a lattice start (``compress_to`` given), else []."""
+    if not compress_to:
+        return []
+    if compress_from is None:
+        raise ValueError("a lattice start's compression needs the packed box it starts from (compress_from)")
+    return compress_chunks(compress_from, compress_to)
+
+
+def _bulk_stage_vars(compress: int, anneal: bool = False) -> list[str]:
+    """The bulk's step variables. ``compress``: the lattice start's compression runs (0: none; ``compress_chunks``),
+    each ending at ``compress_end_<k>`` and the last at ``compress_end``."""
+    n = int(compress)
     before = "v_compress_end" if compress else "v_warmup_end"
     L = ["variable warmup_steps   equal round(v_warmup_ps*1000/(0.5*v_dt))",
          "variable compress_steps equal round(v_compress_ps*1000/v_dt)" if compress else None,
@@ -1006,6 +1055,9 @@ def _bulk_stage_vars(compress: bool, anneal: bool = False) -> list[str]:
          "# the end step of each stage (the step counter starts at 0 after the minimization; runs go 'upto' them)",
          "variable warmup_end     equal v_warmup_steps",
          "variable compress_end   equal v_warmup_end+v_compress_steps" if compress else None,
+         *([f"# the compression's {n} runs: each takes 1/{n} of its steps"] if n > 1 else []),
+         *[f"variable {f'compress_end_{k}':<14} equal v_warmup_end+round({k}*v_compress_steps/{n})"
+           for k in range(1, n)],
          f"variable anneal_end     equal {before}+v_anneal_steps" if anneal else None,
          "variable cool_end       equal v_anneal_end+v_cool_steps" if anneal else None,
          f"variable npt_end        equal {'v_cool_end' if anneal else before}+v_bulk_steps", ""]
@@ -1100,11 +1152,43 @@ def guard_bulk_end(cfg: LiquidSlabConfig, rho_ref: float | None) -> list[str]:
             "$(density:%.5g) g/cm3 is far off: not handed to the slab'\" \"quit 3\""]
 
 
-def _bulk_stages(cfg: LiquidSlabConfig, compress_to: Sequence[float] | None, *, fresh: bool,
+def _compress_lines(cfg: LiquidSlabConfig, boxes: Sequence[Sequence[float]], *, fresh: bool) -> list[str]:
+    """A lattice start's NVT compression: one ``fix deform`` run to each box of ``boxes`` (``compress_chunks``), each
+    run ending at its share of the steps (``compress_end_<k>``, the last at ``compress_end``) and set up anew, so
+    PPPM's grid margins follow the box. A resumed segment (not ``fresh``) skips the runs that ended before its step;
+    the one it resumes in goes on from the checkpoint's box (on the same straight path) to that run's box."""
+    def skip(end_var: str, label: str) -> list[str]:
+        return [] if fresh else [f'if "$(step) >= ${{{end_var}}}" then "jump SELF {label}"']
+
+    n = len(boxes)
+    L = ["# --- 3. lattice start: NVT compression to the estimated liquid density (fix deform) ---"]
+    if n > 1:
+        L += [f"# in {n} runs along one straight path: each run sets PPPM up again for its box (one run that",
+              "# shrank a box by 30% put an atom out of PPPM's range; here no run shrinks an edge by more than "
+              f"{COMPRESS_MAX_SHRINK:.0%})"]
+    L += [*skip("compress_end", "qb_after_compress"),
+          "fix             nvt all nvt temp ${T} ${T} ${tdamp}"]
+    for k, box in enumerate(boxes, start=1):
+        end = "compress_end" if k == n else f"compress_end_{k}"
+        if k < n:
+            L += skip(end, f"qb_after_compress_{k}")
+        L += [deform_line(box),
+              f"run             ${{{end}}} upto",
+              *guard_check(cfg),
+              pause_check("bulk", end),
+              "unfix           squeeze"]
+        if k < n and not fresh:
+            L.append(f"label           qb_after_compress_{k}")
+    L.append("unfix           nvt")
+    return L
+
+
+def _bulk_stages(cfg: LiquidSlabConfig, boxes: Sequence[Sequence[float]], *, fresh: bool,
                  rho_ref: float | None = None) -> list[str]:
-    """The bulk's stages after the minimization. ``fresh``: from step 0 (velocities created, outputs started);
-    else a resume input: each stage is skipped when the checkpoint's step is already past its end, and the outputs
-    are appended to. ``rho_ref``: the packing density, for the blow-up guard's check of the bulk's end."""
+    """The bulk's stages after the minimization. ``boxes``: a lattice start's compression (``compress_chunks``; empty:
+    none). ``fresh``: from step 0 (velocities created, outputs started); else a resume input: each stage is skipped
+    when the checkpoint's step is already past its end, and the outputs are appended to. ``rho_ref``: the packing
+    density, for the blow-up guard's check of the bulk's end."""
     def skip(end_var: str, label: str) -> list[str]:
         return [] if fresh else [f'if "$(step) >= ${{{end_var}}}" then "jump SELF {label}"']
 
@@ -1121,16 +1205,8 @@ def _bulk_stages(cfg: LiquidSlabConfig, compress_to: Sequence[float] | None, *, 
     if not fresh:
         L.append("label           qb_after_warmup")
     L += ["timestep        ${dt}", *guard_after_warmup(cfg), ""]
-    if compress_to:
-        L += ["# --- 3. lattice start: NVT compression to the estimated liquid density (fix deform) ---",
-              *skip("compress_end", "qb_after_compress"),
-              "fix             nvt all nvt temp ${T} ${T} ${tdamp}",
-              f"fix             squeeze all deform 1 x final 0.0 {compress_to[0]:.6f} y final 0.0 "
-              f"{compress_to[1]:.6f} z final 0.0 {compress_to[2]:.6f} remap x",
-              "run             ${compress_end} upto",
-              *guard_check(cfg),
-              pause_check("bulk", "compress_end"),
-              "unfix           squeeze", "unfix           nvt"]
+    if boxes:
+        L += _compress_lines(cfg, boxes, fresh=fresh)
         if not fresh:
             L.append("label           qb_after_compress")
         L.append("")
@@ -1183,7 +1259,10 @@ def _bulk_stages(cfg: LiquidSlabConfig, compress_to: Sequence[float] | None, *, 
 
 
 def bulk_input(tm: TypedMolecule, cfg: LiquidSlabConfig, compress_to: Sequence[float] | None,
-               rho_ref: float | None = None) -> str:
+               rho_ref: float | None = None, compress_from: Sequence[float] | None = None) -> str:
+    """``in.bulk``. ``compress_to``: a lattice start's target box, compressed to from ``compress_from`` (the packed box
+    in ``system.data``) in ``compress_chunks`` runs; None for a Packmol start."""
+    boxes = _compress_boxes(compress_from, compress_to)
     L = _header(tm, cfg, "bulk liquid, NPT")
     L += ["log             log.bulk", ""]
     L += _variables(cfg)
@@ -1191,7 +1270,7 @@ def bulk_input(tm: TypedMolecule, cfg: LiquidSlabConfig, compress_to: Sequence[f
           f"variable compress_ps    index {cfg.compress_ps:g}" if compress_to else "",
           *_anneal_vars(cfg),
           f"variable bulk_ns        index {cfg.bulk_ns:g}"]
-    L += _bulk_stage_vars(bool(compress_to), cfg.anneal)
+    L += _bulk_stage_vars(len(boxes), cfg.anneal)
     L += _styles(tm, cfg, "bulk")
     L += ["read_data       system.data", "include         ff.params"]
     L += _kspace(tm, cfg)
@@ -1203,7 +1282,7 @@ def bulk_input(tm: TypedMolecule, cfg: LiquidSlabConfig, compress_to: Sequence[f
           "min_style       cg",
           "minimize        1.0e-4 1.0e-6 2000 20000",
           "reset_timestep  0", ""]
-    L += _bulk_stages(cfg, compress_to, fresh=True, rho_ref=rho_ref)
+    L += _bulk_stages(cfg, boxes, fresh=True, rho_ref=rho_ref)
     return "\n".join(x for x in L if x is not None) + "\n"
 
 
@@ -1290,14 +1369,17 @@ def _pair_lines(tm: TypedMolecule, cfg: LiquidSlabConfig, stage: str) -> list[st
 
 def resume_input(tm: TypedMolecule, cfg: LiquidSlabConfig, part: str, checkpoint: str, *, kind: str = "restart",
                  step: int | None = None, seg: int = 2, compress_to: Sequence[float] | None = None,
-                 elements_by_type: Sequence[str] = (), rho_ref: float | None = None) -> str:
+                 elements_by_type: Sequence[str] = (), rho_ref: float | None = None,
+                 compress_from: Sequence[float] | None = None) -> str:
     """The input of segment ``seg`` of ``part`` ("bulk" or "slab"): continue from ``checkpoint`` to the part's end.
 
     ``kind`` "restart": a binary restart file (``read_restart``; the thermostat and barostat states come back; only the
     same LAMMPS build on the same machine can read it). "data": a ``write_data`` file (``read_data`` and
     ``reset_timestep step``; portable between machines and builds, the thermostat and barostat start again). The
     stages that ended before the checkpoint's step are skipped (``jump``), the current one runs ``upto`` its end,
-    and every output is appended to (the supervisor cut them at the step first: ``md.sim.cut_outputs``)."""
+    and every output is appended to (the supervisor cut them at the step first: ``md.sim.cut_outputs``).
+    ``compress_to`` and ``compress_from``: a lattice start's target and packed boxes, as for ``bulk_input``."""
+    boxes = _compress_boxes(compress_from, compress_to) if part == "bulk" else []
     if part not in ("bulk", "slab"):
         raise ValueError(f"part {part!r}: bulk or slab")
     if kind not in ("restart", "data"):
@@ -1315,7 +1397,7 @@ def resume_input(tm: TypedMolecule, cfg: LiquidSlabConfig, part: str, checkpoint
               f"variable compress_ps    index {cfg.compress_ps:g}" if compress_to else "",
               *_anneal_vars(cfg),
               f"variable bulk_ns        index {cfg.bulk_ns:g}"]
-        L += _bulk_stage_vars(bool(compress_to), cfg.anneal)
+        L += _bulk_stage_vars(len(boxes), cfg.anneal)
     else:
         L += _slab_variables(cfg)
     if kind == "restart":
@@ -1330,7 +1412,7 @@ def resume_input(tm: TypedMolecule, cfg: LiquidSlabConfig, part: str, checkpoint
     L += pause_lines()
     if part == "bulk":
         L += _bulk_thermo()
-        L += _bulk_stages(cfg, compress_to, fresh=False, rho_ref=rho_ref)
+        L += _bulk_stages(cfg, boxes, fresh=False, rho_ref=rho_ref)
     else:
         L += ["timestep        ${dt}", ""]
         L += guard_lines(cfg)
@@ -1545,7 +1627,8 @@ def write_segment_input(folder: str | Path, part: str, checkpoint: sim.Checkpoin
     compress_to = meta.get("box_target_A") if meta.get("packing") == "lattice" else None
     text = resume_input(tm, cfg, part, checkpoint.file, kind=checkpoint.kind, step=checkpoint.step, seg=seg,
                         compress_to=compress_to, elements_by_type=[t.element for t in tm.lj_types.values()],
-                        rho_ref=meta.get("density_pack_g_cm3"))
+                        rho_ref=meta.get("density_pack_g_cm3"),
+                        compress_from=meta.get("box_packed_A") if compress_to else None)
     name = f"in.{part}.seg{seg}"
     (folder / name).write_text(text, encoding="utf-8")
     return name
@@ -1773,13 +1856,15 @@ def _readme(tm: TypedMolecule, cfg: LiquidSlabConfig, s: LiquidSetup, counts: di
     disp = LR.describe(lr, slab_box if (_uses_disp_mesh(cfg) or coul_g) else None, coul_g)
     if kind == "cutoff":
         disp += "; sigma without the tail is biased low"
+    runs = len(compress_chunks(s.box, s.target_box)) if s.packing == "lattice" else 0
     L = [f"QuantaBench {__version__}: liquid-vapour slab of {tm.name}", "=" * 60, "",
          "WHAT THIS SIMULATES",
          f"  {s.n_molecules} molecules of {tm.name} ({tm.smiles}), {s.n_atoms} atoms, M = {tm.mass:.3f} g/mol.",
          f"  Packed ({s.packing}) at {s.density_estimate:.4f} g/cm3 ({s.density_source}); at that density the box is "
          f"{lx:.2f} x {ly:.2f} x {lz:.2f} A.",
          f"  Bulk (in.bulk): minimize, {cfg.warmup_ps:g} ps NVT warm-up at {cfg.timestep / 2:g} fs"
-         + (f", {cfg.compress_ps:g} ps NVT compression to that box" if s.packing == "lattice" else "")
+         + ((f", {cfg.compress_ps:g} ps NVT compression to that box"
+             + (f" ({runs} runs along one path)" if runs > 1 else "")) if s.packing == "lattice" else "")
          + (f", melt-and-cool ({cfg.anneal_ps:g} ps NVT at {float(cfg.anneal_temperature):g} K, then a "
             f"{cfg.cool_ps:g} ps linear cool)" if cfg.anneal else "")
          + f", then {cfg.bulk_ns:g} ns NPT at {cfg.temperature:g} K and {cfg.pressure_atm:g} atm (Nose-Hoover,",
@@ -1949,7 +2034,8 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
         raise RuntimeError(f"packing left atoms of different molecules {contact:.2f} Å apart")
     title = f"{tm.name} liquid ({tm.forcefield})"
     elements_by_type = [t.element for t in tm.lj_types.values()]
-    inputs = {"in.bulk": bulk_input(tm, cfg, compress_to, rho_ref=float(rho)),
+    inputs = {"in.bulk": bulk_input(tm, cfg, compress_to, rho_ref=float(rho),
+                                    compress_from=box if compress_to else None),
               "in.slab": slab_input(tm, cfg, elements_by_type)}
     meta = {"generator": f"QuantaBench {__version__}", "created": datetime.now().isoformat(timespec="seconds"),
             "kind": "liquid-slab", "config": asdict(cfg), "long_range": {**cfg.long_range, **dict(long_range or {})},

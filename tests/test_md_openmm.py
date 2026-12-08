@@ -212,6 +212,9 @@ def test_sigma_context_samples_in_double_without_touching_the_run(molecules, tmp
     kb_r.close()
     d, r = (np.loadtxt(tmp_path / f, comments="#", ndmin=2)[0] for f in ("kb_double.txt", "kb_run.txt"))
     assert np.isfinite(d[1]) and abs(d[1] - r[1]) < 0.05 * max(50.0, abs(d[1]))
+    # the run's own (mixed-precision) samples take the float32-matched strain (SIGMA-F32-1), the double ones 1e-4
+    assert "# strain " in (tmp_path / "kb_run.txt").read_text(encoding="utf-8")
+    assert "# strain " not in (tmp_path / "kb_double.txt").read_text(encoding="utf-8")
     assert OS.read_kb_precision(tmp_path, "kb_double.txt")["segments"][0]["every"] == 40
     assert OS.read_kb_precision(tmp_path, "kb_double.txt")["precision"] == "double"
     assert OS.read_kb_precision(tmp_path, "kb_run.txt")["precision"] == "mixed"
@@ -389,6 +392,40 @@ def test_mts_is_opt_in_checked_and_recorded(molecules, tmp_path):
 
 
 # --------------------------------------------------------------------------------------- the run's pieces (no OpenMM)
+def test_sigma_strain_is_matched_to_float32_rounding():
+    """SIGMA-F32-1: below double precision a σ sample's strain moves (at most 5 %) to where the boxes strained by +e
+    and −e round to float32 alike in x and y (the direct space's float(L) and PME's float(1/L)); the strain stays
+    symmetric at constant volume; in double precision it stays as set."""
+    import io
+
+    from quantabench.md import openmm_run as OR
+
+    box = np.array([3.9787522315399997, 3.9787522315399997, 20.13213923597])  # a single-precision run 0.50 low
+    zero = np.zeros((1, 3))
+
+    def lateral_differences(e):
+        lp, rp = OR.float32_rounding(OR.strained(zero, box, e, None)[1])
+        lm, rm = OR.float32_rounding(OR.strained(zero, box, -e, None)[1])
+        return np.abs(lp[:2] - lm[:2]).max(), np.abs(rp[:2] - rm[:2]).max()
+
+    _dl0, dr0 = lateral_differences(1e-4)
+    assert dr0 > 3e-8                                       # the runs' own strain: the reciprocal boxes differ
+    e = OR.float32_matched_strain(box, 1e-4)
+    assert e != 1e-4 and abs(e / 1e-4 - 1.0) <= OR.F32_STRAIN_TOLERANCE + 1e-12
+    dl, dr = lateral_differences(e)
+    assert dl < 2e-9 and dr < 2e-9
+    bp, bm = OR.strained(zero, box, e, None)[1], OR.strained(zero, box, -e, None)[1]
+    assert math.isclose(np.prod(bp), np.prod(box), rel_tol=1e-14) and math.isclose(np.prod(bm), np.prod(box),
+                                                                                   rel_tol=1e-14)
+    kb = OR.KBSampler.__new__(OR.KBSampler)
+    kb.eps, kb._strains, kb.fh = 1e-4, {}, io.StringIO()
+    kb.ev = type("Ev", (), {"precision": "single"})()
+    assert kb.strain_for(box) == e and kb.strain_for(box) == e
+    assert kb.fh.getvalue().count("# strain ") == 1 and "SIGMA-F32-1" in kb.fh.getvalue()
+    kb.ev.precision = "double"
+    assert kb.strain_for(box * 1.01) == 1e-4
+
+
 def test_dcd_append_read_truncate(tmp_path):
     from quantabench.md import dcd, sim
 

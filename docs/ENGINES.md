@@ -1383,7 +1383,9 @@ changed at run time, e.g. `lmp -in in.slab -var production_ns 2`.
 
 **Protocol.** The box (pilot: 4 x 4 nm lateral, full: 5 x 5 nm; a 10 nm liquid slab either way, about 490 and 760
 molecules of C6F14) is packed at QuantaBench's density estimate (`chem.estimates`) by Packmol, or, without
-Packmol, as a lattice that the bulk input compresses (NVT + `fix deform`). `in.bulk`: minimization, a 10 ps
+Packmol, as a lattice that the bulk input compresses (NVT + `fix deform`, in as many runs along one straight path
+as keep each run's shrink of a box edge within 5 %: PPPM sets its grid's margins when a run starts, and one run that
+shrank a C6F14 box by 30 % put an atom out of its range; `md.liquid.compress_chunks`). `in.bulk`: minimization, a 10 ps
 warm-up at 0.5 fs, 1 ns NPT at 298.15 K and 1 atm (Nosé-Hoover thermostat and barostat, 1 fs, isotropic),
 `bulk_final.data`. `in.slab`: every molecule made whole across z (unwrapped coordinates, centres of mass back in
 the bulk box), 5 nm of vacuum added on each side (still periodic in z), then NVT at 298.15 K, 2 ns to settle
@@ -2036,6 +2038,47 @@ passes `--sigma-precision` to `md.openmm_run`, which checks again in its own pro
 `QB_SIGMA` line, and `md surface-tension` puts it in `surface_tension.json` (`sigma.sigma_precision`, per segment) and
 in the report's engine row ("on the fly in double precision"); a run resumed on a machine without FP64 is noted.
 
+**σ samples below double precision: the strain is matched to float32** (SIGMA-F32-1, 2026-12-06;
+`Runs\sigma-single-2026-12-06\`). Where the samples stay at the run's precision (Apple GPUs; a GPU without verified
+FP64; `sigma_precision run`; the CPU platform), each run's samples were off the double-precision rerun of its frames
+by a constant of its own: −0.50 to +0.51 mN/m over 16 single- and mixed-precision runs, SD 0.28 between runs, the
+same in both halves of each run, with Gaussian per-frame differences (rms 5.7-8.8 mN/m) and no outliers. The constant
+comes from the float32 rounding of the strained boxes. OpenMM's GPU kernels get a box twice, as float(L) (the direct
+space's minimum image) and as float(1/L) (PME and LJ-PME: fractional coordinates, k vectors, volume). Their rounding
+errors differ between the +ε and −ε boxes by up to ~1e-7, and that difference multiplies large box derivatives of the
+direct and reciprocal energies. In an NVT slab the box is fixed, so the error is the same in every sample of a run
+and changes sign from one box to the next. Across the 16 runs, the offset against the boxes' lateral rounding
+difference has a correlation of −0.82 (weighted R² 0.75); the double-precision runs' offsets are +0.003 to +0.034.
+GPU-SCREEN-1's mixed-precision offset for C6F14 (+0.30 ± 0.08 mN/m, in both the direct space and the meshes) fits
+it too: the fit predicts +0.40 for that run's box, and the CPU platform with that box and strain gives +0.42 (below).
+The samples of such runs now take a strain within 5 % of `kb_strain` (1e-4) at which the two strained boxes round to
+float32 alike, to ~1e-9 (`md.openmm_run.float32_matched_strain`). It is still a symmetric central difference at
+constant volume, at the same cost; `sigma_kb.txt` notes it (`# strain ... (SIGMA-F32-1)`), and samples in double
+precision keep 1e-4. On the CPU platform, whose float kernels show the same effect, 400 frames of each slab against
+its double-precision rerun (mN/m):
+
+| strain of the samples | C9F20 (box 39.75 Å) | C6F14 (box 40.45 Å) |
+|---|---:|---:|
+| 1e-4, as before | +0.54 ± 0.04 | +0.42 ± 0.04 |
+| matched to float32 (now) | +0.03 ± 0.04 | +0.01 ± 0.04 |
+| within 5 % of 1e-4, the rounding difference at its largest (either sign) | −0.63 / +0.77 | −1.91 / +1.84 |
+
+The MacBook's GPU (OpenCL single) re-evaluated all 10,001 frames of two of its own C8F18 runs, the two most off,
+against their double-precision reruns (mN/m). "With force correction" adds Σ F·(x_float32 − x) to each energy, from
+the forces of the same evaluation. That removes the per-frame noise of rounding the strained positions to float32
+(rms 7.5 → 0.6 mN/m) and shows each strain's own offset precisely:
+
+| strain of the samples | c8f18_2fs_mac_b's box (the run read −0.50 ± 0.09) | r1_vel's box (the run read +0.51 ± 0.09) |
+|---|---:|---:|
+| 1e-4, as before | −0.43 ± 0.08 (with force correction −0.395 ± 0.006) | +0.39 ± 0.08 (+0.343 ± 0.006) |
+| matched to float32 (now) | −0.01 ± 0.08 (−0.032 ± 0.006) | −0.05 ± 0.07 (+0.061 ± 0.006) |
+| the rounding difference at its largest, either sign | −0.55 / +0.67 | −0.51 / +0.49 |
+
+Matching the strain removes ~90 % of each run's offset, leaving ±0.03-0.06 mN/m: the size of the FP64 samples'
+agreement with LAMMPS (+0.01 to +0.03). The per-frame noise itself (rms ~8.5 mN/m in the runs) is unbiased and averages
+out; the force correction is not used in runs. Test-area samples at single precision keep the box term (they are off by
+default there; the saved frames give the test area).
+
 How the design was chosen (on the workstation's RX 9060 XT, OpenCL, A-fine's 9,780-atom C6F14 slab with LJ-PME;
 `Runs\md-pilot-2026-11-20\pilot_openmm_ljpme_fp64_report.md`):
 
@@ -2096,7 +2139,8 @@ slab 2 + 10 ns on the M3 Max's GPU in single precision, 4.6 h; `Runs\openmm-vali
 The difference in σ is −0.65 ± 0.61 mN/m (1.1 σ); B's own Coulomb PPPM at 1e-5 puts it 0.252 ± 0.004 mN/m too high
 (2,501 of the run's frames at 1e-5 and 1e-6), which leaves −0.40 ± 0.61; MD-LR-2's full correction of B's Coulomb
 mesh (0.30 mN/m: 9.30 raw, 11.41 with the tail) leaves −0.35 ± 0.61 (0.6 σ). The on-the-fly samples of the Apple GPU minus
-the double-precision rerun of the same 10,001 frames: −0.10 ± 0.09 mN/m, so single precision does not bias σ. The
+the double-precision rerun of the same 10,001 frames: −0.10 ± 0.09 mN/m, so single precision did not bias σ in this
+run's box (others' boxes put their samples off by up to ±0.5 mN/m until SIGMA-F32-1 matched the strain to float32). The
 error bar (0.53) is above B's 0.30 for the same number of samples (white noise 0.45 in both): B's ten 1-ns blocks
 scattered less than this run's; a run ~2.5 times longer, or samples every 10 fs, would make sure of 0.30.
 
@@ -2230,13 +2274,16 @@ every 40 fs and the test area every 200 fs):
   step (plain BAOAB too) and 285 K at 3 fs. The integrator reports the velocities after its last O step, as
   LangevinMiddleIntegrator does. On the CPU platform over 4 ps those read 299.7 ± 0.6 K for nonbonded 4 / 2,
   against 298.3 ± 0.7 K for plain 2 fs.
-- **σ is not validated yet.** 150 ps per variant gives σ only to ±5-6 mN/m, so this benchmark cannot see a bias of
-  0.5 mN/m. The σ estimator itself is unchanged: the same configuration gives the same double-precision sample with
-  any variant. A validation set (BACKLOG MTS-1) repeats the 2 fs study's design with MTS.
+- **σ, validated 2026-12-07.** 150 ps per variant gives σ only to ±5-6 mN/m, so the benchmark cannot see a bias of
+  0.5 mN/m; the σ estimator itself is unchanged (the same configuration gives the same double-precision sample with
+  any variant). A validation set repeated the 2 fs study's design at nonbonded 4 / 2 (BACKLOG MTS-1): three 1x C8F18
+  slabs, two on the MacBook and one on the workstation, 1 + 2 + 10 ns each, pooled 16.46 ± 0.49 mN/m against
+  16.11 ± 0.27 at 1 fs and 16.13 ± 0.34 at plain 2 fs. In production the MacBook ran 1.36 x faster than plain
+  2 fs and the workstation about 1.15 x.
 
-So until that validation, MTS is an option to try where the dynamics take most of the time, as on the Mac (nonbonded
-4 / 2 at a 2 fs step: as fast as plain 3 fs; with 3 fs, if the 3 fs study passes, 6 / 3 gains another 1.21 x), not a
-default. On a GPU whose σ samples go to the double-precision context (the workstation), it gains 10 % at 4 / 2.
+So MTS 4 / 2 is a validated option for these slabs, not a default: it pays most where the dynamics take most of the
+time, as on the Mac (nonbonded 4 / 2 at a 2 fs step: as fast as plain 3 fs, which read σ about 5 % low and is not
+recommended). On a GPU whose σ samples go to the double-precision context (the workstation), it gains 10-15 %.
 
 ## Not available yet
 
