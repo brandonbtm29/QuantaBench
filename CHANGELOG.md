@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### MD campaigns over several machines (CAMPAIGN-1, 2026-12-13)
+- **`quantabench-cli campaign check|work|status DIR`**: many liquid-slab sigma runs from one `campaign.json` in a
+  synced folder, run by an agent on each machine. Replicas per liquid and box size, a new attempt with a new seed
+  after a blow-up, a third replica when two disagree by more than 1.645 combined standard errors, machine rules (box
+  size limit, variant, priority, order), claims that keep two machines off one slot, and `status.md`, `summary.csv`
+  and `runs.csv` with each liquid's pooled and box-corrected sigma against its reference. See `docs/CAMPAIGNS.md`.
+
 ### A lattice start's compression in several LAMMPS runs (2026-12-07)
 - **Fixed: a lattice start's bulk could stop with "Out of range atoms - cannot compute PPPM" during its NVT
   compression.** PPPM sets the margin of its grid for atoms that leave the box between neighbor-list builds when a
