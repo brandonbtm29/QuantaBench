@@ -784,6 +784,7 @@ class Agent:
         self.reruns: dict[str, tuple] = {}
         self.building: str = ""
         self.status_written = 0.0
+        self._spec: Spec | None = None
         self.env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "QUANTABENCH_MD_DETACHED": "1",
                     "OMP_NUM_THREADS": "1"}
 
@@ -875,7 +876,7 @@ class Agent:
             if stop:
                 self.log(f"{stop} present: no new run")
                 return 0
-            spec = Spec.load(self.folder)
+            spec = self._spec = Spec.load(self.folder)
             runs, claims, plans = self.state(spec)
             if self._mark_dead_builds(runs):
                 runs, claims, plans = self.state(spec)
@@ -907,13 +908,24 @@ class Agent:
             self.log(f"{r.name}: build had stopped: counted as a failed attempt")
         return bool(dead)
 
-    def maybe_status(self, spec: Spec, runs: list[RunObs], claims: list[Claim], force: bool = False) -> None:
+    def maybe_status(self, spec: Spec, runs: list[RunObs] | None = None, claims: list[Claim] | None = None,
+                     force: bool = False) -> None:
+        """Write the status files if this machine writes them and the last write is 10 min old (during a run
+        too: ``tick``)."""
         if not self.rule(spec).writes_status:
             return
         if force or self.clock() - self.status_written > 600:
             with contextlib.suppress(Exception):
+                if runs is None or claims is None:
+                    runs, claims = observe(self.folder), read_claims(self.folder)
                 write_status(self.folder, spec, runs, claims)
                 self.status_written = self.clock()
+
+    def tick(self) -> None:
+        """What the agent does while it waits: notes finished frame reruns, writes the status files."""
+        self.poll_reruns()
+        if self._spec is not None:
+            self.maybe_status(self._spec)
 
     # ---------------------------------------------------------------------------------- one job
     def do(self, spec: Spec, job: Job) -> None:
@@ -987,7 +999,7 @@ class Agent:
             else:
                 ok += 1
             if ok < 2:
-                self.poll_reruns()
+                self.tick()
                 self.sleep(60.0)
 
     def _run_md(self, cmd: list[str], folder: Path) -> tuple[int, str]:
@@ -999,7 +1011,7 @@ class Agent:
             killed = ""
             while p.poll() is None:
                 self.sleep(60.0)
-                self.poll_reruns()
+                self.tick()
                 t = last_temperature(folder)
                 if t is not None and not lo <= t <= hi:
                     killed = f"watchdog: T = {t:.0f} K"

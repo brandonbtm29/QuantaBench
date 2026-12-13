@@ -451,3 +451,20 @@ def test_cli_check_and_status(tmp_path, capsys, monkeypatch):
     assert args.func(args) == 0 and (folder / "status.md").is_file()
     args = parser.parse_args(["campaign", "work", str(folder), "--dry-run", "--machine", "mac"])
     assert args.func(args) == 0 and "mac: claim, build and run pfb_1x_r2__mac" in capsys.readouterr().out
+
+
+def test_agent_writes_the_status_while_it_waits(tmp_path, monkeypatch):
+    monkeypatch.setattr(C, "inspect_folder", fake_inspect)
+    folder = make_campaign(tmp_path)
+    clock = [1000.0]
+    a = C.Agent(folder, "nova", busy=lambda: False, sleep=lambda s: None, echo=None, clock=lambda: clock[0])
+    a._spec = C.Spec.load(folder)
+    a.tick()
+    assert (folder / "status.md").is_file()
+    (folder / "status.md").unlink()
+    clock[0] += 60
+    a.tick()                                  # written 1 min ago: not again
+    assert not (folder / "status.md").exists()
+    clock[0] += 600
+    a.tick()
+    assert (folder / "status.md").is_file()
