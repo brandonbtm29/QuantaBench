@@ -2,7 +2,7 @@
 
 ## Unreleased (after 0.3.0)
 
-### GBSA as a choice; GIPF statistics at 0.001 au too; A₊/A₋ cut at V = 0 (ENG-3, 2026-12-15)
+### GBSA as a choice; GIPF at 0.001 au too; A₊/A₋ cut at V = 0; a color bar in the 3D view (ENG-3, 2026-12-15)
 - **Refinement > Solvation model** (`build --solvation-model alpb|gbsa`, setting `build.solvation_model`): ALPB, the
   default as before, or GBSA for the xtb program and tblite. A science setting, stored with each run. Where GBSA has
   no parameters for the solvent (xtb 6.7.1: ethanol, octanol, ethyl acetate, and with GFN1-xTB also DMF and hexane)
@@ -17,6 +17,9 @@
   Area V > 0 and V < 0): each triangle is split along its zero line instead of summing the vertex areas of each sign.
   Exact for a potential linear on each triangle, and much less dependent on the mesh. HF/def2-SVP water's A₊ changes by +0.2 % (0.002 au) and
   −0.3 % (0.001 au); a run resumed across this change mixes the two in these two columns.
+- **Surfaces: the ESP colour scale in the 3D view**, at its right edge, labelled in the display unit and following
+  the colormap, range and theme (Surfaces > Color > Color bar in the 3D view, on by default), so screenshots of the
+  view carry it.
 
 ### A lattice start's compression in several LAMMPS runs (2026-12-07)
 - **Fixed: a lattice start's bulk could stop with "Out of range atoms - cannot compute PPPM" during its NVT

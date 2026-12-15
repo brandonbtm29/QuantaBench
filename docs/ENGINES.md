@@ -1185,7 +1185,8 @@ From the QM density and ESP cubes: the 0.002 au density isosurface (area, enclos
 mapped on it, and the Murray-Politzer GIPF statistics: V_min, V_max, means, σ²₊, σ²₋, σ²_tot, ν, Π.
 Without QM cubes, the panel draws a vdW or solvent-accessible surface colored by the point-charge ESP
 of the current conformer's charges. Colors follow Spartan and GaussView (red = negative). Water at
-ωB97X-D/def2-SVP: 20.5 Å³ and 36.8 Å² at 0.002 au.
+ωB97X-D/def2-SVP: 20.5 Å³ and 36.8 Å² at 0.002 au. The 3D view shows the colour scale at its right edge, labelled
+in the energy unit of Settings > Display (the panel's "Color bar in the 3D view", on by default).
 
 The descriptors use the 0.002 au surface (Spartan's), recorded as `qm_surf_iso_au`. Published
 Murray-Politzer GIPF values are on 0.001 au, where the ESP is softer (water HF/6-31G*: σ²tot 345 vs 478

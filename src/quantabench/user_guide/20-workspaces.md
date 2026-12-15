@@ -233,7 +233,8 @@ right (Plot in front); Table, Results and Spectra at the bottom (Table in front)
   spectrum (Load experimental...) and exports the computed one as CSV.
 - **Surfaces:** the molecular surface in the 3D view, coloured by the electrostatic potential: the QM density
   surface when the QM stage wrote its cube files, else a vdW or solvent-accessible surface from the atomic charges,
-  with the surface descriptors. **Show surface** turns it on.
+  with the surface descriptors. **Show surface** turns it on. The 3D view shows the colour scale at its right edge
+  (Color > **Color bar in the 3D view**, on by default), so a screenshot of the view carries it.
 - **Results:** the selected molecule's conformers, as everywhere.
 
 Energies in the table, the plot, the conformers and the surfaces are shown in the units of Settings > Display; the

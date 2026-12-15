@@ -115,6 +115,18 @@ def test_panel_installs_and_draws_charge_surface(tmp_path, built):
     assert "kJ/mol" in panel.readout.text() and "(kJ/mol)²" in panel.readout.text()
     vmin = f"{d['esp_min_kcal'] * 4.184:.2f}"
     assert f"<td align='right'>{vmin}</td><td>kJ/mol</td>" in panel.readout.text()
+    # the colour bar in the 3D view (ENG-3): the same colours, labelled in the display unit; off with its box
+    bar = _actors(w)[sp.BAR_ACTOR]
+    assert bar.GetTitle() == "ESP\nkJ/mol" and bar.GetLookupTable().GetRange() == pytest.approx((-12.5, 12.5))
+    assert not bar.GetPickable() and panel.bar_box.isChecked()
+    panel.bar_box.setChecked(False)
+    assert not panel.bar_shown() and panel.actor_shown()
+    panel.bar_box.setChecked(True)
+    assert panel.bar_shown()
+    panel.color_box.setCurrentIndex(panel.color_box.findData("none"))
+    assert not panel.bar_shown()
+    panel.color_box.setCurrentIndex(panel.color_box.findData("esp"))
+    assert panel.bar_shown()
     panel.reverse_box.setChecked(False)
     assert "blue = negative" in panel.legend_text.text()
     panel.reverse_box.setChecked(True)
@@ -125,6 +137,8 @@ def test_panel_installs_and_draws_charge_surface(tmp_path, built):
     assert mapper.GetLookupTable().GetRange() == pytest.approx((-kcal, kcal))
     assert panel.color_range() == pytest.approx(kcal)
     assert panel.legend_hi.text() == "+3.0" and panel.legend_text.text().startswith("ESP, kcal/mol:")
+    bar = _actors(w)[sp.BAR_ACTOR]
+    assert bar.GetTitle() == "ESP\nkcal/mol" and bar.GetLookupTable().GetRange() == pytest.approx((-kcal, kcal))
     assert f"<td align='right'>{d['esp_min_kcal']:.2f}</td><td>kcal/mol</td>" in panel.readout.text()
     assert "(kcal/mol)²" in panel.readout.text() and panel.current is data
     w.s.display.relative_energy_unit = "kJ/mol"
@@ -165,7 +179,7 @@ def test_panel_installs_and_draws_charge_surface(tmp_path, built):
     w.mol_list.setCurrentRow(1)
     assert _wait(app, panel.actor_shown)
     panel.show_box.setChecked(False)
-    assert _wait(app, lambda: not panel.actor_shown())
+    assert _wait(app, lambda: not panel.actor_shown()) and not panel.bar_shown()
 
     # the worker-thread path (large molecules) gives the same surface
     panel.sync_atom_limit = 0
