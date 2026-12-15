@@ -2,6 +2,16 @@
 
 ## Unreleased (after 0.3.0)
 
+### Settings > Machines (SETTINGS-1, 2026-12-15)
+- **Settings > Machines**, the last page of SETTINGS-1 (Spartan's Available Servers and Embedded Server). *Known
+  computers* lists this computer and every other one the settings folder knows, from what is stored (the machine
+  registry and the workers' status files; no worker is asked): system and devices, lanes, run priority, grid split,
+  the last pause it reported, its worker's address and how old the record is. Below it are the values the workers
+  share, until now only in settings.json: worker addresses typed by hand (`dist.workers`), where a worker listens and
+  on which port, the shared token (hidden until *Show the token*; *New token...* asks first) and how long a grid run
+  waits for a computer that went quiet. Every value is shared by the computers that use the same settings.json, and
+  none is a science setting. The settings reference (User guide, chapter 50) has the page.
+
 ### A lattice start's compression in several LAMMPS runs (2026-12-07)
 - **Fixed: a lattice start's bulk could stop with "Out of range atoms - cannot compute PPPM" during its NVT
   compression.** PPPM sets the margin of its grid for atoms that leave the box between neighbor-list builds when a
