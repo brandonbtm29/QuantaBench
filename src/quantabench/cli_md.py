@@ -54,14 +54,16 @@ def register(msub) -> None:
     ls.add_argument("--ff", default=None, help="force field: oplsaa (the default; without --ff a molecule it refuses but "
                     "oplsaa-pf types gets oplsaa-pf, with a note; --ff oplsaa refuses it), oplsaa-pf (OPLS-AA + published "
                     "fluorinated groups, FF-1), ligpargen-cm1a-lbcc (OPLS-AA + 1.14*CM1A-LBCC charges from the local "
-                    "LigParGen, FF-2), openff, gaff2 (--list-ff)")
+                    "LigParGen, FF-2), ligpargen-cm1a-lbcc-wjlj (the same with Watkins-Jorgensen 2001's LJ on the "
+                    "perfluoroalkyl C and F, as oplsaa-pf has them), openff, gaff2 (--list-ff)")
     ls.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
                     help="oplsaa / oplsaa-pf: the F-C-C-F torsion of fluoroalkyl chains: gromacs (default; GROMACS' "
                          "1,2-difluoride term, V3 = 0, as the validated pilots ran) or wj2001 (Watkins & Jorgensen "
                          "2001's own term, V3 = 0.25 kcal/mol)")
     ls.add_argument("--ligpargen-charges", default="raw", choices=["raw", "symmetric"],
-                    help="with --ff ligpargen-cm1a-lbcc: raw (default; LigParGen's charges as it gives them) or "
-                         "symmetric (averaged over symmetry-equivalent atoms; the net charge is kept)")
+                    help="with --ff ligpargen-cm1a-lbcc or ligpargen-cm1a-lbcc-wjlj: raw (default; LigParGen's charges "
+                         "as it gives them) or symmetric (averaged over symmetry-equivalent atoms; the net charge is "
+                         "kept)")
     ls.add_argument("--offxml", default=None, help="with --ff openff: the SMIRNOFF file (default openff-2.3.0.offxml)")
     ls.add_argument("--overrides", help="JSON file of Lennard-Jones overrides by atom type: "
                                         '{"lj": {"f": {"epsilon": .., "sigma": ..}}, "source": "..."}')

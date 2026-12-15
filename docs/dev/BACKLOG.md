@@ -1543,6 +1543,10 @@ doc: "MD surface tension for PFAS: validation and scale-up plan" (Claude Docs). 
 - Next:
   - The gate's runs (three arms: 12 bulk NPT + 12 gas, CPU) and its verdict; then the density screen of the 64 against measured
     densities (to be collected), then set 2b's films.
+  - W&J LJ arm (branch `feat/ff-2-wj-lj`, on PR 1; the Dec 8 diagnostic put the chains' miss in the LJ and bonded
+    terms): `--ff ligpargen-cm1a-lbcc-wjlj`, LigParGen's types, charges and bonded terms with FF-1's W&J LJ on the
+    perfluoroalkyl C and F (`md.ligpargen.wj_lj_atoms`, FF-1's rules atom by atom; tests check it against FF-1's
+    typing). Its gate run is built, not run: `Runs\ff-2-2026-12-06\gate-wjlj\` (q2 and lj2 as references).
   - PR 2: the 1.2·CM5 arm from Psi4 (CM5 from a Hirshfeld analysis, one molecule at a time) with LigParGen's types.
   - `--ligpargen-charges raw|symmetric` (the main chat, 2026-12-06): averaging over symmetry-equivalent atoms as an
     option, off by default until Brandon decides; the gate runs both (arms `ff2`, `ff2sym`).

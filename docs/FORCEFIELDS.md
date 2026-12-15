@@ -300,11 +300,43 @@ is run and read (the atom map, the cache, provenance, ions): docs/ENGINES.md, "F
   ~2 kJ/mol of FF-1's. Then the density screen of the 64 against measured densities, before any slab.
 - **1.2·CM5 from Psi4** [19], the second charge arm: a separate PR.
 
+### FF-2 with W&J's perfluoroalkyl LJ: `--ff ligpargen-cm1a-lbcc-wjlj`
+
+2026-12-15. The FF-2 diagnostic (`Runs/ff-2-2026-12-06/diag-2026-12-08/`) swapped FF-1's and FF-2's charges on the
+gate liquids: for the perfluorinated chains the LJ and bonded terms carry FF-2's miss, not the charges (C6F14: FF-2's
+LJ and bonded terms with FF-1's charges +6.1 % in density against FF-1, FF-1's with LigParGen's charges -0.2 %;
+perfluorodiglyme +8.1 % and -0.4 %). This option keeps LigParGen's atom types, charges and bonded terms and gives the
+perfluoroalkyl carbons and their fluorines the Lennard-Jones OPLS-AA/PF gives them. BOSS already gives those carbons
+W&J's LJ (σ 3.50 Å, ε 0.066 kcal/mol), so in practice it changes the fluorines (σ 2.90 -> 2.95 Å, ε 0.060 -> 0.053)
+and a CF4 carbon (ε 0.066 -> 0.097). With the diagnostic's arms it tells the fluorine LJ apart from BOSS's torsions.
+Never automatic; `--ligpargen-charges` works with it.
+
+Which atoms count (`md.ligpargen.wj_lj_atoms`, FF-1's rules applied atom by atom, so it also works on molecules FF-1
+refuses as a whole. On every one of the 394 molecules of FF-1's coverage sets that FF-1 types, the σ set and the
+PFAS QSAR set, it picks exactly FF-1's W&J and perfluoroether atoms, and the tests check a dozen of them):
+
+- a carbon that is sp3, neutral, has no H and at least one F, and whose other neighbours are sp3 carbons or a
+  perfluoroether O (an open-chain ether O between two such carbons). It takes FF-1's type: opls_961 to 964 (CF3, CF2,
+  CF, CF4) or, next to a perfluoroether O, Black et al.'s pfpe_181/189/139/141, whose LJ repeat W&J's numbers;
+- each F on such a carbon (opls_965, or pfpe_965 with the same numbers);
+- not counted, as FF-1 does not give them W&J's LJ either: a CF or CF2 with no perfluorinated carbon next to it (an
+  alkyl fluoride, a gem-difluoride in a hydrocarbon), a fluorinated carbon bonded to an aromatic, carbonyl or other
+  sp2 carbon or to N, S, Cl, Br or a non-perfluoroether O, and a CF2 or CF3 bonded to a carbon that carries H and a
+  heteroatom (the -CF2CH2OH and CF3CH2OH ends, where FF-1 uses the TFE and Silva et al. types; a CF there counts, as
+  in FF-1);
+- mixed carbons (CHF2, CH2F) never count and their F keep BOSS's LJ. A CF2 next to a CHF2 counts.
+
+The ether O of a perfluoroether keeps BOSS's LJ (σ 2.90 Å, ε 0.140) where FF-1 has Black et al.'s (2.79 Å, 0.152).
+On the gate liquids: all 20 atoms of C6F14, 20 of perfluorodiglyme's 23 (not the O), 7 of 3:1 FTOH's 15 (the CF2
+next to CH2OH keeps BOSS's), 30 of perfluorotributylamine's 40 (not the CF2 on N), none of C6F6's. Its gate run is
+built, not run: `Runs/ff-2-2026-12-06/gate-wjlj/`.
+
 ## Next steps (FF-1 follow-ups, BACKLOG)
 
 1. σ slabs for the covered liquids that have measured σ, as Brandon's decision (proposal in the FF-1 report).
-2. A charge route for the groups with no published charges: FF-2 above (LigParGen's 1.14·CM1A-LBCC; 1.2·CM5 from
-   Psi4 next), gated on four liquids FF-1 covers, then the density screen of the σ set's refused liquids.
+2. A charge route for the groups with no published charges: FF-2 above (LigParGen's 1.14·CM1A-LBCC; W&J's
+   perfluoroalkyl LJ on it, then 1.2·CM5 from Psi4), gated on four liquids FF-1 covers, then the density screen of
+   the σ set's refused liquids.
 3. CHF2 / HFC / HFE groups from the class-specific force fields above, if their functional forms fit OPLS-AA.
 4. The H-F cross term (pair-specific `pair_coeff i j`) for semifluorinated molecules.
 5. Aqueous PFAS: a water model matched to the ions (SPC/E or TIP4P/2005 class) and the anions above; PFCA heads.

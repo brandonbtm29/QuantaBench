@@ -40,6 +40,8 @@ KINDS = {"liquid-slab": "Liquid slab (surface tension)",
 FF_LABELS = {"": "Default: OPLS-AA (OPLS-AA/PF where OPLS-AA refuses the molecule)",
              "oplsaa": "OPLS-AA + Watkins-Jorgensen (alkanes, perfluoroalkanes, (fluoro)benzenes)",
              "oplsaa-pf": "OPLS-AA/PF (OPLS-AA + published fluorinated groups)",
+             "ligpargen-cm1a-lbcc": "OPLS-AA + 1.14*CM1A-LBCC charges from LigParGen (FF-2; needs LigParGen)",
+             "ligpargen-cm1a-lbcc-wjlj": "FF-2 with Watkins-Jorgensen LJ on the perfluoroalkyl C and F (needs LigParGen)",
              "openff": "OpenFF Sage 2.3.0 + AM1-BCC (conda environment)",
              "gaff2": "GAFF2 + AM1-BCC (conda environment; not for fluorocarbon liquids)"}
 #: the long-range choices: "auto" takes the recommendation for the setup and this computer

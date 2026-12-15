@@ -2,6 +2,20 @@
 
 ## Unreleased (after 0.3.0)
 
+### FF-2 with W&J's perfluoroalkyl LJ, `--ff ligpargen-cm1a-lbcc-wjlj` (2026-12-15)
+- **A third FF-2 force field:** LigParGen's atom types, 1.14*CM1A-LBCC charges and bonded terms, with the
+  Lennard-Jones OPLS-AA/PF gives perfluoroalkyl carbons and their fluorines (Watkins & Jorgensen 2001; Black et al.'s
+  perfluoroether types, which repeat W&J's numbers). The FF-2 diagnostic of 2026-12-08 found FF-2's perfluorinated
+  chains too dense because of the LJ and bonded terms, not the charges; in practice this changes the fluorines
+  (σ 2.90 -> 2.95 Å, ε 0.060 -> 0.053 kcal/mol), since BOSS already gives those carbons W&J's LJ.
+- Which atoms count follows FF-1's own rules atom by atom (`md.ligpargen.wj_lj_atoms`), so molecules FF-1 refuses
+  get it too. On all 394 molecules of FF-1's coverage sets that FF-1 types it picks exactly FF-1's W&J atoms.
+  CHF2 and CH2F carbons, fluorinated carbons on N, O, S, Cl, Br or sp2 carbons and the -CF2CH2OH end keep
+  LigParGen's LJ (docs/FORCEFIELDS.md).
+- In `md liquid-slab --ff`, `--list-ff` and the Simulate panel's force-field list, which now also lists
+  `ligpargen-cm1a-lbcc`. Never automatic. Test fixtures: LigParGen 3.0.1's output for C8F18, perfluorodiglyme,
+  1H,1H,5H-octafluoropentanol and methyl perfluoropropyl ether.
+
 ### FF-2: OPLS-AA with LigParGen's 1.14*CM1A-LBCC charges, `--ff ligpargen-cm1a-lbcc` (2026-12-06)
 - **A second force-field route for the fluorinated liquids OPLS-AA/PF refuses** (`md.ligpargen`): QuantaBench runs
   your own LigParGen 3 (the Jorgensen group's local app with BOSS inside; https://jorgensenresearch.com/ligpargen/)
