@@ -26,7 +26,8 @@ def _close(d, app):
 
 @pytest.fixture
 def bench_pc(monkeypatch):
-    """This machine is "bench-pc"; any worker request, hardware detection or GPU probe fails the test."""
+    """This machine is "bench-pc" with 12 cores and 24 logical threads; any worker request, hardware detection or GPU
+    probe fails the test."""
     from quantabench import gpu_use, resources
     from quantabench import settings as sm
     from quantabench.dist import client, profile
@@ -37,6 +38,8 @@ def bench_pc(monkeypatch):
 
     monkeypatch.setattr(sm, "_this_machine", lambda: "bench-pc")
     monkeypatch.setattr(profile, "machine_name", lambda: "bench-pc")
+    monkeypatch.setattr(resources, "logical_cores", lambda: 24)          # Compute's choices: not the CI runner's
+    monkeypatch.setattr(resources, "physical_cores", lambda: 12)
     for mod, name in ((resources, "detect"), (openmm_engine, "probe_platforms"), (profile, "local_profile"),
                       (client, "discover"), (client, "WorkerClient")):
         monkeypatch.setattr(mod, name, forbidden)
