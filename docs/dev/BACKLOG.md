@@ -1558,6 +1558,23 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
   parameterization builder, with a link that opens a fit.
 - Order: after FF-3 has been done once from the CLI, so the pipeline follows a protocol that worked.
 
+## SIGMA-ERR-1: σ's error bar from 0.5-ns blocks and the blocking plateau · in-PR 2026-12-15 (branch `feat/sigma-block-errors`); the headline is needs-Brandon
+The Dec 10-11 error checks (no correlations past ~100 ps; 20 blocks of 0.5 ns give ±16 % on the error bar instead of
+±24 %; with 0.5-ns errors the C8F18 box fit needs no Birge factor) asked for the shorter blocks beside the 1-ns ones.
+- Done: `md surface-tension` stores three error bars for each σ (on the fly, rerun, corrected, the on-the-fly test
+  area): 1-ns blocks (`sem_blocks_mN_m`), blocks half as long (`sem_half_blocks_mN_m`) and the Flyvbjerg-Petersen
+  plateau by a documented rule (`sem_plateau_mN_m`, `blocking_plateau`; `md.surface_tension.blocking_plateau`). The
+  test area's plateau comes from its samples linearized by the delta method (`md.test_area.linearized`).
+- Done: the headline is a choice, `--sigma-error blocks|half-blocks|plateau` and the setting `engines.md_sigma_error`
+  (`settings --md-sigma-error`), default blocks as before; `sem_mN_m` stays the headline error, `error_bar` and
+  `sigma_error` record the choice, no key renamed. A finished run is re-analysed without MD by `md surface-tension DIR
+  --rerun none --keep-frames`. Tests `tests/test_md_sigma_errors.py`; docs/SURFACE_TENSION.md, "Which error bar goes
+  with σ", with 17 set 2a runs.
+- Open (needs-Brandon): which error leads. Five set 2a perfluoroalkylcyclohexanes on NOVA have no plateau within ~300
+  ps blocks and the largest errors; worth a look before the plateau leads.
+- Seen, not changed: the statistical inefficiency g is clipped to 1 on these runs (the σ samples' first zero crossing
+  comes within a few samples), so its SEM line reads the per-sample scatter only.
+
 ## SIGMA-TA: The test-area method, a third σ estimator · done 2026-11-30 (PR #85)
 Brandon (2026-11-29): "let's add the test-area method as a third method." σ came from the Kirkwood-Buff pressure tensor
 sampled on the fly, checked against a double-precision LAMMPS rerun of the frames. The test-area method (Gloor, Jackson,

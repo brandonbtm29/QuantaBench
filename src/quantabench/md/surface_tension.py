@@ -70,6 +70,15 @@ ESTIMATORS = ("on-the-fly", "corrected", "rerun")
 #: when the offset is below this fraction of σ's statistical error, or below ``FRAME_CHECK_REL`` of σ, else ``warn``
 FRAME_CHECK_STAT = 0.5
 FRAME_CHECK_REL = 0.01
+#: Which error bar is σ's ``sem_mN_m``, the one the report leads with (SIGMA-ERR-1; ``analyze(error=)``, ``md
+#: surface-tension --sigma-error``, the setting ``engines.md_sigma_error``): "blocks" (the default: blocks of
+#: ``block_ns``, 1 ns), "half-blocks" (blocks half as long, 0.5 ns by default: twice as many, so a steadier error bar
+#: when the correlations die out well inside them) or "plateau" (the plateau of the Flyvbjerg-Petersen blocking curve,
+#: ``blocking_plateau``). All three are stored in every report; old readers keep reading ``sem_mN_m``.
+ERROR_BARS = ("blocks", "half-blocks", "plateau")
+#: Levels of the blocking curve with fewer blocks than this are left out of the plateau (their SEM is too uncertain;
+#: the same bound as ``md.preflight.check_analysis``)
+PLATEAU_MIN_BLOCKS = 16
 #: 1 kcal/mol/Å² in mN/m: 4184 J / N_A / 1e-20 m²
 KCAL_MOL_A2_TO_MN_M = 4184.0 / 6.02214076e23 / 1e-20 * 1e3
 AVOGADRO = 6.02214076e23
@@ -217,6 +226,84 @@ def blocking_curve(x: np.ndarray) -> list[tuple[int, float, float]]:
         x = 0.5 * (x[: n // 2 * 2 : 2] + x[1 : n // 2 * 2 : 2])
         size *= 2
     return out
+
+
+#: The plateau rule of ``blocking_plateau``, as the report states it
+PLATEAU_RULE = (f"of the levels with at least {PLATEAU_MIN_BLOCKS} blocks, from the first one where the curve stops "
+                "falling on, the first level that every longer level's SEM stays below, give or take that longer "
+                "level's own uncertainty")
+
+
+def blocking_plateau(curve: list[tuple[int, float, float]], n: int,
+                     min_blocks: int = PLATEAU_MIN_BLOCKS) -> dict | None:
+    """The plateau of a ``blocking_curve`` of ``n`` samples, by a simple rule (``PLATEAU_RULE``): only levels with at
+    least ``min_blocks`` blocks count; skip the dip that a σ series' short-time anticorrelation makes before the curve
+    rises (start at the first level whose next level is not lower by more than that level's uncertainty); the plateau
+    is the first level k from there with SEM_j < SEM_k + err_j for every longer level j, i.e. the curve does not rise
+    past it by more than the noise of the longer blocks (a pause in the rise that the curve leaves later is not a
+    plateau). Returns {"level", "block_samples", "n_blocks", "sem", "sem_err"}, or None when even the second-longest
+    level is passed (the run is too short for its correlations) or there are fewer than two levels."""
+    good = [(k, int(size), float(s), float(e)) for k, (size, s, e) in enumerate(curve)
+            if n // max(1, int(size)) >= min_blocks and math.isfinite(s) and math.isfinite(e)]
+    start = next((i for i in range(len(good) - 1) if good[i + 1][2] >= good[i][2] - good[i + 1][3]), None)
+    if start is None:
+        return None
+    for i in range(start, len(good) - 1):
+        k, size, s, e = good[i]
+        if all(sj < s + ej for _kj, _size, sj, ej in good[i + 1:]):
+            return {"level": k, "block_samples": size, "n_blocks": n // size, "sem": s, "sem_err": e}
+    return None
+
+
+#: ``ERROR_BARS`` -> the stats key that holds it
+_ERROR_KEYS = {"blocks": "sem_blocks_mN_m", "half-blocks": "sem_half_blocks_mN_m", "plateau": "sem_plateau_mN_m"}
+
+
+def error_bars(x: np.ndarray, per_block: int, sample_ps: float, curve: list | None = None) -> dict:
+    """The three error bars of the mean of a series ``x`` (``ERROR_BARS``): blocks of ``per_block`` samples, blocks
+    half as long, and the blocking plateau (``curve``: its ``blocking_curve``, computed when not given). ``sample_ps``:
+    the time between samples. Keys go into a σ stats dict; ``use_error_bar`` then picks the headline."""
+    x = np.asarray(x, dtype=float)
+    ba = block_average(x, per_block)
+    per_half = max(1, int(per_block) // 2)
+    bh = block_average(x, per_half)
+    plat = blocking_plateau(blocking_curve(x) if curve is None else curve, len(x))
+    return {"sem_blocks_mN_m": ba.sem, "sem_half_blocks_mN_m": bh.sem, "n_half_blocks": bh.n_blocks,
+            "half_block_ns": per_half * sample_ps / 1e3,
+            "sem_plateau_mN_m": plat["sem"] if plat else math.nan,
+            "blocking_plateau": ({"block_ps": plat["block_samples"] * sample_ps, "n_blocks": plat["n_blocks"],
+                                  "sem_mN_m": plat["sem"], "sem_err": plat["sem_err"], "rule": PLATEAU_RULE}
+                                 if plat else None)}
+
+
+def use_error_bar(stats: dict, error: str = "blocks") -> dict:
+    """Make ``error`` (``ERROR_BARS``) the stats' ``sem_mN_m``, the headline error, and record it in ``error_bar``.
+    A plateau the curve does not reach (or a missing value) falls back to the blocks: ``error_bar`` then says
+    "blocks" and ``error_bar_asked`` what was asked for. Returns ``stats``."""
+    if error not in ERROR_BARS:
+        raise ValueError(f"error bar {error!r}: {', '.join(ERROR_BARS)}")
+    v = stats.get(_ERROR_KEYS[error])
+    if v is None or not math.isfinite(float(v)):
+        stats["error_bar_asked"] = error
+        error = "blocks"
+        v = stats.get("sem_blocks_mN_m", stats.get("sem_mN_m"))
+    else:
+        stats.pop("error_bar_asked", None)
+    stats["sem_mN_m"] = v
+    stats["error_bar"] = error
+    return stats
+
+
+def error_bar_label(stats: dict, error: str | None = None) -> str:
+    """How the report names an error bar of a stats dict: "10 blocks of 1 ns", "20 blocks of 0.5 ns" or "blocking
+    plateau at 164 ps, 61 blocks" (``error``: one of ``ERROR_BARS``; default: the stats' headline)."""
+    error = error or stats.get("error_bar") or "blocks"
+    if error == "half-blocks" and stats.get("n_half_blocks"):
+        return f"{stats['n_half_blocks']} blocks of {stats['half_block_ns']:.3g} ns"
+    if error == "plateau" and stats.get("blocking_plateau"):
+        p = stats["blocking_plateau"]
+        return f"blocking plateau at {p['block_ps']:.3g} ps, {p['n_blocks']} blocks"
+    return f"{stats.get('n_blocks')} blocks of {_f(stats.get('block_ns'), '.3g')} ns"
 
 
 def sigma_series(p: np.ndarray, lz: float) -> np.ndarray:
@@ -445,8 +532,9 @@ def ta_setting_text(setting: dict | None) -> str:
 
 
 def _sigma_stats(steps: np.ndarray, sig: np.ndarray, dt: float, skip_steps: int, block_ns: float, min_blocks: int,
-                 notes: list[str]) -> dict:
-    """Block average, statistical inefficiency and blocking curve of a σ series (steps, mN/m) after ``skip_steps``."""
+                 notes: list[str], error: str = "blocks") -> dict:
+    """Block average, statistical inefficiency and blocking curve of a σ series (steps, mN/m) after ``skip_steps``,
+    with the three error bars (``error_bars``) and ``error`` as ``sem_mN_m`` (``use_error_bar``)."""
     keep = steps >= skip_steps
     st, x = steps[keep], sig[keep]
     if len(x) < 8:
@@ -472,6 +560,8 @@ def _sigma_stats(steps: np.ndarray, sig: np.ndarray, dt: float, skip_steps: int,
            "sem_from_inefficiency_mN_m": sem_g, "n_samples": int(len(x)), "sample_every_fs": every * dt,
            "production_ns": span_ns, "first_half_mN_m": float(x[:half].mean()), "second_half_mN_m": float(x[half:].mean()),
            "blocking_curve": [{"block_ps": s * dt_sample_ns * 1e3, "sem_mN_m": e, "sem_err": u} for s, e, u in curve]}
+    out.update(error_bars(x, per_block, dt_sample_ns * 1e3, curve))         # SIGMA-ERR-1
+    use_error_bar(out, error)
     settle = sig[steps < skip_steps]
     if len(settle):
         out["settle_mean_mN_m"] = float(settle.mean())
@@ -529,7 +619,7 @@ def corrected_by_offset(kb_stats: dict, check: dict) -> dict:
         if k in out and out[k] is not None:
             out[k] = float(out[k]) - off
     out["block_means_mN_m"] = [float(b) - off for b in kb_stats.get("block_means_mN_m") or []]
-    for k in ("sem_mN_m", "sem_from_inefficiency_mN_m"):
+    for k in ("sem_mN_m", "sem_from_inefficiency_mN_m", *_ERROR_KEYS.values()):
         if k in out and out[k] is not None and math.isfinite(float(out[k])):
             out[k] = math.hypot(float(out[k]), ose)
     out.update(estimator="corrected", uncorrected_mean_mN_m=kb_stats["mean_mN_m"],
@@ -539,13 +629,31 @@ def corrected_by_offset(kb_stats: dict, check: dict) -> dict:
     return out
 
 
+def error_setting() -> str:
+    """The headline error bar the settings ask for (``engines.md_sigma_error``, SIGMA-ERR-1): one of ``ERROR_BARS``,
+    "blocks" when unset, unknown or unreadable. ``md surface-tension`` without ``--sigma-error`` and the Simulate
+    panel use it."""
+    try:
+        from .. import settings as settings_mod
+
+        value = str(settings_mod.load().engines.md_sigma_error or "blocks").strip().lower()
+    except Exception:  # noqa: BLE001 - a broken settings file never stops an analysis
+        return "blocks"
+    return value if value in ERROR_BARS else "blocks"
+
+
 def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float = 1.0,
-            min_blocks: int = 4, isotropy: bool = True, estimator: str = "on-the-fly") -> dict:
+            min_blocks: int = 4, isotropy: bool = True, estimator: str = "on-the-fly",
+            error: str = "blocks") -> dict:
     """The surface tension, densities and checks of a finished (or running) slab folder. ``isotropy``: also the
     molecules' order after the bulk and per production block (``md.isotropy``; reads the saved frames).
-    ``estimator``: which σ leads an OpenMM run's report (``ESTIMATORS``); ``sigma_estimator`` records the one used."""
+    ``estimator``: which σ leads an OpenMM run's report (``ESTIMATORS``); ``sigma_estimator`` records the one used.
+    ``error``: which error bar is each σ's ``sem_mN_m`` (``ERROR_BARS``; the others are stored beside it);
+    ``sigma_error`` records the one asked for, each σ's ``error_bar`` the one used."""
     if estimator not in ESTIMATORS:
         raise ValueError(f"estimator {estimator!r}: {', '.join(ESTIMATORS)}")
+    if error not in ERROR_BARS:
+        raise ValueError(f"error bar {error!r}: {', '.join(ERROR_BARS)}")
     folder = Path(folder)
     setup = _setup(folder)
     cfg = setup.get("config", {})
@@ -577,7 +685,8 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
     if pt_path.is_file():
         p = read_pressure_tensor(pt_path)
         if (p[:, 0] >= skip_steps).sum() >= 8 or kb is None:
-            rerun_stats = _sigma_stats(p[:, 0], sigma_series(p, lz), dt, skip_steps, block_ns, min_blocks, notes)
+            rerun_stats = _sigma_stats(p[:, 0], sigma_series(p, lz), dt, skip_steps, block_ns, min_blocks, notes,
+                                       error)
             prod = p[p[:, 0] >= skip_steps]
             rerun_stats["pressure_atm"] = {"Pxx": float(prod[:, 1].mean()), "Pyy": float(prod[:, 2].mean()),
                                            "Pzz": float(prod[:, 3].mean())}
@@ -585,7 +694,7 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
         raise FileNotFoundError(f"{pt_path}: no pressure tensor (an OpenMM run: md surface-tension reruns its frames)")
     kb_stats = None
     if kb is not None and (kb[:, 0] >= skip_steps).sum() >= 8:
-        kb_stats = _sigma_stats(kb[:, 0], kb[:, 1], dt, skip_steps, block_ns, min_blocks, [])
+        kb_stats = _sigma_stats(kb[:, 0], kb[:, 1], dt, skip_steps, block_ns, min_blocks, [], error)
         kb_stats["source"] = "on the fly, the run's own engine (sigma_kb.txt)"
         from . import openmm_sigma as OS
 
@@ -650,6 +759,11 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
         main["pressure_atm"] = rerun_stats["pressure_atm"]
     out["sigma"] = main
     out["sigma_estimator"] = main.get("estimator", "")
+    out["sigma_error"] = error                      # SIGMA-ERR-1: the error bar asked for; main["error_bar"]: the one used
+    if main.get("error_bar_asked"):
+        notes.append(f"--sigma-error {error}: the blocking curve has no plateau with at least {PLATEAU_MIN_BLOCKS} "
+                     f"blocks (still rising: the run is short for its correlations), so σ's error bar comes from the "
+                     f"{error_bar_label(main, 'blocks')}")
     ba_mean, ba_sem = main["mean_mN_m"], main["sem_mN_m"]
     if main["n_blocks"] >= 2 and abs(main["first_half_mN_m"] - main["second_half_mN_m"]) > 3 * max(ba_sem, 1e-9) * math.sqrt(2):
         checks.append({"check": "sigma drift", "ok": False,
@@ -664,7 +778,7 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
 
         ta = OS.test_area_sigma(folder, float(out.get("temperature_K") or 298.15), skip_steps,
                                 block=max(1, int(main["n_samples"] / max(1, main["n_blocks"]) * main["sample_every_fs"]
-                                                 / max(1.0, _ta_every_fs(folder, dt)))))
+                                                 / max(1.0, _ta_every_fs(folder, dt)))), error=error, dt_fs=dt)
         if ta:
             out["sigma_test_area"] = ta
     ta_frames = test_area_on_frames(folder, main)          # md test-area's σ on the saved frames (SIGMA-TA)
@@ -832,10 +946,46 @@ def _f(x, fmt: str = ".3f") -> str:
     return "n/a" if x is None or (isinstance(x, float) and not math.isfinite(x)) else format(x, fmt)
 
 
+def error_bar_name(stats: dict, error: str | None = None) -> str:
+    """Short name of an error bar for the report: "1-ns blocks", "0.5-ns blocks" or "blocking plateau"."""
+    error = error or stats.get("error_bar") or "blocks"
+    if error == "plateau":
+        return "blocking plateau"
+    ns = stats.get("half_block_ns" if error == "half-blocks" else "block_ns")
+    return f"{_f(ns, '.3g')}-ns blocks"
+
+
+def error_bars_text(stats: dict, *, others_only: bool = False) -> str:
+    """The error bars of a σ stats dict (SIGMA-ERR-1) for the report, the headline's first and marked unless
+    ``others_only``: "**0.63** (10 blocks of 1 ns); 0.55 (20 blocks of 0.5 ns); 1.26 ± 0.12 (blocking plateau at 164
+    ps, 61 blocks)". "" for a dict from before SIGMA-ERR-1."""
+    if "sem_blocks_mN_m" not in stats:
+        return ""
+    head = stats.get("error_bar") or "blocks"
+    parts = []
+    for e in sorted(ERROR_BARS, key=lambda e: e != head):
+        if others_only and e == head:
+            continue
+        v = stats.get(_ERROR_KEYS[e])
+        if e == "plateau" and not stats.get("blocking_plateau"):
+            parts.append(f"no blocking plateau (the curve still rises at its longest blocks, {PLATEAU_MIN_BLOCKS} or "
+                         "more of them)")
+            continue
+        val = _f(v, ".2f")
+        if e == "plateau":
+            val += f" ± {_f(stats['blocking_plateau'].get('sem_err'), '.2f')}"
+        if e == head and not others_only:
+            val = f"**{val}**"
+        parts.append(f"{val} ({error_bar_label(stats, e)})")
+    return "; ".join(parts)
+
+
 def format_report(r: dict) -> str:
     s = r["sigma"]
     fc = r.get("sigma_frame_check")
-    summary = [f"- σ = {s['mean_mN_m']:.2f} ± {_f(s['sem_mN_m'], '.2f')} mN/m (stat; {r.get('sigma_estimator') or 'σ'})"
+    bar = "" if (s.get("error_bar") or "blocks") == "blocks" else f", {error_bar_name(s)}"
+    summary = [f"- σ = {s['mean_mN_m']:.2f} ± {_f(s['sem_mN_m'], '.2f')} mN/m (stat{bar}; "
+               f"{r.get('sigma_estimator') or 'σ'})"
                + (f"; frame check: on the fly − rerun = {fc['offset_mN_m']:+.3f} ± {fc['offset_sem_mN_m']:.3f} "
                   f"({fc['relative']:+.1%})" if fc else "")]
     L = [f"# Surface tension: {r.get('molecule')} ({r.get('dispersion')})", "",
@@ -845,8 +995,9 @@ def format_report(r: dict) -> str:
          f"- Production: {s['production_ns']:.3g} ns after skipping {r['skip_ns']:.3g} ns; "
          f"{s['n_samples']} samples every {s['sample_every_fs']:g} fs", *summary, "",
          "| quantity | value |", "|---|---|",
-         f"| **σ (mN/m)** | **{s['mean_mN_m']:.2f} ± {_f(s['sem_mN_m'], '.2f')}** ({s['n_blocks']} blocks of "
-         f"{s['block_ns']:.3g} ns) |",
+         f"| **σ (mN/m)** | **{s['mean_mN_m']:.2f} ± {_f(s['sem_mN_m'], '.2f')}** ({error_bar_label(s)}) |",
+         *([f"| error bars of σ (the headline's first; --sigma-error) | {error_bars_text(s)} |"]
+           if "sem_blocks_mN_m" in s else []),
          f"| SEM from the statistical inefficiency | {_f(s['sem_from_inefficiency_mN_m'], '.2f')} (g = "
          f"{_f(s['statistical_inefficiency'], '.1f')}, τ = {_f(s['correlation_time_ps'], '.2f')} ps) |",
          f"| first / second half | {s['first_half_mN_m']:.2f} / {s['second_half_mN_m']:.2f} |"]
@@ -875,7 +1026,10 @@ def format_report(r: dict) -> str:
                                                + (f"; {ta_when}" if ta_when else "") + ")")):
             x = r.get(key)
             if x:
-                L.append(f"| {label} | {x['mean_mN_m']:.2f} ± {_f(x['sem_mN_m'], '.2f')} ({x['n_samples']} samples) |")
+                more = error_bars_text(x, others_only=True)       # SIGMA-ERR-1
+                more = f", {error_bar_label(x)}; other error bars: {more}" if more else ""
+                L.append(f"| {label} | {x['mean_mN_m']:.2f} ± {_f(x['sem_mN_m'], '.2f')} ({x['n_samples']} samples"
+                         f"{more}) |")
         chk = s.get("check") or (r.get("sigma_on_the_fly") or {}).get("check")
         if chk:
             L.append(f"| on the fly − rerun, same frames | {chk['mean_diff_mN_m']:+.3f} ± {chk['sem_diff_mN_m']:.3f} mN/m "

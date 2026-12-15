@@ -14,6 +14,16 @@
   written before keep their `in.bulk`, and their resumed segments use the runs too. The MD benchmark's start box
   (`in.prep`) is compressed the same way. OpenMM is not affected: it moves the box itself every 100 steps.
 
+### σ's error bar from 0.5-ns blocks and the blocking plateau (SIGMA-ERR-1, 2026-12-15)
+- `md surface-tension` now gives three error bars for every σ it reports (on the fly, rerun, corrected and the
+  on-the-fly test area): 1-ns blocks as before, blocks half as long (0.5 ns), and the plateau of the Flyvbjerg-Petersen
+  blocking curve, found by a simple rule that docs/SURFACE_TENSION.md states. The report has a line with all three.
+- **`md surface-tension --sigma-error blocks|half-blocks|plateau`** and the setting `engines.md_sigma_error`
+  (`settings --md-sigma-error`) choose which one leads. The default is the 1-ns blocks, so reports read as before.
+  `surface_tension.json` keeps `sem_mN_m` as the headline error and adds `sem_blocks_mN_m`, `sem_half_blocks_mN_m`,
+  `sem_plateau_mN_m`, `blocking_plateau`, `error_bar` and `sigma_error`. Re-run `md surface-tension DIR --rerun none
+  --keep-frames` on a finished run to add them without any MD.
+
 ### Single-precision σ samples without the per-run offset (SIGMA-F32-1, 2026-12-06)
 - OpenMM σ samples taken at the run's own single or mixed precision (Apple GPUs, GPUs without FP64, the CPU platform)
   were each off by a constant of their own (−0.50 to +0.51 mN/m against the double-precision rerun of the frames).

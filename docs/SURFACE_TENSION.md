@@ -389,7 +389,48 @@ of σ, warn above. The corrected value (23.85 ± 1.06) and the rerun's σ (25.63
 stored and reported as secondary lines; `md surface-tension --sigma-estimator corrected|rerun` makes one of them the
 headline, and `surface_tension.json`'s `sigma_estimator` says which.
 
+**Which error bar goes with σ (SIGMA-ERR-1, 2026-12-15).** The error checks of Dec 10-11 found no correlations in the
+σ samples past about 100 ps, so 1-ns blocks are longer than they need to be: ten of them make each error bar uncertain
+by ±24 %, twenty blocks of 0.5 ns by ±16 %. `md surface-tension` now computes three error bars for every σ it reports
+(on the fly, rerun, corrected and the on-the-fly test area) and stores all three:
+
+- **blocks**: the standard error of 1-ns block means (`--block-ns`), as before. The default headline.
+- **half-blocks**: the same with blocks half as long, 0.5 ns by default.
+- **plateau**: the plateau of the Flyvbjerg-Petersen blocking curve. The rule: use the levels with at least 16 blocks;
+  skip the dip that the pressure's short-time anticorrelation makes before the curve rises (start at the first level
+  whose next level is not lower by more than that next level's uncertainty); then take the first level k with
+  SEM_j < SEM_k + err_j at every longer level j, where err_j = SEM_j/√(2(n_j − 1)). The curve does not rise past that
+  level by more than the noise of the longer blocks. When even the second-longest level fails, the run is short for
+  its correlations and there is no plateau: the report says so, and a plateau headline falls back to the blocks with
+  a note.
+
+For the test area, whose σ is the log of an average, the plateau is that of the samples' σ linearized by the delta
+method, ψᵢ = ½ Σ± −kT (wᵢ±/⟨w±⟩ − 1)/ΔA± with w = exp(−ΔU/kT); its blocks are the test area's own estimates.
+
+`--sigma-error blocks|half-blocks|plateau` (or the setting `engines.md_sigma_error`, `quantabench-cli settings
+--md-sigma-error KIND`, which the Simulate panel also uses) picks the headline. Each σ in `surface_tension.json` keeps
+`sem_mN_m` as its headline error, so older readers are unchanged, and adds `sem_blocks_mN_m`, `sem_half_blocks_mN_m`
+(`n_half_blocks`, `half_block_ns`), `sem_plateau_mN_m` with `blocking_plateau` (block length, number of blocks, the
+SEM's own uncertainty, the rule) and `error_bar`, the one that is `sem_mN_m`; the report's top level has `sigma_error`,
+the one asked for. Re-running `md surface-tension DIR --rerun none --keep-frames` on a finished run recomputes them
+from its files without MD. On 17 finished set 2a runs (on-the-fly σ, copies of their files):
+
+| run | 1-ns blocks | 0.5-ns blocks | plateau (block length) |
+|---|---|---|---|
+| pf-pentane (NOVA) | 0.37 | 0.41 | 0.43 ± 0.02 (41 ps) |
+| f-octane (Mac) | 0.74 | 0.74 | 0.66 ± 0.06 (164 ps) |
+| pf-dbe (NOVA) | 0.52 | 0.73 | 0.76 ± 0.05 (82 ps) |
+| pf-decalin (NOVA) | 0.63 | 1.45 | 1.26 ± 0.12 (164 ps) |
+| pf-pmenthane (NOVA) | 1.70 | 1.48 | none |
+
+Over the 17 runs the 0.5-ns errors are the same size as the 1-ns ones on average (rms ratio 1.01). Twelve curves reach
+a plateau at 20-164 ps; five NOVA perfluoroalkylcyclohexanes do not, and those have the largest block errors (1.2-1.7 mN/m),
+so something slower than ~300 ps may be in them. pf-decalin's 1-ns error (0.63) is a low draw against its 0.5-ns
+error and plateau. Which error should lead is Brandon's call (open question below).
+
 ## Open questions
+- Which error bar should lead σ (SIGMA-ERR-1): 1-ns blocks (the default, ±24 % on its own size), 0.5-ns blocks
+  (±16 %, no Birge factor in the Dec 11 C8F18 box fit) or the blocking plateau (where the curve reaches one)?
 - Which temperature: 25 °C (TEST, CRC, most PFAS work) or 20 °C (much of Jasper and HSDB)? Recommended: 25 °C,
   with converted values flagged. DESC-2: the correction to 25 °C lowers the cross-validated error of b02's models
   by about 0.1 mN/m.
