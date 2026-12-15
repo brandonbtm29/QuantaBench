@@ -532,9 +532,9 @@ is set nowhere else is changed by editing settings.json.
 - `build.solvent` (default `""`): The Pipeline dock (Calculate workspace) > Refinement > Solvent (blank: the gas phase).
   *Command line:* for one run: `build --solvent NAME`.
 - `build.solvation_model` (default `"alpb"`): The Pipeline dock (Calculate workspace) > Refinement > Solvation model:
-  ALPB or GBSA for the xtb program and tblite (the other engines keep their own model). A solvent GBSA has no
-  parameters for (ethanol, octanol, ethyl acetate; with GFN1-xTB also DMF and hexane) runs with ALPB, and the
-  molecule's notes say so. *Command line:* for one run: `build --solvation-model MODEL`.
+  ALPB or GBSA for the xtb program and tblite (the other engines keep their own model). A solvent GBSA has no parameters
+  for (ethanol, octanol, ethyl acetate; with GFN1-xTB also DMF and hexane) runs with ALPB, and the molecule's notes say
+  so. *Command line:* for one run: `build --solvation-model MODEL`.
 - `build.qm_method` (default `""`): The Pipeline dock (Calculate workspace) > QM (DFT) > Run a QM stage, Functional and
   Basis set (blank: no QM stage). *Command line:* for one run: `build --qm FUNCTIONAL/BASIS`.
 - `engines.paths` (default `{}`): Program paths for every computer that has none of its own: Engines sets this

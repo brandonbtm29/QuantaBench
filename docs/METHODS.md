@@ -1347,7 +1347,7 @@ documentation calls ALPB an improved version of GBSA.
 - **Avoid for:** New work: ALPB replaced it.
 - **Good for:** Reproducing older xtb results.
 - **Watch out:** GBSA has no parameters for ethanol, octanol and ethyl acetate (GFN1-xTB also DMF and hexane):
-  tblite and the xtb program run those with ALPB, with a note. Choose it with Refinement > Solvation model
+  tblite and the xtb program run those with ALPB, with a note. Choose it with Refinement \> Solvation model
   (`build --solvation-model gbsa`); ALPB is the default.
 - **Cost:** Like ALPB.
 - **Dispersion:** Not applicable.
