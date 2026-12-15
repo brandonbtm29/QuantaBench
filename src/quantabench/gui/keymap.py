@@ -179,6 +179,7 @@ SPECS: tuple[ActionSpec, ...] = (
     ActionSpec("tools.settings", "Settings...", "Tools", ("Ctrl+,",)),
     ActionSpec("tools.controls", "Keyboard controls...", "Tools"),
     ActionSpec("tools.hardware_report", "Hardware report", "Tools"),
+    ActionSpec("tools.monolayer", "Monolayer calculator", "Tools"),
     # Help > Search (UI-10): the menus, Settings, keys and the Methods guide; VS Code's Command Palette key
     ActionSpec("help.search", "Search menus and settings...", "Help", ("Ctrl+Shift+P",)),
     # no key by default for the User guide: F1 stays the Methods guide's (docs/CONTROLS.md)

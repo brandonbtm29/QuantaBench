@@ -197,6 +197,15 @@ Brandon (2026-11-30): "Please do the small fix PR." From the questions of #81, #
 - Help > Search finds the User guide's chapters and `##` sections (`gui.user_guide_window.help_search_items`).
 - Docs: Pádua 2002's title, FORCEFIELDS.md's ethers, INSTALL.md's `.venv` (PERF-1), the GAFF2 `--overrides` text.
 
+## DESC-4: Projected areas and a monolayer calculator · in-PR 2026-12-15 (branch `feat/projected-area-monolayer`)
+Every build writes `proj_area_{min,max,mean,axis1,axis2,axis3}_A2` (`_best`, `_boltz`): the exact area of the van der
+Waals shadow (union of discs, Green's theorem), min and max by a 128-direction lattice plus a local search, with the
+run's radii (`chem.projected_area`). `chem.monolayer`, `quantabench-cli monolayer` (SMILES, `--run`, `--area`) and
+Tools > Monolayer calculator... turn an orientation's area and a packing fraction (hexagonal 0.9069 by default) into
+area per molecule, Γmax, the area an amount covers and the amount a surface holds. Open for Brandon: whether the
+areas should be a setting that can be turned off or sampled more coarsely in big QSAR batches (about 0.05-0.1 s per
+PFAS conformer), and whether the calculator should remember its last choices.
+
 ## FF-1c: Torsion overrides, for Träg & Zahn's GAFF2 fluorocarbon refit · ready (found 2026-11-29, DOCS-MD-1)
 Träg & Zahn 2019 (J. Mol. Model. 25, 39) refit GAFF2's torsions for fluorinated alkanes (tested on fluorinated
 monolayers, not liquid densities). `--overrides FILE.json` (`TypedMolecule.apply_overrides`) replaces only

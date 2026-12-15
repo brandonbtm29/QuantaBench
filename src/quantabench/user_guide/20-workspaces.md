@@ -1,7 +1,7 @@
 ---
 title: A tour of the workspaces
 order: 20
-keywords: workspaces, activity bar, build, calculate, simulate, analyze, library, docks, panels, layout, reset layout, pop out, dock all panels, molecules dock, pipeline, results, jobs, machines, appearance, model kit, sketch, table, plot, spectra, surfaces, 2D view, 3D view, playback bar, mouse mode, status bar, menus, toolbar, Alt+1
+keywords: workspaces, activity bar, build, calculate, simulate, analyze, library, docks, panels, layout, reset layout, pop out, dock all panels, molecules dock, pipeline, results, jobs, machines, appearance, model kit, sketch, table, plot, spectra, surfaces, 2D view, 3D view, playback bar, mouse mode, status bar, menus, toolbar, Alt+1, monolayer, projected area, surface excess
 ---
 
 QuantaBench's window is one pair of structure views with panels (docks) around it. Five **workspaces** arrange the
@@ -99,7 +99,8 @@ default) shrinks the dock to one row for a molecule with a single conformer, so 
   structure, and Clean up the 2D layout or the 3D structure.
 - **View:** Workspace, Show 2D, Hydrogens in 2D, Mouse mode, a toggle per dock, Pop out panel, Dock all panels,
   Reset layout and Reset all workspace layouts ([Arranging the docks](#arranging-the-docks)).
-- **Tools:** Settings... (Ctrl+comma), Keyboard controls... and Hardware report.
+- **Tools:** Settings... (Ctrl+comma), Keyboard controls..., Hardware report and Monolayer calculator... (the
+  close-packed monolayer of the selected molecule, a SMILES or a typed area: see below).
 - **Help:** a search field at the top (on macOS, Help > Search menus and settings...; Ctrl+Shift+P anywhere in the
   window) that finds menu commands, settings, keys and Methods guide entries; Check for updates..., Create app
   shortcuts..., User guide..., Methods guide... (F1) and About QuantaBench.
@@ -238,6 +239,27 @@ right (Plot in front); Table, Results and Spectra at the bottom (Table in front)
 
 Energies in the table, the plot, the conformers and the surfaces are shown in the units of Settings > Display; the
 files keep their own units.
+
+### Monolayer calculator
+
+Every build writes the molecule's **projected areas**: the area of its van der Waals shadow on a plane, smallest
+(`proj_area_min_A2`, the molecule standing on its end), largest (`proj_area_max_A2`, lying flat) and averaged over
+orientations (`proj_area_mean_A2`), per conformer and Boltzmann-averaged, with the radii of Settings > Surfaces & radii.
+**Tools > Monolayer calculator...** turns them into a monolayer:
+
+- **Molecule:** the selected built molecule while **Follow the selection** is on; for a molecule built before these
+  columns existed, or one not built at all, type its SMILES and press **Estimate** (up to 10 MMFF94s conformers).
+- **Orientation:** Upright (the default, as PFAS surfactants stand at full coverage), Flat or Random; or type an area.
+- **Packing fraction:** hexagonal packing of discs (0.9069, the default), random sequential adsorption (0.547, for
+  molecules that stick where they land) or your own.
+- **Amount** and **Surface:** the area an amount covers, and how much a surface holds. A sorbent's BET area in m²/g
+  as the surface gives the capacity per gram of sorbent.
+
+It shows the area per molecule, molecules per nm² and the maximum surface excess Γmax in µmol/m² and mg/m². Γmax is
+an upper bound: charged head groups and water keep real monolayers looser. On the command line:
+`quantabench-cli monolayer "PFOA:OC(=O)C(F)(F)..." --orientation all --surface-m2 1000`, or `--run RUN_DIR` for a run
+folder's molecules, or `--area 30 --molar-mass 414.07` for a typed area. The method and its accuracy are in the
+Methods guide's entry *Projected area and monolayer packing*.
 
 ## Library: run folders
 
