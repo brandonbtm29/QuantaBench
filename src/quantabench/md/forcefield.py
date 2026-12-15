@@ -20,6 +20,12 @@ Backends (``BACKENDS``, chosen with ``type_molecule(..., ff=)``):
 ``gaff2``
     GAFF2 with AM1-BCC charges: antechamber, parmchk2 and tleap from AmberTools, read back with ParmEd.
     Lorentz-Berthelot mixing, 1-4 scaling 0.5 (LJ, scnb 2.0) / 0.8333 (Coulomb, scee 1.2).
+``ligpargen-cm1a-lbcc``
+    FF-2 (``md.ligpargen``): OPLS-AA atom types, Lennard-Jones and bonded terms from LigParGen 3 (BOSS), the
+    Jorgensen group's local program, with its 1.14*CM1A-LBCC charges; any neutral organic molecule LigParGen
+    types. Geometric mixing, 1-4 scaling 0.5/0.5. LigParGen's atoms are mapped onto the molecule by graph
+    isomorphism; results are cached by InChIKey with LigParGen's version and the charge model. Never chosen
+    automatically: ``oplsaa-pf`` stays the choice wherever it types (Brandon, 2026-12-02).
 
 The default (``ff=None``; the CLI without ``--ff``) is ``oplsaa``; when ``oplsaa`` refuses a molecule that
 ``oplsaa-pf`` types, ``oplsaa-pf`` is used instead, with a note, and the choice (requested, used, why) is recorded in
@@ -69,6 +75,8 @@ DEFAULT_OPENFF = "openff-2.3.0.offxml"
 DEFAULT_FF = "oplsaa"
 FALLBACK_FF = "oplsaa-pf"
 OPLS_BACKENDS = ("oplsaa", "oplsaa-pf")
+#: FF-2's force field (md.ligpargen.FF_KEY)
+LIGPARGEN_FF = "ligpargen-cm1a-lbcc"
 FCCF_TORSIONS = O.FCCF_TORSIONS
 STRICT_NOTE = "--ff oplsaa keeps the strict behaviour (it refuses this molecule)"
 
@@ -474,6 +482,8 @@ BACKENDS: dict[str, Backend] = {
                                       "fluoroaromatics, alkyl fluorides, (fluoro)alcohols; FF-1), in process", False),
     "openff": Backend("openff", f"OpenFF Sage ({DEFAULT_OPENFF}) + AM1-BCC, through OpenFF Interchange (conda env)", True),
     "gaff2": Backend("gaff2", "GAFF2 + AM1-BCC through AmberTools antechamber/parmchk2/tleap and ParmEd (conda env)", True),
+    LIGPARGEN_FF: Backend(LIGPARGEN_FF, "FF-2: OPLS-AA + 1.14*CM1A-LBCC charges from LigParGen 3 (BOSS), the local "
+                                        "program, for neutral molecules the OPLS-AA backends refuse", True),
 }
 
 
@@ -482,6 +492,14 @@ def backend_available(key: str) -> tuple[bool, str]:
         return False, f"unknown force field {key!r} (choose from {', '.join(BACKENDS)})"
     if not BACKENDS[key].external:
         return True, ""
+    if key == LIGPARGEN_FF:
+        from . import ligpargen as LPG
+
+        prog = LPG.find_program()
+        if prog is None:
+            return False, ("LigParGen not found (molecules in its cache still type; " + LPG.SITE + ", or "
+                           "quantabench-cli settings --engine-path ligpargen=PATH)")
+        return True, f"LigParGen {prog.version} (BOSS {prog.boss or '?'}): {prog.path}"
     py = driver_python()
     return (py is not None), (py or "AmberTools not found (see quantabench.md.forcefield)")
 
@@ -493,12 +511,18 @@ def _refusal_reason(exc: Exception) -> str:
 
 def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Chem.Mol | None = None, seed: int = 42,
                   offxml: str = DEFAULT_OPENFF, overrides: dict | None = None,
-                  fccf_torsion: str = O.FCCF_DEFAULT) -> TypedMolecule:
+                  fccf_torsion: str = O.FCCF_DEFAULT, ligpargen_charges: str = "raw") -> TypedMolecule:
     """Type ``smiles`` (or ``mol``: explicit H and one conformer, atom order kept) with force field ``ff``.
 
     ``ff=None`` is the default, ``oplsaa``, and switches to ``oplsaa-pf`` when ``oplsaa`` refuses a molecule
     ``oplsaa-pf`` types (with a note; ``TypedMolecule.ff_choice`` records it). An explicit ``ff="oplsaa"`` refuses.
-    ``fccf_torsion``: the F-C-C-F torsion of the OPLS backends, ``gromacs`` (default) or ``wj2001``."""
+    ``fccf_torsion``: the F-C-C-F torsion of the OPLS backends, ``gromacs`` (default) or ``wj2001``.
+    ``ligpargen_charges``: ``ligpargen-cm1a-lbcc`` only: ``raw`` (default, LigParGen's charges) or ``symmetric``
+    (averaged over symmetry-equivalent atoms)."""
+    if ligpargen_charges not in ("raw", "symmetric"):
+        raise ForceFieldError(f"LigParGen charges {ligpargen_charges!r}: choose raw or symmetric")
+    if ligpargen_charges != "raw" and ff != LIGPARGEN_FF:
+        raise ForceFieldError(f"the LigParGen charge option is for --ff {LIGPARGEN_FF}, not {ff or 'the default'}")
     if ff is not None and ff not in BACKENDS:
         raise ForceFieldError(f"unknown force field {ff!r} (choose from {', '.join(BACKENDS)})")
     if fccf_torsion not in FCCF_TORSIONS:
@@ -511,7 +535,9 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
     elif mol.GetNumConformers() == 0:
         raise ForceFieldError("the molecule needs a 3D conformer")
     if Chem.GetFormalCharge(mol) != 0:
-        raise ForceFieldError("a pure liquid of ions is not set up here (net charge must be 0)")
+        extra = ("; and LigParGen's 1.14*CM1A-LBCC charges are for neutral molecules only (LigParGen offers CM1A "
+                 "charges for ions: md.ligpargen.typed_molecule(..., cgen='CM1A'))" if ff == LIGPARGEN_FF else "")
+        raise ForceFieldError(f"a pure liquid of ions is not set up here (net charge must be 0){extra}")
     smiles = smiles or Chem.MolToSmiles(Chem.RemoveHs(mol))
     name = name or smiles
     if ff is None:
@@ -526,7 +552,8 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
             except ForceFieldError as exc2:
                 raise ForceFieldError(f"the default force field refuses this molecule. {DEFAULT_FF}: {why} "
                                       f"{FALLBACK_FF}, tried next: {str(exc2).removeprefix('OPLS-AA/PF: ')}. Try --ff "
-                                      "openff or --ff gaff2 (cross-checks)") from exc2
+                                      f"{LIGPARGEN_FF} (OPLS-AA with LigParGen's charges, FF-2), or --ff openff or "
+                                      "--ff gaff2 (cross-checks)") from exc2
             choice = {"requested": "default", "default": DEFAULT_FF, "used": FALLBACK_FF, "automatic": True,
                       "reason": f"{DEFAULT_FF} refused it: {why}", "strict": STRICT_NOTE}
             tm.notes.insert(0, f"force field: {FALLBACK_FF} chosen automatically because the default {DEFAULT_FF} "
@@ -536,6 +563,11 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
         choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
     elif ff == "oplsaa-pf":
         tm = type_oplsaa_pf(mol, name, smiles, fccf_torsion)
+        choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
+    elif ff == LIGPARGEN_FF:
+        from . import ligpargen as LPG
+
+        tm = LPG.typed_molecule(mol, name, smiles, charges=ligpargen_charges)
         choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
     else:
         tm = _type_external(mol, name, smiles, ff, offxml)
@@ -563,6 +595,10 @@ def choice_lines(tm: TypedMolecule) -> list[str]:
     if f and (n or f != O.FCCF_DEFAULT):          # said where it matters; always recorded in options and ff.params
         out.append(f"F-C-C-F torsion: {f}, {FCCF_TORSIONS.get(f, '')}; {n} F-C-C-F dihedrals per molecule "
                    "(--fccf-torsion gromacs|wj2001).")
+    if (tm.options or {}).get("ligpargen"):       # FF-2: where the parameters came from
+        from . import ligpargen as LPG
+
+        out.append("Parameters: " + LPG.provenance_line(tm))
     return out
 
 
@@ -591,4 +627,4 @@ def describe_backends(file=sys.stdout) -> None:
         print(f"{key:9s} {'yes' if ok else 'no ':3s} {b.description}" + ("" if ok else f" [{why}]"), file=file)
     print(f"Default (no --ff): {DEFAULT_FF}; a molecule it refuses but {FALLBACK_FF} types gets {FALLBACK_FF}, with a "
           f"note and the choice recorded in run.json; --ff {DEFAULT_FF} refuses it. Option of the OPLS-AA force "
-          "fields: --fccf-torsion gromacs (default) | wj2001.", file=file)
+          f"fields: --fccf-torsion gromacs (default) | wj2001. {LIGPARGEN_FF} is used only when asked for.", file=file)
