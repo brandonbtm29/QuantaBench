@@ -403,6 +403,18 @@ tblite, COSMO (ε) in MOPAC, PCM in Psi4. The 16 names are in `chem/solvents.py`
 ethanol, octanol, acetonitrile, acetone, DMSO, DMF, THF, dichloromethane, chloroform, toluene, benzene,
 hexane, diethyl ether, ethyl acetate). Engines without a solvent model run in the gas phase with a note.
 
+**Solvation model** (`build --solvation-model alpb|gbsa`, GUI: Refinement > Solvation model, setting
+`build.solvation_model`; default ALPB): the model of the engines that have two, the xtb program and tblite. It is a
+science setting, stored with the run (a resume with the other model is refused), and only matters in a solvent.
+GBSA has fewer parameter sets than ALPB. The xtb program 6.7.1 stops with `solvent: 'ethanol' is not parametrized`
+for GBSA ethanol, octanol and ethyl acetate, and with GFN1-xTB also for DMF and hexane (GFN-FF: ethanol). There
+the run goes on with ALPB, as tblite does: the molecule's notes and the run log say
+`GFN2-xTB (xtb program): no GBSA parameters for ethanol (xtb: not parametrized), used ALPB`, `solvation_model` in
+summary.csv says `alpb` and `phase_notes` says `refine: ALPB(ethanol)`. A process remembers the solvents that
+failed, so later molecules go straight to ALPB (with the same note). MOPAC (COSMO), Psi4 (PCM) and CREST (ALPB)
+keep their one model whatever this says; the xTB properties (`xtb_*`, tblite GFN1-xTB) and the GFN2-xTB
+polarizability of a solvent run follow it.
+
 Which steps of a run use the solvent (the default model of each engine; summary.csv: `solvent`,
 `solvation_model`, and `phase_notes` with one entry per step, e.g. `refine: ALPB(water); ...;
 frequencies: ALPB(water)`, or the reason a step ran in the gas phase):
@@ -410,7 +422,7 @@ frequencies: ALPB(water)`, or the reason a step ran in the gas phase):
 | Step | tblite-gfn2/gfn1 | xtb-gfn2/gfn1, gfnff | MOPAC | dxtb (gfn1/gfn2-xtb), AIMNet2, MMFF |
 |---|---|---|---|---|
 | Conformer search | RDKit MMFF94s: gas phase in every run (the same pool per phase); CREST: ALPB | same | same | same |
-| Refinement | ALPB (GBSA, CPCM on request) | ALPB (GBSA) | COSMO | gas phase |
+| Refinement | ALPB, or GBSA (Solvation model); CPCM through the engine options | ALPB, or GBSA (Solvation model) | COSMO | gas phase |
 | Engine properties (dipole, charges, HOMO/LUMO, polarizability, `*_gsolv_kcal`) | ALPB, polarizability included | ALPB (polarizability is D4's α(0)) | COSMO | none |
 | xTB properties (`xtb_*`: GFN1-xTB charges, dipole, polarizability) | tblite GFN1-xTB in ALPB | tblite GFN1-xTB in ALPB | tblite GFN1-xTB in ALPB | dxtb, gas phase |
 | Frequencies, thermochemistry | ALPB (finite differences of the solvated forces) | ALPB | COSMO (approximate) | gas phase |

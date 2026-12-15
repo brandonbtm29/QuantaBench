@@ -1888,7 +1888,9 @@ are, the User guide how to use the app.
 - tblite on Windows: document or support running QuantaBench inside the conda env that has tblite-python.
 - GBSA as a user choice (factories accept `solvation_model`; BuildConfig always uses ALPB). The xtb program
   stops with "not parametrized" for GBSA ethanol/octanol/ethyl acetate (GFN1 also DMF, hexane): fall back to
-  ALPB with a note, as tblite does.
+  ALPB with a note, as tblite does. · done 2026-12-15 (branch `feat/eng-3-followups-2`: `BuildConfig.solvation_model`,
+  `build --solvation-model`, Refinement > Solvation model and the job dialog; the xtb program's fallback is noted
+  per molecule).
 - GIPF statistics at 0.001 au as well (the Murray-Politzer literature convention; `qm_surf_*` is at 0.002 au,
   Spartan's surface, recorded as `qm_surf_iso_au`). Water HF/6-31G*: σ²tot 478 (0.002) vs 345 (0.001).
 - Psi4 log: write the MBIS free-atom and finite-field SCFs to a second output file, so cclib can re-import

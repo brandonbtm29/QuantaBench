@@ -376,6 +376,7 @@ def _config(args, base=None, **extra):
         "freq_hessian": getattr(args, "freq_hessian", None), "symmetry_number": getattr(args, "symmetry_number", None),
         "freq_imag_retries": getattr(args, "freq_imag_retries", None),
         "temperature_k": getattr(args, "temperature", None), "solvent": getattr(args, "solvent", None),
+        "solvation_model": getattr(args, "solvation_model", None),
         "optimizer": getattr(args, "optimizer", None), "conformer_search": getattr(args, "conformers", None),
         "crest_method": getattr(args, "crest_method", None), "crest_fallback": getattr(args, "crest_fallback", None),
         "crest_min_rotors": getattr(args, "crest_min_rotors", None),
@@ -1087,6 +1088,9 @@ def add_engine_args(q: argparse.ArgumentParser, *, method_help: str | None = Non
     q.add_argument("--method", choices=method_choices(), help=method_help)
     q.add_argument("--solvent", help="implicit solvent for engines that have one (water, octanol, ...; "
                                      "'none' = gas phase)")
+    q.add_argument("--solvation-model", choices=["alpb", "gbsa"], dest="solvation_model",
+                   help="solvation model of the xtb program and tblite (default from settings, alpb). GBSA has no "
+                        "parameters for some solvents (ethanol, octanol, ethyl acetate): those run with ALPB, noted")
     q.add_argument("--optimizer", choices=["lbfgs", "fire", "native"],
                    help="native = the engine's own optimizer (xtb, MOPAC) when it has one")
     q.add_argument("--fmax", type=float, help="force convergence, eV/Å")

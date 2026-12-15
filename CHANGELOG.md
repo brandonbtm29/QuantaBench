@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### GBSA as a choice (ENG-3, 2026-12-15)
+- **Refinement > Solvation model** (`build --solvation-model alpb|gbsa`, setting `build.solvation_model`): ALPB, the
+  default as before, or GBSA for the xtb program and tblite. A science setting, stored with each run. Where GBSA has
+  no parameters for the solvent (xtb 6.7.1: ethanol, octanol, ethyl acetate, and with GFN1-xTB also DMF and hexane)
+  the xtb program stopped with "not parametrized"; the run now goes on with ALPB, as tblite does, and the molecule's
+  notes, the run log, `solvation_model` and `phase_notes` say so. The job dialog has the same choice.
+
 ### A lattice start's compression in several LAMMPS runs (2026-12-07)
 - **Fixed: a lattice start's bulk could stop with "Out of range atoms - cannot compute PPPM" during its NVT
   compression.** PPPM sets the margin of its grid for atoms that leave the box between neighbor-list builds when a
