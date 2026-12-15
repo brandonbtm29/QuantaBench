@@ -1189,7 +1189,14 @@ of the current conformer's charges. Colors follow Spartan and GaussView (red = n
 
 The descriptors use the 0.002 au surface (Spartan's), recorded as `qm_surf_iso_au`. Published
 Murray-Politzer GIPF values are on 0.001 au, where the ESP is softer (water HF/6-31G*: σ²tot 345 vs 478
-(kcal/mol)² at 0.002 au), so compare with the literature only at the same isovalue.
+(kcal/mol)² at 0.002 au), so compare with the literature only at the same isovalue. For that, the GIPF quantities
+are also computed on the 0.001 au surface, under the same names ending in `_iso001`: `qm_surf_area_A2_iso001`,
+`qm_surf_volume_A3_iso001`, `qm_surf_esp_min_kcal_iso001` ... `qm_surf_esp_sigma2_tot_iso001`, `qm_surf_esp_nu_iso001`,
+`qm_surf_esp_pi_iso001`, `qm_surf_esp_area_pos_A2_iso001`, `qm_surf_esp_area_neg_A2_iso001`, with the isovalue in
+`qm_surf_iso_au_iso001`. The polar areas and the ESP distribution stay at 0.002 au only. The 0.001 au surface lies
+farther out, so the cube's grid may not hold it (the driver widens the grid until the 0.002 au surface closes, not
+the 0.001 au one): then these columns are left out and the QM notes say why. HF/def2-SVP water from the QM tests'
+cubes: σ²tot 437 at 0.002 au and 315 at 0.001 au, the same 0.72 ratio as the HF/6-31G* values above.
 
 ![ESP on the 0.002 au density surface of trifluoroacetic acid](img/esp_surface.png)
 

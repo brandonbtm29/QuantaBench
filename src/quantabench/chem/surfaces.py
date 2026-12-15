@@ -12,6 +12,8 @@ CONTRACT (implemented by the surfaces builder):
         esp_polar_area_75_A2, _100_, _125_   (area where |V| > 75/100/125 kJ/mol, as Spartan's polar areas)
         esp_area_below_m250_A2, esp_area_m250_m225_A2, ..., esp_area_p225_p250_A2, esp_area_above_p250_A2
                                              (the ESP distribution: surface area per 25 kJ/mol of V, ESP_BINS_KJMOL)
+    gipf_at_literature_iso(density, esp=None, iso=0.001) -> dict
+                                             (the GIPF keys on the 0.001 au surface, named *_iso001, + iso_au_iso001)
     esp_profile(surface, esp_kcal, bin_kjmol=5.0) -> dict      (the finer distribution, saved with the results)
     profile_area(profile, lo_kjmol=None, hi_kjmol=None), profile_polar_area(profile, t_kjmol)
     charge_esp_surface(numbers, positions_A, charges, kind="vdw", scale=1.0, probe=1.4, spacing=0.25) ->
@@ -108,10 +110,16 @@ def esp_bin_keys(edges=ESP_BINS_KJMOL) -> list[str]:
             + [f"esp_area_above_{_edge_label(e[-1])}_A2"])
 
 
-DESCRIPTOR_KEYS = ("surf_area_A2", "surf_volume_A3", "esp_min_kcal", "esp_max_kcal", "esp_mean_kcal",
-                   "esp_mean_pos_kcal", "esp_mean_neg_kcal", "esp_sigma2_pos", "esp_sigma2_neg", "esp_sigma2_tot",
-                   "esp_nu", "esp_pi", "esp_area_pos_A2", "esp_area_neg_A2",
-                   *(f"esp_polar_area_{t}_A2" for t in POLAR_ESP_KJMOL), *esp_bin_keys())
+#: the Murray-Politzer GIPF quantities: area, volume and the area-weighted ESP statistics
+GIPF_KEYS = ("surf_area_A2", "surf_volume_A3", "esp_min_kcal", "esp_max_kcal", "esp_mean_kcal",
+             "esp_mean_pos_kcal", "esp_mean_neg_kcal", "esp_sigma2_pos", "esp_sigma2_neg", "esp_sigma2_tot",
+             "esp_nu", "esp_pi", "esp_area_pos_A2", "esp_area_neg_A2")
+DESCRIPTOR_KEYS = (*GIPF_KEYS, *(f"esp_polar_area_{t}_A2" for t in POLAR_ESP_KJMOL), *esp_bin_keys())
+#: the isovalue of the published GIPF work (Murray, Politzer et al.: the 0.001 au envelope of Bader et al.). The
+#: descriptors above are on 0.002 au (Spartan's surface); ``gipf_at_literature_iso`` gives the GIPF quantities on this
+#: one too, under the same names with ``LITERATURE_SUFFIX`` (``esp_sigma2_tot_iso001``)
+LITERATURE_ISO_AU = 0.001
+LITERATURE_SUFFIX = "_iso001"
 
 
 class OpenSurfaceError(ValueError):
@@ -323,6 +331,17 @@ def surface_descriptors(density, esp=None, iso: float = 0.002, *, profile: bool 
     out = gipf_descriptors(surf, values)
     if profile and values is not None:
         out["esp_profile"] = esp_profile(surf, values)
+    return out
+
+
+def gipf_at_literature_iso(density, esp=None, iso: float = LITERATURE_ISO_AU) -> dict:
+    """The GIPF quantities (``GIPF_KEYS``) on the ``iso`` (0.001 au) density isosurface, named with
+    ``LITERATURE_SUFFIX`` (``surf_area_A2_iso001``, ``esp_sigma2_tot_iso001``, ...), plus ``iso_au_iso001`` = the
+    isovalue. Raises :class:`OpenSurfaceError` when that surface reaches the edge of the cube's grid."""
+    surf, values = qm_esp_surface(density, esp, iso)
+    d = gipf_descriptors(surf, values)
+    out = {f"{k}{LITERATURE_SUFFIX}": d[k] for k in GIPF_KEYS if k in d}
+    out[f"iso_au{LITERATURE_SUFFIX}"] = float(iso)
     return out
 
 

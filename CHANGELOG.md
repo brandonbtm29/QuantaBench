@@ -2,12 +2,17 @@
 
 ## Unreleased (after 0.3.0)
 
-### GBSA as a choice (ENG-3, 2026-12-15)
+### GBSA as a choice; GIPF statistics at 0.001 au too (ENG-3, 2026-12-15)
 - **Refinement > Solvation model** (`build --solvation-model alpb|gbsa`, setting `build.solvation_model`): ALPB, the
   default as before, or GBSA for the xtb program and tblite. A science setting, stored with each run. Where GBSA has
   no parameters for the solvent (xtb 6.7.1: ethanol, octanol, ethyl acetate, and with GFN1-xTB also DMF and hexane)
   the xtb program stopped with "not parametrized"; the run now goes on with ALPB, as tblite does, and the molecule's
   notes, the run log, `solvation_model` and `phase_notes` say so. The job dialog has the same choice.
+- **The Murray-Politzer GIPF statistics on the 0.001 au density surface as well**, the isovalue of the published
+  GIPF work: `qm_surf_esp_sigma2_tot_iso001` and the other GIPF columns (area, volume, V min/max, means, σ²₊, σ²₋,
+  σ²tot, ν, Π, A₊, A₋), each named as its 0.002 au column plus `_iso001`, and `qm_surf_iso_au_iso001` = 0.001. The
+  0.002 au columns are unchanged. Where the cube's grid does not hold the 0.001 au surface the columns are left out,
+  with a QM note. HF/def2-SVP water: σ²tot 437 (0.002 au) and 315 (0.001 au) (kcal/mol)².
 
 ### A lattice start's compression in several LAMMPS runs (2026-12-07)
 - **Fixed: a lattice start's bulk could stop with "Out of range atoms - cannot compute PPPM" during its NVT

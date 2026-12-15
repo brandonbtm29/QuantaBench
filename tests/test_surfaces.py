@@ -210,6 +210,32 @@ def test_qm_surface_profile_is_saved_but_not_a_descriptor(tmp_path):
     assert rows == ["lo_kjmol,hi_kjmol,area_A2", "-10,-5,1.5", "-5,0,2", "0,5,0", "5,10,3.25"]
 
 
+def test_gipf_at_the_literature_isovalue():
+    """ENG-3: the GIPF quantities on the 0.001 au surface as well, as *_iso001 columns beside the 0.002 au ones."""
+    from quantabench.chem import qm
+
+    dens, esp = _sphere_cubes(charges=((0, 0, 0.5, 0.5), (0, 0, -0.5, -0.5)))
+    d = msurf.surface_descriptors(dens, esp)                        # 0.002 au
+    lit = msurf.gipf_at_literature_iso(dens, esp)
+    assert msurf.LITERATURE_ISO_AU == 0.001 and msurf.LITERATURE_SUFFIX == "_iso001"
+    assert set(lit) == {k + "_iso001" for k in msurf.GIPF_KEYS} | {"iso_au_iso001"}
+    assert lit["iso_au_iso001"] == 0.001
+    r1 = 2.0 + 0.6 * np.log(2.0) * B                                 # A exp(-r/a) = 0.001 au there
+    assert lit["surf_area_A2_iso001"] == pytest.approx(4 * np.pi * r1 ** 2, rel=0.02)
+    ref = msurf.surface_descriptors(dens, esp, iso=0.001)
+    for k in msurf.GIPF_KEYS:
+        assert lit[k + "_iso001"] == pytest.approx(ref[k]), k
+    assert lit["esp_sigma2_tot_iso001"] < d["esp_sigma2_tot"]        # farther out, the ESP is softer
+    # the QM stage's surface dict: the 0.002 au columns keep their names, the 0.001 au ones get the suffix
+    dq = qm.qm_descriptors({"surface": {**d, "iso_au": 0.002, **lit}})
+    assert dq["qm_surf_esp_sigma2_tot"] == d["esp_sigma2_tot"] and dq["qm_surf_iso_au"] == 0.002
+    assert dq["qm_surf_esp_sigma2_tot_iso001"] == lit["esp_sigma2_tot_iso001"]
+    assert dq["qm_surf_area_A2_iso001"] == lit["surf_area_A2_iso001"] and dq["qm_surf_iso_au_iso001"] == 0.001
+    with pytest.raises(msurf.OpenSurfaceError):                     # 0.002 au closes in this box, 0.001 does not
+        msurf.gipf_at_literature_iso(*_sphere_cubes(pad=0.2))
+    msurf.surface_descriptors(*_sphere_cubes(pad=0.2))
+
+
 def test_open_isosurface_is_reported():
     dens, _ = _sphere_cubes(pad=-0.3)                        # the box cuts through the 0.002 au sphere
     with pytest.raises(msurf.OpenSurfaceError, match="edge of the cube grid"):
@@ -326,6 +352,10 @@ def test_psi4_water_density_and_esp_surface(tmp_path):
     assert 18.0 < d["surf_volume_A3"] < 23.0 and 33.0 < d["surf_area_A2"] < 40.0
     assert d["esp_min_kcal"] < -35 and d["esp_max_kcal"] > 40 and d["esp_nu"] > 0.2
     assert msurf.surface_descriptors(dens, esp, iso=0.001)["surf_volume_A3"] > d["surf_volume_A3"]
+    # σ²tot is about 0.72 x at 0.001 au (HF/def2-SVP water from the QM tests' cubes: 437 -> 315 (kcal/mol)², the
+    # BACKLOG's HF/6-31G* 478 -> 345)
+    lit = msurf.gipf_at_literature_iso(dens, esp)
+    assert 0.5 < lit["esp_sigma2_tot_iso001"] / d["esp_sigma2_tot"] < 0.9
     surf, v = msurf.qm_esp_surface(dens, esp, 0.002)
     o_dist = np.linalg.norm(surf.points[np.argmin(v)] - dens.positions_A[0])
     h_dist = np.linalg.norm(surf.points[np.argmax(v)] - dens.positions_A[1:], axis=1).min()

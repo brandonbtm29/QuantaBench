@@ -1892,7 +1892,9 @@ are, the User guide how to use the app.
   `build --solvation-model`, Refinement > Solvation model and the job dialog; the xtb program's fallback is noted
   per molecule).
 - GIPF statistics at 0.001 au as well (the Murray-Politzer literature convention; `qm_surf_*` is at 0.002 au,
-  Spartan's surface, recorded as `qm_surf_iso_au`). Water HF/6-31G*: σ²tot 478 (0.002) vs 345 (0.001).
+  Spartan's surface, recorded as `qm_surf_iso_au`). Water HF/6-31G*: σ²tot 478 (0.002) vs 345 (0.001). · done 2026-12-15
+  (branch `feat/eng-3-followups-2`: `*_iso001` columns, `surfaces.gipf_at_literature_iso`; HF/def2-SVP water from
+  the QM tests' cubes: 437 vs 315, the same 0.72 ratio).
 - Psi4 log: write the MBIS free-atom and finite-field SCFs to a second output file, so cclib can re-import
   `<id>_qm_log.out` (today it stops at the free-atom UKS "Beta Occupied" block).
 - Review 2026-11-01 leftovers (robustness) · done 2026-11-22 (PR #41;
