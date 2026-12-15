@@ -2,7 +2,7 @@
 
 ## Unreleased (after 0.3.0)
 
-### GBSA as a choice; GIPF statistics at 0.001 au too (ENG-3, 2026-12-15)
+### GBSA as a choice; GIPF statistics at 0.001 au too; A₊/A₋ cut at V = 0 (ENG-3, 2026-12-15)
 - **Refinement > Solvation model** (`build --solvation-model alpb|gbsa`, setting `build.solvation_model`): ALPB, the
   default as before, or GBSA for the xtb program and tblite. A science setting, stored with each run. Where GBSA has
   no parameters for the solvent (xtb 6.7.1: ethanol, octanol, ethyl acetate, and with GFN1-xTB also DMF and hexane)
@@ -11,8 +11,12 @@
 - **The Murray-Politzer GIPF statistics on the 0.001 au density surface as well**, the isovalue of the published
   GIPF work: `qm_surf_esp_sigma2_tot_iso001` and the other GIPF columns (area, volume, V min/max, means, σ²₊, σ²₋,
   σ²tot, ν, Π, A₊, A₋), each named as its 0.002 au column plus `_iso001`, and `qm_surf_iso_au_iso001` = 0.001. The
-  0.002 au columns are unchanged. Where the cube's grid does not hold the 0.001 au surface the columns are left out,
+  0.002 au columns keep their names. Where the cube's grid does not hold the 0.001 au surface the columns are left out,
   with a QM note. HF/def2-SVP water: σ²tot 437 (0.002 au) and 315 (0.001 au) (kcal/mol)².
+- **Changed: A₊ and A₋ are cut at the V = 0 line** (`qm_surf_esp_area_pos_A2`, `_neg_A2`, and the Surfaces panel's
+  Area V > 0 and V < 0): each triangle is split along its zero line instead of summing the vertex areas of each sign.
+  Exact for a potential linear on each triangle, and much less dependent on the mesh. HF/def2-SVP water's A₊ changes by +0.2 % (0.002 au) and
+  −0.3 % (0.001 au); a run resumed across this change mixes the two in these two columns.
 
 ### A lattice start's compression in several LAMMPS runs (2026-12-07)
 - **Fixed: a lattice start's bulk could stop with "Out of range atoms - cannot compute PPPM" during its NVT

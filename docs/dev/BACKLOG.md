@@ -1882,7 +1882,8 @@ are, the User guide how to use the app.
 - `vibrations.from_hessian(...)`: make the second half of `analyze()` public so `qm.vibrations_from_hessian`
   stops duplicating it (see the QM builder's suggested signature in DEVLOG 2026-11-01) · done 2026-11-28 (PR #69).
 - QM charges (MBIS/Löwdin) as an option for the exported conformer charges (extxyz, LAMMPS data).
-- Surfaces: a color bar in the 3D view; split A₊/A₋ at the V = 0 line instead of per vertex.
+- Surfaces: a color bar in the 3D view; split A₊/A₋ at the V = 0 line instead of per vertex. The split · done
+  2026-12-15 (branch `feat/eng-3-followups-2`, `surfaces.signed_areas`); the color bar is still open.
 - `doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4 · in-PR 2026-12-05
   (DOCTOR-1).
 - tblite on Windows: document or support running QuantaBench inside the conda env that has tblite-python.

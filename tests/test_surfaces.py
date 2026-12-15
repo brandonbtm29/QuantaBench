@@ -144,8 +144,12 @@ def test_gipf_formulas_on_a_hand_checked_mesh():
     s2n = (w[n] * (v[n] - mn) ** 2).sum() / w[n].sum()
     expect = {"esp_mean_kcal": mean, "esp_mean_pos_kcal": mp, "esp_mean_neg_kcal": mn, "esp_sigma2_pos": s2p,
               "esp_sigma2_neg": s2n, "esp_sigma2_tot": s2p + s2n, "esp_nu": s2p * s2n / (s2p + s2n) ** 2,
-              "esp_pi": (w * np.abs(v - mean)).sum() / w.sum(), "esp_area_pos_A2": w[p].sum(),
-              "esp_area_neg_A2": w[n].sum(), "esp_min_kcal": -2.0, "esp_max_kcal": 3.0}
+              "esp_pi": (w * np.abs(v - mean)).sum() / w.sum(), "esp_min_kcal": -2.0, "esp_max_kcal": 3.0}
+    # A+ and A-: each face cut at its V = 0 line (V linear on a face), by hand: the corner alone on its side keeps
+    # t_q t_r of the face, t = V_p / (V_p - V_q). Faces (0,2,1), (0,1,3), (0,3,2) of area 1/2 and the slanted one
+    a_pos = (0.5 * ((3 / 5) * (3 / 4) + (1 - (1 / 4) * (1 / 1.5)) + (1 - (2 / 5) * (2 / 2.5)))
+             + big * (1 / 3) * (0.5 / 2.5))
+    expect.update({"esp_area_pos_A2": a_pos, "esp_area_neg_A2": 1.5 + big - a_pos})
     for key, val in expect.items():
         assert d[key] == pytest.approx(val), key
     assert d["esp_mean_kcal"] != pytest.approx(v.mean())     # not the plain vertex average
@@ -154,6 +158,23 @@ def test_gipf_formulas_on_a_hand_checked_mesh():
     assert d["esp_polar_area_75_A2"] == pytest.approx(w[:3].sum())        # 30, 20 and 25 kcal/mol
     assert d["esp_polar_area_100_A2"] == pytest.approx(w[0] + w[2])       # 30 and 25
     assert d["esp_polar_area_125_A2"] == pytest.approx(w[0])              # 30 only
+
+
+def test_positive_and_negative_areas_are_split_at_the_zero_line():
+    """ENG-3: A+ and A- cut the triangles at V = 0, so a linear V on a flat sheet gives the exact areas however
+    coarse the mesh, where summing the vertices' areas by their sign does not."""
+    import pyvista as pv
+
+    sheet = pv.Plane(i_size=1.0, j_size=2.0, i_resolution=5, j_resolution=3).triangulate()   # float32 points
+    x = np.asarray(sheet.points)[:, 0]                            # -0.5 ... 0.5
+    for x0 in (0.13, -0.31, 0.0, 0.5):
+        a_pos, a_neg = msurf.signed_areas(sheet, x - x0)
+        assert a_pos == pytest.approx(2.0 * (0.5 - x0), abs=1e-6) and a_pos + a_neg == pytest.approx(2.0)
+    w = msurf.vertex_areas(sheet)
+    assert w[x > 0.13].sum() != pytest.approx(2.0 * 0.37, abs=1e-3)   # per vertex: off by a row of triangles
+    d = msurf.gipf_descriptors(sheet, 10.0 * (x - 0.13))
+    assert d["esp_area_pos_A2"] == pytest.approx(0.74) and d["esp_area_neg_A2"] == pytest.approx(1.26)
+    assert msurf.signed_areas(sheet, np.full(len(x), 2.0)) == pytest.approx((2.0, 0.0))
 
 
 def test_esp_distribution_descriptors_and_profile(tmp_path):

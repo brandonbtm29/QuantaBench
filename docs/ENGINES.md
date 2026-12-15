@@ -1198,6 +1198,13 @@ farther out, so the cube's grid may not hold it (the driver widens the grid unti
 the 0.001 au one): then these columns are left out and the QM notes say why. HF/def2-SVP water from the QM tests'
 cubes: σ²tot 437 at 0.002 au and 315 at 0.001 au, the same 0.72 ratio as the HF/6-31G* values above.
 
+The areas where V > 0 and V < 0 (`qm_surf_esp_area_pos_A2`, `qm_surf_esp_area_neg_A2`) cut each triangle at its
+V = 0 line, with V linear inside the triangle (`surfaces.signed_areas`), so they no longer depend on which side of
+V = 0 the vertices next to it fall. Before 2026-12-15 they were the summed vertex areas of each sign: HF/def2-SVP
+water's A₊ was 0.2 % lower at 0.002 au (18.37 against 18.42 Å²) and 0.3 % higher at 0.001 au. On the same surface
+decimated to a tenth of its vertices the cut A₊ moved by 0.1 %, the summed one by 0.7 %. The means and variances
+still weight each vertex by its area.
+
 ![ESP on the 0.002 au density surface of trifluoroacetic acid](img/esp_surface.png)
 
 ## Importing other programs' results
