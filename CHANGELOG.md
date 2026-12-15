@@ -2,6 +2,16 @@
 
 ## Unreleased (after 0.3.0)
 
+### Small fixes (FIX-11, 2026-12-15)
+- **Fixed: `quantabench-cli update --restart-worker` said no worker from this checkout ran on a Mac whose worker
+  did.** The check went by the worker's interpreter with links followed, and a venv's `bin/python` links out of the
+  checkout. On macOS the command line also shows Homebrew's framework Python in its place. The worker is now matched
+  by the checkout: its working folder, the venv it was started from, or a path on its command line such as
+  `.venv/bin/quantabench-cli`. When it runs QuantaBench and nothing says from where, it counts as this checkout's.
+  The message also tells "no worker" apart from "a worker of another checkout".
+- Two GUI tests no longer depend on the computer that runs them: the Simulate panel's vacuum check on a machine whose
+  LAMMPS can use a GPU, and the Molecules dock's width under Qt's offscreen platform on Windows.
+
 ### A lattice start's compression in several LAMMPS runs (2026-12-07)
 - **Fixed: a lattice start's bulk could stop with "Out of range atoms - cannot compute PPPM" during its NVT
   compression.** PPPM sets the margin of its grid for atoms that leave the box between neighbor-list builds when a
