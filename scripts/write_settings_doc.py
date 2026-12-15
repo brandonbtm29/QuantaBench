@@ -279,6 +279,10 @@ ELSEWHERE: dict[str, tuple[str, tuple[str, ...]]] = {
                                ("build --crest-with-rdkit",)),
     "build.random_seed": (_PIPELINE + "Conformer search > Random seed.", ()),
     "build.solvent": (_PIPELINE + "Refinement > Solvent (blank: the gas phase).", ("build --solvent NAME",)),
+    "build.solvation_model": (_PIPELINE + "Refinement > Solvation model: ALPB or GBSA for the xtb program and tblite "
+                              "(the other engines keep their own model). A solvent GBSA has no parameters for "
+                              "(ethanol, octanol, ethyl acetate; with GFN1-xTB also DMF and hexane) runs with ALPB, "
+                              "and the molecule's notes say so.", ("build --solvation-model MODEL",)),
     "build.max_steps": (_PIPELINE + "Refinement > Max steps.", ()),
     "build.batched": (_PIPELINE + "Refinement > Conformer batching.", ("build --batched MODE",)),
     "build.rank_method": (_PIPELINE + "Conformer ranking > Rank level.", ("build --rank LEVEL",)),

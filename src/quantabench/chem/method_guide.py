@@ -1168,7 +1168,9 @@ _ENTRIES: tuple[Entry, ...] = (
         "Born radii; the SASA term adds cavity and dispersion effects in proportion to the exposed surface. The "
         "CREST documentation calls ALPB an improved version of GBSA.",
         "Reproducing older xtb results.",
-        "tblite has no GBSA parameters for some solvents (ethanol, ...) and falls back to ALPB with a note.",
+        "GBSA has no parameters for ethanol, octanol and ethyl acetate (GFN1-xTB also DMF and hexane): tblite and the "
+        "xtb program run those with ALPB, with a note. Choose it with Refinement > Solvation model "
+        "(`build --solvation-model gbsa`); ALPB is the default.",
         "Like ALPB.",
         "Not applicable.",
         "Yes (fewer solvents than ALPB).",
