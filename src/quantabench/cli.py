@@ -1516,6 +1516,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_review import register as register_review
 
     register_review(sub)        # review: the model advisor before a run (quantabench.chem.advisor)
+    from .cli_monolayer import register as register_monolayer
+
+    register_monolayer(sub)     # monolayer: area per molecule and Γmax (quantabench.chem.monolayer)
 
     se = sub.add_parser("settings", help="show settings, or move them (e.g. into a synced folder)")
     se.add_argument("--set-dir", nargs="?", const="", help="new settings folder ('' = default)")
