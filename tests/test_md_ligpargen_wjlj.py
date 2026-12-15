@@ -1,0 +1,174 @@
+"""``--ff ligpargen-cm1a-lbcc-wjlj``: FF-2 (LigParGen's types, charges and bonded terms) with the Watkins & Jorgensen
+2001 Lennard-Jones OPLS-AA/PF (FF-1) gives perfluoroalkyl carbons and their fluorines. Which atoms count is checked
+against FF-1's own typing; the LigParGen fixtures (tests/data/ligpargen/) let it run without LigParGen."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+from rdkit import Chem
+
+from quantabench.md import forcefield as F
+from quantabench.md import ligpargen as LPG
+from quantabench.md import oplsaa_pf as PF
+from quantabench.md import simulate as SIM
+
+DATA = Path(__file__).parent / "data" / "ligpargen"
+SMILES = {
+    "c6f14": "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F",
+    "c8f18": "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F",
+    "ftoh31": "OCC(F)(F)C(F)(F)C(F)(F)F",
+    "pfdiglyme": "FC(F)(F)OC(F)(F)C(F)(F)OC(F)(F)C(F)(F)OC(F)(F)F",
+    "ofpol": "OCC(F)(F)C(F)(F)C(F)(F)C(F)F",           # 1H,1H,5H-octafluoropentan-1-ol: CHF2 end, CF2CH2OH end
+    "mpfpe": "COC(F)(F)C(F)(F)C(F)(F)F",                # methyl perfluoropropyl ether: not a perfluoroether O
+}
+#: the FF-1 types whose Lennard-Jones are W&J's numbers (opls_961-965; Black et al.'s perfluoroether types repeat them)
+WJ_TYPES = {"opls_961", "opls_962", "opls_963", "opls_964", "opls_965", "pfpe_181", "pfpe_189", "pfpe_139",
+            "pfpe_141", "pfpe_965"}
+
+
+@pytest.fixture
+def cache(monkeypatch, tmp_path):
+    """An empty LigParGen cache in tmp_path, and no LigParGen on this computer."""
+    root = tmp_path / "lpg-cache"
+    monkeypatch.setenv("QUANTABENCH_LIGPARGEN_CACHE", str(root))
+    monkeypatch.setattr(LPG, "find_program", lambda refresh=False: None)
+    return root
+
+
+def _seed(root: Path, key: str) -> Chem.Mol:
+    """A fixture put into the cache as a LigParGen run would leave it."""
+    mol = F.prepare_molecule(SMILES[key])
+    out = LPG.read_output(DATA / key)
+    ik, smi = LPG.molecule_key(mol)
+    prov = {"program": "LigParGen", "version": "3.0.1", "boss": "5.1", "cgen": "CM1A-LBCC",
+            "charges": LPG.CHARGE_MODELS["CM1A-LBCC"], "boss_charge_model": out.charge_scale, "net_charge": 0,
+            "optimizations": out.optimizations, "generated": out.generated, "inchikey": ik, "smiles_sent": smi}
+    LPG._store(root / ik, LPG.entry_name("3.0.1", "5.1", "CM1A-LBCC", 0), DATA / key, out, prov)
+    return mol
+
+
+# ------------------------------------------------------------------------------- which atoms count (no LigParGen)
+@pytest.mark.parametrize("smiles", [
+    *(SMILES[k] for k in ("c6f14", "c8f18", "ftoh31", "pfdiglyme")),
+    "FC(F)(F)F",                                         # CF4: opls_964
+    "OCC(F)(F)F",                                        # TFE: CF3 next to CH2OH is opls_161, not W&J
+    "OCC1(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C1(F)F",        # a CF next to CH2OH: W&J's opls_963 in FF-1
+    "CCCCCCC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F",   # semifluorinated: the CF2 at the junction is W&J
+    "OCCC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F",   # 6:2 FTOH
+    "FC(F)(F)OC(F)(C(F)(F)F)C(F)(F)F",                  # a CF3 on a perfluoroether CF: W&J
+    "FC(F)(F)c1ccccc1",                                  # ring CF3: Caleman's opls_725
+    "CC(C)(F)C",                                         # alkyl fluoride: opls_960
+    "FC1(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C1(F)F",         # perfluorocyclohexane
+    "[O-]S(=O)(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F",        # PFBS: the CF2 on S is CL&P's, the rest W&J
+    "[O-]C(=O)C(F)(F)F",                                 # trifluoroacetate: CL&P's
+])
+def test_atoms_are_ff1s_wj_atoms(smiles):
+    """On molecules FF-1 types, the atoms that take W&J's LJ are exactly FF-1's W&J (and Black et al.) atoms, with
+    FF-1's type for each."""
+    mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
+    ff1 = {i: t for i, t in enumerate(PF.assign(mol).types) if t in WJ_TYPES}
+    assert LPG.wj_lj_atoms(mol) == ff1
+
+
+@pytest.mark.parametrize("smiles, n", [
+    ("OCC(F)(F)C(F)(F)C(F)(F)C(F)F", 6),                # CHF2 and the CF2 next to CH2OH keep LigParGen's LJ
+    ("COC(F)(F)C(F)(F)C(F)(F)F", 7),                    # the CF2 on O(CH3) keeps LigParGen's LJ
+    ("CCCCCCCCCCCCCCCCCCOC(=O)C(F)(F)C(F)(F)C(F)(F)F", 7),  # the CF2 on C(=O) keeps LigParGen's LJ
+    ("FC(F)(F)C(F)(F)C(F)(F)N(C(F)(F)C(F)(F)C(F)(F)F)C(F)(F)C(F)(F)C(F)(F)F", 3 * 7),   # the CF2 on N keep theirs
+    ("CC(F)(F)CC", 0),                                  # a gem-difluoride in a hydrocarbon
+    ("FC(F)(Cl)C(F)(Cl)Cl", 0),                         # chlorofluorocarbons
+])
+def test_atoms_in_molecules_ff1_refuses(smiles, n):
+    mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
+    with pytest.raises(PF.PFTypingError):
+        PF.assign(mol)
+    picks = LPG.wj_lj_atoms(mol)
+    assert len(picks) == n
+    for i, t in picks.items():                          # every picked C is perfluorinated, every F sits on one
+        a = mol.GetAtomWithIdx(i)
+        host = a if a.GetSymbol() == "C" else a.GetNeighbors()[0]
+        assert host.GetIdx() in picks and not any(x.GetSymbol() == "H" for x in host.GetNeighbors())
+        assert t in WJ_TYPES
+
+
+# ------------------------------------------------------------------------- the typed molecule (LigParGen fixtures)
+@pytest.mark.parametrize("key, n_c", [("c6f14", 6), ("c8f18", 8)])
+def test_perfluoroalkanes_take_ff1s_lj(cache, key, n_c):
+    mol = _seed(cache, key)
+    ff2 = F.type_molecule(SMILES[key], key, F.LIGPARGEN_FF, mol=mol)
+    wj = F.type_molecule(SMILES[key], key, F.LIGPARGEN_WJ_FF, mol=mol)
+    ff1 = F.type_molecule(SMILES[key], key, "oplsaa-pf", mol=mol)
+    assert wj.forcefield == F.LIGPARGEN_WJ_FF and "Watkins & Jorgensen 2001's Lennard-Jones" in wj.label
+    assert wj.options["wj_lj"] == wj.n_atoms == 3 * n_c + 2
+    assert set(wj.lj_types) == {"wj_opls_961", "wj_opls_962", "wj_opls_965"}       # no LigParGen type left unused
+    for i in range(wj.n_atoms):                         # every atom: FF-1's LJ, LigParGen's mass
+        a, b, c = wj.lj_types[wj.atom_types[i]], ff1.lj_types[ff1.atom_types[i]], ff2.lj_types[ff2.atom_types[i]]
+        assert (a.epsilon, a.sigma) == pytest.approx((b.epsilon, b.sigma), abs=1e-12) and a.mass == c.mass
+    f = wj.lj_types["wj_opls_965"]
+    assert (f.epsilon, f.sigma) == pytest.approx((0.053, 2.95), abs=1e-9) and ff2.lj_types["lpg_F"].sigma == 2.9
+    assert "Watkins" in f.source and "was lpg_F" in f.source
+    assert np.array_equal(wj.charges, ff2.charges)       # LigParGen's charges and bonded terms stay
+    assert (wj.bonds, wj.angles, wj.dihedrals) == (ff2.bonds, ff2.angles, ff2.dihedrals)
+    assert (wj.bond_types, wj.angle_types, wj.dihedral_types) == (ff2.bond_types, ff2.angle_types, ff2.dihedral_types)
+    assert any(r.startswith("Watkins, Jorgensen") for r in wj.references)
+    assert any(n.startswith(f"Lennard-Jones: {wj.n_atoms} perfluoroalkyl C and F atoms") for n in wj.notes)
+    assert "Watkins & Jorgensen 2001's Lennard-Jones on" in F.choice_lines(wj)[1]
+    wj.check()
+
+
+def test_ftoh_and_mixed_molecules(cache):
+    mol = _seed(cache, "ftoh31")                         # FF-1 types it: the same atoms, the same LJ
+    wj = F.type_molecule(SMILES["ftoh31"], "ftoh", F.LIGPARGEN_WJ_FF, mol=mol)
+    ff1 = F.type_molecule(SMILES["ftoh31"], "ftoh", "oplsaa-pf", mol=mol)
+    picked = [i for i, t in enumerate(wj.atom_types) if t.startswith("wj_")]
+    assert picked == [i for i, t in enumerate(ff1.atom_types) if t in WJ_TYPES] and len(picked) == 7
+    for i in picked:
+        a, b = wj.lj_types[wj.atom_types[i]], ff1.lj_types[ff1.atom_types[i]]
+        assert (a.epsilon, a.sigma) == pytest.approx((b.epsilon, b.sigma), abs=1e-12)
+    assert {"lpg_CF", "lpg_F"} <= set(wj.lj_types)       # the CF2 next to CH2OH and its F keep LigParGen's
+    mol = _seed(cache, "ofpol")                          # FF-1 refuses it (CHF2)
+    wj = F.type_molecule(SMILES["ofpol"], "ofpol", F.LIGPARGEN_WJ_FF, mol=mol)
+    chf2 = next(a for a in mol.GetAtoms() if a.GetSymbol() == "C" and
+                {x.GetSymbol() for x in a.GetNeighbors()} == {"C", "F", "H"})
+    assert wj.atom_types[chf2.GetIdx()] == "lpg_CF"
+    assert all(wj.atom_types[x.GetIdx()] == "lpg_F" for x in chf2.GetNeighbors() if x.GetSymbol() == "F")
+    assert wj.options["wj_lj"] == 6 and sum(t == "wj_opls_965" for t in wj.atom_types) == 4
+    mol = _seed(cache, "mpfpe")
+    wj = F.type_molecule(SMILES["mpfpe"], "mpfpe", F.LIGPARGEN_WJ_FF, mol=mol)
+    assert wj.options["wj_lj"] == 7 and "lpg_OS" in wj.lj_types
+
+
+def test_perfluoroether_takes_black_et_al_types(cache):
+    mol = _seed(cache, "pfdiglyme")
+    wj = F.type_molecule(SMILES["pfdiglyme"], "pfdiglyme", F.LIGPARGEN_WJ_FF, mol=mol)
+    ff1 = F.type_molecule(SMILES["pfdiglyme"], "pfdiglyme", "oplsaa-pf", mol=mol)
+    assert wj.options["wj_lj"] == 20 and set(wj.lj_types) == {"wj_pfpe_181", "wj_pfpe_139", "wj_pfpe_965", "lpg_OS"}
+    for i in range(wj.n_atoms):
+        if wj.elements[i] != "O":
+            a, b = wj.lj_types[wj.atom_types[i]], ff1.lj_types[ff1.atom_types[i]]
+            assert (a.epsilon, a.sigma) == pytest.approx((b.epsilon, b.sigma), abs=1e-12)
+    assert any("Black" in r for r in wj.references)
+
+
+def test_options_cli_and_gui_lists(cache, tmp_path, capsys):
+    from quantabench import cli
+
+    assert F.LIGPARGEN_WJ_FF == LPG.WJ_FF_KEY and F.BACKENDS[F.LIGPARGEN_WJ_FF].external
+    assert {F.LIGPARGEN_FF, F.LIGPARGEN_WJ_FF} <= set(SIM.FF_LABELS) and set(SIM.FF_LABELS) - {""} <= set(F.BACKENDS)
+    with pytest.raises(F.ForceFieldError, match="OPLS-AA force fields"):
+        F.type_molecule(SMILES["c6f14"], "m", F.LIGPARGEN_WJ_FF, fccf_torsion="wj2001")
+    with pytest.raises(LPG.LigParGenError, match="boss or wj2001"):
+        LPG.typed_molecule(F.prepare_molecule(SMILES["c6f14"]), lj="w&j")
+    _seed(cache, "c6f14")
+    assert cli.main(["md", "liquid-slab", "--smiles", SMILES["c6f14"], "--name", "c6f14", "--lateral", "25.5",
+                     "--thickness", "18", "--packing", "lattice", "--dispersion", "cutoff12", "--engine", "lammps",
+                     "--gpu", "no", "--force", "--ff", F.LIGPARGEN_WJ_FF, "--ligpargen-charges", "symmetric",
+                     "-o", str(tmp_path / "run")]) == 0
+    assert "Watkins & Jorgensen 2001's Lennard-Jones on 20 perfluoroalkyl C and F" in capsys.readouterr().out
+    meta = json.loads((tmp_path / "run" / "liquid_setup.json").read_text(encoding="utf-8"))
+    assert meta["forcefield"]["key"] == F.LIGPARGEN_WJ_FF and meta["forcefield"]["options"]["wj_lj"] == 20
+    assert meta["forcefield"]["options"]["ligpargen"]["charges_averaged"] is True
+    params = (tmp_path / "run" / "ff.params").read_text(encoding="utf-8")
+    assert "wj_opls_965" in params and "lpg_F" not in params
