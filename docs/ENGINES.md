@@ -1162,6 +1162,7 @@ quantabench-cli build "OC(=O)C(F)(F)C(F)(F)C(F)(F)F PFBA" --method xtb-gfn2 --so
   - pint ≥ 0.25 breaks qcelemental 0.30, so every optimization fails: pin `pint<0.25`. The driver
     patches this for its own process and warns.
   - `-d3bj`/`-d4` functionals need `dftd3-python` / `dftd4-python`.
+  - `quantabench-cli doctor` checks both in the Psi4 environment (its `Psi4 units` and `Psi4 -D3` / `-D4` lines).
   - PCM has no analytic gradients in Psi4: optimizations and frequencies run in the gas phase;
     energies and properties are PCM single points (noted).
   - DFT frequencies by finite differences cost 2(3N−6)+1 gradients (≈145 for PFOA).
@@ -1382,7 +1383,9 @@ changed at run time, e.g. `lmp -in in.slab -var production_ns 2`.
 
 **Protocol.** The box (pilot: 4 x 4 nm lateral, full: 5 x 5 nm; a 10 nm liquid slab either way, about 490 and 760
 molecules of C6F14) is packed at QuantaBench's density estimate (`chem.estimates`) by Packmol, or, without
-Packmol, as a lattice that the bulk input compresses (NVT + `fix deform`). `in.bulk`: minimization, a 10 ps
+Packmol, as a lattice that the bulk input compresses (NVT + `fix deform`, in as many runs along one straight path
+as keep each run's shrink of a box edge within 5 %: PPPM sets its grid's margins when a run starts, and one run that
+shrank a C6F14 box by 30 % put an atom out of its range; `md.liquid.compress_chunks`). `in.bulk`: minimization, a 10 ps
 warm-up at 0.5 fs, 1 ns NPT at 298.15 K and 1 atm (Nosé-Hoover thermostat and barostat, 1 fs, isotropic),
 `bulk_final.data`. `in.slab`: every molecule made whole across z (unwrapped coordinates, centres of mass back in
 the bulk box), 5 nm of vacuum added on each side (still periodic in z), then NVT at 298.15 K, 2 ns to settle
@@ -1715,6 +1718,76 @@ quantabench-cli md resume c6f14_cutoff16 [--variant gpu] [--threads 6] [--detach
 In the GUI, Simulate > **Run MD folder...** does the same as a job: the Jobs dock shows its ns, ns/day and ETA, Cancel
 becomes **Pause**, and **Resume** queues the folder again. An MD job runs in a process of its own beside the window's
 builds (one MD job at a time on this computer until SCHED-3's scheduler), and closing the window leaves it running.
+The next window follows it again: a few seconds after the start it looks in the output folder for runs whose
+supervisor runs on this computer and puts each in the Jobs dock (design §5, re-attach).
+
+### The Simulate panel (SIM-1 PR 2)
+
+The Simulate dock sets up a liquid slab step by step and writes the folder `md liquid-slab` writes for the same
+choices (`md.simulate`, no Qt: `SlabChoices` keeps the CLI's defaults, and the CLI's long-range step is
+`md.simulate.apply_long_range`). A molecule on a surface goes through the Surface builder, as before. Six collapsible
+steps, one open at a time, each with a one-line summary:
+
+1. **System:** the molecule selected in the Molecules dock, the lateral box (40 Å pilot, 50 Å full, or a custom
+   edge), the slab's thickness or number of molecules, the vacuum, the temperature, the packing density (the estimate
+   or a measured one), the packing and the start's orientations.
+2. **Force field** (the parameterization builder's v1, design §9.1): one component node (the force field, with
+   OpenFF and GAFF2 in their conda environment; the F-C-C-F torsion option of the OPLS-AA force fields; **Check
+   typing**, which types the molecule on a worker thread and shows the force field used, or why it refuses the
+   molecule) and the physics nodes: the long-range treatment (Recommended, full long-range dispersion, or LJ cutoff +
+   tail), the LJ cutoff (screening length), the purpose (screen or reference), the Coulomb PPPM accuracy, and the
+   combining rule and 1-4 scaling read-only. After a check it shows the recommendation for this setup and how the
+   choice differs from it (`md.long_range`).
+3. **Protocol:** the template (the liquid slab) and its stages as the writer will write them
+   (`md.liquid.protocol_for`), the bulk, settle and production lengths, the time step and the seed.
+4. **Engine:** LAMMPS or OpenMM (with the note on what each gives; empty = Settings > Engines > MD engine), the
+   accelerator and CPU threads of the job, **Run on: this computer** (workers in v2), and **Find LAMMPS**: this
+   computer's LAMMPS and which of the benchmark's variants its build can run (`md.bench.can_run`).
+5. **Review and write:** **Check** types the molecule, applies the long-range settings and runs the pre-flight checks
+   (SIM-3) without writing anything; the findings are listed like the build review (errors block **Write folder**
+   and **Write and run**, warnings and notes explain; **Apply** makes the change a finding's fix names where it is a
+   value of the form: the vacuum, the slab's thickness, the lateral edge, a 1 fs time step), with the run time from
+   each machine's MD benchmark. The folder is a new `md-<name>-<date>` in the output folder unless one is chosen.
+   Writing runs the checks again and refuses an error; **Write and run** submits the folder as an MD job.
+6. **Runs:** the MD run folders under the output folder (two levels), the selected run's state, ns, ns/day and ETA,
+   a plot of its temperature, potential energy, density or pressure over the simulated time from the engine's logs
+   (`md.simulate.thermo_series`; refreshed every 5 s while the step is open), **Run**/**Resume**, **Pause**, **Stop
+   now**, **Open folder** and **Surface tension** (`md surface-tension` on a worker thread: σ ± error in the panel,
+   `surface_tension.md` in the folder).
+
+Not in the panel yet: the frames on the playback bar, Open in OVITO for a run, Add to table (σ_md into the Analyze
+table), several components, and workers for MD (design §12, v2).
+
+### Setup templates (`md templates`, `md setup`; SIM-2)
+
+A setup template is a named starting point: a geometry, a protocol and values for the panel's choices, with help that
+says what it measures, where its values come from and what each trade-off costs (`md.templates`; design §15.1). It
+only fills in choices (every value stays editable), and the folder is an ordinary `md liquid-slab` folder with the
+pre-flight checks. **No template changes a default**: `md liquid-slab` without options, and the "Liquid slab"
+template, are as before.
+
+```
+quantabench-cli md templates                          # the list (planned ones marked)
+quantabench-cli md templates liquid-slab-2fs [--json] # what it sets and why
+quantabench-cli md setup --template liquid-slab-validated --smiles "FC(F)(F)..." --name C6F14 [-o DIR] [--check]
+```
+
+| Template | Sets | Notes |
+|---|---|---|
+| `liquid-slab` | nothing: `md liquid-slab`'s defaults (the recommendation picks the long range, Settings the engine) | |
+| `liquid-slab-validated` | OPLS-AA/PF, OpenMM, LJ-PME (full long-range dispersion) 12 Å, lattice start with random orientations, 40 Å lateral, 50 Å vacuum, 1 + 2 + 10 ns, 1 fs | The recipe of the surface-tension runs since FF-1: σ samples in double precision and a test-area σ every 200 fs on GPUs with FP64; on Apple GPUs single precision, so the frame check matters |
+| `liquid-slab-2fs` | the same at 2 fs, every step-counted interval halved (`md.liquid.at_timestep`) | Molecules without hydrogen only (refused otherwise): C-F's period is 30.8 fs, 15.4 steps at 2 fs; the pre-flight check asks for 10. In the 2 fs comparison σ agreed with 1 fs (C8F18 −0.12 ± 0.44, C6F14 +0.32 ± 0.60 mN/m) and a run was 1.19x faster on the workstation, 1.62x on the MacBook. An option, not the default |
+| `liquid-slab-reference` | LAMMPS, converged pppm/disp on the CPU, purpose reference | The pilots' reference protocol (A-fine); slow, no tail approximation |
+| `rigid-pull` | (the Surface builder) | The rigid pull off graphite, as before |
+| `bulk-liquid`, `solvation-box`, `polymer-melt`, `liquid-liquid` | planned | Listed with what they will measure; not selectable yet |
+
+The slab templates' help describes the **box-size trade-off** without choosing: in the C8F18 controls the 40 Å box
+read about 1 mN/m above the infinite-box fit (16.15 ± 0.28 against 15.07 ± 0.33 mN/m), while 2x, 3x and 4x the area
+cost about 2.1x, 3.4x and 4.8x the GPU hours per run and were no more precise per GPU-day than 1x replicas. The
+templates keep the 40 Å box the recipe was validated with; a custom lateral edge is one field in the System step. In
+the panel the templates are the Protocol step's list (the 2 fs one says why when the molecule has hydrogen; the rigid
+pull switches to the surface kind), and the Protocol step's time step offers 2 fs as well, labelled for molecules
+without hydrogen.
 
 **What the folder holds.** Besides the inputs, `run.json` (`md.sim.Run`): the system, the parameterization (the force
 field as applied, the long-range "physics"), the protocol as parts (`bulk` = `in.bulk`, `slab` = `in.slab`; `smd` =
@@ -1917,7 +1990,9 @@ was 19 mN/m off there: Runs/mac-gpu-2026-11-23). Two series are written instead:
   an "impulsive" jump (without it +1 to +2 mN/m on a small hexane slab at 8 Å); and ε = 1e-4, because the LJ force
   jumps at rc and a central difference across that kink is biased in proportion to ε (−0.16 mN/m at 1e-3, −0.04 at
   2e-4 on that slab).
-- **The frames** (`slab.dcd`, every `frame_every` = 1000 steps) are evaluated again on the CPU in double precision by
+- **The frames** (`slab.dcd`, every `frame_every` = 1000 steps, from the production's first step: OPENMM-2, since the
+  check and the frame analyses skip the settle part; `--frames-in-settle` saves those too, for viewing, and folders
+  written before 2026-12-05 keep them) are evaluated again on the CPU in double precision by
   `md surface-tension` (`md.openmm_sigma.rerun`): a LAMMPS `rerun` with the folder's own model (`compute pressure NULL
   virial`) where QuantaBench finds LAMMPS, else OpenMM's CPU platform (or `openmm-reference`, double throughout), into
   `pressure_tensor.txt` (the equipartition kinetic part added). The rerun's Coulomb k-space accuracy is at least 1e-6:
@@ -1991,6 +2066,47 @@ passes `--sigma-precision` to `md.openmm_run`, which checks again in its own pro
 `QB_SIGMA` line, and `md surface-tension` puts it in `surface_tension.json` (`sigma.sigma_precision`, per segment) and
 in the report's engine row ("on the fly in double precision"); a run resumed on a machine without FP64 is noted.
 
+**σ samples below double precision: the strain is matched to float32** (SIGMA-F32-1, 2026-12-06;
+`Runs\sigma-single-2026-12-06\`). Where the samples stay at the run's precision (Apple GPUs; a GPU without verified
+FP64; `sigma_precision run`; the CPU platform), each run's samples were off the double-precision rerun of its frames
+by a constant of its own: −0.50 to +0.51 mN/m over 16 single- and mixed-precision runs, SD 0.28 between runs, the
+same in both halves of each run, with Gaussian per-frame differences (rms 5.7-8.8 mN/m) and no outliers. The constant
+comes from the float32 rounding of the strained boxes. OpenMM's GPU kernels get a box twice, as float(L) (the direct
+space's minimum image) and as float(1/L) (PME and LJ-PME: fractional coordinates, k vectors, volume). Their rounding
+errors differ between the +ε and −ε boxes by up to ~1e-7, and that difference multiplies large box derivatives of the
+direct and reciprocal energies. In an NVT slab the box is fixed, so the error is the same in every sample of a run
+and changes sign from one box to the next. Across the 16 runs, the offset against the boxes' lateral rounding
+difference has a correlation of −0.82 (weighted R² 0.75); the double-precision runs' offsets are +0.003 to +0.034.
+GPU-SCREEN-1's mixed-precision offset for C6F14 (+0.30 ± 0.08 mN/m, in both the direct space and the meshes) fits
+it too: the fit predicts +0.40 for that run's box, and the CPU platform with that box and strain gives +0.42 (below).
+The samples of such runs now take a strain within 5 % of `kb_strain` (1e-4) at which the two strained boxes round to
+float32 alike, to ~1e-9 (`md.openmm_run.float32_matched_strain`). It is still a symmetric central difference at
+constant volume, at the same cost; `sigma_kb.txt` notes it (`# strain ... (SIGMA-F32-1)`), and samples in double
+precision keep 1e-4. On the CPU platform, whose float kernels show the same effect, 400 frames of each slab against
+its double-precision rerun (mN/m):
+
+| strain of the samples | C9F20 (box 39.75 Å) | C6F14 (box 40.45 Å) |
+|---|---:|---:|
+| 1e-4, as before | +0.54 ± 0.04 | +0.42 ± 0.04 |
+| matched to float32 (now) | +0.03 ± 0.04 | +0.01 ± 0.04 |
+| within 5 % of 1e-4, the rounding difference at its largest (either sign) | −0.63 / +0.77 | −1.91 / +1.84 |
+
+The MacBook's GPU (OpenCL single) re-evaluated all 10,001 frames of two of its own C8F18 runs, the two most off,
+against their double-precision reruns (mN/m). "With force correction" adds Σ F·(x_float32 − x) to each energy, from
+the forces of the same evaluation. That removes the per-frame noise of rounding the strained positions to float32
+(rms 7.5 → 0.6 mN/m) and shows each strain's own offset precisely:
+
+| strain of the samples | c8f18_2fs_mac_b's box (the run read −0.50 ± 0.09) | r1_vel's box (the run read +0.51 ± 0.09) |
+|---|---:|---:|
+| 1e-4, as before | −0.43 ± 0.08 (with force correction −0.395 ± 0.006) | +0.39 ± 0.08 (+0.343 ± 0.006) |
+| matched to float32 (now) | −0.01 ± 0.08 (−0.032 ± 0.006) | −0.05 ± 0.07 (+0.061 ± 0.006) |
+| the rounding difference at its largest, either sign | −0.55 / +0.67 | −0.51 / +0.49 |
+
+Matching the strain removes ~90 % of each run's offset, leaving ±0.03-0.06 mN/m: the size of the FP64 samples'
+agreement with LAMMPS (+0.01 to +0.03). The per-frame noise itself (rms ~8.5 mN/m in the runs) is unbiased and averages
+out; the force correction is not used in runs. Test-area samples at single precision keep the box term (they are off by
+default there; the saved frames give the test area).
+
 How the design was chosen (on the workstation's RX 9060 XT, OpenCL, A-fine's 9,780-atom C6F14 slab with LJ-PME;
 `Runs\md-pilot-2026-11-20\pilot_openmm_ljpme_fp64_report.md`):
 
@@ -2051,7 +2167,8 @@ slab 2 + 10 ns on the M3 Max's GPU in single precision, 4.6 h; `Runs\openmm-vali
 The difference in σ is −0.65 ± 0.61 mN/m (1.1 σ); B's own Coulomb PPPM at 1e-5 puts it 0.252 ± 0.004 mN/m too high
 (2,501 of the run's frames at 1e-5 and 1e-6), which leaves −0.40 ± 0.61; MD-LR-2's full correction of B's Coulomb
 mesh (0.30 mN/m: 9.30 raw, 11.41 with the tail) leaves −0.35 ± 0.61 (0.6 σ). The on-the-fly samples of the Apple GPU minus
-the double-precision rerun of the same 10,001 frames: −0.10 ± 0.09 mN/m, so single precision does not bias σ. The
+the double-precision rerun of the same 10,001 frames: −0.10 ± 0.09 mN/m, so single precision did not bias σ in this
+run's box (others' boxes put their samples off by up to ±0.5 mN/m until SIGMA-F32-1 matched the strain to float32). The
 error bar (0.53) is above B's 0.30 for the same number of samples (white noise 0.45 in both): B's ten 1-ns blocks
 scattered less than this run's; a run ~2.5 times longer, or samples every 10 fs, would make sure of 0.30.
 
@@ -2086,6 +2203,115 @@ RX 9060 XT (OpenCL, mixed precision, one CPU thread) with LJ-PME at the spacing 
   are not affected. Double-precision samples would remove it but cost about 17 ms per energy on this GPU against
   ~7 ms mixed (an estimate: about 2.5 times the run's time at 20-fs samples), and sampling less often loses precision
   (10-block error 0.63 mN/m at 20 fs, 1.10 at 100 fs). The test-area estimate, also mixed precision: 13.05 ± 0.62.
+
+### Multiple time stepping (`--mts`; MTS-1, opt-in)
+
+```
+quantabench-cli md setup --template liquid-slab-2fs --smiles ... -o DIR --mts 4/2 [--mts-split nonbonded|reciprocal]
+quantabench-cli md liquid-slab --smiles ... -o DIR --engine openmm --mts 2/1             # its folders are at 1 fs
+```
+
+Off by default. With `--mts OUTER/INNER` the slab's NVT evaluates the slow forces every OUTER fs and the other forces
+and the Langevin thermostat every INNER fs, which must be the folder's time step (1 fs from `md liquid-slab`, 2 fs from
+the `liquid-slab-2fs` template, for molecules without hydrogen). The slow forces (`--mts-split`): **nonbonded** (the
+default: the `NonbondedForce`, direct and reciprocal space with the 1-4 pairs, and the geometric LJ table; the bonded
+terms are fast) or **reciprocal** (only the `NonbondedForce`'s reciprocal space, the Coulomb PME and LJ-PME meshes, put
+in force group 7; everything else is fast). The bulk runs without it.
+
+- **The integrator** (`md.openmm_engine.mts_integrator`): two-level BAOAB-RESPA, the scheme of OpenMM's
+  `MTSLangevinIntegrator` (Tuckerman et al. 1992; Lagardère et al. 2019), B(slow, Δt/2) [B(fast, h/2) A(h/2) O(h)
+  A(h/2) B(fast, h/2)]ᵏ B(slow, Δt/2) with h = Δt/k, as a `CustomIntegrator` that keeps both forces in per-DOF
+  variables between steps. Without that, OpenMM's CPU platform evaluates a force group again after another group was
+  evaluated at the same positions, and the "nonbonded" split at 4/2 fs ran no faster than a plain 2 fs step there
+  (1.6 times faster with the forces kept). The kept forces are evaluated again after anything sets the positions from
+  outside (a checkpoint); a σ sample's `restore` puts them back exactly and keeps them. Its temperature, friction and
+  step can be changed while it runs (OpenMM's own class fixes them when it is made).
+- **Counts of steps stay in the time step.** Every interval of the slab counted in steps (thermo, profile, frames, σ
+  and test-area samples, momentum, pauses, restarts, the NVT's length) must be a multiple of OUTER/INNER: `md
+  liquid-slab` refuses one that is not (at 1 fs, `--mts 2/1` and `4/1` fit the defaults; `8/1` does not: the σ
+  samples every 20 steps). Checkpoints, resumes and `md surface-tension` are unchanged; a state file holds on-step
+  velocities (LangevinMiddleIntegrator's lag half a step), which a run on either integrator takes.
+- **The σ and test-area samples see the whole energy**: the run's energy groups name the reciprocal group, and the
+  double-precision σ context (GPU-SCREEN-2) is built without the split. The thermostat is at every inner step.
+- **Pre-flight** (`mts`): the slow forces' step against the fastest free bond's period: half of it or more is an error
+  (resonance), over a quarter a warning (what was measured, below: 4 and 8 fs against C-F's 30.8 fs). The inner step
+  is the time step, which the `timestep` check covers.
+- **Recorded** in `liquid_setup.json` (`mts_every`: OUTER/INNER, `mts_split`), run.json (`physics.engine.mts`, and
+  each segment's `build`), README.txt and the slab's log (`QB_MTS ...`).
+
+**Measured** (2026-12-06, `Runs\mts-bench-2026-12-06`). The 10,088-atom C8F18 slab (OPLS-AA/PF, LJ-PME, rc 12 Å)
+from the end state of a 12-ns run. Every variant started from the same state and ran 20 ps of dynamics alone,
+50 ps with the slab's production outputs, 100 ps with each force group's energy every 100 fs, and 20 ps without
+friction (NVE). On the MacBook's M3 Max (OpenCL single precision), production means the σ samples in the run's own
+context every ~20 fs and no test area, as on any GPU without FP64. On the workstation's RX 9060 XT (OpenCL mixed),
+production means the σ samples in a second double-precision context every 40 fs and the test area every 200 fs, as
+on any GPU with FP64 (the second table).
+
+| slow forces every / the rest every (fs) | dynamics alone, ns/day | production, ns/day |
+|---|---:|---:|
+| plain 2 fs | 150.5 | 107.8 |
+| reciprocal 4 / 2 | 195.3 (1.30 x) | 129.7 (1.20 x) |
+| nonbonded 4 / 2 | 215.9 (1.43 x) | 142.8 (1.32 x) |
+| plain 3 fs | 210.2 (1.40 x) | 142.0 (1.32 x) |
+| nonbonded 6 / 3 | 330.8 (2.20 x) | 171.8 (1.59 x) |
+| reciprocal 8 / 2 | 241.3 (1.60 x) | 132.0 (1.22 x) |
+| plain 1 fs | 72.7 | 60.5 |
+| reciprocal 2 / 1 | 97.5 (1.34 x 1 fs) | 76.8 (1.27 x 1 fs) |
+| nonbonded 4 / 1 | 191.1 (2.63 x 1 fs) | 125.9 (2.08 x 1 fs) |
+
+The workstation's RX 9060 XT, same slab and script (OpenCL mixed; production with the double-precision σ samples
+every 40 fs and the test area every 200 fs):
+
+| slow forces every / the rest every (fs) | dynamics alone, ns/day | production, ns/day |
+|---|---:|---:|
+| plain 2 fs | 258.7 | 76.3 |
+| reciprocal 4 / 2 | 315.7 (1.22 x) | 80.8 (1.06 x) |
+| nonbonded 4 / 2 | 373.7 (1.44 x) | 84.1 (1.10 x) |
+| plain 3 fs | 384.2 (1.49 x) | 83.2 (1.09 x) |
+| nonbonded 6 / 3 | 553.2 (2.14 x) | 94.0 (1.23 x) |
+| reciprocal 8 / 2 | 383.3 (1.48 x) | 85.0 (1.11 x) |
+| plain 1 fs | 129.0 | 58.3 |
+| reciprocal 2 / 1 | 160.6 (1.25 x 1 fs) | 64.5 (1.11 x 1 fs) |
+| nonbonded 4 / 1 | 340.4 (2.64 x 1 fs) | 82.8 (1.42 x 1 fs) |
+
+- **Where the time goes.** One force evaluation of this slab took 1.59 ms on the Mac's GPU, 0.93 ms of it in the
+  reciprocal space (the Coulomb and dispersion meshes), so on the Mac the meshes are the expensive part. On a
+  40,352-atom slab the production gain is the same or larger: 1.27 x for reciprocal 4 / 2 and 1.39 x for nonbonded
+  4 / 2 (28.0, 35.6 and 39.0 ns/day). On the workstation one force evaluation takes 1.01 ms (0.61 ms reciprocal), but
+  one double-precision σ energy takes 12.4 ms. Two of those every 40 fs, plus the test area, are most of a
+  production step, and MTS cannot shorten them. So the dynamics gain as on the Mac (1.44 x), but production gains
+  only 1.10 x (nonbonded 4 / 2) and 1.23 x (6 / 3). The 40,352-atom slab there: 17.0, 19.2 and 19.6 ns/day (1.13 x
+  and 1.16 x).
+- **The GPU keeps a group's forces** (OpenCL: reciprocal 4 / 2 ran at 191 ns/day without kept forces and 195 with
+  them). The custom integrator costs 5 % against LangevinMiddleIntegrator (plain BAOAB at 2 fs: 142.4 against
+  150.5 ns/day).
+- **Energy drift** (NVE, 20 ps): on the Mac in single precision every variant drifted by less than ±130 kcal/mol/ns.
+  Plain 1 fs drifted +103 ± 7, so that is single precision's own floor, and MTS adds nothing visible above it. On
+  the CPU platform over 10 ps, no variant's drift (plain 2 fs; reciprocal 4 / 2 and 8 / 2; nonbonded 4 / 2 and
+  4 / 1) differs from zero (±60 kcal/mol/ns). The total energy's fluctuation grows 10-16 % with the slow forces at
+  the same inner step. On the workstation in mixed precision (kcal/mol/ns):
+  - with a 2 fs inner step: plain 2 fs +44 ± 21; reciprocal 4 / 2 −53 ± 22; nonbonded 4 / 2 −35 ± 24; reciprocal
+    8 / 2 +9 ± 19.
+  - with a 1 fs inner step: plain 1 fs −19 ± 5; reciprocal 2 / 1 −13 ± 5; nonbonded 4 / 1 +11 ± 7.
+  - with a 3 fs inner step (plain 3 fs and nonbonded 6 / 3): −111 ± 49 and −197 ± 50. That drift comes with the 3 fs
+    step itself, not with MTS; the 3 fs study decides that step.
+- **Configurations**: over 100 ps the bond and angle energies of every MTS variant agree with plain 2 fs within
+  0.4 % (13 kcal/mol of 3,488 and 4,633), which bounds the configurational temperature within ~1 K. On the workstation
+  they agree within 6 kcal/mol, inside their errors.
+- **Temperature**: BAOAB's on-step velocities read the temperature low by O(dt²): 292 K for 298 with any 2 fs inner
+  step (plain BAOAB too) and 285 K at 3 fs. The integrator reports the velocities after its last O step, as
+  LangevinMiddleIntegrator does. On the CPU platform over 4 ps those read 299.7 ± 0.6 K for nonbonded 4 / 2,
+  against 298.3 ± 0.7 K for plain 2 fs.
+- **σ, validated 2026-12-07.** 150 ps per variant gives σ only to ±5-6 mN/m, so the benchmark cannot see a bias of
+  0.5 mN/m; the σ estimator itself is unchanged (the same configuration gives the same double-precision sample with
+  any variant). A validation set repeated the 2 fs study's design at nonbonded 4 / 2 (BACKLOG MTS-1): three 1x C8F18
+  slabs, two on the MacBook and one on the workstation, 1 + 2 + 10 ns each, pooled 16.46 ± 0.49 mN/m against
+  16.11 ± 0.27 at 1 fs and 16.13 ± 0.34 at plain 2 fs. In production the MacBook ran 1.36 x faster than plain
+  2 fs and the workstation about 1.15 x.
+
+So MTS 4 / 2 is a validated option for these slabs, not a default: it pays most where the dynamics take most of the
+time, as on the Mac (nonbonded 4 / 2 at a 2 fs step: as fast as plain 3 fs, which read σ about 5 % low and is not
+recommended). On a GPU whose σ samples go to the double-precision context (the workstation), it gains 10-15 %.
 
 ## Not available yet
 

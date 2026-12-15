@@ -30,6 +30,75 @@
   "its app's folder"). Docs: ENGINES.md, FORCEFIELDS.md ("FF-2"), the methods guide's new LigParGen entry, user
   guide chapter 60. Test fixtures: LigParGen 3.0.1's own output for four small molecules (tests/data/ligpargen/).
 
+### A lattice start's compression in several LAMMPS runs (2026-12-07)
+- **Fixed: a lattice start's bulk could stop with "Out of range atoms - cannot compute PPPM" during its NVT
+  compression.** PPPM sets the margin of its grid for atoms that leave the box between neighbor-list builds when a
+  run starts, and the compression shrank the box under it in one 50 ps `fix deform` run: 100 C6F14 from 49.5 to
+  32.2 Å stopped at 34.7 Å, the box 30 % smaller (FF-2 gate, 2026-12-06). `in.bulk` now compresses in several runs
+  along the same straight path, each one set up anew: as few as keep every run's shrink of a box edge within 5 %
+  (that box: 11 runs of 4.5 ps). The target box, the stage's total time and its steps are unchanged, and a
+  compression within 5 % stays the single run it was.
+- A segment resumed inside the compression continues the runs (each skipped once its end step is past); folders
+  written before keep their `in.bulk`, and their resumed segments use the runs too. The MD benchmark's start box
+  (`in.prep`) is compressed the same way. OpenMM is not affected: it moves the box itself every 100 steps.
+
+### Single-precision σ samples without the per-run offset (SIGMA-F32-1, 2026-12-06)
+- OpenMM σ samples taken at the run's own single or mixed precision (Apple GPUs, GPUs without FP64, the CPU platform)
+  were each off by a constant of their own (−0.50 to +0.51 mN/m against the double-precision rerun of the frames).
+  The cause was the float32 rounding of the two strained boxes. Their strain now moves by at most 5 % to where both
+  boxes round alike, which removes ~90 % of the offset (on the MacBook's GPU: −0.40 → −0.03 and +0.34 → +0.06 mN/m;
+  on the CPU platform: +0.54 → +0.03 and +0.42 → +0.01). Samples in double precision are unchanged.
+
+### Multiple time stepping for OpenMM slabs, opt-in (MTS-1, 2026-12-06)
+- **`md liquid-slab --engine openmm --mts OUTER/INNER [--mts-split nonbonded|reciprocal]`**: the slab's NVT
+  evaluates the nonbonded forces (or only their PME meshes) every OUTER fs and the bonded forces and the thermostat
+  every INNER fs, the folder's time step. Off by default. On the MacBook's GPU, 4/2 fs made a 10,000-atom C8F18 slab
+  1.32 x faster than plain 2 fs, and 6/3 1.59 x. On the workstation, whose double-precision σ samples MTS cannot
+  shorten, it was 1.10 x and 1.23 x. Validated 2026-12-07 (BACKLOG MTS-1):
+  three C8F18 runs at 4/2 fs gave σ 16.46 ± 0.49 mN/m against 16.11 ± 0.27 at 1 fs and 16.13 ± 0.34 at plain 2 fs, and
+  the workstation's validation run was 1.15 x faster than its plain 2 fs runs. `md setup --template liquid-slab-2fs --mts 4/2` takes it too. A pre-flight check puts the outer
+  step against the fastest bond's period; run.json, README.txt and the log record it.
+
+### Setup templates (SIM-2 PR 1, 2026-12-05)
+- **Common MD setups as templates:** `quantabench-cli md templates` lists them and `md setup --template NAME
+  --smiles ...` writes one's folder; the Simulate panel's Protocol step offers the same list. Ready: the liquid slab
+  with this computer's recommended settings, the validated surface-tension recipe (OPLS-AA/PF, OpenMM LJ-PME, lattice
+  start, 1 + 2 + 10 ns), the same at a 2 fs time step for molecules without hydrogen (refused for others), a LAMMPS
+  reference value, and the rigid pull (Surface builder). Planned and listed: bulk liquid, solvation box, polymer
+  melt, liquid-liquid interface.
+- Each template's help says what it measures, where its values come from and what the choices cost, including the
+  lateral box size and the 2 fs time step, which stay options: no default changed.
+
+### The Simulate panel (SIM-1 PR 2, 2026-12-05)
+- **The Simulate dock is a stepper:** System, Force field, Protocol, Engine, Review and write, Runs, each a step that
+  folds to one line. It sets up a liquid slab for its surface tension from the selected molecule and writes the folder
+  `md liquid-slab` writes for the same choices (same defaults); a molecule on a surface still goes through the
+  Surface builder.
+- **Force field step:** the force field with Check typing (on a worker thread), the F-C-C-F torsion option, the
+  long-range treatment, the LJ cutoff (screening length), the purpose and the Coulomb accuracy, with the
+  recommendation for the setup and how the choice differs from it.
+- **Review and write:** Check runs the pre-flight checks without writing; errors block the folder, Apply makes the
+  change a finding's fix names (vacuum, slab thickness, lateral edge, time step); the run time from each machine's
+  MD benchmark; Write folder, or Write and run as an MD job.
+- **Runs step:** the output folder's MD runs, the selected run's state, speed and ETA, a plot of its temperature,
+  energy, density or pressure, Run / Resume, Pause, Stop now, Open folder and Surface tension (σ ± error and the
+  report).
+- **A new window follows the MD runs a supervisor on this computer runs** (started from the command line, or before
+  the window was closed) in the Jobs dock.
+
+### OpenMM slab frames from the production on (OPENMM-2, 2026-12-05)
+- **A new OpenMM liquid slab saves `slab.dcd` from the production's first step**, not from the start of the settle
+  part: the double-precision rerun, its check and the frame analyses (test area, isotropy) use only the production,
+  so the settle part's frames cost rerun time and disk for nothing (1/6 of both at 2 + 10 ns).
+  `md liquid-slab --frames-in-settle` (`frames_in_settle` in `liquid_setup.json`) keeps them, to watch the slab settle.
+  Folders written before keep their frames from step 0, also when resumed.
+
+### `doctor` checks the Psi4 environment (DOCTOR-1, 2026-12-05)
+- Under its `psi4 Python` line, `quantabench-cli doctor` now shows whether qcelemental can convert units with the
+  installed pint (`!!` with `conda install "pint<0.25"` when pint 0.25+ breaks it, which would fail every QM
+  optimization) and whether the -D3 and -D4 dispersion modules load (`--` with the install line when not), with the
+  messages a QM run gives. `doctor --json` has them as `psi4_env`.
+
 ### MOPAC polarizability on Linux; Windows test runs (TEST-WIN-1, 2026-12-05)
 - **Fixed: PM7/PM6 polarizabilities on Linux were 3-11 % low.** conda-forge's linux-64 MOPAC 23.2.5 prints a
   lopsided TDHF POLAR tensor (water 1.259 Å³, PFOA 15.07); its Windows and macOS builds, and MOPAC's finite-field

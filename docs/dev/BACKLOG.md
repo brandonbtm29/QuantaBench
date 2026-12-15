@@ -225,10 +225,15 @@ supervisor's, from `log.bulk` / `log.slab` thermo rows as they are written, stop
   No false trip on the real LAMMPS and OpenMM logs of 2026-11-27 to 11-30 (largest healthy jump 1.6 kT per atom); l4x
   trips at its step 248,000. DEVLOG 2026-12-02.
 
-## DOCTOR-1: `doctor` does not check the Psi4 environment's pint/qcelemental break or dftd3/dftd4 · ready
+## DOCTOR-1: `doctor` does not check the Psi4 environment's pint/qcelemental break or dftd3/dftd4 · in-PR 2026-12-05
 `quantabench-cli doctor` does not probe the Psi4 environment for the pint >= 0.25 / qcelemental break or for missing
 dftd3/dftd4, which the User guide's Troubleshooting chapter (60) describes by their messages at run time. The work is
 ENG-3's bullet "`doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4".
+- **Done (2026-12-05, branch `fix/doctor-1-psi4-env`):** under its `psi4 Python` line, `doctor` runs
+  `qm.ENV_PROBE` in that Python (`-I`, ~1 s): `Psi4 units (qcelemental)` is `!!` when qcelemental cannot convert
+  units with the installed pint, with the QM stage's own text and `conda install "pint<0.25"`; `Psi4 -D3 (dftd3)`
+  and `Psi4 -D4 (dftd4)` are `--` with the driver's `DFTD3_HINT` / `DFTD4_HINT` when the module is missing (and the
+  import error when it is there but does not load). `doctor --json` has it as `psi4_env`. Chapter 60 says so.
 
 ## FIX-9: No user name in the tests' example paths · done 2026-11-24 (PR #57)
 Found 2026-11-23: two tests held a real Windows user name in example paths (`tests/test_eng_xtb.py`, the xtbout
@@ -1109,7 +1114,7 @@ Depends on: none (research only; can run any night).
   Protocol, Run), engines (OpenMM, LAMMPS), what to build in which order, open questions for Brandon.
   No code. Cite sources.
 
-## SIM-1: Simulate workspace v1 · PR 1 done 2026-11-23 (PR #55); PR 2 ready
+## SIM-1: Simulate workspace v1 · PR 1 done 2026-11-23 (PR #55); PR 2 in-PR 2026-12-05 (branch `feat/sim-1-pr2`)
 Brandon (2026-11-23): "Yes you can start building out the simulate workspace. For the MD, I would like to eventually
 have some default geometries and common set ups." Design: `docs/SIMULATE_DESIGN.md` (approved; §12 the two PRs, §15
 the setups he asked for). Docs: docs/ENGINES.md, "MD runs as jobs".
@@ -1132,17 +1137,23 @@ the setups he asked for). Docs: docs/ENGINES.md, "MD runs as jobs".
     run from the data file; `QB_TEST_MD_GPU=1` for CPU then GPU), `tests/test_gui_md_jobs.py`, a job test in
     `tests/test_lammps.py`.
   - Not changed: the liquid slab's default dispersion (MD-LR's recommendation decides it, #52).
+- **PR 2, the Simulate panel (in-PR 2026-12-05):** `gui.simulate_panel` (the stepper: System, Force field,
+  Protocol, Engine, Review and write, Runs; the surface kind opens the Surface builder) over `md.simulate` (no Qt:
+  `SlabChoices` with `md liquid-slab`'s defaults, typing, `apply_long_range` shared with the CLI, `review` with the
+  SIM-3 pre-flight findings, `fix_for` for Apply, `write`, `find_runs`, `attachable`, `thermo_series`), and
+  `md.liquid.at_timestep` (step intervals kept in fs; used by SIM-2's 2 fs option). Re-attach: the window follows
+  the runs a supervisor on this computer runs (`simulate_panel.install`). Tests: `tests/test_md_simulate.py`,
+  `tests/test_gui_simulate_panel.py`. Docs: ENGINES.md "The Simulate panel", User guide ch. 20.
+  - Left for later: frames on the playback bar and Open in OVITO for a run; Add to table (σ_md); the minimize, NVT
+    and NPT templates on their own (they need a bulk-only folder: SIM-2's bulk liquid); several components; the
+    panel's choices remembered between sessions.
 - **Next:**
-  - PR 2, the Simulate panel (design §12): the stepper for the liquid slab and the rigid pull, the parameterization
-    builder's v1 (MD-LR's `options()`, `recommend_long_range()`, `check_settings()` in the Van der Waals node),
-    templates, variants from `md.bench.can_run`, telemetry plots from `md.telemetry.read_thermo`, re-attaching to
-    running runs when a project opens (`JobQueue.attach_md`).
   - Learned rates: each finished segment's ns/day into the machine's record next to the MD benchmark (design §5).
   - `STOP` and `supervisor.lock` in the SyncThing folder's `.stglobalignore` (needs-Brandon: his folder).
   - Done 2026-11-23: the CPU-then-GPU segment test passed on the workstation's RX 9060 XT
     (`QB_TEST_MD_GPU=1 pytest tests/test_md_supervisor.py -k gpu`).
 
-## SIM-2: Setup templates (default geometries and common setups) · ready (after SIM-1 PR 1; GUI after PR 2)
+## SIM-2: Setup templates (default geometries and common setups) · PR 1 in-PR 2026-12-05 (branch `feat/sim-2-templates`, on SIM-1 PR 2); the other geometries planned
 Brandon (2026-11-23): "For the MD, I would like to eventually have some default geometries and common set ups." Design:
 `docs/SIMULATE_DESIGN.md` §15.1 (inputs, defaults, stages and what each measures).
 - Templates, each writing a SIM-1 run folder (`run.json`, inputs with the STOP lines, README with every source):
@@ -1155,6 +1166,19 @@ Brandon (2026-11-23): "For the MD, I would like to eventually have some default 
 - CLI first (`md bulk`, `md solvate`, ... or `md setup --template NAME`), then the panel's template list (PR 2).
 - Acceptance per template: a folder that runs under `md run` in the cloud (tiny smoke run) and its analysis; the
   bulk liquid against the measured density and ΔHvap of hexane and C6F14 and the force field's published values.
+- **PR 1 (in-PR 2026-12-05):** `md.templates` (`SetupTemplate`, `TEMPLATES`, `applies`, `apply`, `describe`, the
+  box-size and 2 fs help); ready: `liquid-slab` (the CLI's defaults), `liquid-slab-validated` (OPLS-AA/PF, OpenMM
+  LJ-PME 12 Å, lattice, 1 + 2 + 10 ns), `liquid-slab-2fs` (the same at 2 fs, refused for molecules with hydrogen;
+  `md.liquid.at_timestep` halves the step-counted intervals), `liquid-slab-reference` (LAMMPS pppm/disp, CPU),
+  `rigid-pull` (the Surface builder); planned and listed: bulk liquid, solvation box, polymer melt, liquid-liquid.
+  CLI `md templates [NAME] [--json]`, `md setup --template NAME --smiles ... [-o] [--check] [--force]`; the panel's
+  Protocol step lists them (planned ones disabled) and offers 2 fs. No default changed (Brandon has not decided the
+  box size or 2 fs for production; the help texts describe both trade-offs). Tests: `tests/test_md_templates.py`,
+  `tests/test_gui_simulate_panel.py`.
+  - **Left:** the bulk liquid (a bulk-only folder, the gas-phase molecule, the ΔHvap analysis; validation against
+    hexane and C6F14), the solvation box (MD-WATER-1), the polymer melt (a polymer builder), the liquid-liquid
+    interface (mixtures, a z-only barostat); the smoke runs under `md run` per template; SIM-3's checks for those
+    geometries (counter-ions, water models with their ion sets, the z-only barostat).
 
 ## SIM-3: Pre-flight checks for MD setups · PR 1 built 2026-12-02 (PR #98, branch `feat/sim-3-preflight`); the rest waits for SIM-1 PR 2 and SIM-2
 - **Brandon, 2026-12-02 (#98's questions):** a 9-10-step time step is a note; an error after the bulk stops
@@ -1891,7 +1915,8 @@ are, the User guide how to use the app.
   stops duplicating it (see the QM builder's suggested signature in DEVLOG 2026-11-01) · done 2026-11-28 (PR #69).
 - QM charges (MBIS/Löwdin) as an option for the exported conformer charges (extxyz, LAMMPS data).
 - Surfaces: a color bar in the 3D view; split A₊/A₋ at the V = 0 line instead of per vertex.
-- `doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4.
+- `doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4 · in-PR 2026-12-05
+  (DOCTOR-1).
 - tblite on Windows: document or support running QuantaBench inside the conda env that has tblite-python.
 - GBSA as a user choice (factories accept `solvation_model`; BuildConfig always uses ALPB). The xtb program
   stops with "not parametrized" for GBSA ethanol/octanol/ethyl acetate (GFN1 also DMF, hexane): fall back to
@@ -3286,12 +3311,20 @@ selection process (MD Engine: OpenMM, LAMMPS etc) and explain that OpenMM runs m
   - the Mac's own LAMMPS path points at the `qb-lammps` conda `lmp` (set with `quantabench-cli`, on the Mac).
 - Follow-ups: OPENMM-2 (below).
 
-### OPENMM-2: OpenMM follow-ups · ready (OPENMM-1 merged 2026-11-25)
+### OPENMM-2: OpenMM follow-ups · ready (OPENMM-1 merged 2026-11-25; the frames bullet in-PR 2026-12-05)
 - GAFF2 with LJ-PME on OpenMM against the Mac's GAFF2 `pppm/disp` LAMMPS run; OpenMM's LJ-PME (OPLS-AA, geometric
   correction table) against A-fine (done 2026-11-25: GPU-SCREEN-1, below).
 - The upstream Metal platform (OpenMM PR #5488) when it ships: add it to the platform order and measure it.
 - Frames (done in OPENMM-1, Brandon 2026-11-24): every 10th kept after a passing check. Left: save them only in the
-  production part (the settle part's frames are rerun too).
+  production part (the settle part's frames are rerun too). **In-PR 2026-12-05** (branch `fix/openmm-2-cpu-followups`):
+  `slab.dcd` starts at the production's first step (`openmm_run.first_frame_step`; the rerun, its check, test area
+  and isotropy skip the settle part anyway): 1/6 less disk and rerun time at 2 + 10 ns. `frames_in_settle`
+  (`md liquid-slab --frames-in-settle`) keeps them for viewing; folders written before have no such key and keep
+  theirs (`load_folder`, the runner), so a resumed run's frames stay one series. Not checked on a real OpenMM run
+  yet (`tests/test_md_openmm.py::test_openmm_run_pauses_resumes_and_gives_sigma` updated, to run when the GPU is free).
+- Left, needing the GPU or a decision: the 1e-6 Coulomb cost on the GPU package; GAFF2 LJ-PME against the Mac's
+  `pppm/disp` run; the Metal platform (not shipped upstream); longer production or 10-fs samples for a 0.3 mN/m error
+  bar (a run choice); MPICH's netmod in the PyPI wheel (upstream packaging).
 - Coulomb accuracy (done in OPENMM-1, Brandon 2026-11-24: 1e-6 for cutoff runs). At PPPM 1e-5 the virial σ was
   **+0.252 ± 0.004 mN/m** high on pilot B's system (2,501 frames of the OPENMM-1 validation run at 1e-5 vs 1e-6; +0.9
   on a small hexane slab at 8 Å); pilots B and C carry it. Left: measure what 1e-6 costs on the GPU package (PPPM on
@@ -3349,6 +3382,29 @@ GPU σ-screen default if it reproduces A-fine (12.62 ± 0.40 mN/m) and the frame
 - Decided (Brandon, 2026-11-27): option 2, σ samples in double precision on GPUs with FP64, and OpenMM LJ-PME the GPU
   σ screen there; done in GPU-SCREEN-2 (below).
 
+### SIGMA-F32-1: single-precision σ samples off by a constant per run: the strained boxes' float32 rounding ✅ fixed 2026-12-06
+Brandon (2026-12-06): find where the MacBook's single-precision σ error comes from. Report: `Runs\sigma-single-2026-12-06\`
+(README; scripts and results there).
+- **Found:** in 16 single- and mixed-precision runs, the on-the-fly samples minus the double-precision rerun of the same
+  frames is a constant per run, −0.50 to +0.51 mN/m. The SD between runs is 0.28. Within each run the two halves agree,
+  and the per-frame differences are Gaussian (rms 5.7-8.8) with no outliers. The constant comes from the strained
+  boxes' float32 rounding: OpenMM's kernels take float(L) for the direct space and float(1/L) for PME and LJ-PME, and
+  the rounding errors of the +ε and −ε boxes differ. That difference is fixed for a whole NVT run and multiplies large
+  box derivatives of the energy. Offset against the lateral rounding difference: correlation −0.82, weighted R² 0.75
+  (`results\box_rounding.txt`). GPU-SCREEN-1's mixed-precision +0.30 for C6F14 is the same term for that box.
+- **Fixed:** below double precision the samples' strain moves by at most 5 % from `kb_strain` to where the two strained
+  boxes round to float32 alike (`openmm_run.float32_matched_strain`; `sigma_kb.txt` notes it). On the CPU platform,
+  400 frames each: C9F20 +0.54 ± 0.04 → +0.03 ± 0.04, C6F14 +0.42 ± 0.04 → +0.01 ± 0.04 against the double-precision
+  rerun. At the worst strain within 5 % they read −0.63 / +0.77 and −1.91 / +1.84.
+- **The MacBook's GPU** (OpenCL single; all 10,001 frames of its two most-off C8F18 runs, 6 min): the old strain
+  −0.43 ± 0.08 and +0.39 ± 0.08 (the runs read −0.50 and +0.51); matched −0.01 ± 0.08 and −0.05 ± 0.07. With the
+  force correction below (per-frame rms 7.5 → 0.6): old −0.395 / +0.343 ± 0.006, matched −0.032 / +0.061 ± 0.006.
+  So ~90 % of the offset goes.
+- Not changed: test-area samples at single precision keep the box term (off by default there). The per-frame noise
+  (rms ~8.5 on the MacBook) comes from rounding the strained positions to float32. It averages out; a force
+  correction, Σ F·(x_f32 − x) from the same evaluation's forces, removes it (measured above). It could make the frame
+  check of single-precision runs ~13 times more precise if that ever matters.
+
 ### GPU-SCREEN-2: double-precision σ samples on FP64 GPUs; OpenMM LJ-PME the GPU σ screen there · done 2026-11-28 (PR #70)
 Brandon's choice of GPU-SCREEN-1's option 2 (2026-11-27). Report: `Runs\md-pilot-2026-11-20\pilot_openmm_ljpme_fp64_report.md`;
 the run: `c6f14_oplsaa_openmm_ljpme_fp64\`.
@@ -3376,6 +3432,42 @@ the run: `c6f14_oplsaa_openmm_ljpme_fp64\`.
   series of the new molecule); the `--rerun openmm-gpu` idea from GPU-SCREEN-1 (the double context could rerun the
   frames on the GPU); with double samples the frame rerun is a confirmation only (per frame within 0.07 mN/m of LAMMPS
   here), so fewer saved frames would do.
+
+### MTS-1: Multiple time stepping for OpenMM slabs · done 2026-12-08: the opt-in option, validated 2026-12-07
+From the QuantaBench chat (2026-12-06): does evaluating the expensive forces less often speed up the OpenMM slabs
+without changing σ? Report: `Runs\mts-bench-2026-12-06\README.md`.
+- **Built** (opt-in, default off): `md liquid-slab --mts OUTER/INNER [--mts-split nonbonded|reciprocal]` and
+  `md setup --template liquid-slab-2fs --mts 4/2`; `openmm_engine.mts_integrator` (BAOAB-RESPA with the forces kept
+  between steps and the temperature reported from the mid-step velocities), the slab's NVT only, every count of
+  steps unchanged, a pre-flight check (`mts`). docs/ENGINES.md, "Multiple time stepping".
+- **Measured** (the 10,088-atom C8F18 slab, 170 ps per variant): on the MacBook's GPU, production at 2 fs went from
+  107.8 ns/day to 142.8 with the nonbonded forces every 4 fs (1.32 x, the same as plain 3 fs) and 171.8 at 6/3
+  (1.59 x). On the workstation (OpenCL mixed, with the double-precision σ samples every 40 fs and the test area,
+  which MTS does not shorten): the dynamics 1.44 x at 4/2 as on the Mac, but production only 76.3 → 84.1 ns/day
+  (1.10 x), and 94.0 at 6/3 (1.23 x); one double-precision σ energy there takes 12.4 ms against 1.0 ms for a force
+  evaluation. The energy drift stayed at the plain runs' own level (mixed precision: 2 fs inner step −53 to +44
+  ± ~22 kcal/mol/ns, plain 2 fs included; a 3 fs inner step drifts −111 to −197 with or without MTS). The bond and
+  angle energies agreed within 0.4 %. σ cannot be judged from 170 ps (±5-6 mN/m).
+- **Validated (2026-12-07, `Runs\mts-validation-2026-12-06\`, code 8766592):** 4/2 fs, nonbonded split. MacBook
+  c8f18_mts_mac_a 16.04 ± 0.71 and _b 17.16 ± 0.91 (σ corrected by each run's FP64 frame check: this code predates
+  SIGMA-F32-1), workstation c8f18_mts_a 16.45 ± 0.99 (FP64 samples; test area 16.68 ± 0.81). The three pooled
+  (inverse-variance) 16.46 ± 0.49 against the 1 fs pool 16.11 ± 0.27 (+0.35 ± 0.56, z 0.6) and the four 2 fs runs
+  16.13 ± 0.34 (+0.33 ± 0.60). Slab speed: MacBook 137.3 ns/day against 100.5-101.3 at plain 2 fs (1.36 x);
+  workstation 85.5 against 72.4 and 76.6 (about 1.15 x). The second workstation run and the C6F14 run were not run.
+  Brandon OK'd the merge 2026-12-08.
+- **The validation set as planned** (2026-12-06). It follows the 2 fs study (`Runs\timestep-2fs-2026-12-02`). The
+  C8F18 1x box gets 1 ns bulk + 2 ns settle + 10 ns production with `md setup --template liquid-slab-2fs --mts 4/2`
+  (the nonbonded split) and new seeds: 2 runs on the MacBook and 2 on the workstation, plus 1 C6F14 run on the
+  workstation, each with its FP64 frame rerun. It compares against the 1 fs pool (16.15 ± 0.28), the four 2 fs runs
+  (16.02 ± 0.34) and C6F14's 12.52 ± 0.39. The four C8F18 runs pooled give about ±0.38, so the difference from the
+  1 fs pool is known to about ±0.47 mN/m (as in the 2 fs study). Built 2026-12-06 (`Runs\mts-validation-2026-12-06`,
+  this PR's code frozen; the 2 fs runs' recipe and intervals with `mts_every` 2). GPU time, from the 2 fs runs'
+  own timings: about 2.6 h per MacBook run (1.32 x) and 3.5-3.9 h per workstation run (1.10 x): about 5.2 MacBook
+  hours and 11 workstation hours, plus a frame rerun per run on the CPU. If the 3 fs study passes, the same set runs
+  with `--mts 6/3` instead.
+- Follow-ups: MTS in the bulk NPT (the kept forces would have to be evaluated again after each barostat move);
+  the Simulate panel's Protocol step (`md setup --template liquid-slab-2fs --mts 4/2` and `md liquid-slab --mts`
+  have it; the panel does not offer it yet).
 
 ## Needs Brandon (hardware / Windows / decisions)
 

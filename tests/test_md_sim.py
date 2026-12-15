@@ -191,7 +191,9 @@ def test_inputs_pause_through_a_stop_file(hexane, tmp_path):
         assert f"write_restart {part}.pause.restart" in text and f"QB_PAUSED {part} step" in text
         assert "variable pause_every    index 1000" in text
         _check_syntax(text)
-    assert bulk.count("QB_PAUSED") == 3 and slab.count("QB_PAUSED") == 1          # after every run
+    meta = L.read_setup(tmp_path)          # the lattice start's compression is several runs (compress_chunks)
+    runs = 2 + len(L.compress_chunks(meta["box_packed_A"], meta["box_target_A"]))
+    assert runs > 3 and bulk.count("QB_PAUSED") == runs and slab.count("QB_PAUSED") == 1      # after every run
     assert "run             ${npt_end} upto" in bulk and "run             ${slab_end} upto" in slab
     assert "restart         1000 bulk.restart.a bulk.restart.b" in bulk
     assert bulk.index("qb_halt") > bulk.index("qb_epair")       # the halt after the guard's run 0

@@ -44,6 +44,8 @@ The checks (``id``: what it looks at; severity):
 ``timestep``             the fastest free bond's period over the time step: fewer than 7 steps (2 fs with free X-H
                          bonds; error), fewer than 9 (warning), fewer than 10 (a note: O-H at 1 fs is 9.0;
                          Brandon, 2026-12-02)
+``mts``                  OpenMM's opt-in multiple time stepping (MTS-1): the slow forces' step against the fastest free
+                         bond's period: half of it or more (error), over a quarter (warning); MTS with LAMMPS (error)
 ``slab-geometry``        vacuum at least max(3 rc, 40 Å) per side, the slab at least 50 Å thick, the lateral edge at
                          least 40 Å (warnings)
 ``thermostat``           Nosé-Hoover Tdamp ~100 and Pdamp ~1000 steps (LAMMPS' advice), OpenMM's friction and
@@ -92,6 +94,7 @@ TITLES = {
     "overlap": "Overlaps after packing",
     "kspace": "k-space accuracy and mesh",
     "timestep": "Time step against bond vibrations",
+    "mts": "Multiple time stepping",
     "slab-geometry": "Vacuum and slab thickness",
     "thermostat": "Thermostat and barostat",
     "combining-rules": "Combining rule and 1-4 scaling",
@@ -115,6 +118,8 @@ NPT_DENSITY_LIMIT = 1.25            # the blow-up guard's default upper density 
 STEPS_PER_PERIOD_ERROR = 7.0        # 2 fs with free C-H bonds is 5.7 steps per period, O-H 4.5
 STEPS_PER_PERIOD_WARN = 10.0        # ~10 steps per period of the fastest vibration
 STEPS_PER_PERIOD_NOTE = 9.0         # 9-10 steps: a note (an alcohol's O-H at 1 fs is 9.0; Brandon, 2026-12-02)
+MTS_OUTER_FRACTION = 0.25           # MTS-1: the slow forces' step at most this fraction of the fastest bond's period
+                                    # (half a period resonates; C-F's 30.8 fs: 4 and 8 fs were measured, 2026-12-06)
 VACUUM_MIN_A = 40.0
 VACUUM_RC_FACTOR = 3.0
 INTERFACE_WIDTH_A = 10.0            # a typical upper bound of a liquid's 10-90 interface width well below Tc
@@ -370,7 +375,7 @@ def check(system: sim.System, parameterization: sim.Parameterization, protocol: 
 #: the setup checks ``check`` runs, in order: (finding id, function)
 SETUP_CHECKS = (("forcefield-coverage", "_coverage"), ("guessed-parameters", "_guessed"), ("net-charge", "_net_charge"),
                 ("charge-symmetry", "_charge_symmetry"), ("cutoff-box", "_cutoff_box"), ("overlap", "_overlap"),
-                ("kspace", "_kspace"), ("timestep", "_timestep"), ("slab-geometry", "_slab_geometry"),
+                ("kspace", "_kspace"), ("timestep", "_timestep"), ("mts", "_mts"), ("slab-geometry", "_slab_geometry"),
                 ("thermostat", "_thermostat"), ("combining-rules", "_combining"), ("units", "_units"),
                 ("cutoff-tail", "_cutoff_tail"), ("disk-space", "_disk_space"))
 
@@ -856,6 +861,64 @@ def _timestep(ctx: _Ctx) -> list[Finding]:
                             values={"timestep_fs": dt})]
         return []
     constrained = _constrained(ctx.inputs)
+    best = _fastest_bond(ctx, constrained)
+    if best is None:
+        return []
+    period, label, has_h, name = best
+    steps = period / dt
+    vals = {"timestep_fs": dt, "fastest_bond": label, "period_fs": round(period, 2), "steps_per_period": round(steps, 2),
+            "constraints": constrained}
+    what = f"the fastest free bond ({label} in {name}, period {period:.1f} fs) gets {steps:.1f} steps at {dt:g} fs"
+    if int(ctx.c("mts_every", 1) or 1) > 1:
+        what += " (the inner step of the slab's multiple time stepping)"
+    if steps < STEPS_PER_PERIOD_ERROR:
+        return [Finding(fid, "error", what + (": X-H bonds need constraints at this time step" if has_h else ""),
+                        "1 fs (the default), or SHAKE on the X-H bonds", values=vals)]
+    if steps < STEPS_PER_PERIOD_NOTE:
+        return [Finding(fid, "warning", what + f" (fewer than {STEPS_PER_PERIOD_NOTE:g}: energy drift)",
+                        "a shorter time step (0.5 fs), or SHAKE on the X-H bonds", values=vals)]
+    if steps < STEPS_PER_PERIOD_WARN:
+        return [Finding(fid, "note", what + f" ({STEPS_PER_PERIOD_NOTE:g}-{STEPS_PER_PERIOD_WARN:g}: a little "
+                        "below the usual 10; watch the energy drift)",
+                        "nothing needed; 0.5 fs or SHAKE on the X-H bonds for a long run", values=vals)]
+    return [Finding(fid, "ok", what + f" (at least {STEPS_PER_PERIOD_WARN:g})"
+                    + ("; X-H bonds constrained" if constrained else ""), values=vals)]
+
+
+def _mts(ctx: _Ctx) -> list[Finding]:
+    """MTS-1 (OpenMM, opt-in): the slow forces' step (``mts_every`` x the time step) against the fastest free bond's
+    period. The inner step is the time step, which ``_timestep`` checks. An impulse every half period resonates
+    (Tuckerman et al. 1992); below a quarter of it is what the benchmark measured (MTS_OUTER_FRACTION)."""
+    fid = "mts"
+    k = int(ctx.c("mts_every", 1) or 1)
+    if k <= 1 or ctx.template != "liquid-slab":
+        return []
+    dt = ctx.timestep()
+    outer = k * dt
+    split = str(ctx.c("mts_split", "nonbonded") or "nonbonded")
+    vals: dict = {"mts_every": k, "mts_split": split, "inner_fs": dt, "outer_fs": outer}
+    head = (f"multiple time stepping ({split}) in the slab: the slow forces every {outer:g} fs, the rest every "
+            f"{dt:g} fs")
+    if str(ctx.c("engine", "lammps")) != "openmm":
+        return [Finding(fid, "error", head + ", but the engine is LAMMPS (MTS is an OpenMM option)",
+                        "md run --engine openmm, or a folder without --mts", values=vals)]
+    best = _fastest_bond(ctx, _constrained(ctx.inputs)) if ctx.molecules else None
+    if best is None:
+        return [Finding(fid, "note", head + " (no bond period to check it against)", values=vals)]
+    period, label, _has_h, name = best
+    vals.update(fastest_bond=label, period_fs=round(period, 2), outer_over_period=round(outer / period, 3))
+    what = head + f"; the fastest free bond ({label} in {name}) has a period of {period:.1f} fs"
+    if outer >= 0.5 * period:
+        return [Finding(fid, "error", what + ": the slow kicks come every half period or less often (resonance)",
+                        f"--mts {2 * dt:g}/{dt:g}", values=vals)]
+    if outer > MTS_OUTER_FRACTION * period:
+        return [Finding(fid, "warning", what + f": the outer step is over {MTS_OUTER_FRACTION:g} of it, beyond what "
+                        "was measured (resonance and energy drift)", f"--mts {2 * dt:g}/{dt:g}", values=vals)]
+    return [Finding(fid, "ok", what + f" (outer step at most {MTS_OUTER_FRACTION:g} of it)", values=vals)]
+
+
+def _fastest_bond(ctx: _Ctx, constrained: bool):
+    """(period fs, bond label, has H, molecule) of the fastest free harmonic bond, or None."""
     best = None                                       # (period, label, has_h, molecule)
     for m, _n in ctx.molecules:
         lj = m.get("lj_types") or {}
@@ -878,25 +941,7 @@ def _timestep(ctx: _Ctx) -> list[Finding]:
                 continue
             if best is None or p < best[0]:
                 best = (p, label.split(":")[0], has_h, _molname(m))
-    if best is None:
-        return []
-    period, label, has_h, name = best
-    steps = period / dt
-    vals = {"timestep_fs": dt, "fastest_bond": label, "period_fs": round(period, 2), "steps_per_period": round(steps, 2),
-            "constraints": constrained}
-    what = f"the fastest free bond ({label} in {name}, period {period:.1f} fs) gets {steps:.1f} steps at {dt:g} fs"
-    if steps < STEPS_PER_PERIOD_ERROR:
-        return [Finding(fid, "error", what + (": X-H bonds need constraints at this time step" if has_h else ""),
-                        "1 fs (the default), or SHAKE on the X-H bonds", values=vals)]
-    if steps < STEPS_PER_PERIOD_NOTE:
-        return [Finding(fid, "warning", what + f" (fewer than {STEPS_PER_PERIOD_NOTE:g}: energy drift)",
-                        "a shorter time step (0.5 fs), or SHAKE on the X-H bonds", values=vals)]
-    if steps < STEPS_PER_PERIOD_WARN:
-        return [Finding(fid, "note", what + f" ({STEPS_PER_PERIOD_NOTE:g}-{STEPS_PER_PERIOD_WARN:g}: a little "
-                        "below the usual 10; watch the energy drift)",
-                        "nothing needed; 0.5 fs or SHAKE on the X-H bonds for a long run", values=vals)]
-    return [Finding(fid, "ok", what + f" (at least {STEPS_PER_PERIOD_WARN:g})"
-                    + ("; X-H bonds constrained" if constrained else ""), values=vals)]
+    return best
 
 
 def _slab_geometry(ctx: _Ctx) -> list[Finding]:

@@ -243,8 +243,9 @@ def test_melt_and_cool_in_the_lammps_inputs_and_the_protocol(c6f14, tmp_path):
     readme = (tmp_path / "README.txt").read_text(encoding="utf-8")
     assert "melt-and-cool (100 ps NVT at 400 K" in readme and "Melt-and-cool: after the warm-up/compression" in readme
     # a resumed bulk segment skips the stages already done and continues the ramp
+    meta = json.loads((tmp_path / "liquid_setup.json").read_text())
     seg = L.resume_input(c6f14, L.load_folder(tmp_path)[1], "bulk", "bulk.pause.restart", seg=2,
-                         compress_to=json.loads((tmp_path / "liquid_setup.json").read_text())["box_target_A"])
+                         compress_to=meta["box_target_A"], compress_from=meta["box_packed_A"])
     for label in ("qb_after_anneal", "qb_after_cool"):
         assert f'"jump SELF {label}"' in seg and f"label           {label}" in seg
     assert "upto start ${anneal_end} stop ${cool_end}" in seg and "variable T_anneal       index 400" in seg
@@ -398,7 +399,7 @@ def test_the_guard_in_the_lammps_inputs_and_the_record(c6f14, tmp_path):
             "over 10000 kT per atom)") in readme
     assert "5% of the NPT's own density plateau" in readme
     seg = L.resume_input(c6f14, L.load_folder(tmp_path / "g")[1], "bulk", "bulk.pause.restart", seg=2,
-                         compress_to=[34.0, 34.0, 20.0], rho_ref=1.67)
+                         compress_to=[34.0, 34.0, 20.0], compress_from=[40.0, 40.0, 23.5], rho_ref=1.67)
     assert "fix             qb_guard all halt" in seg and seg.index("label           qb_after_warmup") < seg.index(
         "variable        qb_lo equal ${qb_g_tlo}") and "QB_ERROR: blow-up guard: the bulk end" in seg
     off = L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice", guard=False)

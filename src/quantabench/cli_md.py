@@ -110,6 +110,9 @@ def register(msub) -> None:
     en.add_argument("--frame-keep-every", type=int, metavar="N",
                     help="openmm: once md surface-tension's σ check has passed, keep every Nth saved frame and delete "
                          "the rest (default 10; 0 = keep all)")
+    en.add_argument("--frames-in-settle", action="store_true", default=None,
+                    help="openmm: save slab frames in the settle part too, to view the slab settle (by default they "
+                         "start with the production: the σ rerun, its check and the frame analyses use only those)")
     en.add_argument("--kb-every", type=int, metavar="STEPS",
                     help="openmm: steps between on-the-fly Kirkwood-Buff σ samples at the run's precision (default "
                          "20; 0 = off)")
@@ -126,6 +129,13 @@ def register(msub) -> None:
                          "wall time on a 10,000-atom slab), off on GPUs without FP64 (Apple) and on the CPU "
                          "platform; decided per slab segment where it runs and recorded in run.json. A number is "
                          "used as given on any platform; 0 = off")
+    en.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER",
+                    help="openmm, opt-in (MTS-1): multiple time stepping in the slab, e.g. 2/1 at the 1 fs time step: "
+                         "the slow forces every OUTER fs, the rest and the thermostat every INNER fs (the folder's "
+                         "time step). Default off. See docs/ENGINES.md (Multiple time stepping)")
+    en.add_argument("--mts-split", choices=["nonbonded", "reciprocal"], default=None,
+                    help="openmm --mts: the slow forces: nonbonded (default: direct and reciprocal space) or "
+                         "reciprocal (only the PME meshes)")
     en.add_argument("--openmm-platform", default=None, metavar="P",
                     help="openmm: auto (default), OpenCL, CUDA, HIP or CPU")
     en.add_argument("--openmm-precision", default=None, metavar="P",
@@ -282,6 +292,116 @@ def register(msub) -> None:
                     help="stop LAMMPS if the run has not paused within 30 s (the next segment then starts from the "
                          "last restart file)")
     pp.set_defaults(func=_md_pause)
+    # SIM-2: setup templates (md.templates)
+    tp = msub.add_parser("templates", help="the MD setup templates (SIM-2): default geometries and common setups, "
+                                           "with what each measures and where its values come from")
+    tp.add_argument("name", nargs="?", help="one template's full description (default: the list)")
+    tp.add_argument("--json", action="store_true")
+    tp.set_defaults(func=_md_templates)
+    su = msub.add_parser("setup", help="write an MD folder from a setup template (SIM-2): the folder md liquid-slab "
+                                       "writes, with the template's values (md templates lists them)")
+    su.add_argument("--template", default="liquid-slab", help="the template (default liquid-slab: md liquid-slab's "
+                                                               "own defaults)")
+    su.add_argument("--smiles", required=True, help="the molecule (neutral; one fragment)")
+    su.add_argument("--name", default="", help="a short name for files and reports")
+    su.add_argument("-o", "--out", help="the folder to write (default: a new md-<name>-<date> in the output folder)")
+    su.add_argument("--lateral", type=float, help="lateral box edge, Å (default: the template's, 40)")
+    su.add_argument("--molecules", type=int, help="number of molecules (sets the slab thickness)")
+    su.add_argument("--thickness", type=float, help="liquid slab thickness at the packing density, Å")
+    su.add_argument("--temperature", type=float, help="K (default 298.15)")
+    su.add_argument("--production-ns", type=float, help="ns of production (default: the template's)")
+    su.add_argument("--engine", choices=["lammps", "openmm"], help="override the template's engine")
+    su.add_argument("--gpu", default=None, metavar="auto|yes|no",
+                    help="can the engine use a GPU on the machine that runs the folder (default: the template's)")
+    su.add_argument("--seed", type=int, help="random seed (default 20261120)")
+    su.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER",
+                    help="openmm, opt-in (MTS-1): multiple time stepping in the slab, INNER the template's time step "
+                         "(e.g. 4/2 with liquid-slab-2fs). Default off")
+    su.add_argument("--mts-split", choices=["nonbonded", "reciprocal"], default=None,
+                    help="--mts: the slow forces (default nonbonded)")
+    su.add_argument("--check", action="store_true",
+                    help="type the molecule and run the pre-flight checks only; write nothing")
+    su.add_argument("--force", action="store_true",
+                    help="write the folder even when a pre-flight check finds an error (recorded as overridden)")
+    su.set_defaults(func=_md_setup)
+
+
+def _md_templates(args) -> int:
+    from .md import templates as T
+
+    if args.name:
+        try:
+            t = T.get(args.name)
+        except KeyError as exc:
+            print(exc.args[0], file=sys.stderr)
+            return 2
+        print(json.dumps(t.to_dict(), indent=1) if args.json else T.describe(t))
+        return 0
+    if args.json:
+        print(json.dumps([t.to_dict() for t in T.TEMPLATES], indent=1))
+        return 0
+    for t in T.TEMPLATES:
+        mark = "" if t.ready or "(planned)" in t.title else "  (planned)"
+        print(f"{t.key:24s} {t.title}{mark}")
+        print(f"{'':24s} {t.summary}")
+    print("quantabench-cli md templates NAME: what a template sets and why; md setup --template NAME --smiles ... "
+          "writes its folder")
+    return 0
+
+
+def _md_setup(args) -> int:
+    from dataclasses import replace
+
+    from .md import preflight as PF
+    from .md import simulate as SIM
+    from .md import templates as T
+
+    try:
+        t = T.get(args.template)
+    except KeyError as exc:
+        print(exc.args[0], file=sys.stderr)
+        return 2
+    if t.kind == "surface":
+        print(f"{t.title}: set it up with the Surface builder (Simulate) or quantabench-cli md smd", file=sys.stderr)
+        return 2
+    ok, why = T.applies(t, args.smiles)
+    if not ok:
+        print(f"Refused: {why}", file=sys.stderr)
+        return 2
+    ch = T.apply(t, SIM.SlabChoices(smiles=args.smiles, name=args.name))
+    over = {k: v for k, v in (("lateral", args.lateral), ("molecules", args.molecules), ("thickness", args.thickness),
+                              ("temperature", args.temperature), ("production_ns", args.production_ns),
+                              ("engine", args.engine), ("gpu", args.gpu), ("seed", args.seed)) if v is not None}
+    ch = replace(ch, **over, **_mts_kwargs(args, ch.timestep))
+    out = args.out
+    if not out:
+        from . import settings as settings_mod
+
+        out = SIM.default_folder(settings_mod.load().output_dir, ch)
+    try:
+        typed = SIM.type_choices(ch)
+        rv = SIM.review(ch, typed, folder=Path(out).expanduser().parent)
+    except (ValueError, RuntimeError, ImportError) as exc:
+        print(f"Refused: {exc}", file=sys.stderr)
+        return 2
+    print(f"Template: {t.title} [{t.key}]")
+    for line in rv.lines():
+        print(f"  {line}")
+    for line in PF.format_findings(rv.findings, indent="    "):
+        print(f"  {line}")
+    for line in rv.estimate:
+        print(f"  run time: {line}")
+    if args.check:
+        return 1 if rv.errors else 0
+    try:
+        s = SIM.write(ch, out, typed, force=args.force)
+    except (ValueError, RuntimeError) as exc:
+        print(f"Refused: {exc}", file=sys.stderr)
+        return 2
+    print(f"Wrote {', '.join(p.name for p in s.files)} to {s.out_dir}")
+    print(f"  Run: quantabench-cli md run {s.out_dir} [--detach]   (or Simulate > Run MD folder...)")
+    print(f"  Then: quantabench-cli md surface-tension {s.out_dir}")
+    return 0
 
 
 def _md_run(args) -> int:
@@ -576,14 +696,52 @@ def _ta_every_arg(text: str):
     return n
 
 
+def _mts_arg(text: str):
+    """``--mts``: "OUTER/INNER" in fs (e.g. 2/1), or "off"."""
+    import argparse
+
+    t = str(text).strip().lower()
+    if t in ("off", "none", "1"):
+        return None
+    try:
+        outer, inner = (float(x) for x in t.split("/"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r}: OUTER/INNER in fs (e.g. 2/1) or off") from None
+    k = outer / inner if inner > 0 else 0.0
+    if inner <= 0 or k < 1 or abs(k - round(k)) > 1e-9:
+        raise argparse.ArgumentTypeError(f"{text!r}: OUTER must be a whole multiple of INNER (e.g. 2/1, 4/2)")
+    return outer, inner
+
+
+def _mts_kwargs(args, timestep: float = 1.0) -> dict:
+    """``--mts OUTER/INNER`` and ``--mts-split`` as LiquidSlabConfig fields (MTS-1): INNER must be the folder's time
+    step, and the slow forces go every OUTER / INNER steps."""
+    mts, split = getattr(args, "mts", None), getattr(args, "mts_split", None)
+    out: dict = {}
+    if mts:
+        outer, inner = mts
+        if abs(inner - float(timestep)) > 1e-9:
+            raise SystemExit(f"--mts {outer:g}/{inner:g}: INNER must be the time step, {float(timestep):g} fs "
+                             f"(e.g. --mts {2 * float(timestep):g}/{float(timestep):g})")
+        out["mts_every"] = int(round(outer / inner))
+    if split:
+        if not mts:
+            raise SystemExit("--mts-split needs --mts OUTER/INNER")
+        out["mts_split"] = split
+    return out
+
+
 def _engine_kwargs(args) -> dict:
     out: dict = {"engine": getattr(args, "engine", None) or default_engine()}
+    out.update(_mts_kwargs(args, getattr(args, "timestep", None) or 1.0))
     for key in ("frame_every", "frame_keep_every", "kb_every", "kb_every_double"):
         v = getattr(args, key, None)
         if v is not None:
             if v < 0:
                 raise SystemExit(f"--{key.replace('_', '-')} must be 0 or more")
             out[key] = v
+    if getattr(args, "frames_in_settle", None):  # OPENMM-2: off by default
+        out["frames_in_settle"] = True
     ta = getattr(args, "ta_every", None)
     if ta is not None:                         # "auto" is the config's default (None); a number is used as given
         out["ta_every"] = None if ta == "auto" else int(ta)
@@ -656,33 +814,10 @@ def _long_range_choice(args) -> dict:
 
 def _apply_long_range(cfg, explicit: dict, args, tm, density: float):
     """(config with the long-range settings, the record for README/JSON): the recommendation for this setup, and the
-    user's explicit choices on top of it."""
-    from dataclasses import replace
+    user's explicit choices on top of it (``md.simulate.apply_long_range``, which the Simulate panel calls too)."""
+    from .md import simulate as SIM
 
-    from .md import liquid as L
-    from .md import long_range as LR
-
-    base = cfg.resolved()
-    n, box = L.plan_box(tm, density, base, check=False)
-    slab_box = (box[0], box[1], box[2] + 2.0 * float(base.vacuum))
-    machine = LR.machine_for(args.gpu, getattr(cfg, "engine", "lammps"))
-    rec = LR.recommend_long_range("slab", slab_box, n_molecules=n, n_atoms=n * tm.n_atoms, machine=machine,
-                                  purpose=args.purpose)
-    method = explicit.get("method", rec.method)
-    if "cutoff" in explicit:
-        rc = explicit["cutoff"]
-    elif method == rec.method:
-        rc = rec.cutoff
-    else:
-        rc = LR.DEFAULT_CUTOFF[method]
-    chosen = LR.settings(method, rc, **{k: v for k, v in explicit.items() if k not in ("method", "cutoff")})
-    new = replace(cfg, **LR.config_kwargs(chosen))
-    record = {"chosen_by": "user" if explicit else "recommendation", "explicit": dict(explicit),
-              "machine": machine.to_dict(), "purpose": args.purpose, "recommendation": rec.to_dict(),
-              "differences": LR.differences(chosen, rec),
-              "warnings": LR.check_settings(chosen, "slab", slab_box, machine, args.purpose),
-              "notes": LR.notes_for(chosen, "slab", machine)}
-    return new, record
+    return SIM.apply_long_range(cfg, explicit, tm, density, gpu=args.gpu, purpose=args.purpose)
 
 
 def _print_long_range(cfg, record: dict) -> None:

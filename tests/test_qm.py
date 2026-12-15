@@ -538,6 +538,81 @@ def test_missing_psi4(monkeypatch):
         qm.run_stage(res, cs, _cfg())
 
 
+# ----------------------------------------------------------------------------- doctor's Psi4 environment (DOCTOR-1)
+def test_environment_probe_finds_the_pint_break_and_a_dftd3_that_fails_to_load(tmp_path):
+    """qm.ENV_PROBE run by an interpreter whose pint/qcelemental/dftd3/dftd4 are stand-ins: pint 0.26 with
+    qcelemental 0.30 (its unit registry raises TypeError, as psi4_driver.pint_compat describes), a dftd3 whose
+    library does not load, dftd4 4.2.0."""
+    import os
+    import subprocess
+
+    mods = tmp_path / "mods"
+    (mods / "qcelemental").mkdir(parents=True)
+    (mods / "pint.py").write_text('__version__ = "0.26.0"\n')
+    (mods / "qcelemental" / "__init__.py").write_text(textwrap.dedent('''\
+        __version__ = "0.30.1"
+        class constants:
+            @staticmethod
+            def conversion_factor(a, b):
+                raise TypeError("No loader function defined for UnhandledParsingError")
+        '''))
+    (mods / "dftd3.py").write_text('raise ImportError("DLL load failed while importing _libdftd3")\n')
+    (mods / "dftd4.py").write_text('__version__ = "4.2.0"\n')
+    env = {**os.environ, "PYTHONPATH": str(mods)}
+    cp = subprocess.run([sys.executable, "-c", qm.ENV_PROBE], capture_output=True, text=True, env=env, timeout=120)
+    got = json.loads(cp.stdout.strip().splitlines()[-1])
+    assert (got["pint"], got["qcelemental"], got["units_ok"], got["dftd4"]) == ("0.26.0", "0.30.1", False, "4.2.0")
+    assert "UnhandledParsingError" in got["units_error"] and "dftd3" not in got
+    assert "DLL load failed" in got["dftd3_error"]
+    units, d3, d4 = qm.environment_lines({"python": sys.executable, **got})
+    assert units[:2] == ("!!", "Psi4 units (qcelemental)")
+    assert "pint 0.26.0 is incompatible with qcelemental 0.30.1" in units[2]
+    assert 'conda install "pint<0.25"' in units[2]
+    assert d3[:2] == ("--", "Psi4 -D3 (dftd3)") and d3[2].startswith(psi4_driver.DFTD3_HINT)
+    assert "DLL load failed" in d3[2]
+    assert d4 == ("OK", "Psi4 -D4 (dftd4)", "dftd4 4.2.0")
+
+
+def test_environment_lines():
+    good = {"python": "py", "pint": "0.24.4", "qcelemental": "0.51.4", "units_ok": True, "dftd3": "1.6.0",
+            "dftd4": "4.2.0"}
+    assert qm.environment_lines(good) == [("OK", "Psi4 units (qcelemental)", "qcelemental 0.51.4, pint 0.24.4"),
+                                          ("OK", "Psi4 -D3 (dftd3)", "dftd3 1.6.0"),
+                                          ("OK", "Psi4 -D4 (dftd4)", "dftd4 4.2.0")]
+    missing = {"python": "py", "qcelemental": "0.51.4", "units_ok": True,
+               "dftd3_error": "ModuleNotFoundError: No module named 'dftd3'",
+               "dftd4_error": "ModuleNotFoundError: No module named 'dftd4'"}
+    lines = qm.environment_lines(missing)
+    assert lines[1:] == [("--", "Psi4 -D3 (dftd3)", psi4_driver.DFTD3_HINT),     # the QM stage's own message
+                         ("--", "Psi4 -D4 (dftd4)", psi4_driver.DFTD4_HINT)]
+    no_qcel = qm.environment_lines({"python": "py", "qcelemental_error": "ModuleNotFoundError: No module named "
+                                    "'pint'"})
+    assert no_qcel[0][0] == "!!" and "qcelemental does not import" in no_qcel[0][2]
+    assert qm.environment_lines({"python": "py", "error": "TimeoutExpired: 60 s"}) == [
+        ("!!", "Psi4 environment", "could not be checked (TimeoutExpired: 60 s)")]
+    assert qm.environment_lines(None) == []
+
+
+def test_environment_check_runs_the_probe(monkeypatch):
+    import subprocess
+
+    got = qm.environment_check(sys.executable)                    # this interpreter: whatever it has
+    assert got["python"] == sys.executable and "error" not in got
+    assert ("qcelemental" in got) != ("qcelemental_error" in got)
+
+    def timeout(*a, **k):
+        raise subprocess.TimeoutExpired(a[0], 60)
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    assert "TimeoutExpired" in qm.environment_check("py")["error"]
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
+        a[0], 1, stdout="", stderr="Traceback (most recent call last):\nImportError: DLL load failed"))
+    assert qm.environment_check("py") == {"python": "py", "error": "exit 1: Traceback (most recent call last): "
+                                                                     "ImportError: DLL load failed"}
+    monkeypatch.setattr(external, "find_python_with", lambda *a, **k: None)
+    assert qm.environment_check() is None
+
+
 # ----------------------------------------------------------------------------- real Psi4
 @pytest.fixture
 def psi4_python():
@@ -545,6 +620,13 @@ def psi4_python():
     if py is None:
         pytest.skip("Psi4 not installed (set QUANTABENCH_PSI4_PYTHON)")
     return py
+
+
+@pytest.mark.external
+def test_psi4_environment_from_envs_psi4_yml_passes_the_doctor_check(psi4_python):
+    """envs/psi4.yml pins pint < 0.25 and has dftd3-python and dftd4-python: doctor's three lines are OK."""
+    lines = qm.environment_lines(qm.environment_check(psi4_python))
+    assert [m for m, _, _ in lines] == ["OK", "OK", "OK"], lines
 
 
 def _driver(task: dict, wd: Path, python: str) -> dict:

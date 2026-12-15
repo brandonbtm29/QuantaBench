@@ -1,0 +1,266 @@
+"""SIM-1 PR 2: the Simulate panel. The stepper's sections and summaries, Check (the pre-flight review) with Apply,
+an error that blocks the folder, Write and run as an MD job, the Runs step (state, plot, pause), the surface kind, and
+the re-attach to runs a supervisor on this computer runs. Screenshots of each step go to the test's folder."""
+
+import json
+import os
+import time
+from pathlib import Path
+
+import pytest
+from conftest import HAS_DISPLAY
+
+pytestmark = pytest.mark.skipif(not HAS_DISPLAY, reason="needs a display (run under xvfb-run on Linux)")
+
+C6F14 = "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F"
+
+
+def _app():
+    from PySide6.QtWidgets import QApplication
+
+    return QApplication.instance() or QApplication([])
+
+
+def _wait(app, cond, timeout=120.0):
+    from PySide6.QtCore import QEvent
+
+    t = time.time()
+    while not cond() and time.time() - t < timeout:
+        app.processEvents()
+        app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        time.sleep(0.02)
+    return cond()
+
+
+def _window(tmp_path):
+    from quantabench import settings as sm
+    from quantabench.gui.main_window import MainWindow
+
+    (tmp_path / "runs").mkdir(exist_ok=True)
+    w = MainWindow(sm.Settings(output_dir=str(tmp_path / "runs")))
+    w.resize(1500, 950)
+    w.show()
+    w.set_workspace("simulate")
+    _wait(_app(), lambda: False, 0.3)
+    return w
+
+
+def _close(app, w):
+    w.close()
+    assert _wait(app, lambda: w.closed, 30)
+
+
+def _shot(widget, path: Path) -> None:
+    widget.grab().save(str(path))
+    assert path.is_file() and path.stat().st_size > 0
+
+
+def test_stepper_check_apply_and_write_and_run(tmp_path):
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        assert w.simulate_dock.isVisible() and p.isVisible() and w.run_md_btn.isVisible()
+        assert set(p.steps.sections) == {"system", "forcefield", "protocol", "engine", "review", "runs"}
+        p.set_molecule(C6F14, "C6F14")
+        assert "C6F14" in p.sec_system.summary.text() and "40 Å lateral" in p.sec_system.summary.text()
+        # the protocol's stages follow the form without typing
+        stages = [p.stage_tree.topLevelItem(i).text(1) for i in range(p.stage_tree.topLevelItemCount())]
+        assert stages[0] == "minimize" and stages[-1] == "nvt"
+        p.production_ns.setValue(5.0)
+        assert "2 + 5 ns" in p.sec_protocol.summary.text()
+        p.steps.open("protocol")
+        _shot(p, tmp_path / "03_protocol.png")
+        # Check typing (a worker thread)
+        p.steps.open("forcefield")
+        p.check_typing()
+        assert _wait(app, lambda: not p.busy)
+        assert "✓" in p.type_status.text() and "geometric mixing" in p.mixing.text()
+        _shot(p, tmp_path / "02_forcefield.png")
+        # Check with too little vacuum: a warning with an Apply
+        _select(p.engine_box, "lammps")
+        p.vacuum.setValue(20.0)
+        p.steps.open("review")
+        p.run_review()
+        assert _wait(app, lambda: not p.busy and p.review is not None)
+        assert p.review.warnings and not p.review.errors and "warning" in p.review_status.text()
+        assert "Recommended for this setup" in p.lr_text.text()
+        item = next(p.findings.topLevelItem(i) for i in range(p.findings.topLevelItemCount())
+                    if "vacuum" in p.findings.topLevelItem(i).text(1))
+        p.findings.setCurrentItem(item)
+        assert p.apply_btn.isEnabled() and "Vacuum 40" in p.apply_btn.text()
+        _shot(p, tmp_path / "05_review.png")
+        assert p.apply_fix()
+        assert p.vacuum.value() == 40.0
+        assert _wait(app, lambda: not p.busy and p.review is not None)
+        assert not p.review.warnings and p.write_btn.isEnabled()
+        # Write and run: the folder is written on a worker thread and submitted as an MD job
+        started = []
+        w.job_queue.md_start = lambda job: started.append(job.output_dir) or None
+        w.job_queue.md_status = lambda folder: {"state": "written", "segments": [], "alive": True}
+        _select(p.packing, "lattice")
+        p.write_folder(run=True)
+        assert _wait(app, lambda: not p.busy and bool(started), 300)
+        folder = Path(started[0])
+        assert (folder / "run.json").is_file() and folder.parent == tmp_path / "runs"
+        meta = json.loads((folder / "liquid_setup.json").read_text(encoding="utf-8"))
+        assert meta["config"]["vacuum"] == 40.0 and meta["config"]["production_ns"] == 5.0
+        assert meta["config"]["engine"] == "lammps" and meta["packing"] == "lattice"
+        job = next(j for j in w.job_queue.jobs if j.is_md)
+        assert job.output_dir == folder and p.selected_run() == str(folder) and p.sec_runs.is_open()
+        assert w.jobs_dock.isVisible()
+        _shot(p, tmp_path / "06_runs.png")
+        _shot(w, tmp_path / "07_window.png")
+    finally:
+        _close(app, w)
+
+
+def _select(box, data):
+    i = box.findData(data)
+    assert i >= 0, data
+    box.setCurrentIndex(i)
+
+
+def test_an_error_blocks_the_folder_and_apply_fixes_it(tmp_path):
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        p.set_molecule("CCCCCC", "hexane")
+        _select(p.engine_box, "lammps")
+        _select(p.size_box, "custom")
+        p.lateral.setValue(24.0)
+        _select(p.lr_box, "ewald")
+        p.cutoff_on.setChecked(True)
+        p.cutoff.setValue(12.0)
+        p.run_review()
+        assert _wait(app, lambda: not p.busy and p.review is not None)
+        assert p.review.errors and not p.write_btn.isEnabled() and not p.write_run_btn.isEnabled()
+        assert "cannot be written" in p.review_status.text() and p.sec_review.status.text() == "✗"
+        item = next(p.findings.topLevelItem(i) for i in range(p.findings.topLevelItemCount())
+                    if "lateral edge" in p.findings.topLevelItem(i).text(1))
+        p.findings.setCurrentItem(item)
+        assert p.apply_fix()
+        assert p.lateral.value() >= 26.0
+        assert _wait(app, lambda: not p.busy and p.review is not None)
+        assert not p.review.errors and p.write_btn.isEnabled()
+        # a change after the check: the review is dropped until the next Check
+        p.temperature.setValue(300.0)
+        assert p.review is None and "Changed" in p.review_status.text()
+    finally:
+        _close(app, w)
+
+
+def test_runs_step_lists_plots_and_pauses(tmp_path, monkeypatch):
+    from quantabench.md import sim
+    from quantabench.md import supervisor as SV
+
+    app = _app()
+    folder = tmp_path / "runs" / "study" / "r1"
+    folder.mkdir(parents=True)
+    run = sim.Run("liquid-slab", name="r1", state="paused")
+    run.protocol = sim.Protocol("liquid-slab", "Liquid slab", [
+        sim.Part("bulk", "in.bulk", "log.bulk", stages=[sim.Stage("npt", "npt", 0, 2000, 1.0)])])
+    run.segments = [sim.Segment(1, "bulk", log="log.bulk", status="paused")]
+    run.save(folder)
+    (folder / "log.bulk").write_text("Step Time Temp Press PotEng KinEng TotEng Density Lx Ly Lz\n"
+                                     "0 0 280 1 -10 5 -5 1.60 40 40 100\n1000 1000 296 1 -10 5 -5 1.65 40 40 99\n",
+                                     encoding="utf-8")
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        p.steps.open("runs")
+        assert _wait(app, lambda: p.run_box.count() == 1, 30)
+        assert p.selected_run() == str(folder) and "paused" in p.run_status.text()
+        assert p.plot is None or p.plot_points == 2
+        _select(p.plot_box, "Density")
+        assert p.run_btn.text() == "Resume" and p.run_btn.isEnabled() and not p.pause_btn.isEnabled()
+        assert not p.sigma_btn.isEnabled()                       # no slab outputs yet
+        pauses = []
+        monkeypatch.setattr(SV, "request_pause", lambda f, now=False: pauses.append((str(f), now)) or "Pausing")
+        assert p.pause_selected(now=True) and pauses == [(str(folder), True)]   # no job: straight to the folder
+        submitted = []
+        w.job_queue.md_start = lambda job: submitted.append((job.output_dir, job.md_resume)) or None
+        w.job_queue.md_status = lambda f: {"state": "paused", "segments": [{}], "alive": True}
+        monkeypatch.setattr("quantabench.gui.job_monitor.preflight_findings", lambda f: None)
+        job = p.run_selected()
+        assert job is not None and submitted and submitted[0][1] is True        # a resume
+        assert p.run_selected() is None                                          # already a job
+    finally:
+        _close(app, w)
+
+
+def test_surface_kind_and_reattach(tmp_path):
+    import psutil
+
+    from quantabench.gui import simulate_panel as SP
+    from quantabench.md import sim
+    from quantabench.md import supervisor as SV
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        _select(p.kind, "surface")
+        assert p.surface_box.isVisible() and not p.sec_system.isVisible() and p.sec_runs.isVisible()
+        _select(p.kind, "liquid-slab")
+        assert not p.surface_box.isVisible() and p.sec_system.isVisible()
+        # a run whose supervisor runs on this computer (this process holds its lock): the window follows it
+        folder = tmp_path / "runs" / "live"
+        folder.mkdir()
+        sim.Run("liquid-slab", name="live", state="running").save(folder)
+        (folder / sim.LOCK_FILE).write_text(json.dumps({"pid": os.getpid(), "machine": SV.machine_name(),
+                                                        "create_time": psutil.Process().create_time()}),
+                                            encoding="utf-8")
+        w.job_queue.md_status = lambda f: {"state": "running", "segments": [], "alive": True}
+        got = SP.reattach(w, wait=True)
+        assert got == [folder]
+        job = next(j for j in w.job_queue.jobs if j.is_md)
+        assert job.output_dir == folder and job.md_resume and job.md_proc is None      # followed, not started
+        assert SP.reattach(w, wait=True) == []                                          # once
+        (folder / sim.LOCK_FILE).unlink()
+    finally:
+        _close(app, w)
+
+
+def test_setup_templates_fill_the_form(tmp_path):
+    """SIM-2: the Protocol step's templates: planned ones listed but not selectable, the validated recipe fills the
+    force field, engine, long range and packing, the 2 fs one is refused for a molecule with hydrogen, the rigid pull
+    opens the surface kind."""
+    from quantabench.md import templates as T
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        box = p.template_box
+        assert box.count() == len(T.TEMPLATES)
+        model = box.model()
+        for i, t in enumerate(T.TEMPLATES):
+            assert box.itemData(i) == t.key and model.item(i).isEnabled() == t.ready
+        assert "Box size" in p.template_info.text()                       # the default template's help
+        p.set_molecule("CCCCCC", "hexane")
+        _select(box, "liquid-slab-2fs")
+        assert box.currentData() == "liquid-slab" and "hydrogen" in p.template_help.text()   # refused, reverted
+        p.set_molecule(C6F14, "C6F14")
+        _select(box, "liquid-slab-validated")
+        ch = p.read_form()
+        assert (ch.ff, ch.engine, ch.long_range, ch.cutoff, ch.packing) == ("oplsaa-pf", "openmm", "ewald", 12.0,
+                                                                          "lattice")
+        assert p.cutoff_on.isChecked() and "validated" in p.sec_protocol.summary.text()
+        _select(box, "liquid-slab-2fs")
+        assert p.read_form().timestep == 2.0 and p.timestep_box.currentData() == 2.0
+        stages = [p.stage_tree.topLevelItem(i).text(2) for i in range(p.stage_tree.topLevelItemCount())]
+        assert any("at 1 fs" in s for s in stages)                         # the warm-up at half the time step
+        p.steps.open("protocol")
+        _shot(p, tmp_path / "templates.png")
+        p.run_review()
+        assert _wait(app, lambda: not p.busy and p.review is not None)
+        assert not p.review.errors and p.review.config.timestep == 2.0
+        # a 2 fs time step chosen by hand with hydrogen: said at once, and the review refuses it
+        p.set_molecule("CCCCCC", "hexane")
+        assert "hydrogen" in p.template_help.text()
+        _select(box, "rigid-pull")
+        assert p.kind.currentData() == "surface" and box.currentData() == "liquid-slab-2fs"
+    finally:
+        _close(app, w)

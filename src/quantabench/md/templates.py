@@ -1,0 +1,215 @@
+"""Setup templates: default geometries and common MD setups (SIM-2; design: docs/SIMULATE_DESIGN.md §15.1).
+
+Brandon (2026-11-23): "For the MD, I would like to eventually have some default geometries and common set ups." A
+template is a named starting point for the Simulate panel and ``quantabench-cli md setup``: a system kind (the
+geometry), a protocol, and values for the panel's choices (``md.simulate.SlabChoices``), with help text that says what
+the setup is, what it measures, where its values come from and what each trade-off costs. A template only fills in
+choices: every value stays editable, and the folder it writes is an ordinary ``md liquid-slab`` folder (``run.json``,
+the inputs with the STOP lines, README.txt with every parameter and its source), checked by the pre-flight checks
+(SIM-3) like any other. No template changes a default of the CLI or the engines.
+
+``TEMPLATES`` lists them in the panel's order; ``status`` "ready" ones write a folder (or, for the rigid pull, open the
+Surface builder), "planned" ones are listed with what they will do and are not selectable yet. ``applies`` says
+whether a template suits a molecule (the 2 fs one is for molecules without hydrogen), ``apply`` puts a template's
+values into a set of choices.
+
+Numbers in the help texts come from the runs they cite (the setup-effects table of 2026-12-05 and the 2 fs
+comparison of 2026-12-02 to 05 in Brandon's output folder; the pilots in docs/SIMULATE_DESIGN.md).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+
+from .simulate import SlabChoices
+
+STATUSES = ("ready", "planned")
+
+#: the box-size trade-off, shared by the liquid-slab templates' help (the production box is not decided)
+BOX_SIZE_HELP = (
+    "Box size (the lateral edge): the one setup change that moved σ in the C8F18 controls of 2026-11-29 to 12-05. "
+    "The 40 Å box (1x area) read 16.15 ± 0.28 mN/m over 7 replicas; a fit of σ = a + b/area over the 1x to 4x runs "
+    "puts an infinite box at 15.07 ± 0.33, so the 40 Å box reads about 1 mN/m high (+11.6 % against ThermoML's "
+    "14.47, the infinite box +4.2 %). Larger boxes remove that bias but cost about 2.1x, 3.4x and 4.8x the GPU hours "
+    "per run at 2x, 3x and 4x the area (lateral edges of about 56.6, 69.3 and 80 Å), and per GPU-day they were no "
+    "more precise than 1x replicas (the error from 24 GPU-hours: 1x 0.36, 2x 0.33, 3x 0.24 from one run, 4x 0.47 "
+    "mN/m). Two ways to use that: 40 Å runs with replicas and a correction measured on a few reference liquids, or a "
+    "larger box. Which one production uses is not decided yet, so the templates keep the 40 Å box the recipe was "
+    "validated with; set another lateral edge in the System step (Custom lateral edge).")
+
+#: what the 2 fs comparison found (for the 2 fs template's help)
+TIMESTEP_HELP = (
+    "Time step 2 fs, for molecules without hydrogen only: the fastest free bond then is C-F (period 30.8 fs, 15.4 "
+    "steps at 2 fs), and the pre-flight check asks for at least 10 steps per period of the fastest bond (a C-H bond at "
+    "2 fs gets about 5.7 and is refused). In the comparison of 2026-12-02 to 12-05, σ at 2 fs agreed with 1 fs within "
+    "the errors (C8F18 −0.12 ± 0.44, C6F14 +0.32 ± 0.60 mN/m), and a run was 1.19x faster on the workstation (its σ "
+    "samples in double precision and the test area cost the same per ns at either time step) and 1.62x faster on the "
+    "MacBook. Every interval counted in steps is halved, so samples, frames and profile "
+    "blocks fall at the same fs as at 1 fs. The default time step stays 1 fs; this template is an option.")
+
+#: the validated recipe in words
+VALIDATED_HELP = (
+    "The liquid-slab recipe the surface-tension runs since 2026-11-28 used: OPLS-AA/PF (--ff oplsaa-pf), OpenMM with "
+    "LJ-PME (full long-range dispersion on the GPU) and a 12 Å cutoff, a lattice start with random orientations, 50 Å "
+    "of vacuum on each side, 1 ns of bulk NPT, then 2 ns to settle and 10 ns of production for σ. On a GPU with "
+    "double precision (FP64) the σ samples are evaluated in double precision and a test-area σ is sampled every 200 "
+    "fs. On a GPU without FP64 (Apple) the samples are single precision: run md surface-tension's frame check (the "
+    "double-precision rerun of the saved frames), since one MacBook run read 0.50 ± 0.09 mN/m low in single precision. "
+    "The setup changes tried on C8F18 (an 8-conformer Boltzmann start, melt-and-cool, random against aligned "
+    "orientations) did not change σ and cost 8-15 % more per run, so the recipe starts from one conformer without "
+    "an anneal.")
+
+
+@dataclass(frozen=True)
+class SetupTemplate:
+    """One template (module docstring)."""
+
+    key: str
+    title: str
+    kind: str                               # "liquid-slab" | "surface" | "bulk" | "solvation" | "polymer" | "interface"
+    summary: str                            # one line: the geometry and what it measures
+    measures: str                           # what the run gives
+    help: str                               # what it is, where its values come from, the trade-offs
+    values: Mapping = field(default_factory=dict)      # SlabChoices fields it sets
+    status: str = "ready"
+    hydrogen_free: bool = False             # only for molecules without hydrogen (the 2 fs time step)
+
+    @property
+    def ready(self) -> bool:
+        return self.status == "ready"
+
+    def to_dict(self) -> dict:
+        return {"key": self.key, "title": self.title, "kind": self.kind, "summary": self.summary,
+                "measures": self.measures, "help": self.help, "values": dict(self.values), "status": self.status,
+                "hydrogen_free": self.hydrogen_free}
+
+
+_VALIDATED = {"ff": "oplsaa-pf", "engine": "openmm", "long_range": "ewald", "cutoff": 12.0, "packing": "lattice",
+              "orientation": "random", "size": "pilot", "lateral": None, "vacuum": 50.0, "bulk_ns": 1.0,
+              "settle_ns": 2.0, "production_ns": 10.0, "timestep": 1.0, "purpose": "screen"}
+_SLAB_MEASURES = ("σ by Kirkwood-Buff ± block error (and the test-area σ on OpenMM where the GPU has FP64), the bulk "
+                  "and plateau densities, the density profile and its interface width")
+
+TEMPLATES: tuple[SetupTemplate, ...] = (
+    SetupTemplate(
+        "liquid-slab", "Liquid slab (surface tension)", "liquid-slab",
+        "One liquid between two vacuum gaps; the long range and engine recommended for this computer",
+        _SLAB_MEASURES,
+        "md liquid-slab's own defaults: the long-range settings come from the recommendation for the setup and this "
+        "computer (md.long_range: OpenMM's LJ-PME where OpenMM has a GPU with FP64, 16 Å + tail on a LAMMPS GPU, full "
+        "long-range dispersion on the CPU) and the engine from Settings > Engines > MD engine. " + BOX_SIZE_HELP,
+        {"ff": "", "engine": "", "long_range": "auto", "cutoff": None, "timestep": 1.0}),
+    SetupTemplate(
+        "liquid-slab-validated", "Liquid slab, the validated σ recipe (OPLS-AA/PF, OpenMM LJ-PME)", "liquid-slab",
+        "The perfluoroalkane runs' recipe: OPLS-AA/PF, OpenMM LJ-PME 12 Å, lattice start, 1 + 2 + 10 ns",
+        _SLAB_MEASURES, VALIDATED_HELP + " " + BOX_SIZE_HELP, dict(_VALIDATED)),
+    SetupTemplate(
+        "liquid-slab-2fs", "Liquid slab, the validated recipe at 2 fs (molecules without hydrogen)", "liquid-slab",
+        "As the validated recipe, with a 2 fs time step: for molecules without hydrogen only",
+        _SLAB_MEASURES, TIMESTEP_HELP + " " + VALIDATED_HELP + " " + BOX_SIZE_HELP,
+        {**_VALIDATED, "timestep": 2.0}, hydrogen_free=True),
+    SetupTemplate(
+        "liquid-slab-reference", "Liquid slab, a LAMMPS reference value (full long-range dispersion, CPU)",
+        "liquid-slab",
+        "LAMMPS with converged pppm/disp on the CPU: slower, no tail approximation",
+        _SLAB_MEASURES,
+        "The reference protocol of the C6F14 pilots (A-fine): LAMMPS, full long-range dispersion (pppm/disp) with "
+        "converged settings on the CPU, so σ takes no tail correction and the slab stays at the bulk density. It is "
+        "several times slower than a GPU run (pilot A ran at 7.6 ns/day on 8 CPU threads); use it to check a GPU "
+        "screen. " + BOX_SIZE_HELP,
+        {"engine": "lammps", "long_range": "ewald", "cutoff": 12.0, "purpose": "reference", "gpu": "no",
+         "timestep": 1.0}),
+    SetupTemplate(
+        "rigid-pull", "Rigid pull off graphite (Surface builder)", "surface",
+        "A rigid molecule pulled off a frozen graphite slab in vacuum (steered MD)",
+        "the work and the peak force of the pull (md parse)",
+        "The Surface builder puts the selected molecule on graphite (3 layers by default, 3.5 Å above the "
+        "surface), lets you move it in the 3D view, and writes a LAMMPS set-up: a soft start, 50 ps of NVT, "
+        "then a spring of 10 kcal/mol/Å² pulled at 1e-4 Å/fs (10 m/s) over 15 Å. It runs with Run MD folder...; a "
+        "pause runs the short pull again from its start. Repeated pulls for a PMF (Jarzynski) and pulls in water come "
+        "later (v2)."),
+    SetupTemplate(
+        "bulk-liquid", "Bulk liquid: density and heat of vaporization (planned)", "bulk",
+        "One liquid in a periodic cube, and the same molecule alone in the gas phase",
+        "the density ± error and ΔHvap = ⟨U⟩gas − ⟨U⟩liquid/N + RT; optionally the thermal expansion and the "
+        "compressibility",
+        "At least 500 molecules in a box over 2 x the cutoff + 2 Å; a 12 Å cutoff with LAMMPS' homogeneous tail "
+        "(valid in a uniform liquid); NPT 1 ns + 5 ns of production at 298.15 K and 1 atm; the gas-phase molecule with "
+        "Langevin dynamics and no cutoff. The bulk stages exist (a liquid slab's in.bulk); the bulk-only folder, the "
+        "gas phase and the ΔHvap analysis are still to build.", status="planned"),
+    SetupTemplate(
+        "solvation-box", "Solvation box: a solute in water (planned)", "solvation",
+        "A solute (any charge) in a box of water or another solvent, with counter-ions",
+        "solute-solvent RDFs and coordination numbers, the first-shell water count, the solute's conformers",
+        "12 Å of solvent around the solute; TIP3P water with Joung-Cheatham ions, counter-ions to neutralize, "
+        "optional salt; minimize with the solute restrained, NVT, NPT 1 ns, 10 ns of production. It waits for a "
+        "water model and ions in the MD code (MD-WATER-1).", status="planned"),
+    SetupTemplate(
+        "polymer-melt", "Polymer melt (planned)", "polymer",
+        "Chains of a repeat unit packed at a low density, compressed and annealed",
+        "the density, Tg from the density on cooling, the radius of gyration, the cohesive energy density",
+        "About 20 chains of 40 repeat units (at least ~5,000 atoms), annealed from well above Tg; it waits for a "
+        "polymer builder and a typing route for polymers.", status="planned"),
+    SetupTemplate(
+        "liquid-liquid", "Liquid-liquid interface (planned)", "interface",
+        "Two immiscible liquids stacked along z, periodic, no vacuum",
+        "the interfacial tension (Kirkwood-Buff, two interfaces), each liquid's density profile, the interface width",
+        "40 x 40 Å, 50 Å of each liquid; NPT with the barostat on z only (a fixed area); one combining rule for both "
+        "liquids or explicit cross terms. It waits for mixtures in the MD code.", status="planned"),
+)
+BY_KEY = {t.key: t for t in TEMPLATES}
+DEFAULT = "liquid-slab"
+
+
+def get(key: str) -> SetupTemplate:
+    try:
+        return BY_KEY[key]
+    except KeyError:
+        raise KeyError(f"setup template {key!r}: choose {', '.join(BY_KEY)}") from None
+
+
+def has_hydrogen(smiles: str) -> bool | None:
+    """Whether the molecule has hydrogen atoms (implicit ones counted); None when the SMILES does not parse."""
+    from rdkit import Chem
+
+    mol = Chem.MolFromSmiles(smiles or "")
+    if mol is None:
+        return None
+    return any(a.GetAtomicNum() == 1 for a in mol.GetAtoms()) or any(a.GetTotalNumHs() for a in mol.GetAtoms())
+
+
+def applies(template: SetupTemplate | str, smiles: str = "") -> tuple[bool, str]:
+    """(usable, why not): a planned template is not usable yet; the 2 fs one refuses a molecule with hydrogen."""
+    t = get(template) if isinstance(template, str) else template
+    if not t.ready:
+        return False, f"{t.title}: not built yet"
+    if t.hydrogen_free and smiles:
+        h = has_hydrogen(smiles)
+        if h:
+            return False, ("this molecule has hydrogen: a 2 fs time step leaves its X-H bonds about 5-6 steps per "
+                           "period, below the pre-flight check's 10 (use the 1 fs templates)")
+    return True, ""
+
+
+def apply(template: SetupTemplate | str, choices: SlabChoices | None = None) -> SlabChoices:
+    """The choices with the template's values (the molecule, the temperature, the seed and the references stay)."""
+    t = get(template) if isinstance(template, str) else template
+    if not t.ready:
+        raise ValueError(f"{t.title}: not built yet")
+    if t.kind != "liquid-slab":
+        raise ValueError(f"{t.title}: set up with the Surface builder, not as a liquid slab")
+    ch = choices or SlabChoices()
+    return replace(ch, template=t.key, **dict(t.values))
+
+
+def describe(template: SetupTemplate | str) -> str:
+    """The template in plain text (``md templates NAME``)."""
+    t = get(template) if isinstance(template, str) else template
+    lines = [f"{t.title} [{t.key}] ({t.status})", f"  {t.summary}", f"  Measures: {t.measures}"]
+    if t.values:
+        lines.append("  Sets: " + ", ".join(f"{k}={v}" for k, v in t.values.items()))
+    import textwrap
+
+    lines += textwrap.wrap(t.help, 100, initial_indent="  ", subsequent_indent="  ")
+    return "\n".join(lines)

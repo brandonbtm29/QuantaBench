@@ -80,6 +80,9 @@ def _doctor(args) -> int:
         from .md import openmm_engine as OE
 
         out["openmm"] = OE.probe_platforms()
+        from .chem import qm
+
+        out["psi4_env"] = qm.environment_check()     # DOCTOR-1; None without a Psi4 Python
         uses = doctor_gpu_uses(rep)
         from . import gpu_use
 
@@ -154,6 +157,11 @@ def _doctor(args) -> int:
                                                             ": not a pinned build (scripts/fork-packages.json)"))
     py = external.find_python_with("psi4", "psi4_python")
     print(f"    {'OK ' if py else '-- '} {'psi4 Python':30s} {py or 'no interpreter that can import psi4'}")
+    if py:                            # DOCTOR-1: the pint/qcelemental break and the -D3/-D4 modules
+        from .chem import qm
+
+        for mark, label, text in qm.environment_lines(qm.environment_check(py)):
+            print(f"    {mark}  {label:30s} {text}")
     from .md import openmm_engine as OE  # OPENMM-1: the second MD engine and its platforms
 
     omm = OE.probe_platforms()

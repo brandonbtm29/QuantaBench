@@ -123,8 +123,8 @@ def test_slab_inputs_time_what_a_surface_tension_run_does(c6f14):
 
 
 def test_prep_opens_the_slab_as_in_slab_does(c6f14):
-    bulk = bench._prep_input(c6f14, (37.0, 37.0, 37.0))
-    slab = bench._prep_input(c6f14, (40.0, 40.0, 39.0), vacuum=19.5)
+    bulk = bench._prep_input(c6f14, (37.0, 37.0, 37.0), start_box=(37.5, 37.5, 37.5))
+    slab = bench._prep_input(c6f14, (40.0, 40.0, 39.0), vacuum=19.5, start_box=(40.5, 40.5, 39.5))
     opening = "\n".join(L.open_box_lines())
     assert opening in slab and opening not in bulk and "variable        vacuum index 19.500000" in slab
     assert f"run             {bench.SLAB_RELAX_STEPS}" in slab and "liquid_lz $(v_lz0:%.6f)" in bulk + slab

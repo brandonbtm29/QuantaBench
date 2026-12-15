@@ -155,6 +155,7 @@ SYSTEMS: dict[str, dict] = {
 }
 DEFAULT_SIZE = "slab"
 GEOMETRIES = ("slab", "bulk")
+COMPRESS_STEPS = 2000       # the packed box's NVT compression to the liquid density: 1 ps at 0.5 fs
 SLAB_RELAX_STEPS = 1000     # 1 ps of NVT after the slab's box is opened (the cut surfaces relax)
 TEMPERATURE = 298.15        # K
 TIMESTEP = 1.0              # fs
@@ -694,11 +695,20 @@ def _vacuum_A(size: str, liquid_lz: float) -> float:
     return 0.5 * float(liquid_lz) if v == "half" else float(v)
 
 
-def _prep_input(tm, target_box: Sequence[float], vacuum: float = 0.0) -> str:
+def _prep_input(tm, target_box: Sequence[float], vacuum: float = 0.0, *, start_box: Sequence[float]) -> str:
+    """``in.prep``: the packed box (``start_box``, in ``system.data``) compressed to ``target_box`` in
+    ``COMPRESS_STEPS``, in as many runs along one path as ``md.liquid.compress_chunks`` takes (PPPM's grid margins are
+    set when a run starts), relaxed and minimized; with ``vacuum`` then opened into a slab and relaxed."""
     from . import liquid as L
 
     cfg = L.LiquidSlabConfig(dispersion="cutoff12").resolved()
-    lx, ly, lz = (float(x) for x in target_box)
+    boxes = L.compress_chunks(start_box, target_box)
+    n = len(boxes)
+    squeeze = ([f"# the compression in {n} runs along one straight path: each sets PPPM up again for its box"]
+               if n > 1 else [])
+    for k, box in enumerate(boxes, start=1):
+        squeeze += [L.deform_line(box), f"run             {k * COMPRESS_STEPS // n}" + (" upto" if n > 1 else ""),
+                    "unfix           squeeze"]
     lines = ["# QuantaBench MD benchmark (MD-BENCH-1/2): the start configuration, made once per version and size",
              "# minimize the packing, NVT-compress to the estimated density in 1 ps, relax 0.5 ps, minimize again"
              + (f"; then open a slab with {vacuum:.4g} A of vacuum on each side (as in.slab) and relax it 1 ps"
@@ -713,9 +723,7 @@ def _prep_input(tm, target_box: Sequence[float], vacuum: float = 0.0) -> str:
               f"velocity        all create {TEMPERATURE:g} {SEED} dist gaussian mom yes rot yes",
               "timestep        0.5",
               f"fix             nvt all nvt temp {TEMPERATURE:g} {TEMPERATURE:g} 50.0",
-              f"fix             squeeze all deform 1 x final 0.0 {lx:.6f} y final 0.0 {ly:.6f} z final 0.0 {lz:.6f} "
-              "remap x",
-              "run             2000", "unfix           squeeze", "run             1000", "unfix           nvt",
+              *squeeze, "run             1000", "unfix           nvt",
               "minimize        1.0e-4 1.0e-6 1000 10000"]
     if vacuum:
         lines += ["", f"variable        vacuum index {vacuum:.6f}", *L.open_box_lines(),
@@ -785,7 +793,8 @@ def prepare_system(size: str, lammps: LammpsInfo, threads: int, *, log: Callable
         shutil.rmtree(tmp / "packing", ignore_errors=True)
         vacuum = _vacuum_A(size, setup.target_box[2])
         (tmp / "molecule.json").write_text(json.dumps(tm.to_dict()) + "\n", encoding="utf-8")
-        (tmp / "in.prep").write_text(_prep_input(tm, setup.target_box, vacuum), encoding="utf-8")
+        (tmp / "in.prep").write_text(_prep_input(tm, setup.target_box, vacuum, start_box=setup.box),
+                                     encoding="utf-8")
         args, n, _label = accelerator_args(lammps, "cpu", threads)
         run = external.run_program([lammps.path, "-nocite", "-log", "log.prep", *args, "-in", "in.prep"], tmp,
                                    threads=n, log_name="out.prep", should_stop=should_stop, timeout=3600.0,

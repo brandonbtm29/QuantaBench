@@ -191,6 +191,10 @@ class LiquidSlabConfig:
     frame_keep_every: int = 10               # OpenMM: once md surface-tension's σ check has passed, keep every Nth
                                              # frame of slab.dcd and delete the rest; 0 or 1 = keep all (Brandon,
                                              # 2026-11-24: 12 ns of 9,780 atoms every 1 ps is 1.45 GB)
+    frames_in_settle: bool = False           # OpenMM: also save slab.dcd frames in the settle part (for viewing); off,
+                                             # the frames start with the production, the only part the σ rerun, its
+                                             # check and the frame analyses use (OPENMM-2). Folders written before
+                                             # OPENMM-2 have none and keep them (load_folder, md.openmm_run)
     kb_every: int = 20                       # OpenMM: steps between on-the-fly Kirkwood-Buff σ samples; 0 = off
     kb_strain: float = 1.0e-4                # ... the area strain of their central difference (bias ∝ strain: 0.16
                                              # mN/m at 1e-3 for hexane at 8 Å, from the LJ force jump at rc)
@@ -208,6 +212,11 @@ class LiquidSlabConfig:
     ta_strain: float = 2.0e-4                # ... their ε, the relative change of each interface's area: 2e-4, as
                                              # md test-area's EPSILON (SIGMA-TA's ε test; Brandon 2026-11-30: lowered
                                              # from 5e-4, which read ~1 % high on C6F14). Older folders keep theirs.
+    # OpenMM, the slab's NVT (MTS-1, opt-in): multiple time stepping, the slow forces (mts_split: "nonbonded" or
+    # "reciprocal") every mts_every steps of ``timestep`` and the rest every step (md.openmm_run); 1 = off. Every
+    # interval of the slab counted in steps must be a multiple of it (``resolved`` checks).
+    mts_every: int = 1
+    mts_split: str = "nonbonded"
     # what the analysis compares against (optional, any source)
     reference_sigma: float | None = None     # mN/m
     reference_density: float | None = None   # g/cm³
@@ -226,6 +235,12 @@ class LiquidSlabConfig:
         if int(self.kb_every_double) < 0:
             raise ValueError(f"kb_every_double {self.kb_every_double}: 0 (as kb_every) or more")
         ta = OE.ta_requested(self.ta_every)              # None (auto), or 0 or more; "auto" in a JSON becomes None
+        if int(self.mts_every) < 1:
+            raise ValueError(f"mts_every {self.mts_every}: 1 (off) or more")
+        if str(self.mts_split) not in OE.MTS_SPLITS:
+            raise ValueError(f"mts_split {self.mts_split!r}: {' or '.join(OE.MTS_SPLITS)}")
+        if int(self.mts_every) > 1 and self.engine != "openmm":
+            raise ValueError("multiple time stepping (--mts) is an OpenMM option: add --engine openmm")
         if self.orientation not in ORIENTATIONS:
             raise ValueError(f"orientation {self.orientation!r}: {' or '.join(ORIENTATIONS)}")
         if int(self.conformers) < 1:
@@ -254,10 +269,41 @@ class LiquidSlabConfig:
                         disp_gewald=self.disp_gewald, disp_spacing=self.disp_spacing,
                         disp_real_accuracy=self.disp_real_accuracy, disp_kspace_accuracy=self.disp_kspace_accuracy,
                         coul_grid=self.coul_grid)
-        return replace(self, cutoff=s["cutoff"], kspace_accuracy=s["kspace_accuracy"],
-                       disp_gewald=s.get("disp_gewald"), disp_spacing=s.get("disp_spacing"),
-                       lateral=self.lateral or lat, slab_thickness=self.slab_thickness or thick,
-                       ta_every=ta, pause_every=self._pause_every())
+        out = replace(self, cutoff=s["cutoff"], kspace_accuracy=s["kspace_accuracy"],
+                      disp_gewald=s.get("disp_gewald"), disp_spacing=s.get("disp_spacing"),
+                      lateral=self.lateral or lat, slab_thickness=self.slab_thickness or thick,
+                      ta_every=ta, pause_every=self._pause_every())
+        out._check_mts()
+        return out
+
+    def _check_mts(self) -> None:
+        """MTS-1: the slab's integrator takes ``mts_every`` steps at once, so every interval of the slab counted in
+        steps (thermo, profile, frames, σ and test-area samples, momentum, pauses, restarts, the NVT's length) must be
+        a multiple of it."""
+        k = int(self.mts_every)
+        if k == 1:
+            return
+        dt = float(self.timestep)
+        steps = {"thermo_every": self.thermo_every, "profile_every": self.profile_every,
+                 "profile_freq": self.profile_freq, "frame_every": self.frame_every, "kb_every": self.kb_every,
+                 "kb_every_double": self.kb_every_double if self.kb_every else 0, "ta_every": self.ta_steps,
+                 "momentum_every": self.momentum_every, "pause_every": self.pause_every,
+                 "restart_every": self.restart_every,
+                 "the slab's NVT": int(round((float(self.settle_ns) + float(self.production_ns)) * 1e6 / dt))}
+        bad = [f"{name} {int(v)}" for name, v in steps.items() if v and int(v) % k]
+        if bad:
+            raise ValueError(f"--mts {k * dt:g}/{dt:g} (the slow forces every {k} steps): these steps are not "
+                             f"multiples of {k}: {', '.join(bad)}")
+
+    def mts_text(self) -> str:
+        """The slab's multiple time stepping in words (README.txt, run.json)."""
+        k, dt = int(self.mts_every), float(self.timestep)
+        if k == 1:
+            return "off (every force every step)"
+        slow = ("the nonbonded forces (direct and reciprocal space)" if self.mts_split == "nonbonded" else
+                "the reciprocal space of the nonbonded forces (Coulomb PME and LJ-PME meshes)")
+        return (f"{k * dt:g}/{dt:g} fs (--mts; MTS-1): in the slab, {slow} every {k} steps ({k * dt:g} fs), the "
+                f"other forces and the Langevin thermostat every {dt:g} fs (BAOAB-RESPA); the bulk without it")
 
     @property
     def ta_steps(self) -> int:
@@ -359,6 +405,37 @@ class LiquidSetup:
     long_range: dict = field(default_factory=dict)   # the choice and the recommendation (md.long_range), if any
     start: dict = field(default_factory=dict)        # SLAB-START-1: orientations, conformers, melt-and-cool, order
     findings: list = field(default_factory=list)     # SIM-3: md.preflight's findings (also in run.json)
+
+
+#: the config's intervals counted in steps that ``at_timestep`` scales, so each sample, frame, profile block and check
+#: falls at the same time in fs at another time step (the 2 fs runs of 2026-12-02 halved exactly these). The OpenMM
+#: barostat stays every ``barostat_every`` steps; the test-area default follows the time step by itself.
+STEP_INTERVALS = ("pressure_every", "profile_every", "profile_freq", "thermo_every", "dump_every", "restart_every",
+                  "momentum_every", "frame_every", "kb_every", "kb_every_double")
+
+
+def at_timestep(cfg: LiquidSlabConfig, timestep: float) -> LiquidSlabConfig:
+    """``cfg`` at another time step (fs), with every interval counted in steps (``STEP_INTERVALS``, and a numeric
+    ``ta_every`` or ``pause_every``) scaled so it stays the same in fs: at 2 fs the pressure tensor is still sampled
+    every 10 fs and the density profiles still written every 10 ps. Raises ValueError when an interval would not be a
+    whole number of steps. The NVT warm-up keeps running at half the time step (``protocol_for``). The pre-flight
+    check of the time step (SIM-3) decides whether the molecule takes it: 2 fs is for molecules without hydrogen."""
+    new = float(timestep)
+    if not 0.0 < new <= 5.0:
+        raise ValueError(f"time step {timestep!r} fs: more than 0 and at most 5")
+    factor = float(cfg.timestep) / new
+    changes: dict = {"timestep": new}
+    names = list(STEP_INTERVALS) + [n for n in ("ta_every", "pause_every") if isinstance(getattr(cfg, n), int)]
+    for name in names:
+        v = getattr(cfg, name)
+        if not v:
+            continue
+        scaled = v * factor
+        if abs(scaled - round(scaled)) > 1e-9 or round(scaled) < 1:
+            raise ValueError(f"{name} = {v} steps at {float(cfg.timestep):g} fs is not a whole number of steps at "
+                             f"{new:g} fs")
+        changes[name] = int(round(scaled))
+    return replace(cfg, **changes)
 
 
 # ---------------------------------------------------------------------------------------------- the box
@@ -923,7 +1000,56 @@ def _steps(x: float) -> int:
     return int(math.floor(float(x) + 0.5))
 
 
-def _bulk_stage_vars(compress: bool, anneal: bool = False) -> list[str]:
+# ------------------------------------------------------------------------------------- the lattice start's compression
+#: The largest fraction of its length by which one LAMMPS ``run`` of a lattice start's compression shrinks a box edge
+#: (``compress_chunks``). PPPM sets the margin of its grid for atoms that leave their box between two neighbor-list
+#: builds (half the neighbor skin, counted in grid points) when a run starts, and ``fix deform`` then shrinks the box
+#: under that margin: after a shrink by a fraction s it covers only (1 - s) of the half skin. One 50 ps run from 49.5 to
+#: 32.2 Å (100 C6F14) stopped with "Out of range atoms - cannot compute PPPM" at 34.7 Å, the box 30 % smaller
+#: (2026-12-06); five runs along the same path (the last one shrinking it by 9.6 %) went through. Each run sets PPPM
+#: up again.
+COMPRESS_MAX_SHRINK = 0.05
+
+
+def compress_chunks(start: Sequence[float], target: Sequence[float],
+                    max_shrink: float = COMPRESS_MAX_SHRINK) -> list[tuple[float, float, float]]:
+    """The box (Å, every edge from 0) at the end of each run of a lattice start's compression from ``start`` (the
+    packed box) to ``target``: evenly spaced points of the straight line between them, the last exactly ``target``.
+    The runs share the stage's steps equally, so they pass these boxes at the steps one ``fix deform`` run over the
+    whole stage would. As few runs as keep each one's shrink of every edge within ``max_shrink`` of that edge's
+    length at the run's start (the last run's shrink is the largest); one run when no edge shrinks."""
+    a = [float(x) for x in start]
+    b = [float(x) for x in target]
+    if len(a) != 3 or len(b) != 3 or min(a + b) <= 0.0:
+        raise ValueError(f"compression from {list(start)} to {list(target)}: three positive box edges each")
+    if not 0.0 < float(max_shrink) < 1.0:
+        raise ValueError(f"max_shrink {max_shrink}: between 0 and 1")
+    s = float(max_shrink)
+    # n runs: the last goes from l1 + d to l1 (d = (l0 - l1) / n) and shrinks the edge by d / (l1 + d) <= s
+    n = max([1] + [math.ceil((l0 - l1) * (1.0 - s) / (s * l1) - 1e-9) for l0, l1 in zip(a, b) if l0 > l1])
+    return [tuple(l0 + (l1 - l0) * k / n for l0, l1 in zip(a, b)) for k in range(1, n)] + [(b[0], b[1], b[2])]
+
+
+def deform_line(box: Sequence[float]) -> str:
+    """The ``fix squeeze`` (``fix deform ... remap x``) of one compression run to ``box`` (Å, every edge from 0)."""
+    return (f"fix             squeeze all deform 1 x final 0.0 {box[0]:.6f} y final 0.0 {box[1]:.6f} "
+            f"z final 0.0 {box[2]:.6f} remap x")
+
+
+def _compress_boxes(compress_from: Sequence[float] | None,
+                    compress_to: Sequence[float] | None) -> list[tuple[float, float, float]]:
+    """``compress_chunks`` of a lattice start (``compress_to`` given), else []."""
+    if not compress_to:
+        return []
+    if compress_from is None:
+        raise ValueError("a lattice start's compression needs the packed box it starts from (compress_from)")
+    return compress_chunks(compress_from, compress_to)
+
+
+def _bulk_stage_vars(compress: int, anneal: bool = False) -> list[str]:
+    """The bulk's step variables. ``compress``: the lattice start's compression runs (0: none; ``compress_chunks``),
+    each ending at ``compress_end_<k>`` and the last at ``compress_end``."""
+    n = int(compress)
     before = "v_compress_end" if compress else "v_warmup_end"
     L = ["variable warmup_steps   equal round(v_warmup_ps*1000/(0.5*v_dt))",
          "variable compress_steps equal round(v_compress_ps*1000/v_dt)" if compress else None,
@@ -933,6 +1059,9 @@ def _bulk_stage_vars(compress: bool, anneal: bool = False) -> list[str]:
          "# the end step of each stage (the step counter starts at 0 after the minimization; runs go 'upto' them)",
          "variable warmup_end     equal v_warmup_steps",
          "variable compress_end   equal v_warmup_end+v_compress_steps" if compress else None,
+         *([f"# the compression's {n} runs: each takes 1/{n} of its steps"] if n > 1 else []),
+         *[f"variable {f'compress_end_{k}':<14} equal v_warmup_end+round({k}*v_compress_steps/{n})"
+           for k in range(1, n)],
          f"variable anneal_end     equal {before}+v_anneal_steps" if anneal else None,
          "variable cool_end       equal v_anneal_end+v_cool_steps" if anneal else None,
          f"variable npt_end        equal {'v_cool_end' if anneal else before}+v_bulk_steps", ""]
@@ -1027,11 +1156,43 @@ def guard_bulk_end(cfg: LiquidSlabConfig, rho_ref: float | None) -> list[str]:
             "$(density:%.5g) g/cm3 is far off: not handed to the slab'\" \"quit 3\""]
 
 
-def _bulk_stages(cfg: LiquidSlabConfig, compress_to: Sequence[float] | None, *, fresh: bool,
+def _compress_lines(cfg: LiquidSlabConfig, boxes: Sequence[Sequence[float]], *, fresh: bool) -> list[str]:
+    """A lattice start's NVT compression: one ``fix deform`` run to each box of ``boxes`` (``compress_chunks``), each
+    run ending at its share of the steps (``compress_end_<k>``, the last at ``compress_end``) and set up anew, so
+    PPPM's grid margins follow the box. A resumed segment (not ``fresh``) skips the runs that ended before its step;
+    the one it resumes in goes on from the checkpoint's box (on the same straight path) to that run's box."""
+    def skip(end_var: str, label: str) -> list[str]:
+        return [] if fresh else [f'if "$(step) >= ${{{end_var}}}" then "jump SELF {label}"']
+
+    n = len(boxes)
+    L = ["# --- 3. lattice start: NVT compression to the estimated liquid density (fix deform) ---"]
+    if n > 1:
+        L += [f"# in {n} runs along one straight path: each run sets PPPM up again for its box (one run that",
+              "# shrank a box by 30% put an atom out of PPPM's range; here no run shrinks an edge by more than "
+              f"{COMPRESS_MAX_SHRINK:.0%})"]
+    L += [*skip("compress_end", "qb_after_compress"),
+          "fix             nvt all nvt temp ${T} ${T} ${tdamp}"]
+    for k, box in enumerate(boxes, start=1):
+        end = "compress_end" if k == n else f"compress_end_{k}"
+        if k < n:
+            L += skip(end, f"qb_after_compress_{k}")
+        L += [deform_line(box),
+              f"run             ${{{end}}} upto",
+              *guard_check(cfg),
+              pause_check("bulk", end),
+              "unfix           squeeze"]
+        if k < n and not fresh:
+            L.append(f"label           qb_after_compress_{k}")
+    L.append("unfix           nvt")
+    return L
+
+
+def _bulk_stages(cfg: LiquidSlabConfig, boxes: Sequence[Sequence[float]], *, fresh: bool,
                  rho_ref: float | None = None) -> list[str]:
-    """The bulk's stages after the minimization. ``fresh``: from step 0 (velocities created, outputs started);
-    else a resume input: each stage is skipped when the checkpoint's step is already past its end, and the outputs
-    are appended to. ``rho_ref``: the packing density, for the blow-up guard's check of the bulk's end."""
+    """The bulk's stages after the minimization. ``boxes``: a lattice start's compression (``compress_chunks``; empty:
+    none). ``fresh``: from step 0 (velocities created, outputs started); else a resume input: each stage is skipped
+    when the checkpoint's step is already past its end, and the outputs are appended to. ``rho_ref``: the packing
+    density, for the blow-up guard's check of the bulk's end."""
     def skip(end_var: str, label: str) -> list[str]:
         return [] if fresh else [f'if "$(step) >= ${{{end_var}}}" then "jump SELF {label}"']
 
@@ -1048,16 +1209,8 @@ def _bulk_stages(cfg: LiquidSlabConfig, compress_to: Sequence[float] | None, *, 
     if not fresh:
         L.append("label           qb_after_warmup")
     L += ["timestep        ${dt}", *guard_after_warmup(cfg), ""]
-    if compress_to:
-        L += ["# --- 3. lattice start: NVT compression to the estimated liquid density (fix deform) ---",
-              *skip("compress_end", "qb_after_compress"),
-              "fix             nvt all nvt temp ${T} ${T} ${tdamp}",
-              f"fix             squeeze all deform 1 x final 0.0 {compress_to[0]:.6f} y final 0.0 "
-              f"{compress_to[1]:.6f} z final 0.0 {compress_to[2]:.6f} remap x",
-              "run             ${compress_end} upto",
-              *guard_check(cfg),
-              pause_check("bulk", "compress_end"),
-              "unfix           squeeze", "unfix           nvt"]
+    if boxes:
+        L += _compress_lines(cfg, boxes, fresh=fresh)
         if not fresh:
             L.append("label           qb_after_compress")
         L.append("")
@@ -1110,7 +1263,10 @@ def _bulk_stages(cfg: LiquidSlabConfig, compress_to: Sequence[float] | None, *, 
 
 
 def bulk_input(tm: TypedMolecule, cfg: LiquidSlabConfig, compress_to: Sequence[float] | None,
-               rho_ref: float | None = None) -> str:
+               rho_ref: float | None = None, compress_from: Sequence[float] | None = None) -> str:
+    """``in.bulk``. ``compress_to``: a lattice start's target box, compressed to from ``compress_from`` (the packed box
+    in ``system.data``) in ``compress_chunks`` runs; None for a Packmol start."""
+    boxes = _compress_boxes(compress_from, compress_to)
     L = _header(tm, cfg, "bulk liquid, NPT")
     L += ["log             log.bulk", ""]
     L += _variables(cfg)
@@ -1118,7 +1274,7 @@ def bulk_input(tm: TypedMolecule, cfg: LiquidSlabConfig, compress_to: Sequence[f
           f"variable compress_ps    index {cfg.compress_ps:g}" if compress_to else "",
           *_anneal_vars(cfg),
           f"variable bulk_ns        index {cfg.bulk_ns:g}"]
-    L += _bulk_stage_vars(bool(compress_to), cfg.anneal)
+    L += _bulk_stage_vars(len(boxes), cfg.anneal)
     L += _styles(tm, cfg, "bulk")
     L += ["read_data       system.data", "include         ff.params"]
     L += _kspace(tm, cfg)
@@ -1130,7 +1286,7 @@ def bulk_input(tm: TypedMolecule, cfg: LiquidSlabConfig, compress_to: Sequence[f
           "min_style       cg",
           "minimize        1.0e-4 1.0e-6 2000 20000",
           "reset_timestep  0", ""]
-    L += _bulk_stages(cfg, compress_to, fresh=True, rho_ref=rho_ref)
+    L += _bulk_stages(cfg, boxes, fresh=True, rho_ref=rho_ref)
     return "\n".join(x for x in L if x is not None) + "\n"
 
 
@@ -1217,14 +1373,17 @@ def _pair_lines(tm: TypedMolecule, cfg: LiquidSlabConfig, stage: str) -> list[st
 
 def resume_input(tm: TypedMolecule, cfg: LiquidSlabConfig, part: str, checkpoint: str, *, kind: str = "restart",
                  step: int | None = None, seg: int = 2, compress_to: Sequence[float] | None = None,
-                 elements_by_type: Sequence[str] = (), rho_ref: float | None = None) -> str:
+                 elements_by_type: Sequence[str] = (), rho_ref: float | None = None,
+                 compress_from: Sequence[float] | None = None) -> str:
     """The input of segment ``seg`` of ``part`` ("bulk" or "slab"): continue from ``checkpoint`` to the part's end.
 
     ``kind`` "restart": a binary restart file (``read_restart``; the thermostat and barostat states come back; only the
     same LAMMPS build on the same machine can read it). "data": a ``write_data`` file (``read_data`` and
     ``reset_timestep step``; portable between machines and builds, the thermostat and barostat start again). The
     stages that ended before the checkpoint's step are skipped (``jump``), the current one runs ``upto`` its end,
-    and every output is appended to (the supervisor cut them at the step first: ``md.sim.cut_outputs``)."""
+    and every output is appended to (the supervisor cut them at the step first: ``md.sim.cut_outputs``).
+    ``compress_to`` and ``compress_from``: a lattice start's target and packed boxes, as for ``bulk_input``."""
+    boxes = _compress_boxes(compress_from, compress_to) if part == "bulk" else []
     if part not in ("bulk", "slab"):
         raise ValueError(f"part {part!r}: bulk or slab")
     if kind not in ("restart", "data"):
@@ -1242,7 +1401,7 @@ def resume_input(tm: TypedMolecule, cfg: LiquidSlabConfig, part: str, checkpoint
               f"variable compress_ps    index {cfg.compress_ps:g}" if compress_to else "",
               *_anneal_vars(cfg),
               f"variable bulk_ns        index {cfg.bulk_ns:g}"]
-        L += _bulk_stage_vars(bool(compress_to), cfg.anneal)
+        L += _bulk_stage_vars(len(boxes), cfg.anneal)
     else:
         L += _slab_variables(cfg)
     if kind == "restart":
@@ -1257,7 +1416,7 @@ def resume_input(tm: TypedMolecule, cfg: LiquidSlabConfig, part: str, checkpoint
     L += pause_lines()
     if part == "bulk":
         L += _bulk_thermo()
-        L += _bulk_stages(cfg, compress_to, fresh=False, rho_ref=rho_ref)
+        L += _bulk_stages(cfg, boxes, fresh=False, rho_ref=rho_ref)
     else:
         L += ["timestep        ${dt}", ""]
         L += guard_lines(cfg)
@@ -1402,6 +1561,8 @@ def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legac
                              "ta_every": "auto" if cfg.ta_every is None else int(cfg.ta_every),
                              "test_area": cfg.ta_text(),
                              "note": ENGINE_NOTE}
+        if int(cfg.mts_every) > 1:                  # MTS-1 (opt-in)
+            physics["engine"].update(mts_every=int(cfg.mts_every), mts_split=cfg.mts_split, mts=cfg.mts_text())
         notes.append("OpenMM engine: " + ENGINE_NOTE)
     return sim.Run("liquid-slab", name=tm.name, system=system, parameterization=par, protocol=proto,
                    engine=cfg.engine, variant=variant, legacy=legacy, notes=notes)
@@ -1458,6 +1619,7 @@ def load_folder(folder: str | Path) -> tuple[TypedMolecule, LiquidSlabConfig, di
     if "coul_grid" not in raw:            # written before MD-LR-2: its in.slab lets LAMMPS pick the Coulomb mesh, and
         raw["coul_grid"] = "accuracy"     # a resumed segment must keep it (one model per run)
     raw.setdefault("orientation", "aligned")   # written before SLAB-START-1: its lattice was aligned
+    raw.setdefault("frames_in_settle", True)   # written before OPENMM-2: its OpenMM slab saves the settle part's frames
     cfg = LiquidSlabConfig(**raw).resolved()
     return TypedMolecule.from_dict(meta["molecule"]), cfg, meta
 
@@ -1469,7 +1631,8 @@ def write_segment_input(folder: str | Path, part: str, checkpoint: sim.Checkpoin
     compress_to = meta.get("box_target_A") if meta.get("packing") == "lattice" else None
     text = resume_input(tm, cfg, part, checkpoint.file, kind=checkpoint.kind, step=checkpoint.step, seg=seg,
                         compress_to=compress_to, elements_by_type=[t.element for t in tm.lj_types.values()],
-                        rho_ref=meta.get("density_pack_g_cm3"))
+                        rho_ref=meta.get("density_pack_g_cm3"),
+                        compress_from=meta.get("box_packed_A") if compress_to else None)
     name = f"in.{part}.seg{seg}"
     (folder / name).write_text(text, encoding="utf-8")
     return name
@@ -1607,7 +1770,10 @@ def openmm_section(cfg: LiquidSlabConfig) -> list[str]:
             f"  Platform: {cfg.openmm_platform}, precision {cfg.openmm_precision} (md run --variant opencl-mixed, "
             "cuda, cpu, ...).",
             "  Checkpoints: <part>.pause.xml and <part>.state.a/b.xml (OpenMM state XML: any machine, platform or build).",
-            f"  slab.dcd: frames every {fe} steps ({fe * cfg.timestep / 1000:g} ps)" if fe else "  No frames are saved.",
+            (f"  slab.dcd: frames every {fe} steps ({fe * cfg.timestep / 1000:g} ps), "
+             + ("from the start of the slab (frames_in_settle)" if cfg.frames_in_settle else
+                f"from the production (after the {cfg.settle_ns:g} ns settle; --frames-in-settle saves those too)")
+             if fe else "  No frames are saved."),
             (f"  Once md surface-tension's sigma check has passed, every {keep}th frame is kept and the rest deleted "
              "(--keep-frames keeps them all; frame_keep_every in liquid_setup.json)" if fe and keep > 1 else ""),
             f"  sigma_kb.txt: Kirkwood-Buff sigma on the fly (finite difference of the energy over the area), "
@@ -1615,6 +1781,7 @@ def openmm_section(cfg: LiquidSlabConfig) -> list[str]:
             "  No on-the-fly sigma samples.",
             f"  test_area.txt: on-the-fly test-area samples (a second sigma estimate): {cfg.ta_text()}"
             if cfg.ta_steps else "  No on-the-fly test-area samples (--ta-every 0); md test-area can use the frames.",
+            f"  Multiple time stepping: {cfg.mts_text()}" if int(cfg.mts_every) > 1 else "",
             "  quantabench-cli md surface-tension <this folder> first evaluates the frames in double precision (LAMMPS",
             "  rerun, else OpenMM's CPU platform) into pressure_tensor.txt, checks the on-the-fly samples against them,",
             "  and reports sigma as for a LAMMPS run."]
@@ -1693,13 +1860,15 @@ def _readme(tm: TypedMolecule, cfg: LiquidSlabConfig, s: LiquidSetup, counts: di
     disp = LR.describe(lr, slab_box if (_uses_disp_mesh(cfg) or coul_g) else None, coul_g)
     if kind == "cutoff":
         disp += "; sigma without the tail is biased low"
+    runs = len(compress_chunks(s.box, s.target_box)) if s.packing == "lattice" else 0
     L = [f"QuantaBench {__version__}: liquid-vapour slab of {tm.name}", "=" * 60, "",
          "WHAT THIS SIMULATES",
          f"  {s.n_molecules} molecules of {tm.name} ({tm.smiles}), {s.n_atoms} atoms, M = {tm.mass:.3f} g/mol.",
          f"  Packed ({s.packing}) at {s.density_estimate:.4f} g/cm3 ({s.density_source}); at that density the box is "
          f"{lx:.2f} x {ly:.2f} x {lz:.2f} A.",
          f"  Bulk (in.bulk): minimize, {cfg.warmup_ps:g} ps NVT warm-up at {cfg.timestep / 2:g} fs"
-         + (f", {cfg.compress_ps:g} ps NVT compression to that box" if s.packing == "lattice" else "")
+         + ((f", {cfg.compress_ps:g} ps NVT compression to that box"
+             + (f" ({runs} runs along one path)" if runs > 1 else "")) if s.packing == "lattice" else "")
          + (f", melt-and-cool ({cfg.anneal_ps:g} ps NVT at {float(cfg.anneal_temperature):g} K, then a "
             f"{cfg.cool_ps:g} ps linear cool)" if cfg.anneal else "")
          + f", then {cfg.bulk_ns:g} ns NPT at {cfg.temperature:g} K and {cfg.pressure_atm:g} atm (Nose-Hoover,",
@@ -1869,7 +2038,8 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
         raise RuntimeError(f"packing left atoms of different molecules {contact:.2f} Å apart")
     title = f"{tm.name} liquid ({tm.forcefield})"
     elements_by_type = [t.element for t in tm.lj_types.values()]
-    inputs = {"in.bulk": bulk_input(tm, cfg, compress_to, rho_ref=float(rho)),
+    inputs = {"in.bulk": bulk_input(tm, cfg, compress_to, rho_ref=float(rho),
+                                    compress_from=box if compress_to else None),
               "in.slab": slab_input(tm, cfg, elements_by_type)}
     meta = {"generator": f"QuantaBench {__version__}", "created": datetime.now().isoformat(timespec="seconds"),
             "kind": "liquid-slab", "config": asdict(cfg), "long_range": {**cfg.long_range, **dict(long_range or {})},

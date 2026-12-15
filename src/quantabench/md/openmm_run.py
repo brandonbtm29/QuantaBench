@@ -15,8 +15,9 @@ the Jobs dock and ``md surface-tension`` read an OpenMM run like a LAMMPS one:
   and ``bulk_final.xml``.
 * **slab**: the bulk box opened along z with ``vacuum`` Å on each side (molecules whole, the slab in the middle of the
   new box, which starts at 0), ``slab_start.data`` (the opened box, for the σ rerun), ``slab_box.txt``, then NVT:
-  ``density_profile.txt`` (fix ave/chunk's layout), ``slab.dcd`` (frames every ``frame_every`` steps, molecules
-  whole and their centres in the box), ``sigma_kb.txt`` (on-the-fly Kirkwood-Buff samples, below), optionally
+  ``density_profile.txt`` (fix ave/chunk's layout), ``slab.dcd`` (frames every ``frame_every`` steps from the
+  production on, or from step 0 with ``frames_in_settle``: ``first_frame_step``; molecules whole and their centres in
+  the box), ``sigma_kb.txt`` (on-the-fly Kirkwood-Buff samples, below), optionally
   ``test_area.txt``, and ``slab_final.data`` / ``slab_final.xml``.
 * the log (``log.bulk``, ``log.slab``, ``log.<part>.segN``) has LAMMPS' shape: a ``Step ...`` header and thermo rows,
   ``Loop time ...`` and ``Performance: X ns/day ...`` after each stage, and the tags ``QB_PAUSED <part> step N``,
@@ -25,6 +26,13 @@ the Jobs dock and ``md surface-tension`` read an OpenMM run like a LAMMPS one:
 Thermostat and barostat: Langevin (``LangevinMiddleIntegrator``, friction ``friction`` 1/ps) and OpenMM's Monte Carlo
 barostat every ``barostat_every`` steps, where LAMMPS uses Nosé-Hoover: the same ensembles, other dynamics. The
 centre-of-mass motion is removed every ``momentum_every`` steps (``CMMotionRemover``).
+
+Multiple time stepping (MTS-1, opt-in: ``mts_every`` > 1, ``md liquid-slab --mts OUTER/INNER``): the slab's NVT
+evaluates the slow forces (``mts_split``: "nonbonded", the NonbondedForce and the LJ table; or "reciprocal", only the
+NonbondedForce's reciprocal space) every ``mts_every`` steps and the rest every step, with the Langevin thermostat at
+every step (``openmm_engine.mts_integrator``, BAOAB-RESPA). The time step stays the run's step: every count of steps
+(the stages, samples, frames, checkpoints) is in it and must be a multiple of ``mts_every``. The σ and test-area
+samples evaluate the whole energy (``Engine.dyn_groups`` names the reciprocal group too). The bulk is unchanged.
 
 Checkpoints: OpenMM state XML (positions, velocities, box; portable between machines, platforms and OpenMM builds,
 unlike OpenMM's binary checkpoints), with the step in ``stepCount``: ``<part>.pause.xml`` when a STOP file pauses the
@@ -50,7 +58,10 @@ reads LJ-PME's σ ~0.3 mN/m high (its NonbondedForce: the dispersion and Coulomb
 +0.09; GPU-SCREEN-1/2), a whole double-precision run is ~14 times slower per step on a consumer GPU, and samples
 every 40 fs are as precise per ns as every 20 fs (the σ noise is the bonds' vibrations: ``thinning_table``) for
 half the double-precision evaluations. Elsewhere (Apple GPUs have no FP64; the CPU platform) the samples are taken in
-the run's own context every ``kb_every`` steps, as before. ``sigma_kb.txt`` says which at the top and at every
+the run's own context every ``kb_every`` steps, as before, with the strain moved by at most 5 % to where the two
+strained boxes round to float32 alike (``float32_matched_strain``, SIGMA-F32-1: the float32 rounding of the boxes,
+fixed for a whole NVT run, otherwise put each such run's σ off by its own constant, −0.50 to +0.51 mN/m against the
+double-precision rerun of its frames). ``sigma_kb.txt`` says which at the top and at every
 segment's start (``# sigma_precision ...``), and the log says it too. A resumed segment keeps the run's sample
 interval (``Runner.kb_interval``), so a run that moves between a GPU with FP64 and one without stays one evenly spaced
 series (its precision changes there, which ``md surface-tension`` notes).
@@ -155,6 +166,27 @@ def bulk_end_problem(temp: float, density: float, T: float, rho_ref: float | Non
     return None
 
 
+def mts_steps(cfg: dict) -> int:
+    """Steps of the run's time step between the slow forces' evaluations in the slab (``mts_every``, MTS-1; 1 = off)."""
+    k = int(cfg.get("mts_every") or 1)
+    if k < 1:
+        raise RunFailed(f"mts_every {k}: 1 (off) or more")
+    return k
+
+
+def mts_text(cfg: dict) -> str | None:
+    """The slab's multiple time stepping in words (the log's QB_MTS line), None when it is off."""
+    k = mts_steps(cfg)
+    if k == 1:
+        return None
+    dt = float(cfg.get("timestep", 1.0))
+    split = str(cfg.get("mts_split") or "nonbonded")
+    slow = ("the nonbonded forces (direct and reciprocal space)" if split == "nonbonded" else
+            "the reciprocal space of the nonbonded forces (Coulomb PME and LJ-PME meshes)")
+    return (f"multiple time stepping ({split}): {slow} every {k} steps ({k * dt:g} fs), the other forces and the "
+            f"Langevin thermostat every step ({dt:g} fs); BAOAB-RESPA")
+
+
 def pause_file(part: str) -> str:
     return PAUSE_XML.format(part=part)
 
@@ -198,7 +230,7 @@ class Engine:
 
     def __init__(self, model: OE.LammpsModel, phys: OE.Physics, cfg: dict, *, platform: str, precision: str,
                  device: str | None, threads: int | None, box_A: Sequence[float], barostat: bool,
-                 shift: bool = False):
+                 shift: bool = False, mts: bool = False):
         import openmm as mm
 
         self.mm = mm
@@ -207,7 +239,13 @@ class Engine:
         self.shift_group = OE.add_cutoff_shift(self.system, model, phys) if shift else None
         self.n = model.n_atoms
         self.dof = 3 * self.n - 3
-        self.system.addForce(mm.CMMotionRemover(int(cfg.get("momentum_every") or 1000)))
+        # multiple time stepping (MTS-1; the slab's NVT only): the slow forces every mts_every steps of the run's
+        # time step, which stays the step that every count of steps (stages, samples, checkpoints) is in
+        self.mts_every = mts_steps(cfg) if mts else 1
+        if self.mts_every > 1 and barostat:
+            raise RunFailed("multiple time stepping (mts_every) is for the slab's NVT, not with a barostat")
+        self.mts_split: str | None = None
+        self.system.addForce(mm.CMMotionRemover(max(1, int(cfg.get("momentum_every") or 1000) // self.mts_every)))
         T = float(cfg.get("temperature", 298.15))
         self.T = T
         self.barostat = None
@@ -217,11 +255,18 @@ class Engine:
             self.barostat.setRandomNumberSeed(int(cfg.get("seed", 1)) % 2**31)
             self.system.addForce(self.barostat)
         self.dt_fs = float(cfg.get("timestep", 1.0))
-        self.integrator = mm.LangevinMiddleIntegrator(T, float(cfg.get("friction") or 1.0), self.dt_fs / 1000.0)
-        self.integrator.setRandomNumberSeed(int(cfg.get("seed", 1)) % 2**31)
+        friction = float(cfg.get("friction") or 1.0)
         groups = {self.system.getForce(i).getForceGroup() for i in range(self.system.getNumForces())}
         self.dyn_groups = groups - {OE.SHIFT_GROUP} if self.shift_group is not None else groups
-        self.integrator.setIntegrationForceGroups(self.dyn_groups)
+        if self.mts_every > 1:
+            self.mts_split = str(cfg.get("mts_split") or "nonbonded")
+            slow, fast, self.dyn_groups = OE.mts_split(self.system, self.mts_split, self.dyn_groups)
+            self.integrator = OE.mts_integrator(T, friction, self.mts_every * self.dt_fs / 1000.0, slow, fast,
+                                                self.mts_every, constraints=self.system.getNumConstraints() > 0)
+        else:
+            self.integrator = mm.LangevinMiddleIntegrator(T, friction, self.dt_fs / 1000.0)
+            self.integrator.setIntegrationForceGroups(self.dyn_groups)
+        self.integrator.setRandomNumberSeed(int(cfg.get("seed", 1)) % 2**31)
         self.context = OE.make_context(self.system, self.integrator, platform, precision=precision, threads=threads,
                                        device=device)
         self.platform = platform
@@ -232,19 +277,35 @@ class Engine:
         b = [float(x) / 10.0 for x in box_A]
         mm = self.mm
         self.context.setPeriodicBoxVectors(mm.Vec3(b[0], 0, 0), mm.Vec3(0, b[1], 0), mm.Vec3(0, 0, b[2]))
+        self.forces_changed()
 
     def set_positions(self, x_A: np.ndarray) -> None:
         self.context.setPositions(np.asarray(x_A, dtype=float) / 10.0)
+        self.forces_changed()
 
     def set_velocities(self, v_A_fs: np.ndarray) -> None:
         self.context.setVelocities(np.asarray(v_A_fs, dtype=float) * 100.0)
+        self.forces_changed()
+
+    def forces_changed(self) -> None:
+        """The positions, box or velocities were set from outside: an MTS integrator evaluates its kept forces again
+        and takes the velocities it reports the temperature from (``openmm_engine.mts_integrator``) from the
+        context."""
+        if hasattr(self.integrator, "invalidate"):
+            self.integrator.invalidate()
+            self.integrator.sync_velocities(self.context)
 
     def timestep(self, dt_fs: float) -> None:
-        self.integrator.setStepSize(float(dt_fs) / 1000.0)
+        """The run's time step (fs); with MTS the integrator's step is mts_every of them."""
+        self.integrator.setStepSize(float(dt_fs) * self.mts_every / 1000.0)
 
     def step(self, n: int) -> None:
+        """``n`` steps of the run's time step (with MTS: n / mts_every integrator steps; n must be a multiple)."""
         if n > 0:
-            self.integrator.step(int(n))
+            if n % self.mts_every:
+                raise RunFailed(f"{n} steps is not a multiple of mts_every {self.mts_every}: every interval of the "
+                                "slab counted in steps must be (md liquid-slab --mts checks it)")
+            self.integrator.step(int(n) // self.mts_every)
 
     def state(self, positions: bool = False, velocities: bool = False, energy: bool = False, groups=None):
         kw = {"getPositions": positions, "getVelocities": velocities, "getEnergy": energy}
@@ -285,7 +346,8 @@ class Engine:
         return st.getPotentialEnergy()._value
 
     def restore(self, state) -> None:
-        """Back to ``state``'s box and positions, exactly (the platform's own numbers, never rescaled)."""
+        """Back to ``state``'s box and positions, exactly (the platform's own numbers, never rescaled), so an MTS
+        integrator's kept forces stay those of the positions (``forces_changed`` is not needed)."""
         self.context.setPeriodicBoxVectors(*state.getPeriodicBoxVectors())
         self.context.setPositions(state.getPositions(asNumpy=True))
 
@@ -318,6 +380,7 @@ class Engine:
         self.context.setVelocities(st.getVelocities())
         step = int(st.getStepCount())
         self.context.setStepCount(step)
+        self.forces_changed()
         return step
 
 
@@ -371,6 +434,44 @@ def strained(x: np.ndarray, box: np.ndarray, eps: float, com: np.ndarray | None)
     if com is None:
         return x * s, box * s
     return x + com * (s - 1.0), box * s
+
+
+#: How far (a fraction of the strain) ``float32_matched_strain`` may move a σ sample's strain (SIGMA-F32-1)
+F32_STRAIN_TOLERANCE = 0.05
+
+
+def float32_rounding(box: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Relative float32 rounding errors of box lengths ``box`` (nm, shape (..., 3)) as OpenMM's GPU platforms get
+    them at single and mixed precision: float(L)/L − 1, the box of the direct space (minimum image), and
+    float(1/L)·L − 1, the reciprocal box of PME and LJ-PME (fractional coordinates, k vectors, volume), which OpenMM
+    computes in double first (recip_x = Ly·Lz / (Lx·Ly·Lz), ...)."""
+    L = np.asarray(box, dtype=np.float64)
+    a, b, c = L[..., 0], L[..., 1], L[..., 2]
+    scale = 1.0 / (a * b * c)
+    rec = np.stack([b * c * scale, a * c * scale, a * b * scale], axis=-1)
+    return L.astype(np.float32).astype(np.float64) / L - 1.0, rec.astype(np.float32).astype(np.float64) * L - 1.0
+
+
+def float32_matched_strain(box: Sequence[float], eps: float, tolerance: float = F32_STRAIN_TOLERANCE,
+                           n: int = 100001) -> float:
+    """The strain within ``tolerance``·eps of ``eps`` at which the boxes ``strained`` makes for +e and −e round to
+    float32 alike in x and y (SIGMA-F32-1). A sample at single or mixed precision sees its strained box through
+    float(L) and float(1/L) (``float32_rounding``): their rounding errors differ between the +e and −e boxes by up to
+    ~1e-7, which multiplies large box derivatives of the direct and reciprocal energies, and in an NVT slab the box,
+    so that difference, is the same for every sample of a run. It put each single-precision run's σ off by its own
+    constant, −0.50 to +0.51 mN/m, against the double-precision rerun of its frames. Here the strain moves (by ~5 %
+    at most) to where the two boxes' errors are equal (to ~1e-9), so they cancel in U(+e) − U(−e); the sample
+    stays a central difference of a constant-volume strain, at the same cost. The z length, across the vacuum, is
+    left as it falls."""
+    box = np.asarray(box, dtype=np.float64)
+    e = float(eps) * (1.0 + np.linspace(-tolerance, tolerance, n))[:, None]
+    lat = np.sqrt(1.0 + e), np.sqrt(1.0 - e)
+    plus = box * np.concatenate([lat[0], lat[0], 1.0 / (1.0 + e)], axis=1)
+    minus = box * np.concatenate([lat[1], lat[1], 1.0 / (1.0 - e)], axis=1)
+    lp, rp = float32_rounding(plus)
+    lm, rm = float32_rounding(minus)
+    score = np.abs(lp[:, :2] - lm[:, :2]).sum(axis=1) + np.abs(rp[:, :2] - rm[:, :2]).sum(axis=1)
+    return float(e[int(np.argmin(score)), 0])
 
 
 def molecule_com(x: np.ndarray, masses: np.ndarray, mols: list[np.ndarray]) -> np.ndarray:
@@ -488,10 +589,10 @@ class Runner:
         return plat, prec
 
     def engine(self, model: OE.LammpsModel, stage: str, box: Sequence[float], barostat: bool,
-               shift: bool = False) -> Engine:
+               shift: bool = False, mts: bool = False) -> Engine:
         phys = OE.physics_from_setup(self.meta, stage)
         return Engine(model, phys, self.cfg, platform=self.platform, precision=self.precision, device=self.device,
-                      threads=self.threads, box_A=box, barostat=barostat, shift=shift)
+                      threads=self.threads, box_A=box, barostat=barostat, shift=shift, mts=mts)
 
     def sigma_mode(self) -> str:
         """Where this segment's σ samples are evaluated: "double" (a second double-precision context) or "run" (the
@@ -632,6 +733,10 @@ class Runner:
         chunk = 0
         for p in periods:
             chunk = p if chunk == 0 else math.gcd(chunk, p)
+        k = eng.mts_every
+        if k > 1 and (chunk % k or (stage.end - step) % k):
+            raise RunFailed(f"multiple time stepping every {k} steps: the slab's intervals ({sorted(set(periods))} "
+                            f"steps) and the stage's {stage.end - step} steps to go must all be multiples of {k}")
         thermo_every = int(self.cfg.get("thermo_every") or 1000)
         self.thermo_header(slab)
         t_ps = lambda s: (self.part.ns_at(s)) * 1000.0          # noqa: E731
@@ -745,14 +850,17 @@ class Runner:
         ta = self.ta_setting(fresh)                  # TA-DEFAULT: before test_area.txt is (re)written below
         te = int(ta["every"])
         eng = self.engine(model, "slab", box, barostat=False,
-                          shift=bool(int(cfg.get("kb_every") or 0) or te))
+                          shift=bool(int(cfg.get("kb_every") or 0) or te), mts=True)
         self.header(eng, f"liquid-vapour slab, {model.n_atoms} atoms")
+        if mts_text(cfg):
+            self.log.line(f"QB_MTS {mts_text(cfg)}")
+        settle = settle_steps(cfg)
         if start is None:
             OE.set_state(eng.context, model, velocities=True)
+            eng.forces_changed()
             step = 0
             bulk_lz = box[2] - 2.0 * vac
             st_ = self.part.stages[-1]
-            settle = int(round(float(cfg.get("settle_ns", 2.0)) * 1e6 / float(cfg.get("timestep", 1.0))))
             pe = int(cfg.get("kb_every") or 0) or int(cfg.get("frame_every") or 0) or int(cfg.get("pressure_every") or 10)
             (folder / "slab_box.txt").write_text(
                 f"QB_SLAB lx {box[0]:.6f} ly {box[1]:.6f} lz {box[2]:.6f} zlo {0.0:.6f} zhi {box[2]:.6f} "
@@ -765,7 +873,8 @@ class Runner:
         outputs: list = [Profile(folder / "density_profile.txt", model, cfg, fresh=fresh)]
         fe = int(cfg.get("frame_every") or 0)
         if fe:
-            outputs.append(Frames(folder / "slab.dcd", model, mols, fe, float(cfg.get("timestep", 1.0))))
+            outputs.append(Frames(folder / "slab.dcd", model, mols, fe, float(cfg.get("timestep", 1.0)),
+                                  first=first_frame_step(cfg)))
         ev = eng
         ke = 0
         if int(cfg.get("kb_every") or 0) or te:
@@ -952,15 +1061,31 @@ class Profile(Output):
             self.sum, self.cnt, self.n = None, None, 0
 
 
-class Frames(Output):
-    """Frames for OVITO and the σ rerun: ``slab.dcd`` every ``every`` steps (molecules whole, centres in the box)."""
+def settle_steps(cfg: dict) -> int:
+    """The slab's settle time in steps (``slab_box.txt``'s ``settle_steps``): the production starts there."""
+    return int(round(float(cfg.get("settle_ns", 2.0)) * 1e6 / float(cfg.get("timestep", 1.0))))
 
-    def __init__(self, path: Path, model: OE.LammpsModel, mols, every: int, dt_fs: float):
+
+def first_frame_step(cfg: dict) -> int:
+    """The first step ``slab.dcd`` gets a frame at or after (OPENMM-2): the production's first, since the σ rerun, its
+    check and the frame analyses (test area, isotropy) skip the settle part, so its frames only cost rerun time and
+    disk; 0 with ``frames_in_settle`` (to view the slab settle), and for a folder written before OPENMM-2, which
+    has no such key and keeps one series of frames from step 0."""
+    return 0 if cfg.get("frames_in_settle", True) else settle_steps(cfg)
+
+
+class Frames(Output):
+    """Frames for OVITO and the σ rerun: ``slab.dcd`` every ``every`` steps (molecules whole, centres in the box), from
+    step ``first`` on (``first_frame_step``)."""
+
+    def __init__(self, path: Path, model: OE.LammpsModel, mols, every: int, dt_fs: float, first: int = 0):
         self.writer = dcd.DCDWriter(path, model.n_atoms, every, dt_fs * every / 1000.0,
                                     title=f"QuantaBench OpenMM engine: slab frames every {every} steps")
-        self.model, self.mols, self.every = model, mols, every
+        self.model, self.mols, self.every, self.first = model, mols, every, int(first)
 
     def _write(self, eng: Engine, step: int) -> None:
+        if step < self.first:
+            return
         nxt = self.writer.next_step()
         if nxt is not None and step != nxt:
             return
@@ -985,12 +1110,14 @@ def sigma_tag(ev, every: int) -> str:
 
 class KBSampler(Output):
     """σ_inst = [U(+ε) − U(−ε)] / (2ε · 2A) every ``every`` steps (atoms moved with the box; the module docstring),
-    evaluated by ``evaluator``: the run's ``Engine`` or a double-precision ``SigmaContext``."""
+    evaluated by ``evaluator``: the run's ``Engine`` or a double-precision ``SigmaContext``. Below double precision
+    ε is ``strain`` moved to where the two strained boxes round to float32 alike (``strain_for``, SIGMA-F32-1)."""
 
     def __init__(self, path: Path, eng: Engine, every: int, strain: float, fresh: bool, evaluator=None,
                  step: int | None = None):
         self.path, self.every, self.eps = path, int(every), float(strain)
         self.ev = evaluator if evaluator is not None else eng
+        self._strains: dict[tuple[float, ...], float] = {}
         if fresh or not path.is_file():
             path.write_text(f"# Kirkwood-Buff sigma on the fly (QuantaBench OpenMM engine, {eng.platform} "
                             f"{eng.precision}): central difference of U over the area at constant volume, "
@@ -1002,18 +1129,33 @@ class KBSampler(Output):
                 fh.write(f"# segment from step {int(step)}\n" + sigma_tag(self.ev, self.every))
         self.fh = open(path, "a", encoding="utf-8")  # noqa: SIM115
 
+    def strain_for(self, box: Sequence[float]) -> float:
+        """The strain of a sample in ``box`` (nm): ``strain`` in double precision; at single or mixed precision the
+        nearby strain whose two strained boxes round to float32 alike (``float32_matched_strain``), found once per
+        box and noted in the file (``# strain ...``)."""
+        if str(self.ev.precision).lower() == "double":
+            return self.eps
+        key = tuple(float(v) for v in box)
+        e = self._strains.get(key)
+        if e is None:
+            e = self._strains[key] = float32_matched_strain(key, self.eps)
+            self.fh.write(f"# strain {e:.12g} in the box {key[0]:.12g} {key[1]:.12g} {key[2]:.12g} nm: {self.eps:g} "
+                          "moved to where the strained boxes round to float32 alike (SIGMA-F32-1)\n")
+        return e
+
     def sample(self, eng: Engine, step: int) -> None:
         st = eng.state(positions=True)
         x, box = eng.raw(st)
         ev = self.ev
         g = eng.strain_groups()
-        up = ev.energy_at(*strained(x, box, self.eps, None), groups=g)
-        um = ev.energy_at(*strained(x, box, -self.eps, None), groups=g)
+        e = self.strain_for(box)
+        up = ev.energy_at(*strained(x, box, e, None), groups=g)
+        um = ev.energy_at(*strained(x, box, -e, None), groups=g)
         if not ev.separate:
             eng.restore(st)
         area2 = 2.0 * box[0] * box[1] * 100.0                          # nm² -> Å², both interfaces
         du = (up - um) / OE.KCAL
-        sig = du / (2.0 * self.eps * area2) * KCAL_MOL_A2_TO_MN_M
+        sig = du / (2.0 * e * area2) * KCAL_MOL_A2_TO_MN_M
         self.fh.write(f"{step} {sig:.8g} {du:.8g}\n")
 
     def start(self, eng: Engine, step: int) -> None:
@@ -1051,7 +1193,7 @@ class TestArea(Output):
         self.path, self.every, self.eps = path, int(every), float(strain)
         self.mols, self.masses = mols, model.masses
         self.ev = evaluator if evaluator is not None else eng
-        self.groups = eng.strain_groups(OE.NONBONDED & set(eng.dyn_groups))
+        self.groups = eng.strain_groups(OE.NONBONDED_ALL & set(eng.dyn_groups))     # MTS: the reciprocal group too
         if fresh or not path.is_file():
             path.write_text(f"# Test-area samples (QuantaBench OpenMM engine, {eng.platform} {eng.precision}): "
                             f"nonbonded energy change when the area grows by a factor (1 + eps) at constant volume, "
