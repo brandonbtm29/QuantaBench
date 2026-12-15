@@ -288,8 +288,7 @@ def signed_areas(surface, esp_kcal: np.ndarray) -> tuple[float, float]:
         vr = tv[rows, (lone + 2) % 3]
         corner = (vp / (vp - vq)) * (vp / (vp - vr))     # the lone corner's share of the triangle
         frac[rows] = corner if n == 1 else 1.0 - corner
-    a_pos = float(np.dot(area, frac))
-    return a_pos, float(area.sum()) - a_pos
+    return float(np.dot(area, frac)), float(np.dot(area, 1.0 - frac))     # an all-positive surface has A- = 0
 
 
 def esp_bin_areas(w: np.ndarray, esp_kcal: np.ndarray, edges=ESP_BINS_KJMOL) -> dict:
