@@ -100,7 +100,7 @@ def test_settings_engines_tab_round_trip_and_detection(tmp_path, monkeypatch):
     tabs = d.findChild(QTabWidget)
     assert [tabs.tabText(i) for i in range(tabs.count())] == ["Compute", "Jobs", "Build defaults", "Import",
                                                                  "Surfaces && radii", "Display", "Controls", "Lookups",
-                                                                 "Engines", "Folders"]
+                                                                 "Engines", "Machines", "Folders"]
     assert d.program_paths["xtb"].text() == "~/bin/xtb"
     d.program_paths["xtb"].setText("")
     d.program_paths["crest"].setText("wsl:/home/u/miniforge3/envs/qb-tools/bin/crest")
