@@ -183,6 +183,28 @@ file; optional notifications and per-machine bars.
   folder and the workers' jobs have the live counts); molecules moved to another machine by work sharing still count
   in a batch's ETA until it ends.
 
+## FIX-11: Small fixes 2026-12-15 · in-PR (branch `fix/small-fixes-2026-12-15`)
+Found 2026-12-08 to 12-14 (the project notes):
+- `quantabench-cli update --restart-worker` on the MacBook said no worker from this checkout ran, while the
+  LaunchAgent's worker did. `local_worker.find` followed links: a venv's `bin/python` links to the base interpreter,
+  and Homebrew's framework Python re-executes itself as `.../Python.app/Contents/MacOS/Python`, which the command line
+  then shows. **Fixed:** `local_worker.runs_checkout` matches the checkout, not the interpreter: the working folder,
+  the venv interpreter it was started as (`__PYVENV_LAUNCHER__` as given, or `VIRTUAL_ENV`) or a path on the command
+  line, such as `.venv/bin/quantabench-cli`. A worker that runs QuantaBench from a place it cannot read counts as this
+  checkout's. Tests with synthetic command lines for Windows, macOS and Linux.
+- Two GUI tests failed on the workstation only, both from its environment, not the code:
+  `test_gui_simulate_panel.py::test_stepper_check_apply_and_write_and_run` expected Apply to offer 40 Å of vacuum
+  and got 48. The long-range recommendation follows the machine: the workstation's LAMMPS has the GPU package and a
+  GPU, so 16 Å + tail and max(3 x 16, 40) = 48 Å; CI has no LAMMPS, so 12 Å and 40 Å. The test now states a CPU-only
+  machine, which also keeps it from probing the GPU.
+  `test_gui_workspaces.py::test_switching_shows_each_workspaces_docks` expected the Molecules dock 270 px wide and got
+  354: under Qt's offscreen platform on Windows a generic fallback font ("Sans Serif") makes the dock's contents need
+  354 px, and `resizeDocks` cannot go below that. It failed the same way on 2026-11-30, so it is older than c760780.
+  The test now expects the larger of 270 px and the dock's minimum.
+- The Windows flake at `test_gui.py:224` (main's CI on 2026-12-02, `assert 57 != 57`) is the one TEST-WIN-1 fixed in
+  PR #102 (merged 2026-12-06): the test waits for the other molecule's result. Main's CI has passed on all three OSes
+  in the 8 merge runs since, so nothing is left to do there.
+
 ## FIX-10: Small fixes after the 2026-11-30 merge train · in-PR (PR #86, branch `fix/small-fixes-2026-11-30`)
 Brandon (2026-11-30): "Please do the small fix PR." From the questions of #81, #82 and #84 and the merge train:
 - The job dialog's priority "Background (Brandon's runs: half capacity)": a name in the public UI, and wrong
@@ -203,6 +225,32 @@ monolayers, not liquid densities). `--overrides FILE.json` (`TypedMolecule.apply
 Lennard-Jones parameters, so it cannot carry that refit; SIMULATE_DESIGN.md, ENGINES.md and `md.forcefield` said it
 could (fixed 2026-11-30). Next: overrides for dihedral terms by atom-type quadruple (with the source recorded), the
 refit's numbers taken from the paper (not from memory), then a C6F14 bulk density check before any slab.
+
+## FF-1d: FF-1's perfluorodiglyme reads 5 % dense and 18 % over-bound · ready (found 2026-12-06, the FF-2 gate)
+FF-1 (`oplsaa-pf`, Black et al. 2017's perfluoroether groups) gave perfluorodiglyme (CF3O(CF2CF2O)2CF3) a density of
+1.6869 ± 0.0068 g/cm³ and a ΔHvap of 40.73 ± 0.21 kJ/mol in the FF-2 gate (298.15 K, ~2,000 atoms, 0.5 ns NPT,
+12 Å + tail). Measured: 1.60878 g/cm³ (Black et al. 2017, Table 3, 298.146 K) and 34.60 kJ/mol (8.27 kcal/mol,
+Table 7), so +4.9 % and +6.12 kJ/mol (+17.7 %). Black et al.'s own MD with the same parameters matched (1.614 g/cm³,
+8.26 kcal/mol). The other gate liquids are within 1.1 % in density. FF-2's diagnostic (2026-12-08) swapped in
+LigParGen's charges on FF-1's LJ and bonded terms and changed nothing (1.6804 g/cm³, 40.57 kJ/mol), so the miss is
+probably in the LJ or bonded terms of the ether groups, in the typing, or in the protocol. Data:
+`Runs\ff-2-2026-12-06\gate\` (`gate_report.md`, `pfdiglyme_ff1\`) and `diag-2026-12-08\`.
+Next: compare FF-1's `ff.params` for the molecule with PFE.xml term by term (types, charges, LJ, the CF2-O torsions
+after the conversion to `dihedral_style fourier`, 1-4 scaling); check the run against Black et al.'s protocol
+(cutoff, long-range LJ, run length); then rerun with any fix and with a molecule Black et al. report.
+
+## FF-2c: One LigParGen cache in SyncThing for both computers · planned (after FF-2, PR #108)
+On PR #108's branch, `md.ligpargen.cache_root()` is `QUANTABENCH_LIGPARGEN_CACHE` or else `ligpargen/` in each
+computer's own cache folder. On the workstation the variable points at `Runs\ff-2-2026-12-06\lpg-cache\` (68
+molecules, 6.6 MB: the gate's and the 64 liquids' typings), inside one study's folder. The MacBook has no `ligpargen`
+command, so it can reuse these typings only if the same variable is set there.
+- One shared folder in the synced QuantaBench folder, beside `Settings/` (for example `Cache/ligpargen/`), as the
+  default when the settings live there; the variable still wins, and the per-computer cache stays the fallback.
+  Move today's entries there once and point the workstation's variable at it.
+- Sharing is safe as built: an entry is one folder per InChIKey, LigParGen and BOSS version, charge model and charge,
+  written once. Write each entry under a temporary name ignored by `.stglobalignore` and rename it when complete, so
+  a half-written one never syncs; skip `*.sync-conflict-*` files when two computers type the same molecule at once.
+- Questions for Brandon: the folder's name and place, and whether it gets a field in Settings.
 
 ## MD-WATER-1: A water model and ions in the MD code, for PFAS in water · planned
 The MD code has no water model: the liquid slabs are pure liquids and the steered pull runs in vacuum. OPLS-AA/PF
