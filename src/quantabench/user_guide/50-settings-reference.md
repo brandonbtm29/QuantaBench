@@ -1,7 +1,7 @@
 ---
 title: Settings reference
 order: 50
-keywords: settings, preferences, options, settings.json, settings folder, per computer, shared, synced folder, compute, threads, run priority, gpu, lanes, jobs, build defaults, import, radii, display, energy units, controls, keymap, lookups, pubchem, engines, program paths, folders, output folder, command line
+keywords: settings, preferences, options, settings.json, settings folder, per computer, shared, synced folder, compute, threads, run priority, gpu, lanes, jobs, build defaults, import, radii, display, energy units, controls, keymap, lookups, pubchem, engines, program paths, machines, workers, worker token, worker port, folders, output folder, command line
 ---
 
 Every page and field of **Tools > Settings...**: what it does, its default, where QuantaBench keeps it, and the
@@ -12,15 +12,15 @@ command line that sets the same value. The folders themselves are summed up in
 
 **Tools > Settings...** opens the dialog (Ctrl+comma; ⌘, on macOS, where the item sits in the QuantaBench menu), and
 **Tools > Keyboard controls...** opens it at the Controls page. Its pages are Compute, Jobs, Build defaults, Import,
-Surfaces & radii, Display, Controls, Lookups, Engines and Folders. Some pages fold into sections, each with a one-line
-summary while it is folded, and an ⓘ next to a field explains more.
+Surfaces & radii, Display, Controls, Lookups, Engines, Machines and Folders. Some pages fold into sections, each with a
+one-line summary while it is folded, and an ⓘ next to a field explains more.
 
 - **OK** applies the changes of every page and saves them; **Cancel** drops them. A new settings folder (Folders) is
   the exception: it applies at once.
 - **Help's search** (the field at the top of the Help menu; on macOS, Help > Search menus and settings...; Ctrl+Shift+P
   anywhere in the window) finds any field by its label or tooltip and opens Settings with that field highlighted.
 - The science settings (Build defaults, and the Pipeline dock's) are stored with each run, so a run folder keeps what
-  it was built with. Jobs, Display, Controls and Lookups change no result.
+  it was built with. Jobs, Display, Controls, Lookups and Machines change no result.
 
 ## Where settings are kept
 
@@ -477,6 +477,63 @@ runs a Linux build inside WSL. The paths and the MD engine are saved for this co
   where this computer has a usable GPU, else LAMMPS. *Stored:* this computer's own entry in `engines.machine_md_engine`
   (settings.json). *Command line:* `settings --md-engine ENGINE`.
 
+## Machines
+
+The computers QuantaBench knows of, and the settings their workers share: how one computer reaches another's worker, the
+token every request carries, and when a grid run stops waiting for a computer that went quiet. Every value on this page
+is shared by the computers that use the same settings.json; each computer's own lanes and run priority are on Compute,
+and its split, pause and budget in the Machines dock. [Your computers](40-your-computers.md) explains workers.
+
+### Known computers
+
+- **Known computers**: Every computer the settings folder knows, this one first, as last stored: its profile's system
+  and devices, lanes, run priority, grid split, the last pause it reported, its worker's address and how old its record
+  is. Read only. Each row as last stored: nothing on this page asks a worker or measures a computer. The page reads the
+  files again each time it is shown. *Not stored.*
+
+### Worker addresses
+
+- **Worker addresses**: Addresses for computers the machine registry has none for, or to reach one at another address: a
+  computer name and an address such as 100.64.0.10, bench-pc:8765 or http://bench-pc:8765 (the port defaults to 8765). A
+  worker writes its own address into the registry when it starts, so most computers need none. A row that is not a name
+  and an address turns red and is not saved. *Default:* none. *Stored:* `dist.workers` in settings.json, shared by every
+  computer. *Command line:* for one grid run: `grid build --worker NAME=URL`.
+- **Add** (button): Adds an empty row.
+- **Remove** (button): Removes the selected rows.
+
+### Workers
+
+- **Listen on**: Where a worker listens. Its Tailscale address: only the computers of your tailnet reach it, and
+  Tailscale encrypts the traffic. Its own computer only: nothing else reaches it. One worker elsewhere: quantabench-cli
+  worker `--bind` ADDRESS. A worker reads this when it starts. *Choices:* Its Tailscale address (recommended); Its own
+  computer only (127.0.0.1). *Default:* Its Tailscale address (recommended). *Stored:* `dist.worker_bind` in
+  settings.json, shared by every computer. *Command line:* for one worker: `worker --bind ADDRESS`.
+- **Port**: The port a worker listens on; it writes its address with this port into the registry. A worker reads it when
+  it starts. Windows' firewall rule for the worker names the port (8765 in the setup steps): change the rule with it.
+  *Default:* 8765. *Stored:* `dist.worker_port` in settings.json, shared by every computer. *Command line:* for one
+  worker: `worker --port N`.
+- **Shared token**: The workers' shared secret: every request to a worker carries it, and a worker refuses any other.
+  Hidden until Show the token. Keep it to yourself: not in an issue, a chat or a screenshot. A worker makes one the
+  first time it starts when there is none. `quantabench-cli settings` hides it too; `--show-token` prints it. *Default:*
+  blank (none yet: the first worker start makes one). *Stored:* `dist.worker_token` in settings.json, shared by every
+  computer.
+- **Show the token**: Shows the token in the box beside it while this dialog is open. *Not stored.*
+- **New token...** (button): Makes a new random token (asks first). Every worker must be restarted once settings.json
+  has synced to its computer; until then they refuse this computer's requests. The new token is saved when you press OK;
+  Cancel keeps the old one.
+
+### When a computer stops answering (grid runs)
+
+- **Away after**: A computer whose worker has not answered for this long is away: its molecules that have not started go
+  to the other computers. *Default:* 120 s. *Stored:* `dist.away_after_s` in settings.json, shared by every computer.
+  *Command line:* for one grid run: `grid build --away-after S`.
+- **Its running molecules move after**: After this long away, the molecules it was running go to the other computers
+  too. Never shorter than Away after. *Default:* 600 s. *Stored:* `dist.away_running_after_s` in settings.json, shared
+  by every computer.
+- **A waking worker waits up to**: A worker that wakes up holds its next molecules for up to this long, until its grid
+  run has said which of them are still its own. *Default:* 600 s. *Stored:* `dist.rejoin_wait_s` in settings.json,
+  shared by every computer.
+
 ## Folders
 
 Where the results go and where the settings live.
@@ -544,25 +601,12 @@ is set nowhere else is changed by editing settings.json.
   surface_tension.json holds all three. *Command line:* `settings --md-sigma-error KIND`,
   `md surface-tension --sigma-error KIND`.
 - `dist.lanes` (default `"1"`): The lane spec of a computer that has none of its own.
-- `dist.worker_port` (default `8765`): The port a worker listens on. *Command line:* for one worker: `worker --port N`.
-- `dist.worker_bind` (default `"tailscale"`): Where a worker listens: tailscale (this computer's Tailscale address),
-  localhost or an address. *Command line:* for one worker: `worker --bind ADDRESS`.
-- `dist.worker_token` (default `""`): The workers' shared secret, made the first time a worker starts.
-  `quantabench-cli settings` hides it; `--show-token` prints it: keep that output to yourself.
-- `dist.workers` (default `{}`): Worker addresses by computer name, for computers the machine registry has none for.
-  *Command line:* for one grid run: `grid build --worker NAME=URL`.
 - `dist.machine_control` (default `{}`): Each computer's part of a grid split, its manual weight, whether its worker
   pauses on battery, its CPU share and its time window: the Machines dock. One entry per computer. *Command line:*
   `machines set --split MODE`, `machines set --weight W`, `machines set --pause-on-battery`,
   `machines set --max-cpu PCT`, `machines set --window HH:MM-HH:MM`.
 - `dist.machine_updated` (default `{}`): Written by QuantaBench: when each computer's own values were last set, so that
   a newer value in a SyncThing conflict copy of settings.json is merged back. One entry per computer.
-- `dist.away_after_s` (default `120.0`): A worker that has not answered for this long (s) is away: its molecules that
-  have not started go to the other computers. *Command line:* for one grid run: `grid build --away-after S`.
-- `dist.away_running_after_s` (default `600.0`): After this long away (s), the molecules it was running go to the others
-  too.
-- `dist.rejoin_wait_s` (default `600.0`): A worker that wakes up holds its next molecules for up to this long (s), until
-  its grid run has said which of them are still its own.
 - `sensors.enabled` (default `true`): Read temperatures, clocks and power for the machine monitor and
   `quantabench-cli monitor` (utilization and memory are always read). `monitor --set` stores this computer's own value,
   in `sensors.machine`. *Command line:* `monitor --set enabled=false`.

@@ -1,6 +1,7 @@
 """Settings dialog: compute resources, jobs (the Jobs dock's progress view), build defaults, import options, surfaces
 and radii, display (energy units), controls (the keymap, ``gui.controls_page``), lookups (web lookup templates,
-PubChem's cache), engines, folders."""
+PubChem's cache), engines, machines (the known computers and the workers' shared settings, ``gui.settings_machines``),
+folders."""
 
 from __future__ import annotations
 
@@ -82,8 +83,10 @@ class SettingsDialog(QDialog):
         tabs.addTab(self._controls_tab(parent), "Controls")
         tabs.addTab(self._lookups_tab(), "Lookups")
         tabs.addTab(self._engines_tab(), "Engines")
+        tabs.addTab(self._machines_tab(), "Machines")
         tabs.addTab(self._folders_tab(), "Folders")
         self.tabs = tabs
+        tabs.currentChanged.connect(self._tab_shown)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -792,6 +795,22 @@ class SettingsDialog(QDialog):
         self.controls = ControlsPage(getattr(parent, "keymap", None), self)
         return self.controls
 
+    def _machines_tab(self) -> QWidget:
+        """Settings > Machines (SETTINGS-1; Spartan's Available Servers and Embedded Server): the known computers as
+        stored, the worker addresses, how a worker listens, the shared token and the away times (``dist``; shared by
+        every computer, none a science setting). This computer's row follows Compute's lanes and run priority."""
+        from .settings_machines import MachinesPage
+
+        def live() -> tuple[str, str]:
+            return self.lanes.currentText().strip() or "1", self.priority.currentData() or "low"
+
+        self.machines_page = MachinesPage(self.s, live, self)
+        return self.machines_page
+
+    def _tab_shown(self, index: int) -> None:
+        if self.tabs.widget(index) is getattr(self, "machines_page", None):
+            self.machines_page.refresh()          # the registry may have changed, and Compute's lanes and priority
+
     def show_tab(self, title: str) -> bool:
         """Bring the tab titled ``title`` ("Controls", "Display", ...) to the front; False when there is none."""
         for i in range(self.tabs.count()):
@@ -1430,6 +1449,7 @@ class SettingsDialog(QDialog):
         lk.pubchem_cache_dir = self.pubchem_cache.text().strip()
         lk.pubchem_max_age_days = float(self.pubchem_age.value())
         s.output_dir = self.output.text().strip()
+        self.machines_page.apply_to(s)            # dist's shared values: nothing per machine, nothing stamped
         e = s.engines
         for key, ed in self.program_paths.items():   # this machine only: other machines keep their own paths
             s.set_engine_path_for(key, ed.text().strip())

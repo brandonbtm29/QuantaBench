@@ -2363,7 +2363,7 @@ Open (needs-Brandon):
   Spartan's geometries would compare those (needs ESP/density-surface pairs in `validate`: QSAR_ELPOT_MIN/MAX,
   QSAR_ELPOT_AREA/VOLUME, polar areas vs `qm_surf_*`).
 
-## SETTINGS-1: A settings dialog as detailed as Spartan's Preferences · in progress (Surfaces & radii, Display 2026-11-06; Compute, Build defaults, Lookups, the follow-ups and Controls (UI-9) done 2026-11-22: PRs #40, #45, #46, #51, #50); the Machines tab is open
+## SETTINGS-1: A settings dialog as detailed as Spartan's Preferences · in progress (Surfaces & radii, Display 2026-11-06; Compute, Build defaults, Lookups, the follow-ups and Controls (UI-9) done 2026-11-22: PRs #40, #45, #46, #51, #50); the Machines tab in-PR 2026-12-15
 Review of Spartan '24's eleven tabs: Brandon's Claude Doc "Spartan Preferences review and QuantaBench settings plan".
 Rule: a setting that changes a computed value is a science setting (`jobs.SCIENCE_FIELDS`, sent to grid
 workers by `dist.worker.validate_config`); display settings never rename or rescale exported columns.
@@ -2399,7 +2399,15 @@ workers by `dist.worker.validate_config`); display settings never rename or resc
     `twist_boat_seeds` (Thorough ring conformers, default 20 after a 45-molecule check, an advanced science setting).
     Waiting for Brandon: Spartan's NMR URL template for the nmrshiftdb2 lookup.
   - **Machines** (Available Servers, Embedded Server): the `dist` settings (workers, port, bind, token), now
-    only in settings.json.
+    only in settings.json. In-PR 2026-12-15 (`feat/settings-machines-tab`, `gui.settings_machines`): *Known
+    computers*, read only, from the registry, the workers' status files and the typed addresses (no worker asked, no
+    probe; this computer's row follows Compute's lanes and priority before OK); *Worker addresses* (`dist.workers`,
+    a red row is not saved); *Listen on* and *Port*; the shared token, hidden until *Show the token* (*New token...*
+    asks first, saved on OK); the away times (`dist.away_after_s`, `away_running_after_s`, `rejoin_wait_s`). All
+    shared values: nothing per machine, nothing stamped. Questions for Brandon: should the page also edit other
+    computers' split and budget (the Machines dock's today); should *Listen on* take a typed address (shared, so it
+    would apply to every computer; one per computer needs a new per-machine table); should *New token...* also
+    restart this computer's worker, as Check for updates does; a Copy button for the token?
 - Later: **Molecule display** (default 3D style, atom labels such as charges and exposed area, surface style; the
   radii set for space-filling and the charge-ESP surfaces, which use Bondi now), **Toolbar** (after UI-1),
   **Miscellaneous** (CSV decimal separator and line endings for Excel, an HTTP proxy for lookups).
