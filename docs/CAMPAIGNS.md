@@ -21,7 +21,7 @@ quantabench-cli campaign status DIR [--write] [--json]
 | `claims/<same name>.json` | that machine | its claim on the slot, written before it builds |
 | `log/<machine>.log` | that machine | what its agent did; `log/<machine>.agent.json` is its lock |
 | `status.md`, `summary.csv`, `runs.csv` | the machine whose rule has `writes_status` | the summary |
-| `STOP`, `STOP_<machine>` | you | let the current run finish, start no new one |
+| `STOP`, `STOP_<machine>` | you, `campaign pause/stop`, the Campaigns dock | let the current run finish, start no new one |
 
 Every file has one writer, so SyncThing never has to merge two machines' changes. The plan is not stored: each
 machine works it out from the spec and the synced files, and two machines with the same files see the same plan.
@@ -118,6 +118,35 @@ cd ~/SyncThing/QuantaBench/Runs/set2a && PYTHONPATH="$PWD/code" nohup nice -n 19
 
 A closed laptop sleeps with its run suspended, and the run goes on when it wakes. After a reboot (or a run that did
 not survive the sleep), start the agent again: it continues its stopped run from the last checkpoint first.
+
+## Pausing, stopping and resuming a machine (CAMPAIGN-2)
+
+From the app, View > Campaigns (in the Simulate workspace beside Results and Jobs), or from the command line:
+
+```sh
+quantabench-cli campaign pause DIR [--machine NAME]     # its stop file, and its running run paused at its next
+                                                        # pause point (a checkpoint is written there)
+quantabench-cli campaign stop DIR [--machine NAME]      # its stop file only: the current run finishes, then nothing
+quantabench-cli campaign resume DIR [--machine NAME] [--no-start]
+```
+
+`--machine` defaults to this computer. These write files only: `STOP_<machine>` in the campaign folder and, for
+pause, the run's own pause request in its folder. SyncThing carries both to the machine that runs it (seconds to a
+minute), so the Mac can be paused from NOVA and the other way round. `resume` removes the stop file; on this
+computer it also starts the machine's agent (with the campaign's frozen `code/` on PYTHONPATH when there is one),
+which continues the paused run from its checkpoint first. For another computer it removes the stop file and prints
+the command that starts the agent there (or use the campaign's own launcher).
+
+Pause the machine, not the run: a run paused by itself (Jobs dock, Simulate, `md pause`) is taken up again by its
+machine's agent within a minute, and each start counts toward the agent's limit of six. An agent waits
+`PAUSE_GRACE_S` (60 s) before resuming a run that paused on request, so a stop file that SyncThing brings a little
+after the run's pause still holds it.
+
+The **Campaigns** dock lists the campaigns under the output folder (two levels down; Open folder... adds one from
+elsewhere) and reads the chosen one every 30 s while it is shown: the slot counts and MAE, one row per machine
+(working, stopping, paused, stopped or idle, what it runs now with ns done and the ETA, done and failed runs, its
+stop file), and tabs for the liquids (the summary table), the runs, and the selected machine's log. Pause now, Stop
+after this run and Resume act on the selected machine as above.
 
 ## The summary
 

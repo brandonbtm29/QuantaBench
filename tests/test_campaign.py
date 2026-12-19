@@ -468,3 +468,168 @@ def test_agent_writes_the_status_while_it_waits(tmp_path, monkeypatch):
     clock[0] += 600
     a.tick()
     assert (folder / "status.md").is_file()
+
+
+# ---------------------------------------------------------------------------------------------------- control (CAMPAIGN-2)
+def test_find_campaigns_and_stop_files(tmp_path):
+    import os
+
+    runs = tmp_path / "Runs"
+    a = make_campaign(runs / "a")
+    b = make_campaign(runs / "group" / "b")
+    make_campaign(runs / ".hidden" / "c")                     # hidden: not searched
+    make_campaign(a / "runs" / "inner")                       # inside a campaign: not searched
+    make_campaign(runs / "1" / "2" / "3")                     # three levels down: deeper than the default 2
+    os.utime(a / "campaign.json", (NOW, NOW))
+    os.utime(b / "campaign.json", (NOW + 100, NOW + 100))
+    assert C.find_campaigns(runs) == [b, a]                    # the most recently changed first
+    assert C.find_campaigns(runs / "a") == [a] and C.find_campaigns(tmp_path / "nowhere") == []
+    assert C.stop_files(a) == [] and C.stop_reason(a, "mac") == ""
+    (a / "STOP_mac").write_text("")
+    assert C.stop_files(a) == ["STOP_mac"] and C.stop_reason(a, "mac") == "STOP_mac"
+    assert C.stop_reason(a, "nova") == ""
+    (a / "STOP").write_text("")
+    assert C.stop_reason(a, "nova") == "STOP" and C.stop_files(a) == ["STOP", "STOP_mac"]
+
+
+def test_machine_views_say_what_each_machine_does(tmp_path, monkeypatch):
+    import dataclasses
+    import os
+
+    import psutil
+
+    from quantabench.md import supervisor as SV
+
+    monkeypatch.setattr(SV, "machine_name", lambda: "nova")
+    folder = make_campaign(tmp_path)
+    spec = C.Spec.load(folder)
+    rdir = folder / "runs" / "pfa_1x_r1__nova"
+    rdir.mkdir(parents=True)
+    (rdir / "progress.json").write_text(json.dumps({"ns_done": 3.1, "ns_total": 13.06, "eta_text": "2 h"}))
+    runs = [dataclasses.replace(run("pfa_1x_r1__nova", "running"), folder=str(rdir)), run("pfb_1x_r1__mac", "paused"),
+            run("pfa_1x_r2__mac", "done", 12.1), run("pfb_1x_r2__mac", "blowup", error="T = 900 K")]
+
+    def views(rs):
+        return {v.machine: v for v in C.machine_views(folder, spec, rs)}
+
+    v = views(runs)
+    assert v["nova"].state == "working" and "3.1 / 13.1 ns" in v["nova"].now and "ETA 2 h" in v["nova"].now
+    assert v["nova"].this_computer and v["nova"].agent["alive"] is False
+    assert v["mac"].state == "paused" and v["mac"].done == 1 and v["mac"].failed == 1 and not v["mac"].this_computer
+    (folder / "STOP_nova").write_text("")
+    (folder / "STOP_mac").write_text("")
+    v = views(runs)
+    assert v["nova"].state == "stopping" and v["mac"].state == "paused" and v["mac"].stop == "STOP_mac"
+    assert views([run("pfa_1x_r2__mac", "done", 12.1)])["mac"].state == "stopped"
+    (folder / "STOP_nova").unlink()
+    v = views([])
+    assert v["nova"].state == "idle" and "not running" in v["nova"].detail
+    C.write_json(folder / "log" / "nova.agent.json", {"pid": os.getpid(), "create_time": psutil.Process().create_time()})
+    v = views([])
+    assert v["nova"].agent["alive"] is True and "waits" in v["nova"].detail
+
+
+def test_overview_has_counts_summary_and_machines(tmp_path, monkeypatch):
+    monkeypatch.setattr(C, "inspect_folder", fake_inspect)
+    folder = make_campaign(tmp_path)
+    fake = Fake({})
+    agent(folder, "nova", fake, once=True).work()
+    ov = C.overview(folder)
+    assert ov["name"] == "test-camp" and ov["slots"] == 4 and ov["counts"]["filled"] == 1
+    assert [m.machine for m in ov["machines"]] == ["nova", "mac"] and ov["stops"] == []
+    assert ov["summary"]["liquids"][0]["sizes"]["1x"]["n"] == 1
+
+
+def test_pause_stop_and_resume_write_only_stop_files_and_pause_requests(tmp_path, monkeypatch):
+    import dataclasses
+
+    from quantabench.md import supervisor as SV
+
+    monkeypatch.setattr(SV, "machine_name", lambda: "nova")
+    folder = make_campaign(tmp_path)
+    asked = []
+    monkeypatch.setattr(SV, "request_pause", lambda f, now=False: asked.append(str(f)) or "Pausing at the next point")
+    monkeypatch.setattr(C, "observe", lambda f, inspect=None: [
+        dataclasses.replace(run("pfb_1x_r1__mac", "running"), folder="R1"), run("pfa_1x_r1__nova", "running"),
+        run("pfa_1x_r2__mac", "done", 12.0)])
+    msgs = C.pause_machine(folder, "mac")
+    assert (folder / "STOP_mac").is_file() and asked == ["R1"] and "Pausing" in msgs[1]
+    assert "from nova" in (folder / "STOP_mac").read_text()
+    with pytest.raises(C.CampaignError, match="no rule"):
+        C.pause_machine(folder, "elsewhere")
+    started = []
+
+    class Proc:
+        pid = 4242
+
+    monkeypatch.setattr(C, "start_agent", lambda f, m: started.append(m) or Proc())
+    msgs = C.resume_machine(folder, "mac")                      # another computer: its file goes, nothing starts
+    assert not (folder / "STOP_mac").exists() and started == []
+    assert "another computer" in msgs[-1] and "campaign work" in msgs[-1]
+    assert C.stop_after_run(folder, "nova").startswith("STOP_nova written")
+    assert C.stop_reason(folder, "nova") == "STOP_nova"
+    msgs = C.resume_machine(folder, "nova")                     # this computer: its agent starts
+    assert started == ["nova"] and "pid 4242" in msgs[-1] and C.stop_reason(folder, "nova") == ""
+    (folder / "STOP").write_text("")
+    msgs = C.resume_machine(folder, "nova", start=False)
+    assert "no stop file for nova" in msgs[0] and "still stops every machine" in msgs[1] and started == ["nova"]
+
+
+def test_agent_command_runs_the_campaigns_frozen_code(tmp_path):
+    folder = make_campaign(tmp_path)
+    cmd, env = C.agent_command(folder, "mac", python="py")
+    assert cmd == ["py", "-m", "quantabench", "campaign", "work", str(folder.resolve()), "--keep-going", "--machine",
+                   "mac"] and env == {}
+    (folder / "code" / "quantabench").mkdir(parents=True)
+    (folder / "code" / "quantabench" / "__init__.py").write_text("")
+    _cmd, env = C.agent_command(folder, "mac", python="py")
+    assert env["PYTHONPATH"] == str((folder / "code").resolve())
+
+
+def test_log_tail(tmp_path):
+    folder = make_campaign(tmp_path)
+    assert C.log_tail(folder, "nova") == []
+    (folder / "log").mkdir()
+    (folder / "log" / "nova.log").write_text("".join(f"line {i}\n" for i in range(100)), encoding="utf-8")
+    assert C.log_tail(folder, "nova", 3) == ["line 97", "line 98", "line 99"]
+
+
+def test_agent_waits_before_resuming_a_paused_run_and_honours_a_late_stop(tmp_path, monkeypatch):
+    monkeypatch.setattr(C, "inspect_folder", fake_inspect)
+    folder = make_campaign(tmp_path)
+    rdir = folder / "runs" / "pfa_1x_r1__nova"
+    rdir.mkdir(parents=True)
+    (rdir / "fake.json").write_text(json.dumps({"state": "paused"}))
+    fake = Fake({})
+    slept = []
+
+    def sleep(s):
+        slept.append(s)
+        (folder / "STOP_nova").write_text("")             # the stop file arrives after the run's pause
+
+    a = C.Agent(folder, "nova", builder=fake.build, runner=fake.run, busy=lambda: False, sleep=sleep,
+                claim_wait_s=0, echo=None, once=True, pause_grace_s=60)
+    a.work()
+    assert slept[0] == 60 and fake.ran == []                # the grace, then the GPU check's own wait
+    assert "STOP_nova present: not resumed" in (folder / "log" / "nova.log").read_text(encoding="utf-8")
+
+
+def test_cli_pause_stop_resume(tmp_path, capsys, monkeypatch):
+    import argparse
+
+    from quantabench.md import supervisor as SV
+
+    monkeypatch.setattr(SV, "machine_name", lambda: "nova")
+    monkeypatch.setattr(C, "inspect_folder", fake_inspect)
+    folder = make_campaign(tmp_path)
+    parser = argparse.ArgumentParser()
+    C.register_cli(parser.add_subparsers(dest="cmd"))
+    args = parser.parse_args(["campaign", "stop", str(folder), "--machine", "mac"])
+    assert args.func(args) == 0 and (folder / "STOP_mac").is_file()
+    args = parser.parse_args(["campaign", "pause", str(folder)])
+    assert args.func(args) == 0 and (folder / "STOP_nova").is_file()
+    assert "no run of nova is running" in capsys.readouterr().out
+    args = parser.parse_args(["campaign", "resume", str(folder), "--no-start"])
+    assert args.func(args) == 0 and not (folder / "STOP_nova").exists()
+    args = parser.parse_args(["campaign", "resume", str(folder), "--machine", "nowhere"])
+    assert args.func(args) == 2

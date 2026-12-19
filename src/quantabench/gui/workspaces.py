@@ -31,8 +31,8 @@ from . import keymap
 
 #: bump when the default layouts change incompatibly: saved arrangements of an older version are dropped
 #: (2: Analyze gained the Table and Plot docks, UI-3; 3: Calculate gained the Jobs dock, UI-5; 4: Build gained the
-#: Model Kit dock, UI-7)
-STATE_VERSION = 4
+#: Model Kit dock, UI-7; 5: Simulate gained the Campaigns dock, CAMPAIGN-2)
+STATE_VERSION = 5
 
 
 @dataclass(frozen=True)
@@ -66,7 +66,7 @@ WORKSPACES: tuple[Workspace, ...] = (
     Workspace("simulate", "Simulate",
               "Simulate: molecular dynamics, set up step by step (a liquid slab; a molecule on a surface with the "
               "Surface builder) and run as jobs",
-              left=("molecules",), right=("simulate", "appearance"), bottom=("results", "jobs")),
+              left=("molecules",), right=("simulate", "appearance"), bottom=("results", "jobs", "campaigns")),
     # the table across the bottom (its plot on the right), with the selected molecule's conformers, spectra and
     # surfaces a tab away
     Workspace("analyze", "Analyze",
@@ -84,7 +84,7 @@ MANAGED = tuple(dict.fromkeys(name for w in WORKSPACES for name in w.docks))
 
 #: where a dock goes when a workspace does not use it (hidden)
 _HOME = {"molecules": Qt.DockWidgetArea.LeftDockWidgetArea, "results": Qt.DockWidgetArea.BottomDockWidgetArea,
-         "jobs": Qt.DockWidgetArea.BottomDockWidgetArea,
+         "jobs": Qt.DockWidgetArea.BottomDockWidgetArea, "campaigns": Qt.DockWidgetArea.BottomDockWidgetArea,
          "spectra": Qt.DockWidgetArea.BottomDockWidgetArea, "table": Qt.DockWidgetArea.BottomDockWidgetArea}
 _AREAS = (("left", Qt.DockWidgetArea.LeftDockWidgetArea), ("right", Qt.DockWidgetArea.RightDockWidgetArea),
           ("bottom", Qt.DockWidgetArea.BottomDockWidgetArea))

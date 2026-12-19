@@ -8,6 +8,15 @@ Design reference: `docs/UI_PLAN.md`. Keep QuantaBench its own app: borrow featur
 
 ---
 
+## CAMPAIGN-2: A Campaigns dock with pause, stop and resume per machine: in-PR (branch `feat/campaigns-panel`)
+Brandon (2026-12-19): "I would like a Campaigns panel to be made yes please and make it a priority", after asking
+whether the UI shows the campaign's jobs and can pause them (the Jobs dock lists them read-only, and a run paused
+there is resumed by its agent). `gui/campaigns_panel.py`, `campaign.overview / machine_views / pause_machine /
+stop_after_run / resume_machine / start_agent / find_campaigns`, `quantabench-cli campaign pause|stop|resume`,
+`docs/CAMPAIGNS.md` (Pausing, stopping and resuming a machine), `tests/test_gui_campaigns_panel.py`.
+- **Open:** start another computer's agent from the dock (through its worker, DIST-7's `POST` routes, or SSH);
+  a Pause all / Resume all for the global `STOP`; the job board filled from the dock.
+
 ## CAMPAIGN-1: MD campaigns over several machines: code done 2026-12-13 (branch `feat/campaign-runner`); set 2a is its first campaign
 Brandon (2026-12-13): "create the campaign runner" (plan doc item D1: molecules x replicas queued over NOVA and the
 Mac, a third run when two disagree, one summary row per molecule). `quantabench.dist.campaign`, `quantabench-cli
@@ -20,7 +29,7 @@ campaign check|work|status`, `docs/CAMPAIGNS.md`, `tests/test_campaign.py`.
 - Summary: pooled sigma per size, box-corrected sigma (Gate 0's b = 0.95 +- 0.33, box error apart), MAE raw and
   corrected, bulk density.
 - **Open:** the force-corrected Mac offset (D3) in the summary; filling the job board from `summary.csv` (a check-in
-  does it by hand for now); campaigns in the app's Jobs dock.
+  does it by hand for now). Campaigns in the app: CAMPAIGN-2's dock.
 
 ## CREST-RUN-1: CREST rebuild of the flexible neutral molecules · started 2026-11-17; gas phase done 2026-11-22; water phase on the workstation since 2026-11-25, paused 2026-11-28 for the FF-1 σ slabs (resumes when Brandon says)
 Brandon (2026-11-17): run CREST for the flexible neutral molecules, gas then water, without the 173 with 20 or more
