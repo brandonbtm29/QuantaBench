@@ -21,6 +21,27 @@
   the colormap, range and theme (Surfaces > Color > Color bar in the 3D view, on by default), so screenshots of the
   view carry it.
 
+### Settings > Machines (SETTINGS-1, 2026-12-15)
+- **Settings > Machines**, the last page of SETTINGS-1 (Spartan's Available Servers and Embedded Server). *Known
+  computers* lists this computer and every other one the settings folder knows, from what is stored (the machine
+  registry and the workers' status files; no worker is asked): system and devices, lanes, run priority, grid split,
+  the last pause it reported, its worker's address and how old the record is. Below it are the values the workers
+  share, until now only in settings.json: worker addresses typed by hand (`dist.workers`), where a worker listens and
+  on which port, the shared token (hidden until *Show the token*; *New token...* asks first) and how long a grid run
+  waits for a computer that went quiet. Every value is shared by the computers that use the same settings.json, and
+  none is a science setting. The settings reference (User guide, chapter 50) has the page.
+
+### Projected areas and a monolayer calculator (DESC-4, 2026-12-15)
+- **New descriptors `proj_area_min_A2`, `proj_area_max_A2`, `proj_area_mean_A2` and `proj_area_axis1_A2` to
+  `proj_area_axis3_A2`** (each `_best` and `_boltz`): the molecule's van der Waals shadow on a plane, smallest and
+  largest over orientations, the mean over orientations and the views along its principal axes, in Å², with the radii
+  of Settings > Surfaces & radii. The area of each shadow is exact (no grid); the min and max agree with 20,000 sampled
+  directions to 0.1 % for PFOA, PFOS and GenX. Molecules built before have no such columns.
+- **`quantabench-cli monolayer`** and **Tools > Monolayer calculator...**: area per molecule, molecules per nm², Γmax
+  (mol/m², µmol/m², mg/m²), the area an amount covers and the amount a surface (or a BET area per gram) holds, for an
+  upright (default), flat or randomly oriented layer and a packing fraction (hexagonal 0.9069 by default, 0.547 for
+  random sequential adsorption, or any value). Input: SMILES (a quick MMFF94s estimate), a run folder, or a typed area.
+
 ### Small fixes (FIX-11, 2026-12-15)
 - **Fixed: `quantabench-cli update --restart-worker` said no worker from this checkout ran on a Mac whose worker
   did.** The check went by the worker's interpreter with links followed, and a venv's `bin/python` links out of the

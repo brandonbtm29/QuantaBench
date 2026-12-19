@@ -888,6 +888,9 @@ class MainWindow(QMainWindow):
                               "and your own key bindings")
         t.addAction(self.a_controls)
         t.addAction(act("tools.hardware_report", "Hardware report", self.show_hardware_report))
+        t.addAction(act("tools.monolayer", "Monolayer calculator...", self.show_monolayer_calculator,
+                        "Area per molecule and maximum surface excess (Γmax) of a close-packed monolayer, from the "
+                        "selected molecule's projected areas, a SMILES or a typed area"))
         h = m.addMenu("&Help")
         self.a_user_guide = act("help.user_guide", "User guide...", lambda _checked=False: self.show_user_guide(),
                                 "How to do things in QuantaBench: getting started, the workspaces, running jobs, your "
@@ -1520,6 +1523,20 @@ class MainWindow(QMainWindow):
             lines.append(f"  {'✔' if ok else '✖'} {info.label} {why}")
         lines += ["", "Settings: " + str(settings_mod.settings_dir() / settings_mod.SETTINGS_FILE)] + rep.notes
         QMessageBox.information(self, "Hardware report", "\n".join(lines))
+
+    def show_monolayer_calculator(self, _checked=False) -> None:
+        """Tools > Monolayer calculator... (``gui.monolayer_dialog``): one modeless dialog that follows the
+        selected molecule."""
+        from .monolayer_dialog import MonolayerDialog
+
+        dlg = getattr(self, "_monolayer_dialog", None)
+        if dlg is None:
+            dlg = self._monolayer_dialog = MonolayerDialog(self)
+            self.resultChanged.connect(dlg.use_result)
+        dlg.use_result(self.current_result())
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
 
     # ================================================================== molecules
     def log(self, msg: str) -> None:
