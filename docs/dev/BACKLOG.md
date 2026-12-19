@@ -8,6 +8,20 @@ Design reference: `docs/UI_PLAN.md`. Keep QuantaBench its own app: borrow featur
 
 ---
 
+## CAMPAIGN-1: MD campaigns over several machines: code done 2026-12-13 (branch `feat/campaign-runner`); set 2a is its first campaign
+Brandon (2026-12-13): "create the campaign runner" (plan doc item D1: molecules x replicas queued over NOVA and the
+Mac, a third run when two disagree, one summary row per molecule). `quantabench.dist.campaign`, `quantabench-cli
+campaign check|work|status`, `docs/CAMPAIGNS.md`, `tests/test_campaign.py`.
+- One spec (`campaign.json`) in a synced folder; one agent per machine claims, builds (the validated templates, 2 fs
+  without hydrogen), runs and frame-reruns slots; every file has one writer; the plan is worked out from the files.
+- Machine rules: NOVA 1x only (`max_area` 1.5; its 2x runs blew up, 2026-12-13), the Mac takes slots in reverse.
+- Retries with new seeds after blow-ups (and a 150-600 K watchdog), a third replica at k = 1.645, abandoned runs of
+  another machine reopen after 48 h.
+- Summary: pooled sigma per size, box-corrected sigma (Gate 0's b = 0.95 +- 0.33, box error apart), MAE raw and
+  corrected, bulk density.
+- **Open:** the force-corrected Mac offset (D3) in the summary; filling the job board from `summary.csv` (a check-in
+  does it by hand for now); campaigns in the app's Jobs dock.
+
 ## CREST-RUN-1: CREST rebuild of the flexible neutral molecules · started 2026-11-17; gas phase done 2026-11-22; water phase on the workstation since 2026-11-25, paused 2026-11-28 for the FF-1 σ slabs (resumes when Brandon says)
 Brandon (2026-11-17): run CREST for the flexible neutral molecules, gas then water, without the 173 with 20 or more
 rotatable bonds. 1,501 molecules with 9 to 19 rotatable bonds, `--conformers crest --crest-method gfnff
