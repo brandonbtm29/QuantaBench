@@ -55,7 +55,19 @@ def _shot(widget, path: Path) -> None:
     assert path.is_file() and path.stat().st_size > 0
 
 
-def test_stepper_check_apply_and_write_and_run(tmp_path):
+def _cpu_machine(monkeypatch):
+    """The long-range recommendation for a CPU-only machine, whatever this computer has: with a LAMMPS that has the
+    GPU package and a GPU (the workstation) it is 16 Å + tail, so the vacuum to Apply is 48 Å instead of 40 Å. Also
+    keeps the test from probing a GPU that an MD run may be using (BACKLOG TEST-WIN-1)."""
+    from quantabench.md import long_range as LR
+
+    monkeypatch.setattr(LR, "detect_machine", lambda refresh=False: LR.MachineInfo(False, "test: CPU only"))
+    monkeypatch.setattr(LR, "detect_openmm_machine",
+                        lambda *a, **k: LR.MachineInfo(False, "test: CPU only", engine="openmm"))
+
+
+def test_stepper_check_apply_and_write_and_run(tmp_path, monkeypatch):
+    _cpu_machine(monkeypatch)
     app = _app()
     w = _window(tmp_path)
     try:

@@ -116,7 +116,10 @@ def test_switching_shows_each_workspaces_docks(tmp_path):
     try:
         assert w.workspaces.current == workspaces.DEFAULT          # first start: the default workspace
         assert w.workspaces.showing_default
-        assert _wait(app, lambda: abs(w.mol_dock.width() - 270) < 30, 3), w.mol_dock.width()     # its dock widths
+        # its dock widths: 270 px for the Molecules dock, or its contents' minimum where that is wider (under Qt's
+        # offscreen platform on Windows a generic fallback font makes it 354 px; CI's runners draw on screen)
+        want = max(270, w.mol_dock.minimumSizeHint().width(), w.mol_dock.minimumWidth())
+        assert _wait(app, lambda: abs(w.mol_dock.width() - want) < 30, 3), (w.mol_dock.width(), want)
         assert w.workspaces.bar.objectName() == "activity_bar" and not w.workspaces.bar.isHidden()
         for key in ("build", "calculate", "simulate", "analyze", "library", "calculate", "build"):
             w.set_workspace(key)

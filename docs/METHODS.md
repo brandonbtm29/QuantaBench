@@ -2965,7 +2965,11 @@ production of at least 7 ns (Tsige and Grest needed that much for perfluoroalkan
 the slab's centre drifting less than 5 Å; for OpenMM runs, the frame check, an offset reported beside σ ([σ
 from the pressure tensor (Kirkwood-Buff)](#st-pressure-tensor)); the isotropy of the bulk and of the slab's
 centre in every block ([Building the slab](#st-slab-build)); and a warning when the two halves of the
-production disagree beyond their error bars.
+production disagree beyond their error bars. Beside the 1-ns error it gives two more for every σ: from 0.5-ns
+blocks (twice as many, so a steadier error bar where the correlations die out within ~100 ps, as in most of
+QuantaBench's runs) and from the blocking curve's plateau, read by a stated rule. `--sigma-error
+half-blocks|plateau` (or the setting `engines.md_sigma_error`) makes one of them the headline; the default
+stays the 1-ns blocks.
 
 - **Good for:** Deciding whether a number is ready to quote, and with what uncertainty.
 - **Watch out:** 1-ns blocks understate the error when σ itself drifts or fluctuates over a nanosecond or
