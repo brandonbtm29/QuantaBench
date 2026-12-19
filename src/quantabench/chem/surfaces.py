@@ -12,6 +12,8 @@ CONTRACT (implemented by the surfaces builder):
         esp_polar_area_75_A2, _100_, _125_   (area where |V| > 75/100/125 kJ/mol, as Spartan's polar areas)
         esp_area_below_m250_A2, esp_area_m250_m225_A2, ..., esp_area_p225_p250_A2, esp_area_above_p250_A2
                                              (the ESP distribution: surface area per 25 kJ/mol of V, ESP_BINS_KJMOL)
+    gipf_at_literature_iso(density, esp=None, iso=0.001) -> dict
+                                             (the GIPF keys on the 0.001 au surface, named *_iso001, + iso_au_iso001)
     esp_profile(surface, esp_kcal, bin_kjmol=5.0) -> dict      (the finer distribution, saved with the results)
     profile_area(profile, lo_kjmol=None, hi_kjmol=None), profile_polar_area(profile, t_kjmol)
     charge_esp_surface(numbers, positions_A, charges, kind="vdw", scale=1.0, probe=1.4, spacing=0.25) ->
@@ -48,7 +50,9 @@ triangles, so the statistics do not depend on how evenly the mesh samples the su
     Π     = Σ w |V - V̄_S| / Σ w                esp_pi  (local polarity), kcal/mol
 
 Σ+ and Σ- run over vertices with V > 0 and V < 0. An empty sign class gives mean and variance 0, and ν = 0
-when σ²tot = 0.
+when σ²tot = 0. The reported areas ``esp_area_pos_A2`` and ``esp_area_neg_A2`` are split at the V = 0 line instead
+(:func:`signed_areas`: V linear inside each triangle, a triangle that changes sign cut along its zero line), so they
+do not depend on which side of V = 0 the vertices next to it fall; before 2026-12-15 they were Σ± w too.
 
 The ESP distribution
 --------------------
@@ -108,10 +112,16 @@ def esp_bin_keys(edges=ESP_BINS_KJMOL) -> list[str]:
             + [f"esp_area_above_{_edge_label(e[-1])}_A2"])
 
 
-DESCRIPTOR_KEYS = ("surf_area_A2", "surf_volume_A3", "esp_min_kcal", "esp_max_kcal", "esp_mean_kcal",
-                   "esp_mean_pos_kcal", "esp_mean_neg_kcal", "esp_sigma2_pos", "esp_sigma2_neg", "esp_sigma2_tot",
-                   "esp_nu", "esp_pi", "esp_area_pos_A2", "esp_area_neg_A2",
-                   *(f"esp_polar_area_{t}_A2" for t in POLAR_ESP_KJMOL), *esp_bin_keys())
+#: the Murray-Politzer GIPF quantities: area, volume and the area-weighted ESP statistics
+GIPF_KEYS = ("surf_area_A2", "surf_volume_A3", "esp_min_kcal", "esp_max_kcal", "esp_mean_kcal",
+             "esp_mean_pos_kcal", "esp_mean_neg_kcal", "esp_sigma2_pos", "esp_sigma2_neg", "esp_sigma2_tot",
+             "esp_nu", "esp_pi", "esp_area_pos_A2", "esp_area_neg_A2")
+DESCRIPTOR_KEYS = (*GIPF_KEYS, *(f"esp_polar_area_{t}_A2" for t in POLAR_ESP_KJMOL), *esp_bin_keys())
+#: the isovalue of the published GIPF work (Murray, Politzer et al.: the 0.001 au envelope of Bader et al.). The
+#: descriptors above are on 0.002 au (Spartan's surface); ``gipf_at_literature_iso`` gives the GIPF quantities on this
+#: one too, under the same names with ``LITERATURE_SUFFIX`` (``esp_sigma2_tot_iso001``)
+LITERATURE_ISO_AU = 0.001
+LITERATURE_SUFFIX = "_iso001"
 
 
 class OpenSurfaceError(ValueError):
@@ -236,8 +246,9 @@ def gipf_descriptors(surface, esp_kcal: np.ndarray | None = None) -> dict:
         m = float(np.dot(w[mask], v[mask]) / a)
         return a, m, float(np.dot(w[mask], (v[mask] - m) ** 2) / a)
 
-    a_pos, m_pos, s2_pos = stats(pos)
-    a_neg, m_neg, s2_neg = stats(neg)
+    _a, m_pos, s2_pos = stats(pos)
+    _a, m_neg, s2_neg = stats(neg)
+    a_pos, a_neg = signed_areas(surface, v)
     s2_tot = s2_pos + s2_neg
     out.update({
         "esp_min_kcal": float(v.min()), "esp_max_kcal": float(v.max()), "esp_mean_kcal": mean,
@@ -250,6 +261,34 @@ def gipf_descriptors(surface, esp_kcal: np.ndarray | None = None) -> dict:
         **esp_bin_areas(w, v),
     })
     return out
+
+
+def signed_areas(surface, esp_kcal: np.ndarray) -> tuple[float, float]:
+    """Area (Å²) of ``surface`` where V > 0 and where V < 0, split at the V = 0 line: V is linear inside each
+    triangle, so a triangle whose corners differ in sign is cut along the line where it is zero (the corner on its
+    own sign side keeps the fraction t_q t_r of the triangle, t = V_p / (V_p - V_q) along each of its two edges)."""
+    pts = np.asarray(surface.points, float)
+    tri = triangles(surface)
+    v = np.asarray(esp_kcal, float).reshape(-1)
+    if len(tri) == 0:
+        return 0.0, 0.0
+    a, b, c = pts[tri[:, 0]], pts[tri[:, 1]], pts[tri[:, 2]]
+    area = 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1)
+    tv = v[tri]                                          # (M, 3) corner values
+    pos = tv > 0
+    n_pos = pos.sum(axis=1)
+    frac = (n_pos == 3).astype(float)                    # the positive fraction of each triangle
+    for n in (1, 2):                                     # one corner alone on its side: positive (1) or not (2)
+        rows = np.flatnonzero(n_pos == n)
+        if len(rows) == 0:
+            continue
+        lone = np.argmax(pos[rows] if n == 1 else ~pos[rows], axis=1)
+        vp = tv[rows, lone]
+        vq = tv[rows, (lone + 1) % 3]
+        vr = tv[rows, (lone + 2) % 3]
+        corner = (vp / (vp - vq)) * (vp / (vp - vr))     # the lone corner's share of the triangle
+        frac[rows] = corner if n == 1 else 1.0 - corner
+    return float(np.dot(area, frac)), float(np.dot(area, 1.0 - frac))     # an all-positive surface has A- = 0
 
 
 def esp_bin_areas(w: np.ndarray, esp_kcal: np.ndarray, edges=ESP_BINS_KJMOL) -> dict:
@@ -323,6 +362,17 @@ def surface_descriptors(density, esp=None, iso: float = 0.002, *, profile: bool 
     out = gipf_descriptors(surf, values)
     if profile and values is not None:
         out["esp_profile"] = esp_profile(surf, values)
+    return out
+
+
+def gipf_at_literature_iso(density, esp=None, iso: float = LITERATURE_ISO_AU) -> dict:
+    """The GIPF quantities (``GIPF_KEYS``) on the ``iso`` (0.001 au) density isosurface, named with
+    ``LITERATURE_SUFFIX`` (``surf_area_A2_iso001``, ``esp_sigma2_tot_iso001``, ...), plus ``iso_au_iso001`` = the
+    isovalue. Raises :class:`OpenSurfaceError` when that surface reaches the edge of the cube's grid."""
+    surf, values = qm_esp_surface(density, esp, iso)
+    d = gipf_descriptors(surf, values)
+    out = {f"{k}{LITERATURE_SUFFIX}": d[k] for k in GIPF_KEYS if k in d}
+    out[f"iso_au{LITERATURE_SUFFIX}"] = float(iso)
     return out
 
 

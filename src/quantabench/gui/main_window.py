@@ -58,7 +58,14 @@ from .. import settings as settings_mod
 from ..chem import engines, export, jobs, solvents
 from ..chem import inputs as inputs_mod
 from ..chem import method_guide as guide
-from ..chem.pipeline import BuildConfig, MoleculeResult, fallback_count
+from ..chem.pipeline import (
+    SOLVATION_CHOICES,
+    SOLVATION_HELP,
+    SOLVATION_LABELS,
+    BuildConfig,
+    MoleculeResult,
+    fallback_count,
+)
 from . import keymap as keymap_mod
 from . import molecule_list, workers
 from . import workspaces as workspaces_mod
@@ -590,6 +597,10 @@ class MainWindow(QMainWindow):
                                            Qt.ItemDataRole.ToolTipRole)
             self.w_solvent.setToolTip("Implicit solvent for engines that have one: ALPB (xtb, tblite), COSMO (MOPAC), "
                                       "PCM (Psi4). Engines without one run in the gas phase (noted per molecule).")
+            self.w_solvation = QComboBox()
+            for key, label in SOLVATION_LABELS:
+                self.w_solvation.addItem(label, key)
+            self.w_solvation.setToolTip(SOLVATION_HELP)
             self.w_batched = QComboBox()
             for key, label in BATCHED_CHOICES:
                 self.w_batched.addItem(label, key)
@@ -603,6 +614,7 @@ class MainWindow(QMainWindow):
             self.w_optimizer.currentIndexChanged.connect(self._update_engine_info)
             form.addRow("Method", with_info(self.w_method, self.engine_info))
             form.addRow("Solvent", with_info(self.w_solvent, self.solvent_info))
+            form.addRow("Solvation model", self.w_solvation)
             form.addRow("Refine lowest", self.w_refine_top)
             form.addRow("Force convergence", self.w_fmax)
             form.addRow("Max steps", self.w_steps)
@@ -876,6 +888,9 @@ class MainWindow(QMainWindow):
                               "and your own key bindings")
         t.addAction(self.a_controls)
         t.addAction(act("tools.hardware_report", "Hardware report", self.show_hardware_report))
+        t.addAction(act("tools.monolayer", "Monolayer calculator...", self.show_monolayer_calculator,
+                        "Area per molecule and maximum surface excess (Γmax) of a close-packed monolayer, from the "
+                        "selected molecule's projected areas, a SMILES or a typed area"))
         h = m.addMenu("&Help")
         self.a_user_guide = act("help.user_guide", "User guide...", lambda _checked=False: self.show_user_guide(),
                                 "How to do things in QuantaBench: getting started, the workspaces, running jobs, your "
@@ -1187,6 +1202,7 @@ class MainWindow(QMainWindow):
         self.w_crest_with_rdkit.setChecked(b.crest_with_rdkit)
         self._set_combo(self.w_solvent, solvents.canonical(b.solvent) if b.solvent in solvents.SOLVENTS
                         or not b.solvent else "")
+        self._set_combo(self.w_solvation, b.solvation_model if b.solvation_model in SOLVATION_CHOICES else "alpb")
         level = (b.qm_method or "").split("/", 1)
         self.w_qm_on.setChecked(bool(b.qm_method))
         if b.qm_method:
@@ -1232,6 +1248,7 @@ class MainWindow(QMainWindow):
         b.crest_min_rotors = self.w_crest_min_rotors.value()
         b.crest_with_rdkit = self.w_crest_with_rdkit.isChecked()
         b.solvent = self.w_solvent.currentData()
+        b.solvation_model = self.w_solvation.currentData() or "alpb"
         b.qm_method = self.qm_level() if self.w_qm_on.isChecked() else ""
 
     def qm_level(self) -> str:
@@ -1506,6 +1523,20 @@ class MainWindow(QMainWindow):
             lines.append(f"  {'✔' if ok else '✖'} {info.label} {why}")
         lines += ["", "Settings: " + str(settings_mod.settings_dir() / settings_mod.SETTINGS_FILE)] + rep.notes
         QMessageBox.information(self, "Hardware report", "\n".join(lines))
+
+    def show_monolayer_calculator(self, _checked=False) -> None:
+        """Tools > Monolayer calculator... (``gui.monolayer_dialog``): one modeless dialog that follows the
+        selected molecule."""
+        from .monolayer_dialog import MonolayerDialog
+
+        dlg = getattr(self, "_monolayer_dialog", None)
+        if dlg is None:
+            dlg = self._monolayer_dialog = MonolayerDialog(self)
+            self.resultChanged.connect(dlg.use_result)
+        dlg.use_result(self.current_result())
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
 
     # ================================================================== molecules
     def log(self, msg: str) -> None:

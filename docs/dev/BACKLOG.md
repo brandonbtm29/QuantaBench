@@ -233,6 +233,15 @@ Brandon (2026-11-30): "Please do the small fix PR." From the questions of #81, #
 - Help > Search finds the User guide's chapters and `##` sections (`gui.user_guide_window.help_search_items`).
 - Docs: Pádua 2002's title, FORCEFIELDS.md's ethers, INSTALL.md's `.venv` (PERF-1), the GAFF2 `--overrides` text.
 
+## DESC-4: Projected areas and a monolayer calculator · in-PR 2026-12-15 (branch `feat/projected-area-monolayer`)
+Every build writes `proj_area_{min,max,mean,axis1,axis2,axis3}_A2` (`_best`, `_boltz`): the exact area of the van der
+Waals shadow (union of discs, Green's theorem), min and max by a 128-direction lattice plus a local search, with the
+run's radii (`chem.projected_area`). `chem.monolayer`, `quantabench-cli monolayer` (SMILES, `--run`, `--area`) and
+Tools > Monolayer calculator... turn an orientation's area and a packing fraction (hexagonal 0.9069 by default) into
+area per molecule, Γmax, the area an amount covers and the amount a surface holds. Open for Brandon: whether the
+areas should be a setting that can be turned off or sampled more coarsely in big QSAR batches (about 0.05-0.1 s per
+PFAS conformer), and whether the calculator should remember its last choices.
+
 ## FF-1c: Torsion overrides, for Träg & Zahn's GAFF2 fluorocarbon refit · ready (found 2026-11-29, DOCS-MD-1)
 Träg & Zahn 2019 (J. Mol. Model. 25, 39) refit GAFF2's torsions for fluorinated alkanes (tested on fluorinated
 monolayers, not liquid densities). `--overrides FILE.json` (`TypedMolecule.apply_overrides`) replaces only
@@ -1993,15 +2002,20 @@ are, the User guide how to use the app.
 - `vibrations.from_hessian(...)`: make the second half of `analyze()` public so `qm.vibrations_from_hessian`
   stops duplicating it (see the QM builder's suggested signature in DEVLOG 2026-11-01) · done 2026-11-28 (PR #69).
 - QM charges (MBIS/Löwdin) as an option for the exported conformer charges (extxyz, LAMMPS data).
-- Surfaces: a color bar in the 3D view; split A₊/A₋ at the V = 0 line instead of per vertex.
+- Surfaces: a color bar in the 3D view; split A₊/A₋ at the V = 0 line instead of per vertex · done 2026-12-15
+  (branch `feat/eng-3-followups-2`: `surfaces.signed_areas`; the panel's "Color bar in the 3D view").
 - `doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4 · in-PR 2026-12-05
   (DOCTOR-1).
 - tblite on Windows: document or support running QuantaBench inside the conda env that has tblite-python.
 - GBSA as a user choice (factories accept `solvation_model`; BuildConfig always uses ALPB). The xtb program
   stops with "not parametrized" for GBSA ethanol/octanol/ethyl acetate (GFN1 also DMF, hexane): fall back to
-  ALPB with a note, as tblite does.
+  ALPB with a note, as tblite does. · done 2026-12-15 (branch `feat/eng-3-followups-2`: `BuildConfig.solvation_model`,
+  `build --solvation-model`, Refinement > Solvation model and the job dialog; the xtb program's fallback is noted
+  per molecule).
 - GIPF statistics at 0.001 au as well (the Murray-Politzer literature convention; `qm_surf_*` is at 0.002 au,
-  Spartan's surface, recorded as `qm_surf_iso_au`). Water HF/6-31G*: σ²tot 478 (0.002) vs 345 (0.001).
+  Spartan's surface, recorded as `qm_surf_iso_au`). Water HF/6-31G*: σ²tot 478 (0.002) vs 345 (0.001). · done 2026-12-15
+  (branch `feat/eng-3-followups-2`: `*_iso001` columns, `surfaces.gipf_at_literature_iso`; HF/def2-SVP water from
+  the QM tests' cubes: 437 vs 315, the same 0.72 ratio).
 - Psi4 log: write the MBIS free-atom and finite-field SCFs to a second output file, so cclib can re-import
   `<id>_qm_log.out` (today it stops at the free-atom UKS "Beta Occupied" block).
 - Review 2026-11-01 leftovers (robustness) · done 2026-11-22 (PR #41;
@@ -2386,7 +2400,7 @@ Open (needs-Brandon):
   Spartan's geometries would compare those (needs ESP/density-surface pairs in `validate`: QSAR_ELPOT_MIN/MAX,
   QSAR_ELPOT_AREA/VOLUME, polar areas vs `qm_surf_*`).
 
-## SETTINGS-1: A settings dialog as detailed as Spartan's Preferences · in progress (Surfaces & radii, Display 2026-11-06; Compute, Build defaults, Lookups, the follow-ups and Controls (UI-9) done 2026-11-22: PRs #40, #45, #46, #51, #50); the Machines tab is open
+## SETTINGS-1: A settings dialog as detailed as Spartan's Preferences · in progress (Surfaces & radii, Display 2026-11-06; Compute, Build defaults, Lookups, the follow-ups and Controls (UI-9) done 2026-11-22: PRs #40, #45, #46, #51, #50); the Machines tab in-PR 2026-12-15
 Review of Spartan '24's eleven tabs: Brandon's Claude Doc "Spartan Preferences review and QuantaBench settings plan".
 Rule: a setting that changes a computed value is a science setting (`jobs.SCIENCE_FIELDS`, sent to grid
 workers by `dist.worker.validate_config`); display settings never rename or rescale exported columns.
@@ -2422,7 +2436,15 @@ workers by `dist.worker.validate_config`); display settings never rename or resc
     `twist_boat_seeds` (Thorough ring conformers, default 20 after a 45-molecule check, an advanced science setting).
     Waiting for Brandon: Spartan's NMR URL template for the nmrshiftdb2 lookup.
   - **Machines** (Available Servers, Embedded Server): the `dist` settings (workers, port, bind, token), now
-    only in settings.json.
+    only in settings.json. In-PR 2026-12-15 (`feat/settings-machines-tab`, `gui.settings_machines`): *Known
+    computers*, read only, from the registry, the workers' status files and the typed addresses (no worker asked, no
+    probe; this computer's row follows Compute's lanes and priority before OK); *Worker addresses* (`dist.workers`,
+    a red row is not saved); *Listen on* and *Port*; the shared token, hidden until *Show the token* (*New token...*
+    asks first, saved on OK); the away times (`dist.away_after_s`, `away_running_after_s`, `rejoin_wait_s`). All
+    shared values: nothing per machine, nothing stamped. Questions for Brandon: should the page also edit other
+    computers' split and budget (the Machines dock's today); should *Listen on* take a typed address (shared, so it
+    would apply to every computer; one per computer needs a new per-machine table); should *New token...* also
+    restart this computer's worker, as Check for updates does; a Copy button for the token?
 - Later: **Molecule display** (default 3D style, atom labels such as charges and exposed area, surface style; the
   radii set for space-filling and the charge-ESP surfaces, which use Bondi now), **Toolbar** (after UI-1),
   **Miscellaneous** (CSV decimal separator and line endings for Excel, an HTTP proxy for lookups).

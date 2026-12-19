@@ -45,7 +45,7 @@ Edit the data there, not this file (a test checks that the two agree).
   density](#density-packing), [Bosque-Sales additive polarizability](#polarizability-bosque), [Crippen
   molar-refractivity polarizability](#polarizability-crippen), [D4-model polarizability](#polarizability-d4),
   [xTB response polarizability (GFN1, GFN2)](#polarizability-xtb), [Sugden parachor](#parachor-sugden),
-  [Dimensionless liquid-state groups](#liquid-groups)
+  [Dimensionless liquid-state groups](#liquid-groups), [Projected area and monolayer packing](#projected-area)
 - **MD force fields:** [MD force fields: which one, and the rules](#mdff-overview), [OPLS-AA
   (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [OPLS-AA from LigParGen
   (ligpargen-cm1a-lbcc)](#ligpargen), [OpenFF Sage (openff)](#openff-sage), [GAFF2 (gaff2)](#gaff2), [UFF,
@@ -1347,8 +1347,9 @@ documentation calls ALPB an improved version of GBSA.
 - **Use for:** Reproducing older xtb results.
 - **Avoid for:** New work: ALPB replaced it.
 - **Good for:** Reproducing older xtb results.
-- **Watch out:** tblite has no GBSA parameters for some solvents (ethanol, ...) and falls back to ALPB with a
-  note.
+- **Watch out:** GBSA has no parameters for ethanol, octanol and ethyl acetate (GFN1-xTB also DMF and hexane):
+  tblite and the xtb program run those with ALPB, with a note. Choose it with Refinement \> Solvation model
+  (`build --solvation-model gbsa`); ALPB is the default.
 - **Cost:** Like ALPB.
 - **Dispersion:** Not applicable.
 - **Solvation:** Yes (fewer solvents than ALPB).
@@ -1871,6 +1872,40 @@ table's Features menu makes the same groups as formula columns for older runs.
 - **Also found as:** `dimensionless groups`, `lorentz-lorenz`, `lorentz_lorenz_bosque`,
   `refractive_index_bosque`, `hamaker`, `lifshitz`, `reduced surface tension`, `sigma_scale_kT_mN_m`, `packing
   fraction`, `sphericity`
+
+<a id="projected-area"></a>
+
+### Projected area and monolayer packing
+
+> Van der Waals shadow on a plane (min, max, mean over orientations) and its monolayer: `proj_area_*_A2`.
+
+Seen along a direction, each atom's sphere casts a disc, and the molecule's shadow is the union of the discs.
+QuantaBench computes its area exactly, with Green's theorem over the exposed circle arcs (no grid), with the
+run's radii (Settings \> Surfaces & radii, Bondi by default). Per conformer: the minimum and maximum over
+orientations (a lattice of 128 directions plus the three principal axes, then a local search to about 0.06°),
+the mean over the 128 directions, and the views along the principal axes of the atom positions (`axis1` the
+longest). The `_boltz` columns are the Boltzmann averages. The monolayer calculator divides an orientation's
+area by a packing fraction: area per molecule a, Γmax = 1/(N\_A a), the area an amount covers and the amount a
+surface holds.
+
+- **Good for:** Footprints of surfactants and PFAS: upright (the minimum) at a close-packed interface, flat
+  (the maximum) for molecules lying on a surface, the mean for random orientations. The monolayer ceiling of a
+  sorbent: its BET area times Γmax.
+- **Watch out:** The areas are of hard van der Waals spheres: no solvation shell, no counter-ion. Γmax is the
+  close-packed limit; charged head groups and water keep real monolayers looser, so measured Γmax from the
+  Gibbs equation is lower. The default packing fraction 0.9069 is hexagonal packing of equal discs; molecules
+  that stick where they land fill at most 0.547 of a surface (random sequential adsorption), and flat,
+  elongated molecules pack less well than discs. The minimum of a flexible chain is that of its extended
+  conformer: the Boltzmann average includes bent conformers with larger footprints.
+- **Cost:** About 0.05-0.1 s per conformer for PFAS-sized molecules, in the descriptors step.
+- **Dispersion:** Not applicable.
+- **Solvation:** None: the conformers are the phase's, the areas are geometry.
+- **See also:** [Dimensionless liquid-state groups](#liquid-groups), [Boltzmann weighting](#boltzmann)
+- **References:**
+  - Feder. Random sequential adsorption. J. Theor. Biol. 87, 237-254 (1980).
+    [doi:10.1016/0022-5193(80)90358-6](https://doi.org/10.1016/0022-5193%2880%2990358-6)
+- **Also found as:** `projected area`, `proj_area`, `cross-section`, `footprint`, `monolayer`, `surface
+  excess`, `gamma max`, `area per molecule`
 
 ## MD force fields
 

@@ -47,6 +47,15 @@ from .standardize import (
 )
 
 KCAL_PER_EV = confs.KCAL_PER_EV
+#: BuildConfig.solvation_model values: the models of the engines that have more than one (xtb program, tblite)
+SOLVATION_CHOICES = ("alpb", "gbsa")
+#: (value, label) of the solvation model choice, and its help text (Pipeline dock, job dialog)
+SOLVATION_LABELS = (("alpb", "ALPB (default)"), ("gbsa", "GBSA"))
+SOLVATION_HELP = ("The implicit solvent model of the xtb program and tblite. ALPB (default) is GBSA with an "
+                  "analytical correction for the molecule's shape and has parameters for every solvent here. GBSA "
+                  "is the older model; it has no parameters for ethanol, octanol and ethyl acetate (GFN1-xTB also "
+                  "DMF and hexane), so those run with ALPB and the molecule's notes say so. MOPAC (COSMO), Psi4 "
+                  "(PCM) and CREST (ALPB) keep their own model.")
 
 
 @dataclass
@@ -95,6 +104,10 @@ class BuildConfig:
     freq_imag_retries: int = 3
     seed: int = 42
     solvent: str = ""                     # implicit solvent (chem.solvents name), "" = gas phase
+    # the solvation model of the engines that have more than one (SOLVATION_CHOICES): "alpb" | "gbsa". The xtb
+    # program and tblite run GBSA where it has parameters for the solvent and ALPB (noted) where not; the other
+    # engines have one model each (MOPAC COSMO, Psi4 PCM) and CREST runs ALPB
+    solvation_model: str = "alpb"
     # "rdkit" (ETKDGv3 + MMFF94s) | "crest" (CREST iMTD-GC, external) | "auto" (per molecule: CREST for a neutral
     # molecule with at least crest_min_rotors rotatable bonds, RDKit for the rest; chem.search_rule)
     conformer_search: str = "rdkit"
@@ -172,7 +185,9 @@ class BuildConfig:
                   memory_budget_gb=r.memory_budget_gb, molecule_timeout_s=r.molecule_timeout_s,
                   output_dir=str(s.output_path()),
                   conformer_search=b.conformer_search, crest_min_rotors=b.crest_min_rotors,
-                  crest_with_rdkit=b.crest_with_rdkit, solvent=b.solvent, qm_method=b.qm_method,
+                  crest_with_rdkit=b.crest_with_rdkit, solvent=b.solvent,
+                  solvation_model=b.solvation_model if b.solvation_model in SOLVATION_CHOICES else "alpb",
+                  qm_method=b.qm_method,
                   radii_set=s.surfaces.radii_set, radii_overrides=dict(s.surfaces.radii_overrides),
                   sasa_probe_A=s.surfaces.sasa_probe_A)
         return replace(cfg, **overrides)
@@ -432,7 +447,8 @@ def _properties_plan(numbers, charge: int, multiplicity: int, cfg: BuildConfig) 
 
 def calculator_options(result: MoleculeResult, cfg: BuildConfig) -> dict:
     """Options every engine factory receives (see ``engines`` module docstring)."""
-    return {"solvent": result.solvent, "threads": priority.budget_of(cfg)}
+    return {"solvent": result.solvent, "threads": priority.budget_of(cfg),
+            "solvation_model": requested_solvation(result.method, result.solvent, cfg.solvation_model) or "alpb"}
 
 
 def surface_options(cfg: BuildConfig) -> desc.SurfaceOptions:
@@ -551,6 +567,10 @@ def _refine(result: MoleculeResult, conf_set: confs.ConformerSet, cfg: BuildConf
         result.notes.append(f"{len(failed)} of {len(ids)} conformer(s) dropped: their {result.method} optimization "
                             f"failed ({type(err).__name__}: {first})")
         log(f"  {result.notes[-1]}")
+    for note in getattr(calc, "notes", None) or ():     # e.g. GBSA without parameters for the solvent: ALPB used
+        if note not in result.notes:
+            result.notes.append(note)
+            log(f"  {note}")
     damped = int(getattr(calc, "n_damped", 0) or 0)
     if damped:
         from .eng_tblite import RETRY_DAMPING, RETRY_MAX_ITERATIONS
@@ -759,23 +779,38 @@ def _keep_frequencies(result: MoleculeResult, vr, atoms, stored_positions, log: 
     return True
 
 
-def solvation_model(method: str, solvent: str) -> str:
-    """The implicit-solvent model ``method`` uses for ``solvent`` by default ("alpb", "cosmo"; "" = gas phase):
-    the first of its ``EngineInfo.solvation`` models with parameters for that solvent."""
+def requested_solvation(method: str, solvent: str, requested: str = "alpb") -> str:
+    """The implicit-solvent model ``method`` is asked to use for ``solvent`` ("" = gas phase): ``requested``
+    (``BuildConfig.solvation_model``) when the engine has it and parameters for the solvent, else the first of its
+    ``EngineInfo.solvation`` models that has them (MOPAC's COSMO, ...)."""
     if not solvent:
         return ""
     from . import solvents
 
     info = engines.all_engines().get(method)
-    for model in (info.solvation if info else ()):
+    models = info.solvation if info else ()
+    requested = (requested or "alpb").lower()
+    if requested in models and solvents.for_engine(solvent, requested) is not None:
+        return requested
+    for model in models:
         if solvents.for_engine(solvent, model) is not None:
             return model
     return ""
 
 
-def solvation_label(method: str, solvent: str) -> str:
+def solvation_model(method: str, solvent: str, requested: str = "alpb") -> str:
+    """The implicit-solvent model ``method`` uses for ``solvent`` ("alpb", "gbsa", "cosmo"; "" = gas phase): the
+    requested one (``requested_solvation``), or ALPB where the engine found no GBSA parameters for the solvent in
+    this process (the xtb program's "not parametrized", tblite's missing GBSA set: the plugin's ``solvation_used``)."""
+    model = requested_solvation(method, solvent, requested)
+    plug = engines.plugin(method) if model else None
+    used = plug.extra.get("solvation_used") if plug is not None else None
+    return used(solvent, model) if used is not None else model
+
+
+def solvation_label(method: str, solvent: str, requested: str = "alpb") -> str:
     """'ALPB(water)' for what ``method`` computes in ``solvent``, 'gas' in the gas phase."""
-    model = solvation_model(method, solvent)
+    model = solvation_model(method, solvent, requested)
     return f"{model.upper()}({solvent})" if model else "gas"
 
 
@@ -914,7 +949,8 @@ def _engine_properties(result: MoleculeResult, mol: Chem.Mol, best: ConformerRes
         return False
     charges = props.pop("charges", None)
     for note in props.pop("_notes", []):
-        result.notes.append(note)
+        if note not in result.notes:        # a GBSA -> ALPB note is already there from the refinement
+            result.notes.append(note)
     result.descriptors.update(props)
     if charges is not None and best.charges is None:
         best.charges = [float(x) for x in charges]
@@ -944,7 +980,9 @@ def _xtb_properties(result: MoleculeResult, mol: Chem.Mol, best: ConformerResult
         return False
     try:
         if solvated:
-            props = properties.tblite_xtb_properties(*args, solvent=result.solvent)
+            props = properties.tblite_xtb_properties(
+                *args, solvent=result.solvent,
+                solvation_model=requested_solvation("tblite-gfn1", result.solvent, cfg.solvation_model) or "alpb")
         else:
             kw = {"polarizability": bool(pol_engine) or not engines.has_libcint(),
                   "polarizability_engine": pol_engine or "dxtb"}
@@ -1007,8 +1045,9 @@ def _gfn2_polarizability(result: MoleculeResult, mol: Chem.Mol, best: ConformerR
         return
     atoms = export.mol_to_atoms(mol, best.conf_id)
     try:
-        iso, aniso, notes = properties.tblite_gfn2_polarizability(atoms.numbers, atoms.positions, result.charge,
-                                                                  result.multiplicity, solvent=result.solvent)
+        iso, aniso, notes = properties.tblite_gfn2_polarizability(
+            atoms.numbers, atoms.positions, result.charge, result.multiplicity, solvent=result.solvent,
+            solvation_model=requested_solvation("tblite-gfn2", result.solvent, cfg.solvation_model) or "alpb")
     except Cancelled:
         raise
     except Exception as exc:  # noqa: BLE001 - an extra column: note and go on
@@ -1304,7 +1343,7 @@ def run_molecule(inp: MoleculeInput, cfg: BuildConfig, device: str = "cpu", thre
         method = result.method
         result.timings["refine"] = time.perf_counter() - t
         clock.stop(n_out=len(refined), engine=_engine_label(method, remote or result.device, result.solvent))
-        result.solvation_model = solvation_model(method, result.solvent)
+        result.solvation_model = solvation_model(method, result.solvent, cfg.solvation_model)
         steps = result.phase_steps
         if solvent:                  # a solvent run: where each step was computed, and why a step was not
             if search_rule.used_crest(result.conformer_search):
@@ -1313,7 +1352,8 @@ def run_molecule(inp: MoleculeInput, cfg: BuildConfig, device: str = "cpu", thre
             else:
                 steps["conformers"] = (f"gas ({cs.forcefield or 'MMFF94s'} has no implicit solvent: the same "
                                        "conformer pool in every phase)")
-            steps["refine"] = solvation_label(method, result.solvent) if result.solvent else _gas_reason(method, solvent)
+            steps["refine"] = (solvation_label(method, result.solvent, cfg.solvation_model) if result.solvent
+                               else _gas_reason(method, solvent))
 
         # re-prune on refined geometries, rank (the refinement's energies or the rank step's, chem.rank), weight
         result.mol = cs.mol
@@ -1354,7 +1394,8 @@ def run_molecule(inp: MoleculeInput, cfg: BuildConfig, device: str = "cpu", thre
                                     "phase for frequencies)")
         engine_props = _engine_properties(result, cs.mol, kept[0], cfg, log, should_stop)
         if solvent and engine_props is not None:
-            steps["properties"] = (("skipped (see notes)" if not engine_props else solvation_label(method, result.solvent))
+            steps["properties"] = (("skipped (see notes)" if not engine_props
+                                    else solvation_label(method, result.solvent, cfg.solvation_model))
                                    if result.solvent else _gas_reason(method, solvent))
         # in a solvent, the GFN1-xTB properties come from tblite with the same solvation (dxtb has none); in the gas
         # phase from dxtb, or from tblite where dxtb is not installed
@@ -1370,7 +1411,8 @@ def run_molecule(inp: MoleculeInput, cfg: BuildConfig, device: str = "cpu", thre
             if solvent:
                 steps["xtb_properties"] = (
                     "skipped (see notes)" if not done else
-                    f"{solvation_label('tblite-gfn1', result.solvent)}, tblite GFN1-xTB" if tblite_props
+                    f"{solvation_label('tblite-gfn1', result.solvent, cfg.solvation_model)}, tblite GFN1-xTB"
+                    if tblite_props
                     else "gas (the refinement ran in the gas phase)" if not result.solvent
                     else "gas (dxtb GFN1-xTB has no implicit solvent; install tblite for solvated xTB properties)")
                 if done and result.solvent and not solvated_props:
@@ -1386,7 +1428,8 @@ def run_molecule(inp: MoleculeInput, cfg: BuildConfig, device: str = "cpu", thre
             if solvent:
                 plugin_engine = engines.plugin(method) is not None
                 steps["frequencies"] = ("skipped (see notes)" if not done else
-                                        solvation_label(method, result.solvent) if result.solvent and plugin_engine
+                                        solvation_label(method, result.solvent, cfg.solvation_model)
+                                        if result.solvent and plugin_engine
                                         else _gas_reason(method, solvent))
             result.timings["frequencies"] = time.perf_counter() - t
             clock.stop(n_out=int(bool(done)))

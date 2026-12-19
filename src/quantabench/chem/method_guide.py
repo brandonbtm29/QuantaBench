@@ -282,6 +282,8 @@ R_D4 = _ref("Caldeweyher, Ehlert, Hansen, Neugebauer, Spicher, Bannwarth, Grimme
             "10.1063/1.5090222")
 R_SVPD = _ref("Rappoport, Furche", "Property-optimized Gaussian basis sets for molecular response calculations",
               "J. Chem. Phys.", 2010, "133", "134105", "10.1063/1.3484283")
+R_FEDER = _ref("Feder", "Random sequential adsorption", "J. Theor. Biol.", 1980, "87", "237-254",
+              "10.1016/0022-5193(80)90358-6")
 R_SUGDEN = _ref("Sugden", "A relation between surface tension, density, and chemical composition",
                 "J. Chem. Soc., Trans.", 1924, "125", "1177-1189", "10.1039/CT9242501177")
 R_QUAYLE = _ref("Quayle", "The parachors of organic compounds. An interpretation and catalogue", "Chem. Rev.", 1953,
@@ -1173,7 +1175,9 @@ _ENTRIES: tuple[Entry, ...] = (
         "Born radii; the SASA term adds cavity and dispersion effects in proportion to the exposed surface. The "
         "CREST documentation calls ALPB an improved version of GBSA.",
         "Reproducing older xtb results.",
-        "tblite has no GBSA parameters for some solvents (ethanol, ...) and falls back to ALPB with a note.",
+        "GBSA has no parameters for ethanol, octanol and ethyl acetate (GFN1-xTB also DMF and hexane): tblite and the "
+        "xtb program run those with ALPB, with a note. Choose it with Refinement > Solvation model "
+        "(`build --solvation-model gbsa`); ALPB is the default.",
         "Like ALPB.",
         "Not applicable.",
         "Yes (fewer solvents than ALPB).",
@@ -1678,6 +1682,34 @@ _ENTRIES: tuple[Entry, ...] = (
                  "hamaker", "lifshitz", "reduced surface tension", "sigma_scale_kT_mN_m", "packing fraction",
                  "sphericity"),
         see_also=("parachor-sugden", "density-packing", "polarizability-bosque"),
+    ),
+    Entry(
+        "projected-area", "Projected area and monolayer packing", _FAMILY_EST,
+        "Van der Waals shadow on a plane (min, max, mean over orientations) and its monolayer: `proj_area_*_A2`.",
+        "Seen along a direction, each atom's sphere casts a disc, and the molecule's shadow is the union of the "
+        "discs. QuantaBench computes its area exactly, with Green's theorem over the exposed circle arcs (no grid), "
+        "with the run's radii (Settings > Surfaces & radii, Bondi by default). Per conformer: the minimum and maximum "
+        "over orientations (a lattice of 128 directions plus the three principal axes, then a local search to about "
+        "0.06°), the mean over the 128 directions, and the views along the principal axes of the atom positions "
+        "(`axis1` the longest). The `_boltz` columns are the Boltzmann averages. The monolayer calculator divides an "
+        "orientation's area by a packing fraction: area per molecule a, Γmax = 1/(N_A a), the area an amount covers "
+        "and the amount a surface holds.",
+        "Footprints of surfactants and PFAS: upright (the minimum) at a close-packed interface, flat (the maximum) "
+        "for molecules lying on a surface, the mean for random orientations. The monolayer ceiling of a sorbent: "
+        "its BET area times Γmax.",
+        "The areas are of hard van der Waals spheres: no solvation shell, no counter-ion. Γmax is the close-packed "
+        "limit; charged head groups and water keep real monolayers looser, so measured Γmax from the Gibbs equation "
+        "is lower. The default packing fraction 0.9069 is hexagonal packing of equal discs; molecules that stick "
+        "where they land fill at most 0.547 of a surface (random sequential adsorption), and flat, elongated "
+        "molecules pack less well than discs. The minimum of a flexible chain is that of its extended conformer: "
+        "the Boltzmann average includes bent conformers with larger footprints.",
+        "About 0.05-0.1 s per conformer for PFAS-sized molecules, in the descriptors step.",
+        "Not applicable.",
+        "None: the conformers are the phase's, the areas are geometry.",
+        (R_FEDER,),
+        aliases=("projected area", "proj_area", "cross-section", "footprint", "monolayer", "surface excess",
+                 "gamma max", "area per molecule"),
+        see_also=("liquid-groups", "boltzmann"),
     ),
     # ------------------------------------------------------------------ MD force fields (DOCS-MD-1)
     Entry(

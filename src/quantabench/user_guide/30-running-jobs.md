@@ -47,7 +47,7 @@ Pipeline dock: the job carries its own settings. It starts filled from the Pipel
 | Page | What it sets |
 |---|---|
 | Job | the name, which molecules (selected or all), a recipe (Screen, Standard, Careful, or one of your own) and the task: conformer distribution, optimize, single point or frequencies |
-| Level | the level of theory by family (force field, tight binding, semi-empirical, ML potential; engines that are not installed are listed, greyed out, with why), the solvent, charge and multiplicity, the conformer search, the rank step and the DFT (QM) stage |
+| Level | the level of theory by family (force field, tight binding, semi-empirical, ML potential; engines that are not installed are listed, greyed out, with why), the solvent and its model (ALPB or GBSA, for the xtb program and tblite), charge and multiplicity, the conformer search, the rank step and the DFT (QM) stage |
 | Resources | where it runs (**Run on**: this computer, a worker, or Auto), threads, priority, GPU, the memory per DFT job and the time limit per molecule; for this computer, the device planner's times for CPU only, GPU only and GPU + threads, and the fastest |
 | Review | the same review as before a run, for this job's molecules and settings; Apply sets the dialog's fields |
 

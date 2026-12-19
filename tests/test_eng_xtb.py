@@ -8,6 +8,7 @@ import json
 import sys
 import textwrap
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -24,13 +25,15 @@ BOHR = engines.BOHR_ANG
 
 @pytest.fixture(autouse=True)
 def _scratch(isolated_settings, tmp_path):
-    """Scratch folders under tmp_path, no cached program lookups between tests."""
+    """Scratch folders under tmp_path, no cached program lookups (or GBSA gaps) between tests."""
     s = settings_mod.Settings()
     s.engines.scratch_dir = str(tmp_path / "scratch")
     settings_mod.save(s)
     external.clear_cache()
+    eng_xtb._NO_GBSA.clear()
     yield tmp_path / "scratch"
     external.clear_cache()
+    eng_xtb._NO_GBSA.clear()
 
 
 def _fake_program(folder: Path, name: str, body: str) -> Path:
@@ -49,7 +52,7 @@ def _fake_program(folder: Path, name: str, body: str) -> Path:
 
 
 # A fake xtb: E = -5 + k/2 Σ x² (bohr), gradient k·x, charges q = (-0.6, +0.3, +0.3, ...) + charge/N,
-# ALPB lowers E by 0.01 Eh. --opt scales the geometry by 0.99 and "converges" after 4 cycles.
+# ALPB lowers E by 0.01 Eh, GBSA by 0.02 Eh (GBSA solvents named in FAKE_XTB_NO_GBSA stop as xtb 6.7.1 does). --opt scales the geometry by 0.99 and "converges" after 4 cycles.
 FAKE_XTB = r'''
 import json, os, sys, time
 from pathlib import Path
@@ -73,6 +76,10 @@ lines = Path(inp).read_text().splitlines()
 n = int(lines[0])
 sym = [ln.split()[0] for ln in lines[2:2 + n]]
 pos = [[float(v) for v in ln.split()[1:4]] for ln in lines[2:2 + n]]
+if "--gbsa" in args and opt("--gbsa") in os.environ.get("FAKE_XTB_NO_GBSA", "").split(","):
+    print("[ERROR] Program stopped due to fatal error")
+    print(f"-1- solv_model_loadInternalParam: solvent: '{opt('--gbsa')}' is not parametrized")
+    sys.exit(1)
 if os.environ.get("FAKE_XTB_FAIL") == "scf":
     print("   iter      E             dE")
     print("########################################################################")
@@ -88,7 +95,8 @@ if "--opt" in args:
     cycles = int(opt("--cycles", "200"))
     steps, converged = min(4, cycles), cycles >= 4
 x = [[v / BOHR for v in p] for p in pos]
-energy = -5.0 + 0.5 * k * sum(v * v for p in x for v in p) - (0.01 if "--alpb" in args else 0.0)
+energy = -5.0 + 0.5 * k * sum(v * v for p in x for v in p) - (0.01 if "--alpb" in args else 0.0) \
+    - (0.02 if "--gbsa" in args else 0.0)
 grad = [[k * v for v in p] for p in x]
 gnorm = sum(v * v for p in grad for v in p) ** 0.5
 q = [-0.6] + [0.6 / (n - 1)] * (n - 1) if n > 1 else [0.0]
@@ -483,6 +491,116 @@ def test_pipeline_with_fake_xtb_native_optimizer(fake_xtb):
     assert res.conformers[0].charges is not None and res.conformers[0].steps == 4
     assert "gfn2_gsolv_kcal" in res.descriptors and "gfn2_dipole_debye" in res.descriptors
     assert any("--opt" in c["argv"] for c in fake_xtb())
+
+
+# ----------------------------------------------------------------------------- GBSA as a choice (ENG-3)
+def test_gbsa_is_passed_through_where_it_has_parameters(fake_xtb):
+    calc = engines.make_calculator("xtb-gfn2", WATER.numbers, solvent="water", threads=1, solvation_model="gbsa")
+    a = WATER.copy()
+    a.calc = calc
+    e_eh, _ = _expected(a.positions)
+    assert a.get_potential_energy() == pytest.approx((e_eh - 0.02) * HARTREE_EV, abs=1e-8)
+    argv = fake_xtb()[0]["argv"]
+    assert "--gbsa" in argv and argv[argv.index("--gbsa") + 1] == "water" and "--alpb" not in argv
+    assert calc.notes == [] and calc.solvation_model == "gbsa"
+    calc.close()
+
+
+def test_gbsa_not_parametrized_falls_back_to_alpb_with_a_note(fake_xtb, monkeypatch):
+    monkeypatch.setenv("FAKE_XTB_NO_GBSA", "ethanol")
+    calc = engines.make_calculator("xtb-gfn1", WATER.numbers, solvent="ethanol", threads=1, solvation_model="gbsa")
+    a = WATER.copy()
+    a.calc = calc
+    e_eh, _ = _expected(a.positions, alpb=True)
+    assert a.get_potential_energy() == pytest.approx(e_eh * HARTREE_EV, abs=1e-8)
+    runs = [c["argv"] for c in fake_xtb()]
+    assert len(runs) == 2 and "--gbsa" in runs[0] and runs[1][runs[1].index("--alpb") + 1] == "ethanol"
+    note = eng_xtb.gbsa_note("xtb-gfn1", "ethanol")
+    assert calc.notes == [note] and calc.solvation_model == "alpb"
+    assert "GFN1-xTB (xtb program): no GBSA parameters for ethanol" in note and "used ALPB" in note
+    p = a.positions.copy()
+    p[0, 2] += 0.01
+    a.positions = p
+    a.get_potential_energy()
+    assert "--alpb" in fake_xtb()[-1]["argv"] and len(fake_xtb()) == 3 and calc.notes == [note]
+    calc.close()
+    # a new calculator in this process goes straight to ALPB, and still says so
+    again = engines.make_calculator("xtb-gfn1", WATER.numbers, solvent="ethanol", threads=1, solvation_model="gbsa")
+    assert again.notes == [note] and again.solvation_model == "alpb"
+    assert eng_xtb.model_used("xtb-gfn1", "ethanol", "gbsa") == "alpb"
+    assert eng_xtb.model_used("xtb-gfn2", "ethanol", "gbsa") == "gbsa"        # per method: GFN2 is tried first
+    again.close()
+
+
+def test_gbsa_fallback_in_native_optimizer_and_properties(fake_xtb, monkeypatch):
+    monkeypatch.setenv("FAKE_XTB_NO_GBSA", "octanol")
+    log: list[str] = []
+    a = WATER.copy()
+    res = engines.native_optimizer("xtb-gfn2")(a, 0.5, 10, lambda: False, log.append, charge=0, multiplicity=1,
+                                               solvent="octanol", threads=1, solvation_model="gbsa")
+    assert res.steps == 4
+    opts = [c["argv"] for c in fake_xtb() if "--opt" in c["argv"]]
+    assert len(opts) == 2 and "--gbsa" in opts[0] and "--alpb" in opts[1]
+    assert any("no GBSA parameters for octanol" in line for line in log)
+    eng_xtb._NO_GBSA.clear()
+    props = engines.properties_function("xtb-gfn2")(WATER.numbers, WATER.positions, 0, 1, solvent="octanol",
+                                                     threads=1, solvation_model="gbsa")
+    assert eng_xtb.gbsa_note("xtb-gfn2", "octanol") in props["_notes"]
+    e_solv, _ = _expected(WATER.positions, alpb=True)
+    assert props["gfn2_energy_ev"] == pytest.approx(e_solv * HARTREE_EV, abs=1e-6)
+
+
+def test_pipeline_gbsa_choice_and_fallback(fake_xtb, monkeypatch):
+    from quantabench.chem.inputs import from_smiles
+    from quantabench.chem.pipeline import BuildConfig, run_molecule
+
+    monkeypatch.setenv("FAKE_XTB_NO_GBSA", "ethanol")
+    base = BuildConfig(method="xtb-gfn2", optimizer="native", max_conformers=2, refine_top=1, write_files=False,
+                       xtb_properties=False, threads=1, solvation_model="gbsa", rank_method="refine")
+    res = run_molecule(from_smiles("CO", id="m1"), replace(base, solvent="water"))
+    assert res.status == "ok", res.error
+    assert res.solvation_model == "gbsa" and res.phase_steps["refine"] == "GBSA(water)"
+    assert all("--alpb" not in c["argv"] for c in fake_xtb())
+    logged: list[str] = []
+    res = run_molecule(from_smiles("CO", id="m2"), replace(base, solvent="ethanol"), log=logged.append)
+    assert res.status == "ok", res.error
+    note = eng_xtb.gbsa_note("xtb-gfn2", "ethanol")
+    assert res.solvation_model == "alpb" and res.phase_steps["refine"] == "ALPB(ethanol)"
+    assert res.notes.count(note) == 1 and any(note in line for line in logged)
+    assert "gfn2_gsolv_kcal" in res.descriptors
+    res = run_molecule(from_smiles("CO", id="m3"), replace(base, solvent="ethanol", solvation_model="alpb"))
+    assert res.solvation_model == "alpb" and note not in res.notes
+
+
+def test_solvation_model_is_a_science_setting_with_a_cli_option():
+    from quantabench import cli
+    from quantabench.chem import jobs, pipeline
+    from quantabench.dist import worker
+
+    assert pipeline.BuildConfig().solvation_model == "alpb" and "solvation_model" in jobs.SCIENCE_FIELDS
+    assert pipeline.requested_solvation("xtb-gfn2", "water", "gbsa") == "gbsa"
+    assert pipeline.requested_solvation("xtb-gfn2", "", "gbsa") == ""
+    assert pipeline.requested_solvation("tblite-gfn2", "water", "gbsa") == "gbsa"
+    assert pipeline.requested_solvation("mopac-pm7", "water", "gbsa") == "cosmo"   # its only model
+    s = settings_mod.Settings()
+    s.build.solvation_model = "gbsa"
+    assert pipeline.BuildConfig.from_settings(s).solvation_model == "gbsa"
+    s.build.solvation_model = "cosmo"                                   # not a choice: the default
+    assert pipeline.BuildConfig.from_settings(s).solvation_model == "alpb"
+    args = cli.build_parser().parse_args(["build", "CCO", "--solvent", "water", "--solvation-model", "gbsa"])
+    assert cli._config(args).solvation_model == "gbsa"
+    with pytest.raises(SystemExit):
+        cli.build_parser().parse_args(["build", "CCO", "--solvation-model", "cpcm"])
+    assert worker.validate_config({"solvation_model": "gbsa"})["solvation_model"] == "gbsa"
+    with pytest.raises(worker.RequestError):
+        worker.validate_config({"solvation_model": "cpcm"})
+    # a run folder from before the option ran with ALPB, the default; the model only matters in a solvent
+    stored = {k: getattr(pipeline.BuildConfig(), k) for k in jobs.SCIENCE_FIELDS if k != "solvation_model"}
+    assert jobs.config_differences(stored, pipeline.BuildConfig()) == {}
+    assert jobs.config_differences(stored, pipeline.BuildConfig(solvation_model="gbsa")) == {}
+    stored["solvent"] = "water"
+    diffs = jobs.config_differences(stored, pipeline.BuildConfig(solvent="water", solvation_model="gbsa"))
+    assert diffs == {"solvation_model": ("alpb", "gbsa")}
 
 
 # ----------------------------------------------------------------------------- the real program
