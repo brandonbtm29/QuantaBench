@@ -68,6 +68,7 @@
 | `chem.estimates` | Cheap estimates in every phase's descriptors step (DESC-2): liquid density and molar volume (Girolami; a packing coefficient on the Bondi volume, fitted to PubChem densities), additive polarizabilities (Bosque-Sales, Wildman-Crippen refractivity), the D4 model's polarizability (optional: PyTorch + tad-dftd4) and Sugden's parachor; no value and a note where a method has no parameters. |
 | `chem.liquid` | Dimensionless liquid-state groups from those estimates and the descriptors (DESC-3): Lorentz-Lorenz with Bosque's α and its refractive index, the dipole orientation ratio, packing fraction, sphericity, the Lifshitz Hamaker constant and σ, and kT/v_m^⅔ (the reduced surface tension's unit). |
 | `chem.descriptors` | Graph descriptors and 3D ensemble descriptors (best and Boltzmann-weighted). |
+| `chem.projected_area`, `chem.monolayer` | Projected areas of the van der Waals spheres (`proj_area_*_A2`: the exact area of a union of discs by Green's theorem over the exposed arcs; min, max and mean over orientations, the principal axes) and the monolayer calculator (area per molecule, Γmax, the area an amount covers, the amount a surface holds) behind `quantabench-cli monolayer` (`cli_monolayer`) and Tools > Monolayer calculator... (`gui.monolayer_dialog`). |
 | `chem.conformer_compare` | Two programs' conformer sets (Spartan documents or imports, QuantaBench run folders) joined by constitution and matched by a symmetric heavy-atom RMSD that factors out PFAS sibling-group symmetry, plus torsions and stereo; coverage, same-lowest, search vs ranking at a GFN2-xTB common level (tblite), dipole split (`conformers compare`, `cli_conformers`). |
 | `chem.export` | Per-molecule writers and batch CSV tables; `read_molecule` reads a molecule's folder back into a `MoleculeResult` (every conformer from the SDF). |
 | `chem.pipeline` | `BuildConfig`, `MoleculeResult`, `run_molecule` (the rank step `_rank_step` between the refinement and the descriptors), `run`, `use_batched` (when to batch). |
@@ -212,8 +213,8 @@ aborts the process).
 <output_dir>/<YYYY-MM-DD_HHMMSS>_<label>/
     summary.csv            one row per molecule: status, error, charge as drawn and computed, multiplicity,
                            removed fragments, method, force field, device, best energy, notes
-    descriptors.csv        one row per molecule: graph + 3D (best/Boltzmann) + xTB + estimates (density_*, polarizability_*,
-                           parachor_sugden) + vib_* (frequencies)
+    descriptors.csv        one row per molecule: graph + 3D (best/Boltzmann, proj_area_*) + xTB + estimates (density_*,
+                           polarizability_*, parachor_sugden) + vib_* (frequencies)
     jobs.sqlite            batch runs: job table (config, inputs, status, per-molecule summaries), and the
                            timings of each run (telemetry_* tables, chem/telemetry.py; quantabench-cli timings)
     jobs.lock              batch runs: host + pid of the process working on the folder (removed on exit)

@@ -129,7 +129,9 @@ and `quantabench-cli status DIR` reads the job table of a batch that is still ru
 `descriptors.csv` starts with `id`, `inchikey`, `canonical_smiles` and `input_inchikey`, so it can be joined to other
 tables on its own, then has one column per descriptor: graph descriptors, 3D descriptors of the best conformer and
 Boltzmann averages over the ensemble, xTB properties, the density and polarizability estimates, and, after a frequency
-run, `vib_*`. [Output layout](../../../docs/ARCHITECTURE.md#output-layout) lists them by group.
+run, `vib_*`. [Output layout](../../../docs/ARCHITECTURE.md#output-layout) lists them by group. The projected areas
+(`proj_area_min_A2`, `_max_`, `_mean_`, `_axis1_` to `_axis3_`, each `_best` and `_boltz`) are the molecule's van der
+Waals shadow on a plane in Å²; `quantabench-cli monolayer --run RUN_DIR` turns them into areas per molecule and Γmax.
 
 ### A molecule's folder
 
