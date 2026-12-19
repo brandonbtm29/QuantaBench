@@ -551,11 +551,11 @@ def has_sigma_outputs(folder: str | Path) -> bool:
 
 
 def analyze_sigma(folder: str | Path) -> dict:
-    """``md surface-tension`` on the folder (its defaults: the on-the-fly σ, no rerun) and its report written:
-    surface_tension.json / .md. Slow on a long run: a worker thread."""
+    """``md surface-tension`` on the folder (its defaults: the on-the-fly σ, no rerun, the settings' error bar) and its
+    report written: surface_tension.json / .md. Slow on a long run: a worker thread."""
     from . import surface_tension as ST
 
-    result = ST.analyze(folder)
+    result = ST.analyze(folder, error=ST.error_setting())
     ST.write_report(folder, result)
     return result
 

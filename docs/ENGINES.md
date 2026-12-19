@@ -2018,7 +2018,10 @@ like C6F14's +0.006). The report says `σ = 23.97 ± 1.06 mN/m (stat; on-the-fly
 the errors combined: 23.85 ± 1.06) is computed and stored in `surface_tension.json` (`sigma_frame_check`,
 `sigma_corrected`). `md surface-tension --sigma-estimator on-the-fly|corrected|rerun` (default `on-the-fly`) picks
 which one leads the report; `sigma_estimator` records it. Before 2026-11-29 a check that failed its 0.1 mN/m + 2 SE
-test put the rerun's σ in the headline; the frames are still thinned only when that stricter test passes.
+test put the rerun's σ in the headline; the frames are still thinned only when that stricter test passes. Each of these
+σ values also carries three error bars (SIGMA-ERR-1): 1-ns blocks, 0.5-ns blocks and the blocking curve's plateau;
+`--sigma-error blocks|half-blocks|plateau` (default blocks, or the setting `engines.md_sigma_error`) picks the one in
+`sem_mN_m` and the headline, `sigma_error` records it (docs/SURFACE_TENSION.md, "Which error bar goes with σ").
 
 **The frames after the check.** Decided (Brandon, 2026-11-24): once the slab part has finished, every frame is in
 `pressure_tensor.txt` and the check has passed, `md surface-tension` keeps every `frame_keep_every`-th frame of

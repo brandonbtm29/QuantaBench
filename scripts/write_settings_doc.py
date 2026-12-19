@@ -303,6 +303,10 @@ ELSEWHERE: dict[str, tuple[str, tuple[str, ...]]] = {
                           "computer's own.", ()),
     "engines.crest_wsl_shm_min_gb": ("CREST scratch through WSL = Automatic uses WSL's memory only when this much "
                                      "(GB) stays free, plus twice the job's expected size.", ()),
+    "engines.md_sigma_error": ("The error bar `md surface-tension` and the Simulate panel report σ with: blocks "
+                               "(1-ns blocks, the default), half-blocks (0.5-ns blocks) or plateau (the blocking "
+                               "curve's plateau). surface_tension.json holds all three.",
+                               ("settings --md-sigma-error KIND", "md surface-tension --sigma-error KIND")),
     "dist.lanes": ("The lane spec of a computer that has none of its own.", ()),
     "dist.machine_control": ("Each computer's part of a grid split, its manual weight, whether its worker pauses on "
                              "battery, its CPU share and its time window: the Machines dock.",

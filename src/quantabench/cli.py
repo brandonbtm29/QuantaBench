@@ -926,6 +926,10 @@ def _settings(args) -> int:
         s.engines.crest_wsl_scratch = args.crest_wsl_scratch
         print(f"CREST scratch through WSL: {args.crest_wsl_scratch}")
         changed = True
+    if getattr(args, "md_sigma_error", None) is not None:
+        s.engines.md_sigma_error = args.md_sigma_error
+        print(f"md surface-tension reports σ with: {args.md_sigma_error}")
+        changed = True
     if changed:
         settings_mod.save(s)
     print(f"# {path}{'' if path.exists() else ' (not created yet: defaults shown)'}")
@@ -1025,8 +1029,12 @@ def _restart_local_worker(worker) -> int:
     """``update --restart-worker``: restart this computer's worker when it runs this checkout and is idle."""
     from . import local_worker
 
-    if worker is None or not worker.affected:
-        print("No worker from this checkout runs on this computer: nothing to restart.")
+    if worker is None:
+        print("No worker runs on this computer: nothing to restart.")
+        return 0
+    if not worker.affected:
+        where = getattr(worker, "venv", "") or getattr(worker, "cwd", "") or "another folder"
+        print(f"The worker on this computer (pid {worker.pid}) runs another checkout ({where}): nothing to restart.")
         return 0
     ok, msg = local_worker.restart(worker)
     print(msg)
@@ -1543,6 +1551,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="where CREST through WSL (a wsl: path on Windows) runs (engines.crest_wsl_scratch, every "
                          "machine): auto = /dev/shm inside WSL when it has room, else WSL's own disk; shm; disk; off = "
                          "the Windows scratch folder through /mnt/c, as before 2026-11-20 (slow, heavy disk writes)")
+    se.add_argument("--md-sigma-error", choices=["blocks", "half-blocks", "plateau"],
+                    help="the error bar md surface-tension reports σ with (engines.md_sigma_error, every machine): "
+                         "blocks = 1-ns blocks (the default), half-blocks = 0.5-ns blocks, plateau = the blocking "
+                         "curve's plateau; surface_tension.json holds all three")
     se.add_argument("--machine", nargs="?", const="", metavar="NAME",
                     help="with --engine-path, --md-engine, --priority or --free-threads: the machine to set them for. Without "
                          "--machine, or with --machine and no name, it is this machine")

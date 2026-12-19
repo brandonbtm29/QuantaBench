@@ -126,6 +126,10 @@ class EngineSettings:
     # (Settings > Engines saves it there), which wins over ``md_engine`` (Brandon, 2026-11-24: per computer)
     md_engine: str = "auto"
     machine_md_engine: dict[str, str] = field(default_factory=dict)
+    # the error bar `md surface-tension` reports σ with (SIGMA-ERR-1, md.surface_tension.ERROR_BARS): "blocks" (1-ns
+    # blocks, as before), "half-blocks" (0.5-ns blocks) or "plateau" (the blocking curve's plateau); all three are in
+    # surface_tension.json whichever leads
+    md_sigma_error: str = "blocks"
 
 
 @dataclass
