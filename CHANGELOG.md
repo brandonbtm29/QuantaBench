@@ -30,6 +30,23 @@
   "its app's folder"). Docs: ENGINES.md, FORCEFIELDS.md ("FF-2"), the methods guide's new LigParGen entry, user
   guide chapter 60. Test fixtures: LigParGen 3.0.1's own output for four small molecules (tests/data/ligpargen/).
 
+### Small fixes (FIX-11, 2026-12-15)
+- **Fixed: `quantabench-cli update --restart-worker` said no worker from this checkout ran on a Mac whose worker
+  did.** The check went by the worker's interpreter with links followed, and a venv's `bin/python` links out of the
+  checkout. On macOS the command line also shows Homebrew's framework Python in its place. The worker is now matched
+  by the checkout: its working folder, the venv it was started from, or a path on its command line such as
+  `.venv/bin/quantabench-cli`. When it runs QuantaBench and nothing says from where, it counts as this checkout's.
+  The message also tells "no worker" apart from "a worker of another checkout".
+- Two GUI tests no longer depend on the computer that runs them: the Simulate panel's vacuum check on a machine whose
+  LAMMPS can use a GPU, and the Molecules dock's width under Qt's offscreen platform on Windows.
+
+### MD campaigns over several machines (CAMPAIGN-1, 2026-12-13)
+- **`quantabench-cli campaign check|work|status DIR`**: many liquid-slab sigma runs from one `campaign.json` in a
+  synced folder, run by an agent on each machine. Replicas per liquid and box size, a new attempt with a new seed
+  after a blow-up, a third replica when two disagree by more than 1.645 combined standard errors, machine rules (box
+  size limit, variant, priority, order), claims that keep two machines off one slot, and `status.md`, `summary.csv`
+  and `runs.csv` with each liquid's pooled and box-corrected sigma against its reference. See `docs/CAMPAIGNS.md`.
+
 ### A lattice start's compression in several LAMMPS runs (2026-12-07)
 - **Fixed: a lattice start's bulk could stop with "Out of range atoms - cannot compute PPPM" during its NVT
   compression.** PPPM sets the margin of its grid for atoms that leave the box between neighbor-list builds when a
@@ -41,6 +58,16 @@
 - A segment resumed inside the compression continues the runs (each skipped once its end step is past); folders
   written before keep their `in.bulk`, and their resumed segments use the runs too. The MD benchmark's start box
   (`in.prep`) is compressed the same way. OpenMM is not affected: it moves the box itself every 100 steps.
+
+### σ's error bar from 0.5-ns blocks and the blocking plateau (SIGMA-ERR-1, 2026-12-15)
+- `md surface-tension` now gives three error bars for every σ it reports (on the fly, rerun, corrected and the
+  on-the-fly test area): 1-ns blocks as before, blocks half as long (0.5 ns), and the plateau of the Flyvbjerg-Petersen
+  blocking curve, found by a simple rule that docs/SURFACE_TENSION.md states. The report has a line with all three.
+- **`md surface-tension --sigma-error blocks|half-blocks|plateau`** and the setting `engines.md_sigma_error`
+  (`settings --md-sigma-error`) choose which one leads. The default is the 1-ns blocks, so reports read as before.
+  `surface_tension.json` keeps `sem_mN_m` as the headline error and adds `sem_blocks_mN_m`, `sem_half_blocks_mN_m`,
+  `sem_plateau_mN_m`, `blocking_plateau`, `error_bar` and `sigma_error`. Re-run `md surface-tension DIR --rerun none
+  --keep-frames` on a finished run to add them without any MD.
 
 ### Single-precision σ samples without the per-run offset (SIGMA-F32-1, 2026-12-06)
 - OpenMM σ samples taken at the run's own single or mixed precision (Apple GPUs, GPUs without FP64, the CPU platform)

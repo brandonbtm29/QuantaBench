@@ -17,7 +17,7 @@ LAMMPS and their surface tension.
         (the long-range options and their recommendation: md.long_range, MD-LR)
     quantabench-cli md liquid-slab --list-ff
     quantabench-cli md surface-tension DIR [--skip-ns 2] [--block-ns 1] [--json] [--no-isotropy]
-        [--sigma-estimator on-the-fly|corrected|rerun]
+        [--sigma-estimator on-the-fly|corrected|rerun] [--sigma-error blocks|half-blocks|plateau]
         [--rerun auto|lammps|openmm|openmm-reference|none] [--threads N]   (an OpenMM run: its frames in double
         precision first, OPENMM-1)
     quantabench-cli md estimate (DIR | --atoms N --ns NS) [--dispersion ewald] [--geometry slab|bulk]
@@ -217,6 +217,11 @@ def register(msub) -> None:
                     help="an OpenMM run: which σ leads the report: on-the-fly (default: the run's own samples as "
                          "measured; the frame check's offset is reported beside it), corrected (minus that offset, "
                          "the errors combined) or rerun (the saved frames' double-precision rerun, far fewer samples)")
+    st.add_argument("--sigma-error", choices=["blocks", "half-blocks", "plateau"],
+                    help="which error bar σ is reported with (all three are in surface_tension.json): blocks (of "
+                         "--block-ns, 1 ns), half-blocks (blocks half as long, 0.5 ns) or plateau (the Flyvbjerg-"
+                         "Petersen blocking curve's plateau). Default: the setting engines.md_sigma_error (settings "
+                         "--md-sigma-error), blocks unless changed")
     st.add_argument("--no-isotropy", action="store_true",
                     help="skip the molecules' order per production block (SLAB-START-1; it reads the saved frames)")
     st.add_argument("--keep-frames", action="store_true",
@@ -958,7 +963,8 @@ def _surface_tension(args) -> int:
     try:
         r = S.analyze(folder, skip_ns=args.skip_ns, block_ns=args.block_ns,
                       isotropy=not getattr(args, "no_isotropy", False),
-                      estimator=getattr(args, "sigma_estimator", None) or "on-the-fly")
+                      estimator=getattr(args, "sigma_estimator", None) or "on-the-fly",
+                      error=getattr(args, "sigma_error", None) or S.error_setting())
     except (ValueError, OSError) as exc:
         print(f"{folder}: {exc}", file=sys.stderr)
         return 1
