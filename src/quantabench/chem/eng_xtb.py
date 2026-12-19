@@ -297,6 +297,41 @@ def solvent_args(solvent: str, model: str = "alpb") -> list[str]:
     return [f"--{model.lower()}", str(kw)]
 
 
+#: what the xtb program prints when a solvent has no parameters for the model asked for (xtb 6.7.1: "-1-
+#: solv_model_loadInternalParam: solvent: 'ethanol' is not parametrized"), then it stops with exit code 1
+_NOT_PARAMETRIZED = re.compile(r"solvent: '([^']*)' is not parametri[sz]ed")
+#: (method, solvent) pairs whose GBSA run the xtb program refused in this process: later runs use ALPB at once
+_NO_GBSA: set[tuple[str, str]] = set()
+
+
+def model_used(method: str, solvent: str, model: str = "alpb") -> str:
+    """The solvation model the xtb program runs ``method`` in ``solvent`` with: ``model``, except GBSA for a solvent
+    xtb has no GBSA parameters for (found by an earlier run in this process), which runs with ALPB. xtb 6.7.1 has
+    none for ethanol, octanol and ethyl acetate, and with GFN1 none for DMF and hexane either."""
+    model = (model or "alpb").lower()
+    if solvent and model == "gbsa" and (method, solvent) in _NO_GBSA:
+        return "alpb"
+    return model
+
+
+def gbsa_note(method: str, solvent: str) -> str:
+    """The note of a GBSA run that fell back to ALPB (as tblite's)."""
+    return f"{METHODS[method][0]}: no GBSA parameters for {solvent} (xtb: not parametrized), used ALPB"
+
+
+def _add_note(notes: list[str] | None, note: str) -> None:
+    if notes is not None and note not in notes:
+        notes.append(note)
+
+
+def _gbsa_refused(method: str, solvent: str, model: str, run: external.ProgramRun) -> bool:
+    """Whether xtb stopped because ``solvent`` has no GBSA parameters (remembered for this process)."""
+    if not solvent or model != "gbsa" or run.returncode == 0 or not _NOT_PARAMETRIZED.search(run.text()):
+        return False
+    _NO_GBSA.add((method, solvent))
+    return True
+
+
 def command(method: str, *, charge: int = 0, multiplicity: int = 1, solvent: str = "", model: str = "alpb",
             grad: bool = True, opt_level_name: str = "", cycles: int = 0, program=None,
             input_name: str = INPUT + ".xyz", accuracy: float = 1.0) -> list[str]:
@@ -334,18 +369,29 @@ def _fail(what: str, run: external.ProgramRun, folder: Path) -> external.Externa
 def run_xtb(folder: Path, method: str, numbers, positions_A, *, charge: int = 0, multiplicity: int = 1,
             solvent: str = "", model: str = "alpb", threads: int = 1, grad: bool = True,
             should_stop: Callable[[], bool] | None = None, log: Callable[[str], None] | None = None,
-            program=None, accuracy: float = 1.0) -> XtbResult:
+            program=None, accuracy: float = 1.0, notes: list[str] | None = None) -> XtbResult:
     """One single point in ``folder`` (restart files there are reused). Raises ExternalProgramError
-    with the log tail when xtb fails (e.g. SCF not converged)."""
+    with the log tail when xtb fails (e.g. SCF not converged). GBSA for a solvent xtb has no GBSA parameters for
+    runs with ALPB instead, and ``gbsa_note`` goes to ``notes``."""
     program = program or external.require_program("xtb")
     folder.mkdir(parents=True, exist_ok=True)
     _clean(folder)
     write_xyz(folder / f"{INPUT}.xyz", numbers, positions_A, "QuantaBench")
-    cmd = command(method, charge=charge, multiplicity=multiplicity, solvent=solvent, model=model, grad=grad,
-                  program=program, accuracy=accuracy)
     env = external.program_env(threads, via_wsl=program.via_wsl)
-    run = external.run_program(cmd, folder, threads=threads, env=env, timeout=_timeout(), log_name="xtb.log",
-                               should_stop=should_stop, log=log, check=False)
+    asked, model = model, model_used(method, solvent, model)
+
+    def run_with(m: str) -> external.ProgramRun:
+        cmd = command(method, charge=charge, multiplicity=multiplicity, solvent=solvent, model=m, grad=grad,
+                      program=program, accuracy=accuracy)
+        return external.run_program(cmd, folder, threads=threads, env=env, timeout=_timeout(), log_name="xtb.log",
+                                    should_stop=should_stop, log=log, check=False)
+
+    run = run_with(model)
+    if _gbsa_refused(method, solvent, model, run):
+        model = "alpb"
+        run = run_with(model)
+    if solvent and model != (asked or "alpb").lower():
+        _add_note(notes, gbsa_note(method, solvent))
     if run.returncode != 0:
         raise _fail(f"{METHODS[method][0]} single point", run, folder)
     return read_results(folder, numbers, positions_A, charge, method, run.text(), run.seconds, grad=grad)
@@ -380,8 +426,12 @@ class XtbCalculator(Calculator):
         self.charge = int(charge)
         self.multiplicity = int(multiplicity)
         self.solvent = solvent or ""
-        self.solvation_model = solvation_model
+        self.notes: list[str] = []      # e.g. GBSA asked for a solvent xtb has no GBSA parameters for: ALPB used
         solvent_args(self.solvent, solvation_model)          # unknown solvent: fail now, not mid-run
+        # the model the runs use (ALPB where an earlier run found no GBSA parameters for this solvent)
+        self.solvation_model = model_used(method, self.solvent, solvation_model)
+        if self.solvent and self.solvation_model != (solvation_model or "alpb").lower():
+            self.notes.append(gbsa_note(method, self.solvent))
         self.threads = max(1, int(threads or 1))
         self.should_stop = should_stop
         self.accuracy = float(accuracy)
@@ -452,7 +502,8 @@ class XtbCalculator(Calculator):
         res = run_xtb(folder, self.method, numbers, self.atoms.positions, charge=self.charge,
                       multiplicity=self.multiplicity, solvent=self.solvent, model=self.solvation_model,
                       threads=self.threads, grad=True, should_stop=self.should_stop, program=self.program,
-                      accuracy=self.accuracy)
+                      accuracy=self.accuracy, notes=self.notes)
+        self.solvation_model = model_used(self.method, self.solvent, self.solvation_model)
         self.n_runs += 1
         self.store(self.atoms, res)
 
@@ -498,15 +549,25 @@ def native_optimize(atoms, fmax: float = 0.03, max_steps: int = 500, should_stop
         return OptResult(float(e), True, 0, 0.0)
     program = calc.program if calc is not None else external.require_program("xtb")
     level = opt_level(fmax)
-    cmd = command(method, charge=charge, multiplicity=multiplicity, solvent=solvent, model=solvation_model,
-                  grad=True, opt_level_name=level, cycles=max_steps, program=program)
     env = external.program_env(threads, via_wsl=program.via_wsl)
+    asked = (solvation_model or "alpb").lower()
+    model = model_used(method, solvent, asked)
 
     def run_in(folder: Path):
+        nonlocal model
         _clean(folder)
         write_xyz(folder / f"{INPUT}.xyz", numbers, atoms.positions, "QuantaBench")
-        run = external.run_program(cmd, folder, threads=threads, env=env, timeout=_timeout(), log_name="xtb.log",
-                                   should_stop=should_stop, check=False)
+
+        def run_with(m: str) -> external.ProgramRun:
+            cmd = command(method, charge=charge, multiplicity=multiplicity, solvent=solvent, model=m,
+                          grad=True, opt_level_name=level, cycles=max_steps, program=program)
+            return external.run_program(cmd, folder, threads=threads, env=env, timeout=_timeout(),
+                                        log_name="xtb.log", should_stop=should_stop, check=False)
+
+        run = run_with(model)
+        if _gbsa_refused(method, solvent, model, run):
+            model = "alpb"
+            run = run_with(model)
         text = run.text()
         if run.returncode != 0:
             raise _fail(f"{METHODS[method][0]} optimization", run, folder)
@@ -535,6 +596,13 @@ def native_optimize(atoms, fmax: float = 0.03, max_steps: int = 500, should_stop
     else:
         with external.work_dir(f"xtb_opt_{method}") as d:
             pos, res, info, fmax_final = run_in(d)
+    if solvent and model != asked:
+        note = gbsa_note(method, solvent)
+        if calc is not None:
+            calc.solvation_model = model
+            _add_note(calc.notes, note)
+        elif log is not None:
+            log(f"  {note}")
     atoms.set_positions(pos)
     if calc is not None:
         calc.n_runs += 1
@@ -575,7 +643,7 @@ def properties(numbers, positions_A, charge: int = 0, multiplicity: int = 1, *, 
           "grad": False, "should_stop": should_stop, "program": program}
     notes: list[str] = []
     with external.work_dir(f"xtb_props_{method}") as d:
-        res = run_xtb(d, method, numbers, positions_A, solvent=solvent, **kw)
+        res = run_xtb(d, method, numbers, positions_A, solvent=solvent, notes=notes, **kw)
         gas = None
         if solvent:
             try:
@@ -624,4 +692,5 @@ for _key, (_label, _family, _prefix, _flags) in METHODS.items():
         engines.EngineInfo(_key, _label, _DESCRIPTIONS[_key], False, frozenset(range(1, 87)), family=_family,
                            solvation=("alpb", "gbsa"), external="xtb", prop_prefix=_prefix),
         available, _factory(_key), _props(_key), _native(_key),
-        dipole_origin="com")   # calc.results["dipole"] is about the centre of mass (safe for ions)
+        dipole_origin="com",   # calc.results["dipole"] is about the centre of mass (safe for ions)
+        solvation_used=lambda solvent, model, _k=_key: model_used(_k, solvent, model))

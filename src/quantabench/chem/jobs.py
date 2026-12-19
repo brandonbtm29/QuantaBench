@@ -72,8 +72,8 @@ SCIENCE_FIELDS = (
     "strip_counterions", "counterion_entries", "ring_conformers", "twist_boat_seeds", "max_conformers",
     "refine_top", "energy_window_kcal", "rmsd_threshold", "fmax", "max_steps", "optimizer",
     "temperature_k", "xtb_properties", "seed", "frequencies", "freq_hessian", "symmetry_number", "freq_qrrho",
-    "freq_imag_retries", "solvent", "conformer_search", "crest_method", "crest_quick", "crest_min_rotors",
-    "crest_with_rdkit", "qm_method", "qm_task", "qm_top",
+    "freq_imag_retries", "solvent", "solvation_model", "conformer_search", "crest_method", "crest_quick",
+    "crest_min_rotors", "crest_with_rdkit", "qm_method", "qm_task", "qm_top",
     "qm_properties", "qm_polarizability", "qm_frequencies", "qm_cubes", "qm_program", "radii_set", "radii_overrides",
     "sasa_probe_A",
     "rank_method", "rank_window_kj",
@@ -90,11 +90,12 @@ LEGACY_DEFAULTS = {"rank_method": "refine", "freq_imag_retries": 0,   # 2026-11-
 #: 2 threads instead of 3 of 4) and kept 14.5 GB of cube files.
 RUN_OPTION_FIELDS = ("qm_memory_gb", "qm_keep_cubes", "molecule_timeout_s")
 #: fields that only matter with another field's value: rank_window_kj only when a rank step runs, crest_min_rotors only
-#: with the search "auto", crest_with_rdkit only where CREST can run. (field, the other field, its value(s) that make
-#: the field idle)
+#: with the search "auto", crest_with_rdkit only where CREST can run, solvation_model only in a solvent. (field, the
+#: other field, its value(s) that make the field idle)
 _ONLY_WITH = {"rank_window_kj": ("rank_method", "refine"), "twist_boat_seeds": ("ring_conformers", "normal"),
               "crest_min_rotors": ("conformer_search", ("rdkit", "crest")),
-              "crest_with_rdkit": ("conformer_search", "rdkit")}
+              "crest_with_rdkit": ("conformer_search", "rdkit"),
+              "solvation_model": ("solvent", "")}
 
 #: Versions before this one ran the stock AIMNet2 calculator with aimnet 0.2's adaptive neighbor lists
 #: unguarded: after a smaller molecule they silently dropped neighbors of larger ones (0.1-0.2 eV). Results of

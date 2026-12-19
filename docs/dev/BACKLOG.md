@@ -1970,15 +1970,20 @@ are, the User guide how to use the app.
 - `vibrations.from_hessian(...)`: make the second half of `analyze()` public so `qm.vibrations_from_hessian`
   stops duplicating it (see the QM builder's suggested signature in DEVLOG 2026-11-01) · done 2026-11-28 (PR #69).
 - QM charges (MBIS/Löwdin) as an option for the exported conformer charges (extxyz, LAMMPS data).
-- Surfaces: a color bar in the 3D view; split A₊/A₋ at the V = 0 line instead of per vertex.
+- Surfaces: a color bar in the 3D view; split A₊/A₋ at the V = 0 line instead of per vertex · done 2026-12-15
+  (branch `feat/eng-3-followups-2`: `surfaces.signed_areas`; the panel's "Color bar in the 3D view").
 - `doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4 · in-PR 2026-12-05
   (DOCTOR-1).
 - tblite on Windows: document or support running QuantaBench inside the conda env that has tblite-python.
 - GBSA as a user choice (factories accept `solvation_model`; BuildConfig always uses ALPB). The xtb program
   stops with "not parametrized" for GBSA ethanol/octanol/ethyl acetate (GFN1 also DMF, hexane): fall back to
-  ALPB with a note, as tblite does.
+  ALPB with a note, as tblite does. · done 2026-12-15 (branch `feat/eng-3-followups-2`: `BuildConfig.solvation_model`,
+  `build --solvation-model`, Refinement > Solvation model and the job dialog; the xtb program's fallback is noted
+  per molecule).
 - GIPF statistics at 0.001 au as well (the Murray-Politzer literature convention; `qm_surf_*` is at 0.002 au,
-  Spartan's surface, recorded as `qm_surf_iso_au`). Water HF/6-31G*: σ²tot 478 (0.002) vs 345 (0.001).
+  Spartan's surface, recorded as `qm_surf_iso_au`). Water HF/6-31G*: σ²tot 478 (0.002) vs 345 (0.001). · done 2026-12-15
+  (branch `feat/eng-3-followups-2`: `*_iso001` columns, `surfaces.gipf_at_literature_iso`; HF/def2-SVP water from
+  the QM tests' cubes: 437 vs 315, the same 0.72 ratio).
 - Psi4 log: write the MBIS free-atom and finite-field SCFs to a second output file, so cclib can re-import
   `<id>_qm_log.out` (today it stops at the free-atom UKS "Beta Occupied" block).
 - Review 2026-11-01 leftovers (robustness) · done 2026-11-22 (PR #41;
