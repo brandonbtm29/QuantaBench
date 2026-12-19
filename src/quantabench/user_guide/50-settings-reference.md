@@ -596,6 +596,10 @@ is set nowhere else is changed by editing settings.json.
   much (GB) stays free, plus twice the job's expected size.
 - `engines.md_engine` (default `"auto"`): The MD engine of a computer that has none of its own: Engines > MD engine sets
   this computer's own.
+- `engines.md_sigma_error` (default `"blocks"`): The error bar `md surface-tension` and the Simulate panel report σ
+  with: blocks (1-ns blocks, the default), half-blocks (0.5-ns blocks) or plateau (the blocking curve's plateau).
+  surface_tension.json holds all three. *Command line:* `settings --md-sigma-error KIND`,
+  `md surface-tension --sigma-error KIND`.
 - `dist.lanes` (default `"1"`): The lane spec of a computer that has none of its own.
 - `dist.machine_control` (default `{}`): Each computer's part of a grid split, its manual weight, whether its worker
   pauses on battery, its CPU share and its time window: the Machines dock. One entry per computer. *Command line:*
