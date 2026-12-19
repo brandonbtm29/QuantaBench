@@ -1028,8 +1028,12 @@ def _restart_local_worker(worker) -> int:
     """``update --restart-worker``: restart this computer's worker when it runs this checkout and is idle."""
     from . import local_worker
 
-    if worker is None or not worker.affected:
-        print("No worker from this checkout runs on this computer: nothing to restart.")
+    if worker is None:
+        print("No worker runs on this computer: nothing to restart.")
+        return 0
+    if not worker.affected:
+        where = getattr(worker, "venv", "") or getattr(worker, "cwd", "") or "another folder"
+        print(f"The worker on this computer (pid {worker.pid}) runs another checkout ({where}): nothing to restart.")
         return 0
     ok, msg = local_worker.restart(worker)
     print(msg)
