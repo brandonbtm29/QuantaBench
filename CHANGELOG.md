@@ -2,6 +2,16 @@
 
 ## Unreleased (after 0.3.0)
 
+### Small fixes (FIX-11, 2026-12-15)
+- **Fixed: `quantabench-cli update --restart-worker` said no worker from this checkout ran on a Mac whose worker
+  did.** The check went by the worker's interpreter with links followed, and a venv's `bin/python` links out of the
+  checkout. On macOS the command line also shows Homebrew's framework Python in its place. The worker is now matched
+  by the checkout: its working folder, the venv it was started from, or a path on its command line such as
+  `.venv/bin/quantabench-cli`. When it runs QuantaBench and nothing says from where, it counts as this checkout's.
+  The message also tells "no worker" apart from "a worker of another checkout".
+- Two GUI tests no longer depend on the computer that runs them: the Simulate panel's vacuum check on a machine whose
+  LAMMPS can use a GPU, and the Molecules dock's width under Qt's offscreen platform on Windows.
+
 ### MD campaigns over several machines (CAMPAIGN-1, 2026-12-13)
 - **`quantabench-cli campaign check|work|status DIR`**: many liquid-slab sigma runs from one `campaign.json` in a
   synced folder, run by an agent on each machine. Replicas per liquid and box size, a new attempt with a new seed
