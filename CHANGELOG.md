@@ -13,6 +13,56 @@
 - An agent now waits 60 s before resuming a run that paused on request, so a stop file that syncs a little after the
   pause still holds it. A paused run's progress shows its real ns done (the `md status` count).
 
+### GBSA as a choice; GIPF at 0.001 au too; A₊/A₋ cut at V = 0; a color bar in the 3D view (ENG-3, 2026-12-15)
+- **Refinement > Solvation model** (`build --solvation-model alpb|gbsa`, setting `build.solvation_model`): ALPB, the
+  default as before, or GBSA for the xtb program and tblite. A science setting, stored with each run. Where GBSA has
+  no parameters for the solvent (xtb 6.7.1: ethanol, octanol, ethyl acetate, and with GFN1-xTB also DMF and hexane)
+  the xtb program stopped with "not parametrized"; the run now goes on with ALPB, as tblite does, and the molecule's
+  notes, the run log, `solvation_model` and `phase_notes` say so. The job dialog has the same choice.
+- **The Murray-Politzer GIPF statistics on the 0.001 au density surface as well**, the isovalue of the published
+  GIPF work: `qm_surf_esp_sigma2_tot_iso001` and the other GIPF columns (area, volume, V min/max, means, σ²₊, σ²₋,
+  σ²tot, ν, Π, A₊, A₋), each named as its 0.002 au column plus `_iso001`, and `qm_surf_iso_au_iso001` = 0.001. The
+  0.002 au columns keep their names. Where the cube's grid does not hold the 0.001 au surface the columns are left out,
+  with a QM note. HF/def2-SVP water: σ²tot 437 (0.002 au) and 315 (0.001 au) (kcal/mol)².
+- **Changed: A₊ and A₋ are cut at the V = 0 line** (`qm_surf_esp_area_pos_A2`, `_neg_A2`, and the Surfaces panel's
+  Area V > 0 and V < 0): each triangle is split along its zero line instead of summing the vertex areas of each sign.
+  Exact for a potential linear on each triangle, and much less dependent on the mesh. HF/def2-SVP water's A₊ changes by +0.2 % (0.002 au) and
+  −0.3 % (0.001 au); a run resumed across this change mixes the two in these two columns.
+- **Surfaces: the ESP colour scale in the 3D view**, at its right edge, labelled in the display unit and following
+  the colormap, range and theme (Surfaces > Color > Color bar in the 3D view, on by default), so screenshots of the
+  view carry it.
+
+### Settings > Machines (SETTINGS-1, 2026-12-15)
+- **Settings > Machines**, the last page of SETTINGS-1 (Spartan's Available Servers and Embedded Server). *Known
+  computers* lists this computer and every other one the settings folder knows, from what is stored (the machine
+  registry and the workers' status files; no worker is asked): system and devices, lanes, run priority, grid split,
+  the last pause it reported, its worker's address and how old the record is. Below it are the values the workers
+  share, until now only in settings.json: worker addresses typed by hand (`dist.workers`), where a worker listens and
+  on which port, the shared token (hidden until *Show the token*; *New token...* asks first) and how long a grid run
+  waits for a computer that went quiet. Every value is shared by the computers that use the same settings.json, and
+  none is a science setting. The settings reference (User guide, chapter 50) has the page.
+
+### Projected areas and a monolayer calculator (DESC-4, 2026-12-15)
+- **New descriptors `proj_area_min_A2`, `proj_area_max_A2`, `proj_area_mean_A2` and `proj_area_axis1_A2` to
+  `proj_area_axis3_A2`** (each `_best` and `_boltz`): the molecule's van der Waals shadow on a plane, smallest and
+  largest over orientations, the mean over orientations and the views along its principal axes, in Å², with the radii
+  of Settings > Surfaces & radii. The area of each shadow is exact (no grid); the min and max agree with 20,000 sampled
+  directions to 0.1 % for PFOA, PFOS and GenX. Molecules built before have no such columns.
+- **`quantabench-cli monolayer`** and **Tools > Monolayer calculator...**: area per molecule, molecules per nm², Γmax
+  (mol/m², µmol/m², mg/m²), the area an amount covers and the amount a surface (or a BET area per gram) holds, for an
+  upright (default), flat or randomly oriented layer and a packing fraction (hexagonal 0.9069 by default, 0.547 for
+  random sequential adsorption, or any value). Input: SMILES (a quick MMFF94s estimate), a run folder, or a typed area.
+
+### Small fixes (FIX-11, 2026-12-15)
+- **Fixed: `quantabench-cli update --restart-worker` said no worker from this checkout ran on a Mac whose worker
+  did.** The check went by the worker's interpreter with links followed, and a venv's `bin/python` links out of the
+  checkout. On macOS the command line also shows Homebrew's framework Python in its place. The worker is now matched
+  by the checkout: its working folder, the venv it was started from, or a path on its command line such as
+  `.venv/bin/quantabench-cli`. When it runs QuantaBench and nothing says from where, it counts as this checkout's.
+  The message also tells "no worker" apart from "a worker of another checkout".
+- Two GUI tests no longer depend on the computer that runs them: the Simulate panel's vacuum check on a machine whose
+  LAMMPS can use a GPU, and the Molecules dock's width under Qt's offscreen platform on Windows.
+
 ### MD campaigns over several machines (CAMPAIGN-1, 2026-12-13)
 - **`quantabench-cli campaign check|work|status DIR`**: many liquid-slab sigma runs from one `campaign.json` in a
   synced folder, run by an agent on each machine. Replicas per liquid and box size, a new attempt with a new seed
@@ -31,6 +81,16 @@
 - A segment resumed inside the compression continues the runs (each skipped once its end step is past); folders
   written before keep their `in.bulk`, and their resumed segments use the runs too. The MD benchmark's start box
   (`in.prep`) is compressed the same way. OpenMM is not affected: it moves the box itself every 100 steps.
+
+### σ's error bar from 0.5-ns blocks and the blocking plateau (SIGMA-ERR-1, 2026-12-15)
+- `md surface-tension` now gives three error bars for every σ it reports (on the fly, rerun, corrected and the
+  on-the-fly test area): 1-ns blocks as before, blocks half as long (0.5 ns), and the plateau of the Flyvbjerg-Petersen
+  blocking curve, found by a simple rule that docs/SURFACE_TENSION.md states. The report has a line with all three.
+- **`md surface-tension --sigma-error blocks|half-blocks|plateau`** and the setting `engines.md_sigma_error`
+  (`settings --md-sigma-error`) choose which one leads. The default is the 1-ns blocks, so reports read as before.
+  `surface_tension.json` keeps `sem_mN_m` as the headline error and adds `sem_blocks_mN_m`, `sem_half_blocks_mN_m`,
+  `sem_plateau_mN_m`, `blocking_plateau`, `error_bar` and `sigma_error`. Re-run `md surface-tension DIR --rerun none
+  --keep-frames` on a finished run to add them without any MD.
 
 ### Single-precision σ samples without the per-run offset (SIGMA-F32-1, 2026-12-06)
 - OpenMM σ samples taken at the run's own single or mixed precision (Apple GPUs, GPUs without FP64, the CPU platform)

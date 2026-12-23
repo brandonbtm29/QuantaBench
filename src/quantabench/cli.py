@@ -376,6 +376,7 @@ def _config(args, base=None, **extra):
         "freq_hessian": getattr(args, "freq_hessian", None), "symmetry_number": getattr(args, "symmetry_number", None),
         "freq_imag_retries": getattr(args, "freq_imag_retries", None),
         "temperature_k": getattr(args, "temperature", None), "solvent": getattr(args, "solvent", None),
+        "solvation_model": getattr(args, "solvation_model", None),
         "optimizer": getattr(args, "optimizer", None), "conformer_search": getattr(args, "conformers", None),
         "crest_method": getattr(args, "crest_method", None), "crest_fallback": getattr(args, "crest_fallback", None),
         "crest_min_rotors": getattr(args, "crest_min_rotors", None),
@@ -925,6 +926,10 @@ def _settings(args) -> int:
         s.engines.crest_wsl_scratch = args.crest_wsl_scratch
         print(f"CREST scratch through WSL: {args.crest_wsl_scratch}")
         changed = True
+    if getattr(args, "md_sigma_error", None) is not None:
+        s.engines.md_sigma_error = args.md_sigma_error
+        print(f"md surface-tension reports σ with: {args.md_sigma_error}")
+        changed = True
     if changed:
         settings_mod.save(s)
     print(f"# {path}{'' if path.exists() else ' (not created yet: defaults shown)'}")
@@ -1024,8 +1029,12 @@ def _restart_local_worker(worker) -> int:
     """``update --restart-worker``: restart this computer's worker when it runs this checkout and is idle."""
     from . import local_worker
 
-    if worker is None or not worker.affected:
-        print("No worker from this checkout runs on this computer: nothing to restart.")
+    if worker is None:
+        print("No worker runs on this computer: nothing to restart.")
+        return 0
+    if not worker.affected:
+        where = getattr(worker, "venv", "") or getattr(worker, "cwd", "") or "another folder"
+        print(f"The worker on this computer (pid {worker.pid}) runs another checkout ({where}): nothing to restart.")
         return 0
     ok, msg = local_worker.restart(worker)
     print(msg)
@@ -1087,6 +1096,9 @@ def add_engine_args(q: argparse.ArgumentParser, *, method_help: str | None = Non
     q.add_argument("--method", choices=method_choices(), help=method_help)
     q.add_argument("--solvent", help="implicit solvent for engines that have one (water, octanol, ...; "
                                      "'none' = gas phase)")
+    q.add_argument("--solvation-model", choices=["alpb", "gbsa"], dest="solvation_model",
+                   help="solvation model of the xtb program and tblite (default from settings, alpb). GBSA has no "
+                        "parameters for some solvents (ethanol, octanol, ethyl acetate): those run with ALPB, noted")
     q.add_argument("--optimizer", choices=["lbfgs", "fire", "native"],
                    help="native = the engine's own optimizer (xtb, MOPAC) when it has one")
     q.add_argument("--fmax", type=float, help="force convergence, eV/Å")
@@ -1516,6 +1528,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_review import register as register_review
 
     register_review(sub)        # review: the model advisor before a run (quantabench.chem.advisor)
+    from .cli_monolayer import register as register_monolayer
+
+    register_monolayer(sub)     # monolayer: area per molecule and Γmax (quantabench.chem.monolayer)
 
     se = sub.add_parser("settings", help="show settings, or move them (e.g. into a synced folder)")
     se.add_argument("--set-dir", nargs="?", const="", help="new settings folder ('' = default)")
@@ -1539,6 +1554,10 @@ def build_parser() -> argparse.ArgumentParser:
                     help="where CREST through WSL (a wsl: path on Windows) runs (engines.crest_wsl_scratch, every "
                          "machine): auto = /dev/shm inside WSL when it has room, else WSL's own disk; shm; disk; off = "
                          "the Windows scratch folder through /mnt/c, as before 2026-11-20 (slow, heavy disk writes)")
+    se.add_argument("--md-sigma-error", choices=["blocks", "half-blocks", "plateau"],
+                    help="the error bar md surface-tension reports σ with (engines.md_sigma_error, every machine): "
+                         "blocks = 1-ns blocks (the default), half-blocks = 0.5-ns blocks, plateau = the blocking "
+                         "curve's plateau; surface_tension.json holds all three")
     se.add_argument("--machine", nargs="?", const="", metavar="NAME",
                     help="with --engine-path, --md-engine, --priority or --free-threads: the machine to set them for. Without "
                          "--machine, or with --machine and no name, it is this machine")

@@ -206,6 +206,28 @@ file; optional notifications and per-machine bars.
   folder and the workers' jobs have the live counts); molecules moved to another machine by work sharing still count
   in a batch's ETA until it ends.
 
+## FIX-11: Small fixes 2026-12-15 · in-PR (branch `fix/small-fixes-2026-12-15`)
+Found 2026-12-08 to 12-14 (the project notes):
+- `quantabench-cli update --restart-worker` on the MacBook said no worker from this checkout ran, while the
+  LaunchAgent's worker did. `local_worker.find` followed links: a venv's `bin/python` links to the base interpreter,
+  and Homebrew's framework Python re-executes itself as `.../Python.app/Contents/MacOS/Python`, which the command line
+  then shows. **Fixed:** `local_worker.runs_checkout` matches the checkout, not the interpreter: the working folder,
+  the venv interpreter it was started as (`__PYVENV_LAUNCHER__` as given, or `VIRTUAL_ENV`) or a path on the command
+  line, such as `.venv/bin/quantabench-cli`. A worker that runs QuantaBench from a place it cannot read counts as this
+  checkout's. Tests with synthetic command lines for Windows, macOS and Linux.
+- Two GUI tests failed on the workstation only, both from its environment, not the code:
+  `test_gui_simulate_panel.py::test_stepper_check_apply_and_write_and_run` expected Apply to offer 40 Å of vacuum
+  and got 48. The long-range recommendation follows the machine: the workstation's LAMMPS has the GPU package and a
+  GPU, so 16 Å + tail and max(3 x 16, 40) = 48 Å; CI has no LAMMPS, so 12 Å and 40 Å. The test now states a CPU-only
+  machine, which also keeps it from probing the GPU.
+  `test_gui_workspaces.py::test_switching_shows_each_workspaces_docks` expected the Molecules dock 270 px wide and got
+  354: under Qt's offscreen platform on Windows a generic fallback font ("Sans Serif") makes the dock's contents need
+  354 px, and `resizeDocks` cannot go below that. It failed the same way on 2026-11-30, so it is older than c760780.
+  The test now expects the larger of 270 px and the dock's minimum.
+- The Windows flake at `test_gui.py:224` (main's CI on 2026-12-02, `assert 57 != 57`) is the one TEST-WIN-1 fixed in
+  PR #102 (merged 2026-12-06): the test waits for the other molecule's result. Main's CI has passed on all three OSes
+  in the 8 merge runs since, so nothing is left to do there.
+
 ## FIX-10: Small fixes after the 2026-11-30 merge train · in-PR (PR #86, branch `fix/small-fixes-2026-11-30`)
 Brandon (2026-11-30): "Please do the small fix PR." From the questions of #81, #82 and #84 and the merge train:
 - The job dialog's priority "Background (Brandon's runs: half capacity)": a name in the public UI, and wrong
@@ -220,12 +242,47 @@ Brandon (2026-11-30): "Please do the small fix PR." From the questions of #81, #
 - Help > Search finds the User guide's chapters and `##` sections (`gui.user_guide_window.help_search_items`).
 - Docs: Pádua 2002's title, FORCEFIELDS.md's ethers, INSTALL.md's `.venv` (PERF-1), the GAFF2 `--overrides` text.
 
+## DESC-4: Projected areas and a monolayer calculator · in-PR 2026-12-15 (branch `feat/projected-area-monolayer`)
+Every build writes `proj_area_{min,max,mean,axis1,axis2,axis3}_A2` (`_best`, `_boltz`): the exact area of the van der
+Waals shadow (union of discs, Green's theorem), min and max by a 128-direction lattice plus a local search, with the
+run's radii (`chem.projected_area`). `chem.monolayer`, `quantabench-cli monolayer` (SMILES, `--run`, `--area`) and
+Tools > Monolayer calculator... turn an orientation's area and a packing fraction (hexagonal 0.9069 by default) into
+area per molecule, Γmax, the area an amount covers and the amount a surface holds. Open for Brandon: whether the
+areas should be a setting that can be turned off or sampled more coarsely in big QSAR batches (about 0.05-0.1 s per
+PFAS conformer), and whether the calculator should remember its last choices.
+
 ## FF-1c: Torsion overrides, for Träg & Zahn's GAFF2 fluorocarbon refit · ready (found 2026-11-29, DOCS-MD-1)
 Träg & Zahn 2019 (J. Mol. Model. 25, 39) refit GAFF2's torsions for fluorinated alkanes (tested on fluorinated
 monolayers, not liquid densities). `--overrides FILE.json` (`TypedMolecule.apply_overrides`) replaces only
 Lennard-Jones parameters, so it cannot carry that refit; SIMULATE_DESIGN.md, ENGINES.md and `md.forcefield` said it
 could (fixed 2026-11-30). Next: overrides for dihedral terms by atom-type quadruple (with the source recorded), the
 refit's numbers taken from the paper (not from memory), then a C6F14 bulk density check before any slab.
+
+## FF-1d: FF-1's perfluorodiglyme reads 5 % dense and 18 % over-bound · ready (found 2026-12-06, the FF-2 gate)
+FF-1 (`oplsaa-pf`, Black et al. 2017's perfluoroether groups) gave perfluorodiglyme (CF3O(CF2CF2O)2CF3) a density of
+1.6869 ± 0.0068 g/cm³ and a ΔHvap of 40.73 ± 0.21 kJ/mol in the FF-2 gate (298.15 K, ~2,000 atoms, 0.5 ns NPT,
+12 Å + tail). Measured: 1.60878 g/cm³ (Black et al. 2017, Table 3, 298.146 K) and 34.60 kJ/mol (8.27 kcal/mol,
+Table 7), so +4.9 % and +6.12 kJ/mol (+17.7 %). Black et al.'s own MD with the same parameters matched (1.614 g/cm³,
+8.26 kcal/mol). The other gate liquids are within 1.1 % in density. FF-2's diagnostic (2026-12-08) swapped in
+LigParGen's charges on FF-1's LJ and bonded terms and changed nothing (1.6804 g/cm³, 40.57 kJ/mol), so the miss is
+probably in the LJ or bonded terms of the ether groups, in the typing, or in the protocol. Data:
+`Runs\ff-2-2026-12-06\gate\` (`gate_report.md`, `pfdiglyme_ff1\`) and `diag-2026-12-08\`.
+Next: compare FF-1's `ff.params` for the molecule with PFE.xml term by term (types, charges, LJ, the CF2-O torsions
+after the conversion to `dihedral_style fourier`, 1-4 scaling); check the run against Black et al.'s protocol
+(cutoff, long-range LJ, run length); then rerun with any fix and with a molecule Black et al. report.
+
+## FF-2c: One LigParGen cache in SyncThing for both computers · planned (after FF-2, PR #108)
+On PR #108's branch, `md.ligpargen.cache_root()` is `QUANTABENCH_LIGPARGEN_CACHE` or else `ligpargen/` in each
+computer's own cache folder. On the workstation the variable points at `Runs\ff-2-2026-12-06\lpg-cache\` (68
+molecules, 6.6 MB: the gate's and the 64 liquids' typings), inside one study's folder. The MacBook has no `ligpargen`
+command, so it can reuse these typings only if the same variable is set there.
+- One shared folder in the synced QuantaBench folder, beside `Settings/` (for example `Cache/ligpargen/`), as the
+  default when the settings live there; the variable still wins, and the per-computer cache stays the fallback.
+  Move today's entries there once and point the workstation's variable at it.
+- Sharing is safe as built: an entry is one folder per InChIKey, LigParGen and BOSS version, charge model and charge,
+  written once. Write each entry under a temporary name ignored by `.stglobalignore` and rename it when complete, so
+  a half-written one never syncs; skip `*.sync-conflict-*` files when two computers type the same molecule at once.
+- Questions for Brandon: the folder's name and place, and whether it gets a field in Settings.
 
 ## MD-WATER-1: A water model and ions in the MD code, for PFAS in water · planned
 The MD code has no water model: the liquid slabs are pure liquids and the steered pull runs in vacuum. OPLS-AA/PF
@@ -1581,6 +1638,23 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
   parameterization builder, with a link that opens a fit.
 - Order: after FF-3 has been done once from the CLI, so the pipeline follows a protocol that worked.
 
+## SIGMA-ERR-1: σ's error bar from 0.5-ns blocks and the blocking plateau · in-PR 2026-12-15 (branch `feat/sigma-block-errors`); the headline is needs-Brandon
+The Dec 10-11 error checks (no correlations past ~100 ps; 20 blocks of 0.5 ns give ±16 % on the error bar instead of
+±24 %; with 0.5-ns errors the C8F18 box fit needs no Birge factor) asked for the shorter blocks beside the 1-ns ones.
+- Done: `md surface-tension` stores three error bars for each σ (on the fly, rerun, corrected, the on-the-fly test
+  area): 1-ns blocks (`sem_blocks_mN_m`), blocks half as long (`sem_half_blocks_mN_m`) and the Flyvbjerg-Petersen
+  plateau by a documented rule (`sem_plateau_mN_m`, `blocking_plateau`; `md.surface_tension.blocking_plateau`). The
+  test area's plateau comes from its samples linearized by the delta method (`md.test_area.linearized`).
+- Done: the headline is a choice, `--sigma-error blocks|half-blocks|plateau` and the setting `engines.md_sigma_error`
+  (`settings --md-sigma-error`), default blocks as before; `sem_mN_m` stays the headline error, `error_bar` and
+  `sigma_error` record the choice, no key renamed. A finished run is re-analysed without MD by `md surface-tension DIR
+  --rerun none --keep-frames`. Tests `tests/test_md_sigma_errors.py`; docs/SURFACE_TENSION.md, "Which error bar goes
+  with σ", with 17 set 2a runs.
+- Open (needs-Brandon): which error leads. Five set 2a perfluoroalkylcyclohexanes on NOVA have no plateau within ~300
+  ps blocks and the largest errors; worth a look before the plateau leads.
+- Seen, not changed: the statistical inefficiency g is clipped to 1 on these runs (the σ samples' first zero crossing
+  comes within a few samples), so its SEM line reads the per-sample scatter only.
+
 ## SIGMA-TA: The test-area method, a third σ estimator · done 2026-11-30 (PR #85)
 Brandon (2026-11-29): "let's add the test-area method as a third method." σ came from the Kirkwood-Buff pressure tensor
 sampled on the fly, checked against a double-precision LAMMPS rerun of the frames. The test-area method (Gloor, Jackson,
@@ -1905,15 +1979,20 @@ are, the User guide how to use the app.
 - `vibrations.from_hessian(...)`: make the second half of `analyze()` public so `qm.vibrations_from_hessian`
   stops duplicating it (see the QM builder's suggested signature in DEVLOG 2026-11-01) · done 2026-11-28 (PR #69).
 - QM charges (MBIS/Löwdin) as an option for the exported conformer charges (extxyz, LAMMPS data).
-- Surfaces: a color bar in the 3D view; split A₊/A₋ at the V = 0 line instead of per vertex.
+- Surfaces: a color bar in the 3D view; split A₊/A₋ at the V = 0 line instead of per vertex · done 2026-12-15
+  (branch `feat/eng-3-followups-2`: `surfaces.signed_areas`; the panel's "Color bar in the 3D view").
 - `doctor`: probe the Psi4 environment for the pint/qcelemental break and missing dftd3/dftd4 · in-PR 2026-12-05
   (DOCTOR-1).
 - tblite on Windows: document or support running QuantaBench inside the conda env that has tblite-python.
 - GBSA as a user choice (factories accept `solvation_model`; BuildConfig always uses ALPB). The xtb program
   stops with "not parametrized" for GBSA ethanol/octanol/ethyl acetate (GFN1 also DMF, hexane): fall back to
-  ALPB with a note, as tblite does.
+  ALPB with a note, as tblite does. · done 2026-12-15 (branch `feat/eng-3-followups-2`: `BuildConfig.solvation_model`,
+  `build --solvation-model`, Refinement > Solvation model and the job dialog; the xtb program's fallback is noted
+  per molecule).
 - GIPF statistics at 0.001 au as well (the Murray-Politzer literature convention; `qm_surf_*` is at 0.002 au,
-  Spartan's surface, recorded as `qm_surf_iso_au`). Water HF/6-31G*: σ²tot 478 (0.002) vs 345 (0.001).
+  Spartan's surface, recorded as `qm_surf_iso_au`). Water HF/6-31G*: σ²tot 478 (0.002) vs 345 (0.001). · done 2026-12-15
+  (branch `feat/eng-3-followups-2`: `*_iso001` columns, `surfaces.gipf_at_literature_iso`; HF/def2-SVP water from
+  the QM tests' cubes: 437 vs 315, the same 0.72 ratio).
 - Psi4 log: write the MBIS free-atom and finite-field SCFs to a second output file, so cclib can re-import
   `<id>_qm_log.out` (today it stops at the free-atom UKS "Beta Occupied" block).
 - Review 2026-11-01 leftovers (robustness) · done 2026-11-22 (PR #41;
@@ -2298,7 +2377,7 @@ Open (needs-Brandon):
   Spartan's geometries would compare those (needs ESP/density-surface pairs in `validate`: QSAR_ELPOT_MIN/MAX,
   QSAR_ELPOT_AREA/VOLUME, polar areas vs `qm_surf_*`).
 
-## SETTINGS-1: A settings dialog as detailed as Spartan's Preferences · in progress (Surfaces & radii, Display 2026-11-06; Compute, Build defaults, Lookups, the follow-ups and Controls (UI-9) done 2026-11-22: PRs #40, #45, #46, #51, #50); the Machines tab is open
+## SETTINGS-1: A settings dialog as detailed as Spartan's Preferences · in progress (Surfaces & radii, Display 2026-11-06; Compute, Build defaults, Lookups, the follow-ups and Controls (UI-9) done 2026-11-22: PRs #40, #45, #46, #51, #50); the Machines tab in-PR 2026-12-15
 Review of Spartan '24's eleven tabs: Brandon's Claude Doc "Spartan Preferences review and QuantaBench settings plan".
 Rule: a setting that changes a computed value is a science setting (`jobs.SCIENCE_FIELDS`, sent to grid
 workers by `dist.worker.validate_config`); display settings never rename or rescale exported columns.
@@ -2334,7 +2413,15 @@ workers by `dist.worker.validate_config`); display settings never rename or resc
     `twist_boat_seeds` (Thorough ring conformers, default 20 after a 45-molecule check, an advanced science setting).
     Waiting for Brandon: Spartan's NMR URL template for the nmrshiftdb2 lookup.
   - **Machines** (Available Servers, Embedded Server): the `dist` settings (workers, port, bind, token), now
-    only in settings.json.
+    only in settings.json. In-PR 2026-12-15 (`feat/settings-machines-tab`, `gui.settings_machines`): *Known
+    computers*, read only, from the registry, the workers' status files and the typed addresses (no worker asked, no
+    probe; this computer's row follows Compute's lanes and priority before OK); *Worker addresses* (`dist.workers`,
+    a red row is not saved); *Listen on* and *Port*; the shared token, hidden until *Show the token* (*New token...*
+    asks first, saved on OK); the away times (`dist.away_after_s`, `away_running_after_s`, `rejoin_wait_s`). All
+    shared values: nothing per machine, nothing stamped. Questions for Brandon: should the page also edit other
+    computers' split and budget (the Machines dock's today); should *Listen on* take a typed address (shared, so it
+    would apply to every computer; one per computer needs a new per-machine table); should *New token...* also
+    restart this computer's worker, as Check for updates does; a Copy button for the token?
 - Later: **Molecule display** (default 3D style, atom labels such as charges and exposed area, surface style; the
   radii set for space-filling and the charge-ESP surfaces, which use Bondi now), **Toolbar** (after UI-1),
   **Miscellaneous** (CSV decimal separator and line endings for Excel, an HTTP proxy for lookups).

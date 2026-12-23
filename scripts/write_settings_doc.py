@@ -97,6 +97,11 @@ PAGES = {
                "environments); on Windows, `wsl:/full/path/to/crest` runs a Linux build inside WSL. The paths and "
                "the MD engine are saved for this computer only. "
                "[docs/ENGINES.md](../../../docs/ENGINES.md) has each program.",
+    "Machines": "The computers QuantaBench knows of, and the settings their workers share: how one computer reaches "
+                "another's worker, the token every request carries, and when a grid run stops waiting for a computer "
+                "that went quiet. Every value on this page is shared by the computers that use the same settings.json; "
+                "each computer's own lanes and run priority are on Compute, and its split, pause and budget in the "
+                "Machines dock. [Your computers](40-your-computers.md) explains workers.",
     "Folders": "Where the results go and where the settings live.",
 }
 
@@ -254,6 +259,24 @@ FIELDS: tuple[Field, ...] = (
     Field("crest_wsl_scratch", "engines.crest_wsl_scratch", cli=("settings --crest-wsl-scratch MODE",)),
     Field("md_engine", "engines.machine_md_engine", MACHINE, ("settings --md-engine ENGINE",),
           drop=r"Saved for \S+ only\.\s*"),
+    # ------------------------------------------------------------------ Machines (gui.settings_machines)
+    Field("machines_page.computers",
+          note="Each row as last stored: nothing on this page asks a worker or measures a computer. The page reads "
+               "the files again each time it is shown."),
+    Field("machines_page.addresses", "dist.workers", cli=("grid build --worker NAME=URL",), default="none"),
+    Field("@Machines > Worker addresses > Add", text="Adds an empty row."),
+    Field("@Machines > Worker addresses > Remove", text="Removes the selected rows."),
+    Field("machines_page.bind", "dist.worker_bind", cli=("worker --bind ADDRESS",)),
+    Field("machines_page.port", "dist.worker_port", cli=("worker --port N",)),
+    Field("machines_page.token", "dist.worker_token",
+          note="A worker makes one the first time it starts when there is none. `quantabench-cli settings` hides it "
+               "too; `--show-token` prints it."),
+    Field("machines_page.show_token"),
+    Field("machines_page.new_token_btn",
+          note="The new token is saved when you press OK; Cancel keeps the old one."),
+    Field("machines_page.away_after", "dist.away_after_s", cli=("grid build --away-after S",)),
+    Field("machines_page.away_running", "dist.away_running_after_s"),
+    Field("machines_page.rejoin_wait", "dist.rejoin_wait_s"),
     # ------------------------------------------------------------------ Folders
     Field("output", "output_dir", cli=("build --out DIR",), default="blank (QuantaBench/Runs in your Documents "
                                                                     "folder)",
@@ -279,6 +302,10 @@ ELSEWHERE: dict[str, tuple[str, tuple[str, ...]]] = {
                                ("build --crest-with-rdkit",)),
     "build.random_seed": (_PIPELINE + "Conformer search > Random seed.", ()),
     "build.solvent": (_PIPELINE + "Refinement > Solvent (blank: the gas phase).", ("build --solvent NAME",)),
+    "build.solvation_model": (_PIPELINE + "Refinement > Solvation model: ALPB or GBSA for the xtb program and tblite "
+                              "(the other engines keep their own model). A solvent GBSA has no parameters for "
+                              "(ethanol, octanol, ethyl acetate; with GFN1-xTB also DMF and hexane) runs with ALPB, "
+                              "and the molecule's notes say so.", ("build --solvation-model MODEL",)),
     "build.max_steps": (_PIPELINE + "Refinement > Max steps.", ()),
     "build.batched": (_PIPELINE + "Refinement > Conformer batching.", ("build --batched MODE",)),
     "build.rank_method": (_PIPELINE + "Conformer ranking > Rank level.", ("build --rank LEVEL",)),
@@ -299,6 +326,10 @@ ELSEWHERE: dict[str, tuple[str, tuple[str, ...]]] = {
                           "computer's own.", ()),
     "engines.crest_wsl_shm_min_gb": ("CREST scratch through WSL = Automatic uses WSL's memory only when this much "
                                      "(GB) stays free, plus twice the job's expected size.", ()),
+    "engines.md_sigma_error": ("The error bar `md surface-tension` and the Simulate panel report σ with: blocks "
+                               "(1-ns blocks, the default), half-blocks (0.5-ns blocks) or plateau (the blocking "
+                               "curve's plateau). surface_tension.json holds all three.",
+                               ("settings --md-sigma-error KIND", "md surface-tension --sigma-error KIND")),
     "dist.lanes": ("The lane spec of a computer that has none of its own.", ()),
     "dist.machine_control": ("Each computer's part of a grid split, its manual weight, whether its worker pauses on "
                              "battery, its CPU share and its time window: the Machines dock.",
@@ -306,19 +337,6 @@ ELSEWHERE: dict[str, tuple[str, tuple[str, ...]]] = {
                               "machines set --max-cpu PCT", "machines set --window HH:MM-HH:MM")),
     "dist.machine_updated": ("Written by QuantaBench: when each computer's own values were last set, so that a newer "
                              "value in a SyncThing conflict copy of settings.json is merged back.", ()),
-    "dist.worker_port": ("The port a worker listens on.", ("worker --port N",)),
-    "dist.worker_bind": ("Where a worker listens: tailscale (this computer's Tailscale address), localhost or an "
-                         "address.", ("worker --bind ADDRESS",)),
-    "dist.worker_token": ("The workers' shared secret, made the first time a worker starts. `quantabench-cli "
-                          "settings` hides it; `--show-token` prints it: keep that output to yourself.", ()),
-    "dist.workers": ("Worker addresses by computer name, for computers the machine registry has none for.",
-                     ("grid build --worker NAME=URL",)),
-    "dist.away_after_s": ("A worker that has not answered for this long (s) is away: its molecules that have not "
-                          "started go to the other computers.", ("grid build --away-after S",)),
-    "dist.away_running_after_s": ("After this long away (s), the molecules it was running go to the others too.",
-                                  ()),
-    "dist.rejoin_wait_s": ("A worker that wakes up holds its next molecules for up to this long (s), until its grid "
-                           "run has said which of them are still its own.", ()),
     "sensors.enabled": ("Read temperatures, clocks and power for the machine monitor and `quantabench-cli monitor` "
                         "(utilization and memory are always read). `monitor --set` stores this computer's own "
                         "value, in `sensors.machine`.", ("monitor --set enabled=false",)),

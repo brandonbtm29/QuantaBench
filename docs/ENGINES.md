@@ -403,6 +403,18 @@ tblite, COSMO (ε) in MOPAC, PCM in Psi4. The 16 names are in `chem/solvents.py`
 ethanol, octanol, acetonitrile, acetone, DMSO, DMF, THF, dichloromethane, chloroform, toluene, benzene,
 hexane, diethyl ether, ethyl acetate). Engines without a solvent model run in the gas phase with a note.
 
+**Solvation model** (`build --solvation-model alpb|gbsa`, GUI: Refinement > Solvation model, setting
+`build.solvation_model`; default ALPB): the model of the engines that have two, the xtb program and tblite. It is a
+science setting, stored with the run (a resume with the other model is refused), and only matters in a solvent.
+GBSA has fewer parameter sets than ALPB. The xtb program 6.7.1 stops with `solvent: 'ethanol' is not parametrized`
+for GBSA ethanol, octanol and ethyl acetate, and with GFN1-xTB also for DMF and hexane (GFN-FF: ethanol). There
+the run goes on with ALPB, as tblite does: the molecule's notes and the run log say
+`GFN2-xTB (xtb program): no GBSA parameters for ethanol (xtb: not parametrized), used ALPB`, `solvation_model` in
+summary.csv says `alpb` and `phase_notes` says `refine: ALPB(ethanol)`. A process remembers the solvents that
+failed, so later molecules go straight to ALPB (with the same note). MOPAC (COSMO), Psi4 (PCM) and CREST (ALPB)
+keep their one model whatever this says; the xTB properties (`xtb_*`, tblite GFN1-xTB) and the GFN2-xTB
+polarizability of a solvent run follow it.
+
 Which steps of a run use the solvent (the default model of each engine; summary.csv: `solvent`,
 `solvation_model`, and `phase_notes` with one entry per step, e.g. `refine: ALPB(water); ...;
 frequencies: ALPB(water)`, or the reason a step ran in the gas phase):
@@ -410,7 +422,7 @@ frequencies: ALPB(water)`, or the reason a step ran in the gas phase):
 | Step | tblite-gfn2/gfn1 | xtb-gfn2/gfn1, gfnff | MOPAC | dxtb (gfn1/gfn2-xtb), AIMNet2, MMFF |
 |---|---|---|---|---|
 | Conformer search | RDKit MMFF94s: gas phase in every run (the same pool per phase); CREST: ALPB | same | same | same |
-| Refinement | ALPB (GBSA, CPCM on request) | ALPB (GBSA) | COSMO | gas phase |
+| Refinement | ALPB, or GBSA (Solvation model); CPCM through the engine options | ALPB, or GBSA (Solvation model) | COSMO | gas phase |
 | Engine properties (dipole, charges, HOMO/LUMO, polarizability, `*_gsolv_kcal`) | ALPB, polarizability included | ALPB (polarizability is D4's α(0)) | COSMO | none |
 | xTB properties (`xtb_*`: GFN1-xTB charges, dipole, polarizability) | tblite GFN1-xTB in ALPB | tblite GFN1-xTB in ALPB | tblite GFN1-xTB in ALPB | dxtb, gas phase |
 | Frequencies, thermochemistry | ALPB (finite differences of the solvated forces) | ALPB | COSMO (approximate) | gas phase |
@@ -1173,11 +1185,26 @@ From the QM density and ESP cubes: the 0.002 au density isosurface (area, enclos
 mapped on it, and the Murray-Politzer GIPF statistics: V_min, V_max, means, σ²₊, σ²₋, σ²_tot, ν, Π.
 Without QM cubes, the panel draws a vdW or solvent-accessible surface colored by the point-charge ESP
 of the current conformer's charges. Colors follow Spartan and GaussView (red = negative). Water at
-ωB97X-D/def2-SVP: 20.5 Å³ and 36.8 Å² at 0.002 au.
+ωB97X-D/def2-SVP: 20.5 Å³ and 36.8 Å² at 0.002 au. The 3D view shows the colour scale at its right edge, labelled
+in the energy unit of Settings > Display (the panel's "Color bar in the 3D view", on by default).
 
 The descriptors use the 0.002 au surface (Spartan's), recorded as `qm_surf_iso_au`. Published
 Murray-Politzer GIPF values are on 0.001 au, where the ESP is softer (water HF/6-31G*: σ²tot 345 vs 478
-(kcal/mol)² at 0.002 au), so compare with the literature only at the same isovalue.
+(kcal/mol)² at 0.002 au), so compare with the literature only at the same isovalue. For that, the GIPF quantities
+are also computed on the 0.001 au surface, under the same names ending in `_iso001`: `qm_surf_area_A2_iso001`,
+`qm_surf_volume_A3_iso001`, `qm_surf_esp_min_kcal_iso001` ... `qm_surf_esp_sigma2_tot_iso001`, `qm_surf_esp_nu_iso001`,
+`qm_surf_esp_pi_iso001`, `qm_surf_esp_area_pos_A2_iso001`, `qm_surf_esp_area_neg_A2_iso001`, with the isovalue in
+`qm_surf_iso_au_iso001`. The polar areas and the ESP distribution stay at 0.002 au only. The 0.001 au surface lies
+farther out, so the cube's grid may not hold it (the driver widens the grid until the 0.002 au surface closes, not
+the 0.001 au one): then these columns are left out and the QM notes say why. HF/def2-SVP water from the QM tests'
+cubes: σ²tot 437 at 0.002 au and 315 at 0.001 au, the same 0.72 ratio as the HF/6-31G* values above.
+
+The areas where V > 0 and V < 0 (`qm_surf_esp_area_pos_A2`, `qm_surf_esp_area_neg_A2`) cut each triangle at its
+V = 0 line, with V linear inside the triangle (`surfaces.signed_areas`), so they no longer depend on which side of
+V = 0 the vertices next to it fall. Before 2026-12-15 they were the summed vertex areas of each sign: HF/def2-SVP
+water's A₊ was 0.2 % lower at 0.002 au (18.37 against 18.42 Å²) and 0.3 % higher at 0.001 au. On the same surface
+decimated to a tenth of its vertices the cut A₊ moved by 0.1 %, the summed one by 0.7 %. The means and variances
+still weight each vertex by its area.
 
 ![ESP on the 0.002 au density surface of trifluoroacetic acid](img/esp_surface.png)
 
@@ -1991,7 +2018,10 @@ like C6F14's +0.006). The report says `σ = 23.97 ± 1.06 mN/m (stat; on-the-fly
 the errors combined: 23.85 ± 1.06) is computed and stored in `surface_tension.json` (`sigma_frame_check`,
 `sigma_corrected`). `md surface-tension --sigma-estimator on-the-fly|corrected|rerun` (default `on-the-fly`) picks
 which one leads the report; `sigma_estimator` records it. Before 2026-11-29 a check that failed its 0.1 mN/m + 2 SE
-test put the rerun's σ in the headline; the frames are still thinned only when that stricter test passes.
+test put the rerun's σ in the headline; the frames are still thinned only when that stricter test passes. Each of these
+σ values also carries three error bars (SIGMA-ERR-1): 1-ns blocks, 0.5-ns blocks and the blocking curve's plateau;
+`--sigma-error blocks|half-blocks|plateau` (default blocks, or the setting `engines.md_sigma_error`) picks the one in
+`sem_mN_m` and the headline, `sigma_error` records it (docs/SURFACE_TENSION.md, "Which error bar goes with σ").
 
 **The frames after the check.** Decided (Brandon, 2026-11-24): once the slab part has finished, every frame is in
 `pressure_tensor.txt` and the check has passed, `md surface-tension` keeps every `frame_keep_every`-th frame of

@@ -142,6 +142,19 @@ def solvation_args(solvent: str, model: str = "alpb") -> tuple | None:
     return (f"{model}-solvation", name)
 
 
+#: (tblite method, solvent) pairs whose GBSA parameters tblite did not have in this process (ethanol, ...)
+_NO_GBSA: set[tuple[str, str]] = set()
+
+
+def model_used(method: str, solvent: str, model: str = "alpb") -> str:
+    """The solvation model tblite's ``method`` ("GFN2-xTB") uses in ``solvent``: ``model``, or ALPB where an earlier
+    SCF in this process found no GBSA parameters for that solvent."""
+    model = (model or "alpb").lower()
+    if solvent and model == "gbsa" and (method, solvent) in _NO_GBSA:
+        return "alpb"
+    return model
+
+
 def _describe(args: tuple | None) -> str:
     if args is None:
         return "gas phase"
@@ -186,6 +199,10 @@ class TBLiteCalculator(Calculator):
         self._field_buf = None
 
     def _resolve_solvation(self, solvent: str, model: str) -> tuple | None:
+        self.solvent = solvent or ""
+        if model_used(self.method, self.solvent, model) != (model or "alpb").lower():   # found by an earlier SCF
+            self.notes.append(f"tblite: no GBSA parameters for {solvent} with {self.method}, used ALPB")
+            return solvation_args(solvent, "alpb")
         try:
             return solvation_args(solvent, model)
         except ValueError:
@@ -223,6 +240,8 @@ class TBLiteCalculator(Calculator):
                 if not self.solvation[0].startswith("gbsa"):   # e.g. a tblite build without ddX (CPCM)
                     raise RuntimeError(f"tblite {self.method} {self.solvation_label}: {exc}") from exc
                 self.notes.append(f"tblite: no GBSA parameters for {self.solvation[1]} with {self.method}, used ALPB")
+                if self.solvent:
+                    _NO_GBSA.add((self.method, self.solvent))
                 self.solvation = ("alpb-solvation", self.solvation[1])
                 api.add(*self.solvation)
         return api
@@ -426,4 +445,5 @@ for _key, _label, _method, _prefix, _desc in (
         engines.EngineInfo(_key, _label, _desc, False, _ELEMENTS, family="tight binding",
                            solvation=SOLVATION_MODELS, external="", prop_prefix=_prefix),
         available, _factory(_method), _properties(_method, _prefix),
-        dipole_origin="origin")    # calc.results["dipole"] is about the coordinate origin (ASE's convention)
+        dipole_origin="origin",    # calc.results["dipole"] is about the coordinate origin (ASE's convention)
+        solvation_used=lambda solvent, model, _m=_method: model_used(_m, solvent, model))
