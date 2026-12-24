@@ -239,7 +239,8 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
                 raise ToolError("The structure is read from a slab of a pure liquid.")
             return _cut(desk.cli(["md", "structure", "-q", "--", str(d), *(str(desk.inside(x)) for x in a.get("with_runs", ()))], call, 1800))
         cmd = {"liquid-slab": "surface-tension", "bulk-liquid": "bulk-properties", "liquid-transport": "transport-properties",
-               "water-slab": "water-slab-properties", "solvation": "solvation-energy"}.get(kind)
+               "water-slab": "water-slab-properties", "solvation": "solvation-energy",
+               "water-surface": "surface-energy"}.get(kind)
         if not cmd:
             raise ToolError(f"{desk.shown(d)} is not a liquid run this can analyse ({kind or 'no MD folder'}).")
         more = [str(desk.inside(x)) for x in a.get("with_runs", ())]
@@ -341,7 +342,7 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
              "property its own tool is quicker.", sheet,
              {"compound": _text("a SMILES, a name, a CAS RN or an InChIKey"), "ph": _num("for the charge and log D, default 7.4"),
               "temperature_K": _num("of the measured values, default 298.15"),
-              "include": {"type": "array", "items": {"type": "string", "enum": ["pka", "partition", "bonds", "runs", "measured"]},
+              "include": {"type": "array", "items": {"type": "string", "enum": ["pka", "partition", "surface", "bonds", "runs", "measured"]},
                           "description": "what goes on it, default all but bonds, which take minutes"}}, ("compound",), network=True),
         Tool("pka", "pKa", "The pKa of every acidic hydrogen and every basic nitrogen (for a base that of its cation) of a molecule in water at "
              "25 °C, from GFN2-xTB energies on lines fitted to measured values, with the mean error of each kind of group and the range the line "

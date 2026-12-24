@@ -23,6 +23,7 @@ from html import escape
 
 PARTS = {"pka": "pKa and the charge at the pH (seconds)",
          "partition": "Between air, water and octanol (about a minute)",
+         "surface": "Adsorption to the surface of water (no time)",
          "bonds": "Bond strengths with g-xTB (minutes)",
          "runs": "Your own finished MD runs of it (seconds)",
          "measured": "Measured values (needs the internet)"}
@@ -151,13 +152,15 @@ def make(text: str, names: Iterable[str] = tuple(PARTS), *, name: str = "", ph: 
             attempt("pka", lambda: _pka(s, smiles, state, threads, should_stop))
         if "partition" in wanted:
             attempt("partition", lambda: _partition(s, smiles, state, threads, should_stop))
+        if "surface" in wanted:
+            attempt("surface", lambda: _surface(s, smiles))
         if "bonds" in wanted:
             attempt("bonds", lambda: _bonds(s, smiles, threads, should_stop))
         if "runs" in wanted:
             attempt("runs", lambda: _runs(s, smiles, runs, should_stop))
         if job is not None:
             attempt("measured", lambda: _measured(s, job.result()))
-    order = {k: i for i, k in enumerate(("pka", "pkah", "log_kow", "log_d", "log_kaw", "log_kaw_md", "log_koa", "henry", "water_solubility", *MEASURED[LIQUID]))}
+    order = {k: i for i, k in enumerate(("pka", "pkah", "log_kow", "log_d", "log_kaw", "log_kaw_md", "log_koa", "henry", "water_solubility", "log_kia", "log_kia_md", "fall", *MEASURED[LIQUID]))}
     s.rows.sort(key=lambda r: (SECTIONS.index(r.section), order.get(r.key.split(":")[0], 99)))
     tell("")
     return s
@@ -260,6 +263,21 @@ def _partition(s: Sheet, smiles: str, state: dict, threads: int, should_stop) ->
                      + ". For neutral PFAS log Kaw is about 0.4 off on average (docs/PARTITION.md).")
 
 
+def _surface(s: Sheet, smiles: str) -> None:
+    from . import surface_activity as SA
+
+    e = SA.estimate(smiles, s.name, kelvin=s.temperature_K)
+    value, source = SA.measured(smiles)
+    r = Row(WATER, "log_kia", "log K_ia, surface of water over water (K_ia in cm)", "", e.log_kia, e.error, note="; ".join(["from its size and charge", *e.notes]))
+    if value is not None:
+        r.measured, r.measured_text, r.sources = value, f"{value:.2f}", source.split(", ", 1)[1]
+    s.rows.append(r)
+    if e.log_kia > -7.0:                                                 # below, no surfactant: its solubility comes first
+        s.rows.append(Row(WATER, "fall", "Concentration from which it lowers the surface tension", "", e.fall, text=SA.amount(e.fall, e.molar_mass),
+                          note="by 2.5 %; from log K_ia, without salt"))
+    s.methods.append("Adsorption to the surface of water: a line through 39 measured surfactants; ± is its mean error (docs/SURFACE_ACTIVITY.md).")
+
+
 def _bonds(s: Sheet, smiles: str, threads: int, should_stop) -> None:
     from . import bond_strength as B
 
@@ -281,6 +299,8 @@ def _runs(s: Sheet, smiles: str, runs, should_stop) -> None:
     if not found:
         s.notes.append(f"no finished MD run of this molecule within {own_runs.NEAR_K:g} K of {s.temperature_K:g} K in your runs folder")
         return
+    if (k := found.pop("log_kia", None)) is not None:
+        s.rows.append(Row(WATER, "log_kia_md", "log K_ia, by simulation", "", k.value, k.error, note=f"simulated: {k.text}"))
     for key, v in found.items():
         prop = T.PROPERTIES[key]
         water = key == "log_kaw"

@@ -232,7 +232,10 @@ PROPERTIES: tuple[Property, ...] = (
     Property("surface-activity", "Adsorption to the surface of water (K_ia)", "How strongly a PFAS or another surfactant gathers at the surface of "
              "water, and from which concentration on it lowers the surface tension.", "log K_ia (cm), mg/L", "how-strongly-it-gathers-at-the-surface-of-water",
              (Route(ESTIMATE, "The molar volume and the charge, on a line fitted to 39 measured surfactants", "0.4 log units off on average: a factor of 2.5.",
-                    "no time", "Tools > Surface tension isotherm..., Estimate", 'quantabench-cli surface-activity "{smiles}"', "dialog:isotherm"),),
+                    "no time", "Tools > Surface tension isotherm..., Estimate", 'quantabench-cli surface-activity "{smiles}"', "dialog:isotherm"),
+              Route(MD, "One molecule held at every depth in turn, from the vapour down into the water", "The force field's own number, with a statistical "
+                    "error of about 0.2 log units. In a published study with OPLS-AA, ten molecules came within 0.5 on average.", "a few hours on a GPU",
+                    "surface_energy.md", 'quantabench-cli md setup --template water-surface --smiles "{smiles}"', "md:water-surface")),
              "kia kaw interfacial adsorption coefficient air-water interface foam fractionation surfactant critical reference concentration szyszkowski"),
     Property("surface-excess", "Surface excess and critical micelle concentration", "From your own surface tensions at several "
              "concentrations: how much of a surfactant is at the surface of water, the area each molecule has there, and the CMC.",

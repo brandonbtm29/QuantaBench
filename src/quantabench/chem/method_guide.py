@@ -407,6 +407,10 @@ R_FORCEBALANCE = _ref("Wang, Martinez, Pande", "Building force fields: an automa
                       "J. Phys. Chem. Lett.", 2014, "5", "1885-1891", "10.1021/jz500737m")
 R_ZWANZIG = _ref("Zwanzig", "High-temperature equation of state by a perturbation method. I. Nonpolar gases",
                  "J. Chem. Phys.", 1954, "22", "1420-1426", "10.1063/1.1740409")
+R_BEFORT = _ref("Befort, DeFever, Tow, Dowling, Maginn", "Machine learning directed optimization of classical molecular modeling force fields",
+                "J. Chem. Inf. Model.", 2021, "61", "4400-4414", "10.1021/acs.jcim.1c00448")
+R_CARLOZO = _ref("Carlozo, Wang, Dowling, Maginn", "Development of accurate transferable hydrofluorocarbon refrigerant force fields using a "
+                 "machine learning and optimization approach", "Digital Discovery", 2026, "5", "1650-1674", "10.1039/d5dd00537j")
 R_VEGA_SURFACE = _ref("Vega, de Miguel", "Surface tension of the most popular models of water by using the test-area simulation "
                       "method", "J. Chem. Phys.", 2007, "126", "154707", "10.1063/1.2715577")
 R_TEMPRA = _ref("Tempra, Ollila, Javanainen", "Accurate simulations of lipid monolayers require a water model with correct "
@@ -435,6 +439,8 @@ R_BRUSSEAU = _ref("Brusseau", "The influence of molecular structure on the adsor
                   "interfacial adsorption coefficients", "Water Res.", 2019, "152", "148-158", "10.1016/j.watres.2018.12.057")
 R_BRUSSEAU_SALT = _ref("Brusseau, Van Glubt", "The influence of molecular structure on PFAS adsorption at air-water interfaces in electrolyte "
                        "solutions", "Chemosphere", 2021, "281", "130829", "10.1016/j.chemosphere.2021.130829")
+R_LEMAY = _ref("Lemay, Sontarp, Martinez et al.", "Molecular dynamics simulation prediction of the partitioning constants (KH, Kiw, Kia) of 82 legacy "
+               "and emerging organic contaminants at the water-air interface", "Environ. Sci. Technol.", 2023, "57", "6296-6308", "10.1021/acs.est.3c00267")
 R_WANG_NIVEN = _ref("Wang, Niven", "Unification of surface tension isotherms of PFOA or GenX salts in electrolyte solutions by mean ionic "
                     "activity", "Chemosphere", 2021, "280", "130715", "10.1016/j.chemosphere.2021.130715")
 R_YEH_HUMMER = _ref("Yeh, Hummer", "System-size dependence of diffusion coefficients and viscosities from molecular dynamics "
@@ -1866,7 +1872,7 @@ _ENTRIES: tuple[Entry, ...] = (
         (R_BRUSSEAU, R_BRUSSEAU_SALT),
         aliases=("kia", "k_ia", "air-water interfacial adsorption coefficient", "surface activity", "interfacial adsorption coefficient",
                  "critical reference concentration"),
-        see_also=("surface-isotherm", "md-water-film"),
+        see_also=("surface-isotherm", "md-water-film", "md-water-surface"),
     ),
     Entry(
         "surface-isotherm", "Surface tension against concentration: Langmuir, Volmer, Frumkin", _FAMILY_EST,
@@ -1903,7 +1909,7 @@ _ENTRIES: tuple[Entry, ...] = (
         "installed). The default is `oplsaa`, which switches to `oplsaa-pf` for a molecule `oplsaa` refuses. The "
         "steered pull uses [[md-rigid-uff|rigid UFF]]; water and ions: [[md-water-ions]]. Every parameter goes into "
         "the run folder with its source (`ff.params`, README.txt, `liquid_setup.json`), so the run needs only the MD "
-        "program, and anyone can check what it ran. Which parameter to change when a liquid comes out wrong: [[md-ff-fit]].",
+        "program, and anyone can check what it ran. Which parameter to change when a liquid comes out wrong: [[md-ff-fit]] and [[md-ff-surrogate]].",
         "Choosing a force field, and the rules QuantaBench follows for every system (docs/SIMULATE_DESIGN.md §9). "
         "Coverage before writing: a molecule the force field cannot type is refused, with the atom and the reason, "
         "before anything is written, and the message names the force fields that might type it; nothing is typed by "
@@ -1981,7 +1987,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "1H,1H-perfluoroalcohols, Black et al.'s perfluoroethers and CL&P's sulfonate and trifluoroacetate heads, with "
         "Li⁺, Na⁺ and K⁺. It covers the perfluoroalkanes (exactly `oplsaa`'s model: a test compares them term by "
         "term), semifluorinated chains, benzene rings carrying H, F, CF3, CH3, CH2R or Br, monoalkyl fluorides, "
-        "alcohols, TFE and the n:1 fluorotelomer alcohols, and open-chain perfluoroethers; the ions are typed for "
+        "alcohols, TFE and the n:1 fluorotelomer alcohols, open-chain perfluoroethers, dialkyl ethers and hydrofluoroethers such as HFE-7000 "
+        "(OPLS-AA's ether on one side of the O, Black et al.'s on the other: both give the O the same charge); the ions are typed for "
         "films on water ([[md-water-film]]; the liquid slab takes neutral molecules). Charges are never redistributed: each atom "
         "carries its type's published charge, and they must add up to the molecule's formal charge, with one value "
         "derived by Silva et al.'s published rule. Each molecule is labelled with its tier: `published` (it follows a "
@@ -1989,9 +1996,9 @@ _ENTRIES: tuple[Entry, ...] = (
         "transfer).",
         "The default's fallback: without `--ff`, a molecule `oplsaa` refuses but `oplsaa-pf` types gets `oplsaa-pf`, "
         "with a NOTE, and the force field asked for, the one used and why go into README.txt, `liquid_setup.json`, "
-        "`run.json` and `ff.params`; `--ff oplsaa` keeps the strict behaviour. Coverage (2026-11-28): 29 of the 93 "
-        "fluorinated σ liquids (all `published`; `oplsaa`: 19) and 384 of the 3,857 fluorinated molecules of the PFAS "
-        "QSAR set (298 published, 66 composed, 20 transferred; `oplsaa`: 75). Accuracy, QuantaBench measured: bulk "
+        "`run.json` and `ff.params`; `--ff oplsaa` keeps the strict behaviour. Coverage: 32 of the 93 "
+        "fluorinated σ liquids (29 `published`, 3 hydrofluoroethers `transferred`; `oplsaa`: 19) and, on 2026-11-28, "
+        "384 of the 3,857 fluorinated molecules of the PFAS QSAR set (298 published, 66 composed, 20 transferred; `oplsaa`: 75). Accuracy, QuantaBench measured: bulk "
         "densities 0.5-2.5 % below the measured ones (C6F14 −0.5 %, C6F6 −1.9 %, 1-fluoroheptane −2.5 %) and ΔHvap "
         "within 1 kJ/mol, but for the 3:1 FTOH's +5.6 (the recipe's own: Silva et al.'s MD has it too). σ against "
         "ThermoML reads high: in the default 40 Å box, with full long-range dispersion, C6F14 +2.4 %, C7F16 +4.6 %, "
@@ -2007,8 +2014,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "What it refuses, and why: most functional PFAS have no published OPLS-AA group parameters (above all "
         "charges) for the carbon next to the group, and FF-1's rule is to use published parameters as published, "
         "never to guess a type or redistribute a charge. So it refuses, with the atom and the reason, CHF2 and other "
-        "partly fluorinated carbons, a CF2 next to an ester O, a C=O, an N or a sulfonamide, ethers other than "
-        "open-chain perfluoroethers, perfluoroalkanoates longer than trifluoroacetate (the α-CF2 has no published "
+        "partly fluorinated carbons, a CF2 next to an ester O, a C=O, an N or a sulfonamide, ring and aryl ethers and "
+        "ethers with a CHF or CH2CF3 group at the O, perfluoroalkanoates longer than trifluoroacetate (the α-CF2 has no published "
         "type), chlorine, iodine, P and Si. In the PFAS set the most common first refusals are N (1,153 molecules), O "
         "in ethers, esters, carbonyls and acids (827), I (234), S outside a sulfonate (231) and Cl (212). A "
         "per-molecule charge route inside OPLS-AA (1.14·CM1A-LBCC or 1.2·CM5) is the planned next step. No H-F cross "
@@ -2100,7 +2107,29 @@ _ENTRIES: tuple[Entry, ...] = (
         "slab's own long-range forces.",
         (R_FORCEBALANCE, R_ZWANZIG),
         aliases=("force field fitting", "reweighting", "sensitivity", "gradients", "refit"),
-        see_also=("oplsaa-pf", "md-ensembles", "md-block-averaging"),
+        see_also=("md-ff-surrogate", "oplsaa-pf", "md-ensembles", "md-block-averaging"),
+    ),
+    Entry(
+        "md-ff-surrogate", "The force field all the runs point to: a surrogate of the simulations", _FAMILY_MDFF,
+        "Learns density and heat of vaporization as functions of the parameters from every run, then fits them.",
+        "After a few rounds of a refit there are runs at many points of the parameters' space. A Gaussian process for each liquid and property "
+        "takes them all: a straight line plus a smooth deviation, with an error that grows away from the runs. The runs' gradients "
+        "([[md-ff-fit]]) go in beside their values, so that a run with saved frames counts for as many as there are parameters. In this cheap copy "
+        "of the simulations the search for the best parameters takes seconds: the smallest expected misfit to the measured values, over all the "
+        "liquids at once, held to the force field by the same prior widths as `ff-step`.",
+        "From the second round of a refit on, and for a scan of arms that has been run already: `md ff-surrogate` with every folder, whatever its "
+        "overrides, those that missed included. It finds the parameters that differ among them by itself, writes the overrides of the best set and "
+        "with `--next 3` of two more that could still turn out better.",
+        "Every run is predicted from the others first. When they come back further off than twice the fit's tolerance, the report says not to use "
+        "the result. Between the runs and a little beyond the surrogate is good; the best set is a prediction until it has been run, and until a "
+        "liquid that was left out has been tried. With as many parameters as measured values the prior decides part of the answer, which shows in the "
+        "± of each parameter.",
+        "Seconds, once the frames' sums are there ([[md-ff-fit]]).",
+        "As [[md-ff-fit]]: Lennard-Jones ε and σ, charges moved along bonds, torsions; density and heat of vaporization.",
+        "Bulk liquids of one molecule. All the runs should share the cutoff and the long-range treatment; the report says when they do not.",
+        (R_BEFORT, R_CARLOZO, R_FORCEBALANCE),
+        aliases=("surrogate", "gaussian process", "force field optimization", "ff-surrogate"),
+        see_also=("md-ff-fit", "oplsaa-pf"),
     ),
     Entry(
         "md-rigid-uff", "UFF, rigid (the steered pull)", _FAMILY_MDFF,
@@ -2364,6 +2393,25 @@ _ENTRIES: tuple[Entry, ...] = (
         aliases=("free energy perturbation", "fep", "mbar", "alchemical", "hydration free energy", "thermodynamic integration", "soft core",
                  "decoupling"),
         see_also=("md-water-film", "md-long-range", "cpcm-x", "md-block-averaging"),
+    ),
+    Entry(
+        "md-water-surface", "K_ia from the free energy at every depth", _FAMILY_MDB,
+        "One molecule is held at every depth in turn, from the vapour into the water; the well at the surface gives K_ia.",
+        "A spring along z holds the molecule at a height over the middle of a layer of water, and 14 to 20 windows move that height through the surface "
+        "(umbrella sampling). MBAR joins the windows and takes the springs out again, which leaves the free energy at every depth. Its excess over the bulk "
+        "water, summed over the depth, is K_ia; its plateau in the vapour gives log Kaw. The two surfaces of the layer are both used: a second copy "
+        "of the molecule goes through the lower one in the opposite direction, and the two have to agree.",
+        "How strongly a PFAS gathers at the surface when there is little of it in the water, from the force field instead of a fitted line "
+        "([[surface-activity]]). `md water-surface`, or Simulate > Set up > One molecule through the surface of water.",
+        "One molecule alone: at a crowded surface the molecules push each other away ([[md-water-film]]). A long chain near the surface turns "
+        "slowly, so look at the difference between the two copies. An ion does not leave the water, so there is no log Kaw for it. The water model's surface "
+        "tension enters the result.",
+        "About 40 ns for 5,000 atoms: a few hours on a GPU.",
+        "Lennard-Jones PME ([[md-long-range]]): a cutoff would make the well too shallow.",
+        "Water, with an anion's counter-ion. No other salt.",
+        (R_LEMAY, R_MBAR, R_BRUSSEAU),
+        aliases=("umbrella sampling through a surface", "potential of mean force", "pmf", "adsorption free energy", "free energy profile"),
+        see_also=("surface-activity", "md-water-film", "md-solvation", "md-long-range"),
     ),
     Entry(
         "md-water-film", "A film on water: surface tension and surface pressure", _FAMILY_MDB,

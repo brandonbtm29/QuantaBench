@@ -42,6 +42,12 @@ def test_mbar_finds_the_free_energy_of_harmonic_wells():
     assert o.sum(1) == pytest.approx(np.ones(4)) and o[0, 1] > o[0, 3]
     with pytest.raises(AL.AlchemyError):
         AL.mbar(u, [0, 350, 120, 180])
+    # samples that come more than once can be given once with their number
+    x = np.round(x, 2)
+    at, times = np.unique(x, return_counts=True)
+    one, c1 = AL.mbar(0.5 * k[:, None] * (x[None] - x0[:, None]) ** 2, n)
+    two, c2 = AL.mbar(0.5 * k[:, None] * (at[None] - x0[:, None]) ** 2, n, times)
+    assert two == pytest.approx(one, abs=1e-6) and AL.difference(c2, 0, 3) == pytest.approx(AL.difference(c1, 0, 3), rel=1e-4)
 
 
 def test_samples_in_a_row_that_count_as_one():

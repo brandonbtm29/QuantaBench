@@ -6,6 +6,7 @@ import contextlib
 import threading
 import traceback
 
+import shiboken6
 from PySide6.QtCore import QObject, QThread, Signal, Slot
 
 
@@ -184,16 +185,36 @@ class _Keeper(QObject):
     GUI thread (a slot of an object that lives there). Nothing else refers to both, so no reference cycle holds them:
     they are freed right here, never by the garbage collector in whichever thread it happens to run (FIX-5)."""
 
-    def __init__(self, owner: QObject, alive: set, worker: QObject, runner: QObject):
+    def __init__(self, owner: QObject, alive: set, worker: QObject, runner: QObject, threads: set, thread: QThread):
         super().__init__(owner)
         self._alive, self._held = alive, (worker, runner)
+        self._threads, self._thread = threads, thread
 
     @Slot()
     def release(self) -> None:
         if self._held is not None:
             self._alive.discard(self._held[0])
-            self._held = None
+            self._threads.discard(self._thread)
+            self._held = self._thread = None
         self.deleteLater()
+
+
+def _threads_of(owner: QObject) -> set:
+    """The running threads of ``owner``. When the owner is destroyed they are its children and go with it, and Qt aborts the process if one still
+    runs. A worker reports its result a moment before its thread has ended, so a dialog closed right then would take the program along (seen on macOS CI).
+    So its destruction waits for them first, five seconds at most."""
+    threads = owner.__dict__.get("_worker_threads")
+    if threads is None:
+        threads = owner.__dict__["_worker_threads"] = set()
+
+        def wait(*_):                                       # holds the set, not the owner: no reference cycle
+            for t in list(threads):
+                if shiboken6.isValid(t):
+                    t.quit()
+                    t.wait(5000)
+
+        owner.destroyed.connect(wait)
+    return threads
 
 
 def start(worker: QObject, owner: QObject, on_done=None, on_failed=None) -> QThread:
@@ -231,7 +252,9 @@ def start(worker: QObject, owner: QObject, on_done=None, on_failed=None) -> QThr
     # mid-run; it lets go in the GUI thread (_Keeper)
     alive = owner.__dict__.setdefault("_live_workers", set())
     alive.add(worker)
-    keeper = _Keeper(owner, alive, worker, runner)
+    threads = _threads_of(owner)
+    threads.add(thread)
+    keeper = _Keeper(owner, alive, worker, runner, threads, thread)
     thread.finished.connect(keeper.release)
     thread.start()
     return thread

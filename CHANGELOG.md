@@ -2,6 +2,31 @@
 
 ## Unreleased (after 0.3.0)
 
+### A dialog closed at the wrong moment, and how good binding energies are (FIX-13, BIND-1, 2026-12-24)
+- Fixed: a dialog that was closed in the moment its background thread ended could take the whole program down ("QThread: Destroyed while thread is still
+  running"). It now waits for the thread first. Seen as a rare crash of the tests on macOS.
+- docs/BINDING.md has the benchmark now: with GFN2-xTB and CPCM-X nine PFAS on a resin's site come out in the right order for the most part (rank correlation 0.72), and
+  quaternary ammoniums of different size do not (−0.55).
+
+### The force field that all the runs of a refit point to (FF-3, 2026-12-24)
+- **`quantabench-cli md ff-surrogate RUN RUN ...`** learns from every bulk-liquid run of a refit, the ones that missed included, how density and heat of
+  vaporization depend on the parameters, and finds the set that should fit all the measured values best. It checks itself first by predicting each run from the
+  others, and says so when it should not be used. On liquid argon four runs predict the density of four others within 0.002 g/cm³. `--next 3 -o FOLDER` writes the overrides of the runs to do next; `--at NAME=VALUE` says what to expect anywhere.
+  Runs with saved frames (`--frames-ps`) count for several, because their gradients go in as well.
+
+### Hydrofluoroethers in the force field (FF-1f, 2026-12-24)
+- **`oplsaa-pf`** types HFE-7000, -7100, -7200, -7300, -7500 and the other open-chain ethers with an alkyl group on one side of the O and a perfluoroalkyl group
+  on the other, and dialkyl ethers up to the glymes. Every charge is a published one: OPLS-AA's ethers and Black et al.'s perfluoroethers give the O the same,
+  so half of each makes a neutral molecule. The C-O-C angle and the torsions about the O's two bonds are fitted to quantum chemistry. Such a molecule is labelled
+  `transferred`; compare its density with a measured one before a slab (HFE-7000's agrees: 1.402 ± 0.005 against 1.404 g/cm³). Why, and what is refused: docs/FORCEFIELDS.md.
+
+### Adsorption to the surface of water from a simulation (MD-PMF-1, 2026-12-24)
+- **`quantabench-cli md water-surface`** and Simulate > Set up > One molecule through the surface of water hold a molecule at every depth in turn, from the
+  vapour down into the water, and **`md surface-energy`** gives the free energy at each, K_ia with its error, and for a neutral molecule log Kaw. A second copy goes
+  the opposite way through the other surface, and the report says whether the two agree. With `--per-side 4` eight copies share the work. Simulate > Runs
+  draws the free energy while the run goes on. Measured K_ia of 39 surfactants stand beside it (`--refs measured`).
+- The **Molecule sheet** has log K_ia now: estimated, measured, and from your own finished runs.
+
 ### How strongly a molecule gathers at the surface of water (SURF-1, 2026-12-24)
 - **`quantabench-cli surface-activity SMILES`** estimates log K_ia, the air-water interfacial adsorption coefficient, and the concentration from which the
   surface tension falls, from the molar volume and the charge: 0.4 log units off on average over 39 measured surfactants, each predicted from the others.

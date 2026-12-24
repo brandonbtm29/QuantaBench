@@ -176,16 +176,19 @@ def _logsumexp(a: np.ndarray, axis: int) -> np.ndarray:
     return (top + np.log(np.exp(a - top).sum(axis=axis, keepdims=True))).squeeze(axis)
 
 
-def mbar(u: np.ndarray, counts: Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
+def mbar(u: np.ndarray, counts: Sequence[int], times: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
     """(f, covariance) for ``u[k, n]``, the reduced energy of sample n at stage k; the samples of stage 0 first, then those of stage 1, ...
+
+    ``times``: how often each column of ``u`` was sampled, over all stages (default once each); their order is then free.
 
     f_k = −ln Z_k with f_0 = 0. The covariance's difference c·C·c is the variance of f_i − f_j (asymptotic, for independent samples)."""
     u = np.asarray(u, dtype=float)
     n_k = np.asarray(counts, dtype=float)
-    if u.shape != (len(n_k), int(n_k.sum())) or (n_k < 1).any():
+    m = np.ones(u.shape[-1]) if times is None else np.asarray(times, dtype=float)
+    if u.shape != (len(n_k), len(m)) or abs(m.sum() - n_k.sum()) > 0.5 or (n_k < 1).any() or not (m > 0).all():
         raise AlchemyError("every stage needs samples, evaluated at every stage")
     u = u - u.min(axis=0, keepdims=True)
-    logn = np.log(n_k)
+    logn, logm = np.log(n_k), np.log(m)
     f = np.zeros(len(n_k))
 
     def weights(f):
@@ -194,7 +197,7 @@ def mbar(u: np.ndarray, counts: Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
 
     for _ in range(50):                                                # self-consistent steps bring it near
         a = logn[:, None] + f[:, None] - u
-        new = -_logsumexp(-u - _logsumexp(a, 0)[None, :], 1)
+        new = -_logsumexp(logm - u - _logsumexp(a, 0)[None, :], 1)
         new -= new[0]
         done = np.abs(new - f).max() < 1e-3
         f = new
@@ -202,15 +205,15 @@ def mbar(u: np.ndarray, counts: Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
             break
 
     def objective(f):
-        return float(_logsumexp(logn[:, None] + f[:, None] - u, 0).sum() - n_k @ f)
+        return float(m @ _logsumexp(logn[:, None] + f[:, None] - u, 0) - n_k @ f)
 
     value = objective(f)
     for _ in range(200):                                               # then Newton's
         p = weights(f)
-        grad = p.sum(axis=1) - n_k
+        grad = p @ m - n_k
         if np.abs(grad[1:]).max(initial=0.0) < 1e-8 * n_k.sum():
             break
-        hess = np.diag(p.sum(axis=1)) - p @ p.T
+        hess = np.diag(p @ m) - (p * m) @ p.T
         step = np.zeros(len(f))
         step[1:] = np.linalg.lstsq(hess[1:, 1:], -grad[1:], rcond=1e-12)[0]
         scale = 1.0
@@ -220,7 +223,7 @@ def mbar(u: np.ndarray, counts: Sequence[int]) -> tuple[np.ndarray, np.ndarray]:
             break
         f, value = f + scale * step, trial
     p = weights(f)
-    cov = np.linalg.pinv(np.diag(n_k) - p @ p.T, rcond=1e-10) - np.diag(1.0 / n_k)
+    cov = np.linalg.pinv(np.diag(n_k) - (p * m) @ p.T, rcond=1e-10) - np.diag(1.0 / n_k)
     return f - f[0], cov
 
 

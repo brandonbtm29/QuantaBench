@@ -31,12 +31,12 @@ def test_the_page_and_its_files(monkeypatch, tmp_path):
     app = _app()
     d = D.SheetDialog(smiles="OC(=O)C(F)(F)F", name="TFA")
     try:
-        assert not d.boxes["partition"].isEnabled() and d.boxes["partition"].toolTip() == "no CPCM-X here" and d.parts() == ["pka", "runs", "measured"]
+        assert not d.boxes["partition"].isEnabled() and d.boxes["partition"].toolTip() == "no CPCM-X here" and d.parts() == ["pka", "surface", "runs", "measured"]
         d.boxes["measured"].setChecked(False)
         d.boxes["runs"].setChecked(False)
         d.ph.setValue(8.0)
         d._go()
-        assert _wait(app, lambda: d.sheet is not None) and asked == [("OC(=O)C(F)(F)F", ("pka",), "TFA", 8.0)]
+        assert _wait(app, lambda: d.sheet is not None) and asked == [("OC(=O)C(F)(F)F", ("pka", "surface"), "TFA", 8.0)]
         text = d.page.toPlainText()
         assert "0.6 ± 0.4" in text and "King 1951" in text and d.save_btn.isEnabled() and d.go.text() == "Compute"
         for name in ("a.html", "a.pdf", "a.md"):

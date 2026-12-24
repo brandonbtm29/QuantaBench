@@ -52,16 +52,18 @@ Edit the data there, not this file (a test checks that the two agree).
   Frumkin](#surface-isotherm)
 - **MD force fields:** [MD force fields: which one, and the rules](#mdff-overview), [OPLS-AA
   (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [OpenFF Sage (openff)](#openff-sage), [GAFF2
-  (gaff2)](#gaff2), [Which parameter, and which way: gradients and reweighting](#md-ff-fit), [UFF, rigid (the
-  steered pull)](#md-rigid-uff), [Water and ion models](#md-water-ions)
+  (gaff2)](#gaff2), [Which parameter, and which way: gradients and reweighting](#md-ff-fit), [The force field
+  all the runs point to: a surrogate of the simulations](#md-ff-surrogate), [UFF, rigid (the steered
+  pull)](#md-rigid-uff), [Water and ion models](#md-water-ions)
 - **MD basics:** [Ensembles: NVE, NVT, NPT](#md-ensembles), [Thermostats and barostats: Nosé-Hoover, Langevin,
   Monte Carlo](#md-thermostats), [Time step and constraints](#md-timestep), [Equilibration: what it is and how
   long](#md-equilibration), [Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range),
   [Viscosity and self-diffusion from a driven flow](#md-transport), [Free energy of solvation by switching a
-  molecule off](#md-solvation), [A film on water: surface tension and surface pressure](#md-water-film),
-  [Water and another liquid: interfacial tension](#md-water-oil), [How a liquid and its surface are
-  built](#md-structure), [Arithmetic precision on GPUs: single, mixed, double (FP64)](#md-precision), [Block
-  averaging and statistical inefficiency](#md-block-averaging)
+  molecule off](#md-solvation), [K\_ia from the free energy at every depth](#md-water-surface), [A film on
+  water: surface tension and surface pressure](#md-water-film), [Water and another liquid: interfacial
+  tension](#md-water-oil), [How a liquid and its surface are built](#md-structure), [Arithmetic precision on
+  GPUs: single, mixed, double (FP64)](#md-precision), [Block averaging and statistical
+  inefficiency](#md-block-averaging)
 - **Surface tension from MD:** [Surface tension from MD: overview](#st-overview), [Building the
   slab](#st-slab-build), [Slab size and shape](#st-slab-size), [σ from the pressure tensor
   (Kirkwood-Buff)](#st-pressure-tensor), [Long-range dispersion and σ](#st-long-range), [Why a slab and not a
@@ -2040,7 +2042,8 @@ concentration.
 - **Solvation:** Molar volumes of 70 to 510 cm³/mol: from trifluoroacetate to C12 surfactants. Leave out the
   counter-ion.
 - **See also:** [Surface tension against concentration: Langmuir, Volmer, Frumkin](#surface-isotherm), [A film
-  on water: surface tension and surface pressure](#md-water-film)
+  on water: surface tension and surface pressure](#md-water-film), [K\_ia from the free energy at every
+  depth](#md-water-surface)
 - **References:**
   - Brusseau. The influence of molecular structure on the adsorption of PFAS to fluid-fluid interfaces: Using
     QSPR to predict interfacial adsorption coefficients. Water Res. 152, 148-158 (2019).
@@ -2110,7 +2113,8 @@ chooses one: [OPLS-AA (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), 
 [Water and ion models](#md-water-ions). Every parameter goes into the run folder with its source (`ff.params`,
 README.txt, `liquid_setup.json`), so the run needs only the MD program, and anyone can check what it ran.
 Which parameter to change when a liquid comes out wrong: [Which parameter, and which way: gradients and
-reweighting](#md-ff-fit).
+reweighting](#md-ff-fit) and [The force field all the runs point to: a surrogate of the
+simulations](#md-ff-surrogate).
 
 - **Good for:** Choosing a force field, and the rules QuantaBench follows for every system
   (docs/SIMULATE\_DESIGN.md §9). Coverage before writing: a molecule the force field cannot type is refused,
@@ -2224,12 +2228,14 @@ fluorine types (hexafluoro- and difluorobenzene, benzotrifluoride, monoalkyl flu
 1H,1H-perfluoroalcohols, Black et al.'s perfluoroethers and CL&P's sulfonate and trifluoroacetate heads, with
 Li⁺, Na⁺ and K⁺. It covers the perfluoroalkanes (exactly `oplsaa`'s model: a test compares them term by term),
 semifluorinated chains, benzene rings carrying H, F, CF3, CH3, CH2R or Br, monoalkyl fluorides, alcohols, TFE
-and the n:1 fluorotelomer alcohols, and open-chain perfluoroethers; the ions are typed for films on water ([A
-film on water: surface tension and surface pressure](#md-water-film); the liquid slab takes neutral
-molecules). Charges are never redistributed: each atom carries its type's published charge, and they must add
-up to the molecule's formal charge, with one value derived by Silva et al.'s published rule. Each molecule is
-labelled with its tier: `published` (it follows a published recipe), `composed` (published groups that no
-paper combined) or `transferred` (one labelled transfer).
+and the n:1 fluorotelomer alcohols, open-chain perfluoroethers, dialkyl ethers and hydrofluoroethers such as
+HFE-7000 (OPLS-AA's ether on one side of the O, Black et al.'s on the other: both give the O the same charge);
+the ions are typed for films on water ([A film on water: surface tension and surface
+pressure](#md-water-film); the liquid slab takes neutral molecules). Charges are never redistributed: each
+atom carries its type's published charge, and they must add up to the molecule's formal charge, with one value
+derived by Silva et al.'s published rule. Each molecule is labelled with its tier: `published` (it follows a
+published recipe), `composed` (published groups that no paper combined) or `transferred` (one labelled
+transfer).
 
 - **Use for:** The fluorinated liquids its published groups cover: perfluoroalkanes, semifluorinated chains,
   fluoroaromatics, alkyl fluorides, n:1 FTOHs, perfluoroethers.
@@ -2237,33 +2243,33 @@ paper combined) or `transferred` (one labelled transfer).
   refuses them).
 - **Good for:** The default's fallback: without `--ff`, a molecule `oplsaa` refuses but `oplsaa-pf` types gets
   `oplsaa-pf`, with a NOTE, and the force field asked for, the one used and why go into README.txt,
-  `liquid_setup.json`, `run.json` and `ff.params`; `--ff oplsaa` keeps the strict behaviour. Coverage
-  (2026-11-28): 29 of the 93 fluorinated σ liquids (all `published`; `oplsaa`: 19) and 384 of the 3,857
-  fluorinated molecules of the PFAS QSAR set (298 published, 66 composed, 20 transferred; `oplsaa`: 75).
-  Accuracy, QuantaBench measured: bulk densities 0.5-2.5 % below the measured ones (C6F14 −0.5 %, C6F6 −1.9 %,
-  1-fluoroheptane −2.5 %) and ΔHvap within 1 kJ/mol, but for the 3:1 FTOH's +5.6 (the recipe's own: Silva et
-  al.'s MD has it too). σ against ThermoML reads high: in the default 40 Å box, with full long-range
-  dispersion, C6F14 +2.4 %, C7F16 +4.6 %, C8F18 +11.6 % and C9F20 +4.1 %, and the two ring liquids,
-  perfluoromethylcyclohexane +13.5 % and hexafluorobenzene +8.3 %. Part of that is the box, not the force
-  field: for C8F18, boxes up to four times the area extrapolate to +4.2 % for an infinitely wide surface
-  ([Slab size and shape](#st-slab-size)); the other liquids have not had that check yet. The values with their
-  error bars: [Comparing with experiment, and what a reviewer asks](#st-vs-experiment). The F-C-C-F torsion
-  (`--fccf-torsion`, both OPLS-AA backends): `gromacs`, the default, is GROMACS' 1,2-difluoride term (V3 = 0),
-  which the validated C6F14 pilots ran; `wj2001` is W&J's own (V3 = 0.25 kcal/mol). C6F14's bulk density:
-  1.668 ± 0.007 g/cm³ with the first, 1.687 ± 0.006 with the second, 1.675 measured. In a C8F18 slab `wj2001`
-  gave 17.22 ± 1.05 mN/m, 1.1 ± 1.1 above seven runs with `gromacs`, and a 0.85 % denser bulk: no improvement
-  on the default.
+  `liquid_setup.json`, `run.json` and `ff.params`; `--ff oplsaa` keeps the strict behaviour. Coverage: 32 of
+  the 93 fluorinated σ liquids (29 `published`, 3 hydrofluoroethers `transferred`; `oplsaa`: 19) and, on
+  2026-11-28, 384 of the 3,857 fluorinated molecules of the PFAS QSAR set (298 published, 66 composed, 20
+  transferred; `oplsaa`: 75). Accuracy, QuantaBench measured: bulk densities 0.5-2.5 % below the measured ones
+  (C6F14 −0.5 %, C6F6 −1.9 %, 1-fluoroheptane −2.5 %) and ΔHvap within 1 kJ/mol, but for the 3:1 FTOH's +5.6
+  (the recipe's own: Silva et al.'s MD has it too). σ against ThermoML reads high: in the default 40 Å box,
+  with full long-range dispersion, C6F14 +2.4 %, C7F16 +4.6 %, C8F18 +11.6 % and C9F20 +4.1 %, and the two
+  ring liquids, perfluoromethylcyclohexane +13.5 % and hexafluorobenzene +8.3 %. Part of that is the box, not
+  the force field: for C8F18, boxes up to four times the area extrapolate to +4.2 % for an infinitely wide
+  surface ([Slab size and shape](#st-slab-size)); the other liquids have not had that check yet. The values
+  with their error bars: [Comparing with experiment, and what a reviewer asks](#st-vs-experiment). The F-C-C-F
+  torsion (`--fccf-torsion`, both OPLS-AA backends): `gromacs`, the default, is GROMACS' 1,2-difluoride term
+  (V3 = 0), which the validated C6F14 pilots ran; `wj2001` is W&J's own (V3 = 0.25 kcal/mol). C6F14's bulk
+  density: 1.668 ± 0.007 g/cm³ with the first, 1.687 ± 0.006 with the second, 1.675 measured. In a C8F18 slab
+  `wj2001` gave 17.22 ± 1.05 mN/m, 1.1 ± 1.1 above seven runs with `gromacs`, and a 0.85 % denser bulk: no
+  improvement on the default.
 - **Watch out:** What it refuses, and why: most functional PFAS have no published OPLS-AA group parameters
   (above all charges) for the carbon next to the group, and FF-1's rule is to use published parameters as
   published, never to guess a type or redistribute a charge. So it refuses, with the atom and the reason, CHF2
-  and other partly fluorinated carbons, a CF2 next to an ester O, a C=O, an N or a sulfonamide, ethers other
-  than open-chain perfluoroethers, perfluoroalkanoates longer than trifluoroacetate (the α-CF2 has no
-  published type), chlorine, iodine, P and Si. In the PFAS set the most common first refusals are N (1,153
-  molecules), O in ethers, esters, carbonyls and acids (827), I (234), S outside a sulfonate (231) and Cl
-  (212). A per-molecule charge route inside OPLS-AA (1.14·CM1A-LBCC or 1.2·CM5) is the planned next step. No
-  H-F cross term: semifluorinated molecules use plain geometric mixing, so their density and σ may come out
-  high. GROMACS marks the monoalkyl fluoride types 'tentative'. Check a `composed` or `transferred` molecule's
-  bulk density against a measured one before a slab.
+  and other partly fluorinated carbons, a CF2 next to an ester O, a C=O, an N or a sulfonamide, ring and aryl
+  ethers and ethers with a CHF or CH2CF3 group at the O, perfluoroalkanoates longer than trifluoroacetate (the
+  α-CF2 has no published type), chlorine, iodine, P and Si. In the PFAS set the most common first refusals are
+  N (1,153 molecules), O in ethers, esters, carbonyls and acids (827), I (234), S outside a sulfonate (231)
+  and Cl (212). A per-molecule charge route inside OPLS-AA (1.14·CM1A-LBCC or 1.2·CM5) is the planned next
+  step. No H-F cross term: semifluorinated molecules use plain geometric mixing, so their density and σ may
+  come out high. GROMACS marks the monoalkyl fluoride types 'tentative'. Check a `composed` or `transferred`
+  molecule's bulk density against a measured one before a slab.
 - **Cost:** Typing takes milliseconds, in process (core install). Perfluoroethers are written with
   `dihedral_style fourier` (their torsions have phase angles), which both engines read.
 - **Dispersion:** As [OPLS-AA (oplsaa)](#oplsaa): Lennard-Jones 12-6, geometric mixing; a slab needs full
@@ -2398,14 +2404,57 @@ frame is weighted by exp(−ΔU/kT).
   heat of vaporization only.
 - **Solvation:** Bulk liquids of one molecule, run on OpenMM. Not the surface tension yet: its change with the
   parameters takes the slab's own long-range forces.
-- **See also:** [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [Ensembles: NVE, NVT, NPT](#md-ensembles), [Block
-  averaging and statistical inefficiency](#md-block-averaging)
+- **See also:** [The force field all the runs point to: a surrogate of the simulations](#md-ff-surrogate),
+  [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [Ensembles: NVE, NVT, NPT](#md-ensembles), [Block averaging and
+  statistical inefficiency](#md-block-averaging)
 - **References:**
   - Wang, Martinez, Pande. Building force fields: an automatic, systematic, and reproducible approach. J.
     Phys. Chem. Lett. 5, 1885-1891 (2014). [doi:10.1021/jz500737m](https://doi.org/10.1021/jz500737m)
   - Zwanzig. High-temperature equation of state by a perturbation method. I. Nonpolar gases. J. Chem. Phys.
     22, 1420-1426 (1954). [doi:10.1063/1.1740409](https://doi.org/10.1063/1.1740409)
 - **Also found as:** `force field fitting`, `reweighting`, `sensitivity`, `gradients`, `refit`
+
+<a id="md-ff-surrogate"></a>
+
+### The force field all the runs point to: a surrogate of the simulations
+
+> Learns density and heat of vaporization as functions of the parameters from every run, then fits them.
+
+After a few rounds of a refit there are runs at many points of the parameters' space. A Gaussian process for
+each liquid and property takes them all: a straight line plus a smooth deviation, with an error that grows
+away from the runs. The runs' gradients ([Which parameter, and which way: gradients and
+reweighting](#md-ff-fit)) go in beside their values, so that a run with saved frames counts for as many as
+there are parameters. In this cheap copy of the simulations the search for the best parameters takes seconds:
+the smallest expected misfit to the measured values, over all the liquids at once, held to the force field by
+the same prior widths as `ff-step`.
+
+- **Good for:** From the second round of a refit on, and for a scan of arms that has been run already: `md
+  ff-surrogate` with every folder, whatever its overrides, those that missed included. It finds the parameters
+  that differ among them by itself, writes the overrides of the best set and with `--next 3` of two more that
+  could still turn out better.
+- **Watch out:** Every run is predicted from the others first. When they come back further off than twice the
+  fit's tolerance, the report says not to use the result. Between the runs and a little beyond the surrogate
+  is good; the best set is a prediction until it has been run, and until a liquid that was left out has been
+  tried. With as many parameters as measured values the prior decides part of the answer, which shows in the ±
+  of each parameter.
+- **Cost:** Seconds, once the frames' sums are there ([Which parameter, and which way: gradients and
+  reweighting](#md-ff-fit)).
+- **Dispersion:** As [Which parameter, and which way: gradients and reweighting](#md-ff-fit): Lennard-Jones ε
+  and σ, charges moved along bonds, torsions; density and heat of vaporization.
+- **Solvation:** Bulk liquids of one molecule. All the runs should share the cutoff and the long-range
+  treatment; the report says when they do not.
+- **See also:** [Which parameter, and which way: gradients and reweighting](#md-ff-fit), [OPLS-AA/PF
+  (oplsaa-pf)](#oplsaa-pf)
+- **References:**
+  - Befort, DeFever, Tow, Dowling, Maginn. Machine learning directed optimization of classical molecular
+    modeling force fields. J. Chem. Inf. Model. 61, 4400-4414 (2021).
+    [doi:10.1021/acs.jcim.1c00448](https://doi.org/10.1021/acs.jcim.1c00448)
+  - Carlozo, Wang, Dowling, Maginn. Development of accurate transferable hydrofluorocarbon refrigerant force
+    fields using a machine learning and optimization approach. Digital Discovery 5, 1650-1674 (2026).
+    [doi:10.1039/d5dd00537j](https://doi.org/10.1039/d5dd00537j)
+  - Wang, Martinez, Pande. Building force fields: an automatic, systematic, and reproducible approach. J.
+    Phys. Chem. Lett. 5, 1885-1891 (2014). [doi:10.1021/jz500737m](https://doi.org/10.1021/jz500737m)
+- **Also found as:** `surrogate`, `gaussian process`, `force field optimization`, `ff-surrogate`
 
 <a id="md-rigid-uff"></a>
 
@@ -2796,6 +2845,46 @@ molecule is not switched, so no second simulation in a vacuum is needed.
 - **Also found as:** `free energy perturbation`, `fep`, `mbar`, `alchemical`, `hydration free energy`,
   `thermodynamic integration`, `soft core`, `decoupling`
 
+<a id="md-water-surface"></a>
+
+### K\_ia from the free energy at every depth
+
+> One molecule is held at every depth in turn, from the vapour into the water; the well at the surface gives
+> K\_ia.
+
+A spring along z holds the molecule at a height over the middle of a layer of water, and 14 to 20 windows move
+that height through the surface (umbrella sampling). MBAR joins the windows and takes the springs out again,
+which leaves the free energy at every depth. Its excess over the bulk water, summed over the depth, is K\_ia;
+its plateau in the vapour gives log Kaw. The two surfaces of the layer are both used: a second copy of the
+molecule goes through the lower one in the opposite direction, and the two have to agree.
+
+- **Good for:** How strongly a PFAS gathers at the surface when there is little of it in the water, from the
+  force field instead of a fitted line ([Adsorption to the surface of water (K\_ia),
+  estimated](#surface-activity)). `md water-surface`, or Simulate \> Set up \> One molecule through the
+  surface of water.
+- **Watch out:** One molecule alone: at a crowded surface the molecules push each other away ([A film on
+  water: surface tension and surface pressure](#md-water-film)). A long chain near the surface turns slowly,
+  so look at the difference between the two copies. An ion does not leave the water, so there is no log Kaw
+  for it. The water model's surface tension enters the result.
+- **Cost:** About 40 ns for 5,000 atoms: a few hours on a GPU.
+- **Dispersion:** Lennard-Jones PME ([Long-range interactions: PME, LJ-PME, pppm/disp, cutoff +
+  tail](#md-long-range)): a cutoff would make the well too shallow.
+- **Solvation:** Water, with an anion's counter-ion. No other salt.
+- **See also:** [Adsorption to the surface of water (K\_ia), estimated](#surface-activity), [A film on water:
+  surface tension and surface pressure](#md-water-film), [Free energy of solvation by switching a molecule
+  off](#md-solvation), [Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range)
+- **References:**
+  - Lemay, Sontarp, Martinez et al. Molecular dynamics simulation prediction of the partitioning constants
+    (KH, Kiw, Kia) of 82 legacy and emerging organic contaminants at the water-air interface. Environ. Sci.
+    Technol. 57, 6296-6308 (2023). [doi:10.1021/acs.est.3c00267](https://doi.org/10.1021/acs.est.3c00267)
+  - Shirts, Chodera. Statistically optimal analysis of samples from multiple equilibrium states. J. Chem.
+    Phys. 129, 124105 (2008). [doi:10.1063/1.2978177](https://doi.org/10.1063/1.2978177)
+  - Brusseau. The influence of molecular structure on the adsorption of PFAS to fluid-fluid interfaces: Using
+    QSPR to predict interfacial adsorption coefficients. Water Res. 152, 148-158 (2019).
+    [doi:10.1016/j.watres.2018.12.057](https://doi.org/10.1016/j.watres.2018.12.057)
+- **Also found as:** `umbrella sampling through a surface`, `potential of mean force`, `pmf`, `adsorption free
+  energy`, `free energy profile`
+
 <a id="md-water-film"></a>
 
 ### A film on water: surface tension and surface pressure
@@ -2829,9 +2918,9 @@ the Π-A isotherm.
 - **References:**
   - Vega, de Miguel. Surface tension of the most popular models of water by using the test-area simulation
     method. J. Chem. Phys. 126, 154707 (2007). [doi:10.1063/1.2715577](https://doi.org/10.1063/1.2715577)
-  - Lemay, Bourg. Interactions between per- and polyfluoroalkyl substances (PFAS) at the water-air interface.
-    Environ. Sci. Technol. 59, 2201-2210 (2025).
-    [doi:10.1021/acs.est.4c08285](https://doi.org/10.1021/acs.est.4c08285)
+  - Lemay, Sontarp, Martinez et al. Molecular dynamics simulation prediction of the partitioning constants
+    (KH, Kiw, Kia) of 82 legacy and emerging organic contaminants at the water-air interface. Environ. Sci.
+    Technol. 57, 6296-6308 (2023). [doi:10.1021/acs.est.3c00267](https://doi.org/10.1021/acs.est.3c00267)
   - Tempra, Ollila, Javanainen. Accurate simulations of lipid monolayers require a water model with correct
     surface tension. J. Chem. Theory Comput. 18, 1862-1869 (2022).
     [doi:10.1021/acs.jctc.1c00951](https://doi.org/10.1021/acs.jctc.1c00951)

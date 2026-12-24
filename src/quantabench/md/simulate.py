@@ -41,6 +41,7 @@ KINDS = {"liquid-slab": "Liquid slab (surface tension)",
          "water-slab": "Film on water (surface tension, surface pressure)",
          "water-liquid": "Water and another liquid (interfacial tension)",
          "solvation": "One molecule in water or another liquid (free energy of solvation)",
+         "water-surface": "One molecule through the surface of water (adsorption K_ia)",
          "surface": "Molecule on a surface (rigid pull, Surface builder)"}
 #: the force-field choices (``md.forcefield.BACKENDS``); "" is the default (``md liquid-slab`` without --ff)
 FF_LABELS = {"": "Default: OPLS-AA (OPLS-AA/PF where OPLS-AA refuses the molecule)",
@@ -121,6 +122,9 @@ class SlabChoices:
     # one molecule switched off in a liquid (md.solvation): bulk_ns equilibrates, production_ns is sampled in each window
     solvent: str = ""                       # the liquid's SMILES; "" = water, with the model above
     logkaw_ref: float | None = None         # measured, in water, for the report
+    # ... or pulled through the surface of water (md.water_surface): bulk_ns equilibrates, production_ns is sampled in each window
+    copies: int = 1                         # at each of the two surfaces: 1, 2 or 4
+    logkia_ref: float | None = None         # measured, K_ia in cm, for the report
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -169,8 +173,13 @@ class SlabChoices:
         return self.kind == "solvation"
 
     @property
+    def crossing(self) -> bool:
+        """One molecule at every depth through the surface of water."""
+        return self.kind == "water-surface"
+
+    @property
     def openmm_only(self) -> bool:
-        return self.on_water or self.solvated
+        return self.on_water or self.solvated or self.crossing
 
     @property
     def needs_molecule(self) -> bool:
@@ -194,6 +203,10 @@ class SlabChoices:
             from . import solvation as SV
 
             return SV.windows_for(solvation_config(self), self.smiles)["stages"][-1]["end"] * float(self.timestep) / 1e6
+        if self.crossing:
+            from . import water_surface as WS
+
+            return WS.windows_for(crossing_config(self), self.smiles)["stages"][-1]["end"] * float(self.timestep) / 1e6
         if self.on_water:
             return float(self.settle_ns) + float(self.production_ns)
         if self.transport:
@@ -242,7 +255,7 @@ def type_choices(ch: SlabChoices) -> Typed:
 
         o = type_oil(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs")
         return Typed(o.tm, mol, o.density, o.source)
-    if ch.on_water:
+    if ch.on_water or ch.crossing:
         from .water_slab import WATER_DENSITY, type_film
 
         tm = type_film(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs")
@@ -368,6 +381,16 @@ def solvation_config(ch: SlabChoices):
                               reference_kcal=ref, reference_note=ch.ref_note if ref is not None else "")
 
 
+def crossing_config(ch: SlabChoices):
+    """The ``md.water_surface.SurfaceConfig`` of the choices."""
+    from . import water_surface as WS
+
+    return WS.SurfaceConfig(temperature=float(ch.temperature), water=ch.water, lateral=ch.lateral, thickness=float(ch.thickness or 40.0),
+                            cation=ch.cation, timestep=float(ch.timestep), cutoff=float(ch.cutoff or 12.0), equil_ns=float(ch.bulk_ns),
+                            window_ns=float(ch.production_ns), per_side=int(ch.copies), seed=int(ch.seed), reference_log_kia=ch.logkia_ref,
+                            reference_note=ch.ref_note if ch.logkia_ref is not None else "")
+
+
 def solvent_of(ch: SlabChoices):
     """The liquid of the choices (``md.solvation.Solvent``)."""
     from . import solvation as SV
@@ -416,7 +439,7 @@ class Review:
 
     @property
     def slab_box(self) -> tuple[float, float, float]:
-        if self.choices.uniform or self.choices.on_water:
+        if self.choices.uniform or self.choices.on_water or self.choices.crossing:
             return self.box
         return (self.box[0], self.box[1], self.box[2] + 2.0 * float(self.config.vacuum))
 
@@ -428,6 +451,17 @@ class Review:
                 f"a box {self.box[0]:g} Å wide, {self.n_atoms:,} atoms, cutoff {float(cfg.cutoff):g} Å with the homogeneous tail correction",
                 f"{sum(r['part'] == 'solvation' and r['stage'].startswith('window') for r in self.stages)} windows of {ch.production_ns:g} ns, "
                 f"{ch.total_ns:.3g} ns in all at {ch.timestep:g} fs, OpenMM"]
+
+    def _crossing_lines(self) -> list[str]:
+        from . import water as W
+
+        ch, cfg = self.choices, self.config
+        n = sum(r["stage"].startswith("window") for r in self.stages)
+        return [f"{self.typed.tm.name}, twice: {self.typed.tm.label}",
+                f"{W.model(ch.water).label} water, a layer of {float(cfg.slab_thickness):g} Å with a vacuum on both sides",
+                f"{self.n_atoms:,} atoms in {' x '.join(f'{v:.1f}' for v in self.box)} Å",
+                f"{n} windows of {ch.production_ns:g} ns: one copy goes down through the upper surface, the other comes out through the lower one",
+                f"{ch.total_ns:.3g} ns in all at {ch.timestep:g} fs, OpenMM", self.long_range["recommendation"]["summary"]]
 
     def _water_lines(self) -> list[str]:
         from . import water as W
@@ -471,6 +505,8 @@ class Review:
             return self._water_lines()
         if self.choices.solvated:
             return self._solvation_lines()
+        if self.choices.crossing:
+            return self._crossing_lines()
         cfg, tm = self.config, self.typed.tm
         out = [f"{tm.name}: {tm.label}",
                f"{self.n_molecules} molecules ({self.n_atoms:,} atoms) packed at {self.density:.3f} g/cm³ "
@@ -510,6 +546,12 @@ def bulk_stage_rows(ch: SlabChoices, engine: str = "lammps", packing: str = "lat
         sc = solvation_config(ch)
         sc.check()
         return _protocol_rows(SV.protocol_for(SV.run_config(sc, 40.0), SV.windows_for(sc, ch.smiles)))
+    if ch.crossing:
+        from . import water_surface as WS
+
+        fc = crossing_config(ch)
+        fc.check()
+        return _protocol_rows(WS.protocol_for(WS.run_config(fc, 40.0), WS.windows_for(fc, ch.smiles)))
     if ch.on_water:
         from . import water_slab as WS
 
@@ -563,6 +605,8 @@ def review(ch: SlabChoices, typed: Typed | None = None, *, folder: str | Path | 
         return _review_water(ch, typed, folder=folder, estimate=estimate)
     if ch.solvated:
         return _review_solvation(ch, typed, folder=folder, estimate=estimate)
+    if ch.crossing:
+        return _review_crossing(ch, typed, folder=folder, estimate=estimate)
     cfg, record, (eng, why) = build_config(ch, typed, engine)
     cfg = cfg.resolved()
     rho = float(ch.density or typed.density)
@@ -624,6 +668,23 @@ def _review_solvation(ch: SlabChoices, typed: Typed, *, folder=None, estimate: b
     return rv
 
 
+def _review_crossing(ch: SlabChoices, typed: Typed, *, folder=None, estimate: bool = True) -> Review:
+    """``review`` for a molecule through the surface of water: the start is built, as the writer builds it, and checked."""
+    from . import preflight as PF
+    from . import water_slab, water_surface
+
+    p = water_surface.plan(typed.tm, crossing_config(ch))
+    record = {"chosen_by": "recommendation", "differences": [], "warnings": [], "notes": [], "recommendation": {
+        "summary": f"Long range: full long-range dispersion, cutoff {float(p.config.cutoff):g} Å"}}
+    rv = Review(ch, typed, p.config, record, "openmm", "the only one for this kind", sum(c.count for c in p.components), len(p.positions),
+                tuple(float(x) for x in p.box), water_slab.WATER_DENSITY, "water at 25 °C", _protocol_rows(p.run.protocol),
+                PF.check(p.run.system, p.run.parameterization, p.run.protocol, molecules=[c.tm for c in p.components],
+                         config=asdict(p.config), setup=p.meta, engine="openmm", folder=folder, template=water_surface.KIND))
+    if estimate:
+        rv.estimate = estimate_lines(rv)
+    return rv
+
+
 def _review_bulk(ch: SlabChoices, typed: Typed, *, folder=None, engine: str | None = None,
                  estimate: bool = True) -> Review:
     """``review`` for a liquid without a surface (``md.bulk``, ``md.transport``)."""
@@ -669,7 +730,7 @@ def estimate_lines(rv: Review) -> list[str]:
         ns, geometry = float(cfg.bulk_ns), "bulk"
     elif rv.choices.solvated:                 # the benchmark's time step is 1 fs
         ns, geometry = rv.choices.total_ns / float(cfg.timestep), "bulk"
-    elif rv.choices.on_water:
+    elif rv.choices.on_water or rv.choices.crossing:
         ns, geometry = rv.choices.total_ns / float(cfg.timestep), "slab"
     else:
         ns = float(cfg.bulk_ns) + float(cfg.anneal_ns) + float(cfg.settle_ns) + float(cfg.production_ns)
@@ -688,6 +749,11 @@ def with_references(ch: SlabChoices, **kwargs) -> SlabChoices:
 
     if ch.refs != "measured" or ch.solvated and ch.solvent.strip():
         return ch
+    if ch.crossing:
+        from ..chem import surface_activity as SA
+
+        value, note = SA.measured(ch.smiles) if ch.logkia_ref is None else (ch.logkia_ref, "")
+        return replace(ch, logkia_ref=value, ref_note="; ".join(x for x in (ch.ref_note, note) if x))
     given = [f for f in measured.MD_REFERENCES.get(ch.kind, {}) if getattr(ch, f) is not None]
     try:
         values, note = measured.references(ch.smiles, ch.kind, float(ch.temperature), given, **kwargs)
@@ -712,6 +778,10 @@ def write(ch: SlabChoices, out_dir: str | Path, typed: Typed | None = None, *, f
         from . import solvation as SV
 
         return SV.write_solvation(typed.tm, solvent_of(ch), out_dir, solvation_config(ch), force=force)
+    if ch.crossing:
+        from . import water_surface
+
+        return water_surface.write_water_surface(typed.tm, out_dir, crossing_config(ch), force=force)
     if ch.transport:
         from . import transport as TR
 
@@ -734,6 +804,8 @@ def folder_name(ch: SlabChoices, when: datetime | None = None) -> str:
         name = f"{name}_water" if ch.beside_water else f"{name}_{ch.film_area:g}A2" if ch.film else f"{name}_clean"
     if ch.solvated:
         name = f"{name}_in_{ch.solvent.strip() or 'water'}"
+    if ch.crossing:
+        name = f"{name}_surface"
     base = re.sub(r"[^A-Za-z0-9._-]+", "_", name.strip())[:40].strip("._") or "liquid"
     return f"md-{base}-{(when or datetime.now()).strftime('%Y-%m-%d_%H%M')}"
 
@@ -1049,6 +1121,37 @@ def solvation_line(result: Mapping) -> str:
     return A.headline(r) + ("" if r.done == r.total else f"; only {r.done} of {r.total} windows yet")
 
 
+def has_surface_samples(folder: str | Path) -> bool:
+    """Whether at least half of the windows have samples (``md.water_surface_analysis`` needs every height once)."""
+    from . import sim
+
+    path = Path(folder) / "surface.txt"
+    if not path.is_file():
+        return False
+    stages = (sim.read_json(Path(folder) / "liquid_setup.json").get("windows") or {}).get("stages") or [{}]
+    with open(path, "rb") as fh:
+        fh.seek(max(0, path.stat().st_size - 200))
+        last = fh.read().decode("ascii", "replace").split("\n")[-2:]
+    window = next((int(t[1]) for t in (x.split() for x in reversed(last)) if len(t) >= 4 and t[1].isdigit()), -1)
+    return 2 * window >= len(stages)
+
+
+def analyze_crossing(folder: str | Path) -> dict:
+    """``md surface-energy`` on the folder and its report written: surface_energy.json / .md."""
+    from . import water_surface_analysis as A
+
+    result = A.analyze(folder)
+    A.write_report(folder, result)
+    return result.to_dict()
+
+
+def crossing_line(result: Mapping) -> str:
+    from . import water_surface_analysis as A
+
+    r = A.Result(**result)
+    return A.headline(r) + ("" if r.done == r.total else f"; only {r.done} of {r.total} windows yet")
+
+
 def is_liquid_folder(folder: str | Path) -> bool:
     """Whether the folder is a liquid slab's or a bulk liquid's (what ``md.write_up`` describes)."""
     return (Path(folder) / "liquid_setup.json").is_file() and (Path(folder) / "run.json").is_file()
@@ -1114,4 +1217,7 @@ ANALYSES = {
     "solvation": Analysis("Solvation energy", "solvation_energy", analyze_solvation, solvation_line, has_solvation_samples,
                           "The free energy of solvation, and from it log Kaw in water or the vapour pressure in its own liquid, once all windows "
                           "have samples (quantabench-cli md solvation-energy; writes solvation_energy.json and .md in the folder)"),
+    "water-surface": Analysis("Surface energy", "surface_energy", analyze_crossing, crossing_line, has_surface_samples,
+                              "The free energy at every depth and K_ia, for a neutral molecule log Kaw as well, once half of the windows have "
+                              "samples (quantabench-cli md surface-energy; writes surface_energy.json and .md in the folder)"),
 }

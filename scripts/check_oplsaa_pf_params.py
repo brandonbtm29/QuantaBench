@@ -5,7 +5,8 @@
 ``--gromacs``: GROMACS' share/top/oplsaa.ff folder (ffnonbonded.itp, ffbonded.itp) at ``md.oplsaa.GROMACS_COMMIT``;
 ``--clp``: CL&P's il.ff at ``md.oplsaa_pf.CLP_COMMIT``; ``--pfe``: Black et al.'s PFE.xml at
 ``md.oplsaa_pf.PFE_COMMIT`` (mosdef-hub/forcefield_perfluoroethers). Every atom type, bond, angle, torsion and improper of the
-tables is compared with the line it cites (names, every number). Prints one line per mismatch and a summary, and
+tables is compared with the line it cites (names, every number), but for OPLS-AA's ethers, which come from a paper's supplementary PDF
+(``md.oplsaa_pf.ETHERS_SI``), and the hydrofluoroethers' own terms. Prints one line per mismatch and a summary, and
 exits 1 on any mismatch. The files are not part of this repository; get them with
 
     curl -LO https://raw.githubusercontent.com/gromacs/gromacs/<GROMACS_COMMIT>/share/top/oplsaa.ff/ffnonbonded.itp
@@ -56,6 +57,8 @@ def main(argv=None) -> int:
         print("MISMATCH", msg)
 
     for t in PF.TYPES.values():
+        if t.reference == "ethers_si" or t.name == PF.HFE_O:        # from a PDF, and the mean of two
+            continue
         checked += 1
         line = int(t.source.split("line ")[1].split()[0].rstrip(";"))
         if t.source.startswith("PFE.xml"):

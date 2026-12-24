@@ -49,18 +49,27 @@ It needs the xtb program ([ENGINES.md](ENGINES.md)); g-xTB for the better energi
 - **`cyclodextrin`**: PFBA to PFOA in β-cyclodextrin, where calorimetry finds about 1 kcal/mol per CF2 [5].
 - **`ion-pairs`**: acetate with guanidinium and butylammonium, which hardly bind in water (association constants of 0.37 and 0.31 L/mol) [2].
 
-**First results** (2026-12-24, kcal/mol, 25 °C, 1 mol/L) are from the fallback, GFN2-xTB with ALPB, which an xtb program without g-xTB and CPCM-X gives. They are poor,
-and worth knowing:
+**Results** (2026-12-24, 25 °C, 1 mol/L) with GFN2-xTB energies, because neither machine that ran them has g-xTB:
 
-| | computed | measured |
+| Nine PFAS on benzyltributylammonium, kcal/mol against PFBA | measured [3] | GFN2-xTB with CPCM-X |
 |---|---:|---:|
-| guanidinium and acetate in water | −6.0 | +0.6 |
-| butylammonium and acetate in water | −5.3 | +0.7 |
-| PFBA, PFHxA, PFOA on benzyltributylammonium | +1.5, +1.6, +1.8 | each CF2 adds −0.7 on the resins |
+| PFHxA, PFOA, PFNA, PFDA | −1.5, −2.7, −3.3, −4.5 | −0.7, **+4.1**, −0.3, −3.1 |
+| PFBS, PFHxS, PFOS | −2.9, −4.2, −5.8 | −2.5, −5.0, −4.0 |
+| GenX | −1.7 | **+3.4** |
 
-So the fallback holds small hard ions far too tightly and does not see that a longer chain binds better. PFBA with the built-in groups came out between −1.8 (tertiary ammonium) and
-+5.8, charged groups first (−1.8 to +0.9), then urea (+1.5) and the other neutral ones (+2.7 and more). With g-xTB and CPCM-X the same tests are running; until their table stands here, take
-an order between charged and neutral groups from this recipe and no more.
+The rank correlation is 0.72, the mean absolute error 1.9 kcal/mol after a common shift, and a CF2 is worth −0.2 instead of −0.7. Sulfonates come out below carboxylates, as they
+should. PFOA and GenX are far off and it is not known why; a better pose that the search missed is the first thing to check.
+
+| Other tests | measured | GFN2-xTB with CPCM-X | with ALPB |
+|---|---:|---:|---:|
+| guanidinium and acetate in water, ΔG in kcal/mol [2] | +0.6 | +1.3 | −6.0 |
+| butylammonium and acetate in water, ΔG in kcal/mol [2] | +0.7 | +3.6 | −5.3 |
+| six quaternary ammoniums with PFOS, rank correlation [4] | 1 | −0.55 | |
+
+So the solvation model matters most: ALPB holds small hard ions 6 kcal/mol too tightly, CPCM-X does not. The size of a quaternary ammonium is not ranked at all: the resins prefer
+long chains, which this recipe punishes. Use it for sulfonate against carboxylate and for the kind of group, not for the length of the chains on the nitrogen. PFBA on the
+built-in groups puts the quaternary ammonium first (+2.0), then tertiary amine and ammonium (+3.0 and +3.5), a fluoroalkyl chain (+3.8) and the others between +4.0 and +6.7. With g-xTB
+the same script still has to run, and the cyclodextrin too.
 
 **What limits it.** The binding of two ions in water is what is left of two numbers of about 90 kcal/mol, the attraction and the lost
 solvation. A continuum has no bridging water molecule, and a single pair has no second chain, no counter-ion and no pore. So read

@@ -53,6 +53,7 @@ def register(msub) -> None:
         cli_md_structure,
         cli_md_transport,
         cli_md_water,
+        cli_md_water_surface,
         cli_md_write_up,
     )
 
@@ -62,6 +63,7 @@ def register(msub) -> None:
     cli_md_transport.register(msub)
     cli_md_ff.register(msub)
     cli_md_water.register(msub)
+    cli_md_water_surface.register(msub)
     cli_md_write_up.register(msub)
     ls = msub.add_parser("liquid-slab", help="liquid-vapour slab of a pure liquid (bulk NPT, then NVT slab) for its "
                                              "surface tension, for LAMMPS or OpenMM")
@@ -449,7 +451,7 @@ def _md_setup(args) -> int:
     print(f"  Run: quantabench-cli md run {s.out_dir} [--detach]   (or Simulate > Run MD folder...)")
     then = {"bulk-liquid": "bulk-properties", "liquid-transport": "transport-properties",
             "water-slab": "water-slab-properties", "water-liquid": "water-slab-properties",
-            "solvation": "solvation-energy"}.get(ch.kind, "surface-tension")
+            "solvation": "solvation-energy", "water-surface": "surface-energy"}.get(ch.kind, "surface-tension")
     print(f"  Then: quantabench-cli md {then} {s.out_dir}")
     return 0
 

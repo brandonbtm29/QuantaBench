@@ -20,9 +20,11 @@ to do before trusting the number. The panel's buttons are in
 | the surface tension of the pure liquid | a **liquid slab** (`md liquid-slab`) | `md surface-tension` | 5 to 8 hours on a GPU, days on a CPU |
 | the surface pressure of a surfactant on water, and how it stands there | a **film on water** and clean water (`md water-slab`) | `md water-slab-properties` | a few hours each on a GPU |
 | the interfacial tension between water and another liquid | **water and another liquid** (`md water-slab --oil`) | `md water-slab-properties` | a few hours on a GPU |
+| the free energy of solvation in water or another liquid, log Kaw, a vapour pressure | **one molecule in a liquid** (`md solvation`) | `md solvation-energy` | an hour or two on a GPU |
+| how strongly one molecule gathers at the surface of water (K_ia) | **one molecule through the surface of water** (`md water-surface`) | `md surface-energy` | a few hours on a GPU |
 | the force and work to pull a molecule off graphite | a **molecule on a surface** (Build > Surface builder..., `md smd`) | `md parse` | minutes |
 
-What QuantaBench does not set up yet: a solute in a box of water, a mixture, two liquids that are both not water, or a polymer melt.
+What QuantaBench does not set up yet: an ion with its shell of water, a mixture, two liquids that are both not water, or a polymer melt.
 The templates list them as planned (`quantabench-cli md templates`). A liquid slab's surface tension is a pure liquid's
 against its own vapour, not that of a PFAS solution in water; for that, take a film on water
 ([the recipe](25-how-do-i-calculate.md#a-film-on-water)).
@@ -127,6 +129,17 @@ quantabench-cli md ff-step etf butf pentf --params 'epsilon:opls_956' 'sigma:opl
 
 `step1` gets a report and one overrides file per liquid for the next runs. Those runs are the test, and so is a liquid that
 you left out of the fit. How it works: [the Methods guide](methods:md-ff-fit).
+
+After a round or two you have runs at several sets of parameters. Give them all to one command, the ones that missed as well:
+
+```
+quantabench-cli md ff-surrogate etf etf-2 etf-3 butf butf-2 pentf --next 3 -o round3
+```
+
+It learns how each liquid's density and heat of vaporization depend on the parameters that differ among the runs, and finds the set that
+should fit all the measured values best. Read the end of the report first: there every run is predicted from the others, and if
+that fails, so does the rest. `round3` gets the overrides of the best set and of two more that could still turn out better.
+`--at epsilon:opls_956=0.09` says what to expect anywhere else. How it works: [the Methods guide](methods:md-ff-surrogate).
 
 ## Setting up a slab
 
