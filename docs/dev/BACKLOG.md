@@ -2219,6 +2219,15 @@ Found 2026-11-22 (ENG-3), each also on `main`:
   `test_gui_engines.py::test_settings_engines_tab_round_trip_and_detection` (Detect now), and `test_profile.py`'s
   `local_profile` and `machines --refresh` tests. Stub `openmm_engine.probe_platforms` in them (or in conftest, with an
   opt-in for `test_md_openmm.py`'s real runs) so the suite never touches a busy GPU.
+- `test_gui_workspaces.py::test_switching_shows_each_workspaces_docks` ended the process with an access violation when all
+  the GUI test files ran before it in one offscreen process on the workstation; alone, or after half of the files, it
+  passed. **Fixed (in-PR 2026-12-24, branch `fix/dock-tab-crash`):** a native stack (`SetUnhandledExceptionFilter` and
+  `RtlCaptureStackBackTrace` through ctypes) showed `QWidget::ensurePolished` reading a null child inside
+  `QMainWindowTabBar`'s destructor. Qt 6.12's `QWidgetAnimator` makes its geometry animations children of the tab bar and
+  reacts to their `destroyed` signal by showing the other tab bars, so a bar that is deleted before its animations walks
+  through its own half-deleted children. The animations are there with dock animations off too (with no duration), so
+  UI-1's `setAnimated(False)` was only half of it. `gui.workspaces.TabBarGuard` deletes a bar's animations when its
+  deferred delete arrives. It can happen in the app itself, not only in the tests.
 
 ## MEM-1: Memory on the workstation · done 2026-11-22 (PR #48); the `.wslconfig` written on the workstation 2026-11-23
 - Done (PR #48): `auto` lane plans are capped by the memory available at the plan less 2 GB, not only 0.75 x the RAM

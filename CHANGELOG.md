@@ -2,6 +2,12 @@
 
 ## Unreleased (after 0.3.0)
 
+### Fixed: a crash of the window when docks are re-arranged (TEST-WIN-1, 2026-12-24)
+- When a group of docks was taken apart while Qt was still moving its tabs (a workspace switch, closing or dragging a dock),
+  Qt could crash the whole program. It is Qt's own fault: it destroys the group's tab bar before the animation that moves
+  it. QuantaBench now ends those animations first.
+- Selecting a job that waits on another computer, with nothing waiting on this one, no longer raises an error in the Jobs dock.
+
 ### Find a property (FIND-1, 2026-12-24)
 - **Tools > Find a property...** (Ctrl+Shift+F) and **`quantabench-cli find`**: type what you want to know, such as "log P" or
   "heat of vaporization", and see every way QuantaBench gets it: measured, estimated, from quantum chemistry or from

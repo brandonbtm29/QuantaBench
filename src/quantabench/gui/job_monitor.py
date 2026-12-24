@@ -386,8 +386,8 @@ class JobMonitor(QWidget):
         self.resume_btn.setEnabled(job is not None and job.is_md and job.status in ("paused", "failed", "cancelled")
                                    and job.output_dir is not None)
         queued = self.queue.queued()
-        self.up_btn.setEnabled(job is not None and job.status == "queued" and queued and queued[0] is not job)
-        self.down_btn.setEnabled(job is not None and job.status == "queued" and queued and queued[-1] is not job)
+        self.up_btn.setEnabled(job is not None and job.status == "queued" and bool(queued) and queued[0] is not job)
+        self.down_btn.setEnabled(job is not None and job.status == "queued" and bool(queued) and queued[-1] is not job)
         self.open_btn.setEnabled(job is not None and job.output_dir is not None)
         self.clear_btn.setEnabled(any(j.status in FINISHED for j in self.queue.jobs))
 

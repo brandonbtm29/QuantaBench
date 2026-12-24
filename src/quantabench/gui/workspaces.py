@@ -23,9 +23,9 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from PySide6.QtCore import QByteArray, QObject, QSize, Qt, Signal
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPropertyAnimation, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QDockWidget, QMainWindow, QToolBar, QWidget
+from PySide6.QtWidgets import QDockWidget, QMainWindow, QTabBar, QToolBar, QWidget
 
 from . import keymap
 
@@ -131,6 +131,40 @@ def icon(key: str, color: str, size: int = 28) -> QIcon:
     return out
 
 
+class TabBarGuard(QObject):
+    """Keeps Qt from crashing when a main window retires the tab bar of a dock group (TEST-WIN-1).
+
+    Qt moves its docks and their tab bars with animation objects, which are children of what they move, and which it also uses
+    (with no duration) when dock animations are off. When a dock group is taken apart its tab bar goes with ``deleteLater``. If
+    one of its animations is still there then, the bar's destructor deletes it, the animation's ``destroyed`` signal makes the
+    window's layout show the other groups' tab bars, and that walks through the children of the bar that is half gone: a read
+    through a null pointer in ``QWidget::ensurePolished`` (Qt 6.12, ``qwidgetanimator.cpp`` and
+    ``QMainWindowLayout::showTabBars``). So the animations are deleted here just before their bar is, while it is whole."""
+
+    def __init__(self, win: QMainWindow):
+        super().__init__(win)
+        self.win = win
+        win.installEventFilter(self)
+        self.watch()
+
+    def watch(self) -> None:
+        """Every dock tab bar the window has now; later ones come in when Qt polishes them."""
+        for bar in self.win.findChildren(QTabBar, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            bar.installEventFilter(self)            # a second time only moves the filter to the front
+
+    def eventFilter(self, obj, event) -> bool:
+        kind = event.type()
+        if kind == QEvent.Type.ChildPolished:
+            if obj is self.win and isinstance(event.child(), QTabBar):
+                event.child().installEventFilter(self)
+        elif kind == QEvent.Type.DeferredDelete and isinstance(obj, QTabBar):
+            import shiboken6
+
+            for a in obj.findChildren(QPropertyAnimation, options=Qt.FindChildOption.FindDirectChildrenOnly):
+                shiboken6.delete(a)
+        return False
+
+
 class WorkspaceManager(QObject):
     """Switches ``win`` between the workspaces and keeps each one's arrangement (module docstring)."""
 
@@ -143,6 +177,7 @@ class WorkspaceManager(QObject):
         self.states: dict[str, QByteArray] = {}
         #: the current workspace shows its default arrangement (not one restored from ``states``)
         self.showing_default = False
+        self.tab_bars = TabBarGuard(win)
         self.bar = QToolBar("Workspaces", win)
         self.bar.setObjectName("activity_bar")
         self.bar.setOrientation(Qt.Orientation.Vertical)
@@ -182,9 +217,8 @@ class WorkspaceManager(QObject):
 
     @contextmanager
     def _still(self):
-        """Re-arrange the docks without Qt's dock animations: a tab bar the layout retires (deleteLater) while its
-        move is still animating is destroyed under the animation, which crashes in Qt (seen on Linux in the GUI tests:
-        the animation's end shows the half-deleted widget)."""
+        """Re-arrange the docks at once, without Qt's dock animations (they would run over the next arrangement)."""
+        self.tab_bars.watch()
         was = self.win.isAnimated()
         self.win.setAnimated(False)
         try:
