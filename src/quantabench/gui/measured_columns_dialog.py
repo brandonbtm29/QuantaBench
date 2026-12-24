@@ -57,6 +57,24 @@ def write_columns(path: Path, rows: list[dict], keys) -> tuple[Path, list[str]]:
     return path, list(names)
 
 
+def table_queries(panel) -> list:
+    """The molecules the table shows that have a structure."""
+    from ..chem.pubchem_enrich import Query
+
+    rows = (panel.win.model.row(i) for i in panel.model.view_ids())
+    return [Query(id=r.id, name=r.name or "", smiles=r.smiles) for r in rows if r is not None and r.smiles]
+
+
+def data_folder(win, name: str) -> Path:
+    """``name``/ of the open project, else of the output folder."""
+    from .. import project as proj
+
+    ctl = getattr(win, "project", None)
+    if ctl is not None and getattr(ctl, "path", None) is not None:
+        return proj.models_dir(ctl.path).parent / name
+    return Path(win.s.output_path()) / name
+
+
 def fetch(queries, keys, temperature: float, archive: bool, stop: threading.Event, tick) -> list[dict]:
     """The worker thread's job: ``M.table`` until it is stopped."""
     rows, _columns = M.table(queries, keys, temperature, archive=archive, progress=tick, should_stop=stop.is_set)
@@ -136,11 +154,7 @@ class MeasuredColumnsDialog(QDialog):
         return [it.data(Qt.ItemDataRole.UserRole) for it in items if it.checkState() == Qt.CheckState.Checked]
 
     def queries(self) -> list:
-        """The molecules the table shows that have a structure."""
-        from ..chem.pubchem_enrich import Query
-
-        rows = (self.panel.win.model.row(i) for i in self.panel.model.view_ids())
-        return [Query(id=r.id, name=r.name or "", smiles=r.smiles) for r in rows if r is not None and r.smiles]
+        return table_queries(self.panel)
 
     def fill(self, *_args) -> None:
         if self._stop is not None:
@@ -204,14 +218,7 @@ class MeasuredColumnsDialog(QDialog):
         self._enable()
 
     def folder(self) -> Path:
-        """measured/ of the open project, else of the output folder."""
-        from .. import project as proj
-
-        win = self.panel.win
-        ctl = getattr(win, "project", None)
-        if ctl is not None and getattr(ctl, "path", None) is not None:
-            return proj.models_dir(ctl.path).parent / FOLDER
-        return Path(win.s.output_path()) / FOLDER
+        return data_folder(self.panel.win, FOLDER)
 
     def use_rows(self, rows: list[dict]) -> None:
         """Write what came back and join it to the table."""

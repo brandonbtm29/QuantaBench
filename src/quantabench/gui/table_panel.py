@@ -23,6 +23,8 @@ One row per molecule of the Molecules dock, the same rows in the same order (unt
   start.
 - **Look up measured values** (DATA-1c, ``gui.measured_columns_dialog``) asks NIST's ThermoML Archive and handbooks for the
   molecules shown and joins the answers, written as a CSV file.
+- **Compute more columns** (COL-1, ``gui.computed_columns_dialog``) runs a property recipe (pKa, partition coefficients, the weakest
+  bond) on the molecules shown and joins the results the same way.
 - **Model a property** (QSAR-4, ``gui.model_dialog``) fits a property model of a column on other columns (ridge
   regression, or elastic net, random forest, gradient boosting with scikit-learn), cross-validated by k-fold,
   leave-one-group-out and a holdout column, and joins its predictions (``<name>_pred``, ``<name>_oof``) back as a
@@ -918,6 +920,8 @@ class TablePanel(QWidget):
         self.a_measured = act("Look up measured values...", "Measured densities, surface tensions and more of the molecules shown, "
                               "from journal articles (NIST ThermoML) and handbooks, as columns with their errors and sources",
                               lambda: self.measured_dialog(), "table_measured")
+        self.a_computed = act("Compute more columns...", "The pKa, the partition coefficients or the weakest bond of the molecules shown, "
+                              "computed on this computer, as columns", lambda: self.computed_dialog(), "table_computed")
         self.a_fit = act("Fit a formula...", "Fit the parameters of a formula to a column (least squares), e.g. the "
                          "quantum parachor ((a*alpha + b*mu**2 + c)/Vm)**4", lambda: self.open_fit(), "table_fit")
         self.a_model = act("Model a property...", "Fit a property model (ridge, elastic net, random forest, gradient "
@@ -925,11 +929,12 @@ class TablePanel(QWidget):
                            lambda: self.model_dialog(), "table_model")
         self.columns_btn = menu_button("Columns", "table_columns_menu", "Show or hide columns, formula columns, "
                                        "columns joined from a CSV file", [self.a_columns, self.a_formula, None,
-                                                                         self.a_join, self.a_measured])
+                                                                         self.a_join, self.a_measured, self.a_computed])
         self.models_btn = menu_button("Models", "table_models_menu", "Fit a formula's parameters, or a cross-validated "
                                       "property model", [self.a_fit, self.a_model])
         self._model_dlg = None
         self._measured_dlg = None
+        self._computed_dlg = None
         self.features_btn = QToolButton()
         self.features_btn.setObjectName("table_features")
         self.features_btn.setText("Features")
@@ -1338,6 +1343,19 @@ class TablePanel(QWidget):
             self._measured_dlg.raise_()
             self._measured_dlg.activateWindow()
         return self._measured_dlg
+
+    def computed_dialog(self, show: bool = True):
+        """Compute more columns... (non-modal, one per window)."""
+        from .computed_columns_dialog import ComputedColumnsDialog
+
+        if self._computed_dlg is None:
+            self._computed_dlg = ComputedColumnsDialog(self)
+        self._computed_dlg.fill()
+        if show:
+            self._computed_dlg.show()
+            self._computed_dlg.raise_()
+            self._computed_dlg.activateWindow()
+        return self._computed_dlg
 
     def join_dialog(self, path: str | None = None, modal: bool = True):
         from .table_dialogs import JoinDialog

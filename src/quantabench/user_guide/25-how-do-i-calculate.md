@@ -479,14 +479,19 @@ Open a CSV or Excel file with a SMILES column (File > Open), check the **Review*
 
 ```
 quantabench-cli build --file molecules.csv --run-dir my-batch
-quantabench-cli partition --list molecules.csv --out partition.csv --jobs 4
+quantabench-cli columns my-batch --add pka,partition --out more.csv --jobs 4
 quantabench-cli measured --list molecules.csv --out measured.csv
 ```
 
 `my-batch/descriptors.csv` has one row per molecule and is the start of a property model: the Analyze workspace opens it,
 joins your measured column (**Columns > Join**, or **Columns > Look up measured values...** to fetch one from the
 literature), and fits models with cross-validation (**Models**). A batch that stops
-goes on where it was with the same command. [Running jobs](30-running-jobs.md) and
+goes on where it was with the same command.
+
+**More descriptors than a build makes:** **Columns > Compute more columns...**, or `quantabench-cli columns`, adds the pKa of the strongest acid and
+base with the share that is ionized at a pH, the partition coefficients, or the weakest bond, for every molecule of the table. An ion is computed
+from its neutral form. A pKa takes seconds a molecule, the others about a minute.
+ [Running jobs](30-running-jobs.md) and
 [Your computers](40-your-computers.md) say how to spread a long one.
 
 ## How good is the number?
