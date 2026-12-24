@@ -3125,6 +3125,8 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
   solubility in water and pKa as measured properties, and the vapour pressure, boiling and melting point where the others have none.
   Tests: `tests/test_pubchem_measured.py`. **Left:** log Koc and bioconcentration (PubChem's environmental sections); EPA's PHYSPROP data as
   its own source; the pKa found there offered in the Partition window's "Ionizes" fields.
+- **SHEET-1, one page about a molecule · in-PR 2026-12-24 (branch `feat/molecule-sheet`):** `chem.sheet`, `quantabench-cli sheet`, Tools > Molecule sheet...
+  **Left:** the results of finished builds of the same molecule on the page (dipole, polarizability); one document for a list of molecules.
 - **COL-1, more columns for a table · in-PR 2026-12-24 (branch `feat/computed-columns`):** `chem.extra_columns`, `quantabench-cli columns`, Columns > Compute more
   columns.... **Left:** the binding free energy to a chosen group as a column (minutes a molecule); the machines of `workers` for a long list.
 - **MD-FEP-1, free energy of solvation from a simulation · in-PR 2026-12-24 (branch `feat/solvation`):** `md.solvation`, `md.alchemy`, `md.solvation_analysis`,
