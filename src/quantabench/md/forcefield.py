@@ -498,7 +498,10 @@ def type_oplsaa_pf(mol: Chem.Mol, name: str = "", smiles: str = "", fccf: str = 
             tm.bonds.append((i, j, t.label))
         for i, j, k in angles:
             t = PF.angle_parameters(types[i], types[j], types[k])
-            tm.angle_types.setdefault(t.label, TermType(t.style, list(t.coeffs), t.source))
+            tm.angle_types.setdefault(t.label, TermType(t.style, list(t.coeffs), t.source + (
+                f"; TRANSFER: {t.transfer}" if t.transfer else "")))
+            if t.transfer:
+                transfers.append(t.transfer)
             tm.angles.append((i, j, k, t.label))
         for i, j, k, m in dihedrals:
             t = PF.dihedral_parameters(types[i], types[j], types[k], types[m], fccf=fccf)

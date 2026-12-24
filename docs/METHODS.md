@@ -2218,8 +2218,7 @@ torsion.
 
 ### OPLS-AA/PF (oplsaa-pf)
 
-> OPLS-AA for fluorinated liquids from published group parameters only: types what oplsaa refuses, or says why
-> not.
+> OPLS-AA for fluorinated liquids from published group parameters: types what oplsaa refuses, or says why not.
 
 QuantaBench's OPLS-AA for fluorinated liquids and PFAS (FF-1, `md.oplsaa_pf`): the same family, with [W&J's
 perfluoroalkyl types](#oplsaa), extended only with published, OPLS-AA-compatible groups: GROMACS' other
@@ -2233,9 +2232,11 @@ HFE-7000 (OPLS-AA's ether on one side of the O, Black et al.'s on the other: bot
 the ions are typed for films on water ([A film on water: surface tension and surface
 pressure](#md-water-film); the liquid slab takes neutral molecules). Charges are never redistributed: each
 atom carries its type's published charge, and they must add up to the molecule's formal charge, with one value
-derived by Silva et al.'s published rule. Each molecule is labelled with its tier: `published` (it follows a
-published recipe), `composed` (published groups that no paper combined) or `transferred` (one labelled
-transfer).
+derived by Silva et al.'s published rule. The one head that is QuantaBench's own is the longer
+perfluoroalkanoates' (PFBA to PFOA and on): CL&P's trifluoroacetate with one F replaced by the chain, and
+three torsions fitted to DFT scans (docs/FORCEFIELDS.md); it has not been tested on a film yet. Each molecule
+is labelled with its tier: `published` (it follows a published recipe), `composed` (published groups that no
+paper combined) or `transferred` (a labelled transfer, such as that head).
 
 - **Use for:** The fluorinated liquids its published groups cover: perfluoroalkanes, semifluorinated chains,
   fluoroaromatics, alkyl fluorides, n:1 FTOHs, perfluoroethers.
@@ -2263,18 +2264,18 @@ transfer).
   (above all charges) for the carbon next to the group, and FF-1's rule is to use published parameters as
   published, never to guess a type or redistribute a charge. So it refuses, with the atom and the reason, CHF2
   and other partly fluorinated carbons, a CF2 next to an ester O, a C=O, an N or a sulfonamide, ring and aryl
-  ethers and ethers with a CHF or CH2CF3 group at the O, perfluoroalkanoates longer than trifluoroacetate (the
-  α-CF2 has no published type), chlorine, iodine, P and Si. In the PFAS set the most common first refusals are
-  N (1,153 molecules), O in ethers, esters, carbonyls and acids (827), I (234), S outside a sulfonate (231)
-  and Cl (212). A per-molecule charge route inside OPLS-AA (1.14·CM1A-LBCC or 1.2·CM5) is the planned next
-  step. No H-F cross term: semifluorinated molecules use plain geometric mixing, so their density and σ may
-  come out high. GROMACS marks the monoalkyl fluoride types 'tentative'. Check a `composed` or `transferred`
-  molecule's bulk density against a measured one before a slab.
+  ethers and ethers with a CHF or CH2CF3 group at the O, partly fluorinated carboxylates, chlorine, iodine, P
+  and Si. In the PFAS set the most common first refusals are N (1,153 molecules), O in ethers, esters,
+  carbonyls and acids (827), I (234), S outside a sulfonate (231) and Cl (212). A per-molecule charge route
+  inside OPLS-AA (1.14·CM1A-LBCC or 1.2·CM5) is the planned next step. No H-F cross term: semifluorinated
+  molecules use plain geometric mixing, so their density and σ may come out high. GROMACS marks the monoalkyl
+  fluoride types 'tentative'. Check a `composed` or `transferred` molecule's bulk density against a measured
+  one before a slab.
 - **Cost:** Typing takes milliseconds, in process (core install). Perfluoroethers are written with
   `dihedral_style fourier` (their torsions have phase angles), which both engines read.
 - **Dispersion:** As [OPLS-AA (oplsaa)](#oplsaa): Lennard-Jones 12-6, geometric mixing; a slab needs full
   long-range dispersion ([Long-range dispersion and σ](#st-long-range)).
-- **Solvation:** Li⁺, Na⁺, K⁺ (OPLS-AA's, from Åqvist) and the sulfonate and trifluoroacetate anions, for
+- **Solvation:** Li⁺, Na⁺, K⁺ (OPLS-AA's, from Åqvist) and the sulfonate and perfluoroalkanoate anions, for
   films on explicit water ([A film on water: surface tension and surface pressure](#md-water-film), [Water and
   ion models](#md-water-ions)).
 - **See also:** [OPLS-AA (oplsaa)](#oplsaa), [MD force fields: which one, and the rules](#mdff-overview),

@@ -326,7 +326,11 @@ command, so it can reuse these typings only if the same variable is set there.
 - **Left, in this order:**
   1. Validation on a GPU: clean TIP4P/2005 and SPC/E against their published surface tensions; PFBS, PFHxS and 6:2 FTOH at
      four or five areas against Lemay and Bourg 2025 (Environ. Sci. Technol. 59, 2201) and a measured isotherm.
-  2. The perfluorocarboxylate head (PFOA): OPLS-AA/PF refuses it, because its alpha-CF2 has no published type.
+     PFOA first: 41 Å² per molecule by two methods and 22.6 mN/m at its CMC (Hill et al. 2018), the best anchor there is; the
+     sulfonates' measured areas scatter by a factor of two, so compare their whole curve.
+  2. The perfluorocarboxylate head (PFOA): **in-PR 2026-12-24 (branch `feat/pfca-head`)** as a labelled transfer with fitted torsions
+     (docs/FORCEFIELDS.md, FF-1e). Left: the PFOA film above, and a comparison with the published force field of Barbosa et al.
+     2024 (10.1021/acs.jctc.4c00459; GROMACS files in its supporting information).
   3. Ions fitted with the water in use (Joung-Cheatham for SPC/E, Madrid for TIP4P/2005) beside Åqvist's; added salt; NH4⁺ and Ca²⁺.
   4. Cationic and zwitterionic molecules (OPLS-AA/PF has no ammonium heads); two components in one film.
   5. The solvation box (one molecule in water, NPT) with Packmol; SIMULATE_DESIGN.md §9 and §15.1.

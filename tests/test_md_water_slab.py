@@ -247,6 +247,23 @@ def test_molecules_in_the_water_are_counted_out(ran):
     assert any("25 % of the molecules are in the water" in n for n in r["notes"])
 
 
+def test_a_pfoa_film_is_written_and_reported_beside_the_measured_one(ran):
+    """The carboxylate head is this project's own transfer (``oplsaa_pf.PFCA_RULE``); its measured film is the check."""
+    pfoa = "[O-]C(=O)" + "C(F)(F)" * 6 + "C(F)(F)F"
+    assert A.measured_film(pfoa)["area_A2"] == 41.0 and A.measured_film("OC(=O)" + "C(F)(F)" * 6 + "C(F)(F)F")
+    assert A.measured_film(PFBS) is None and A.measured_film("") is None
+    r = {"name": "PFOA on TIP4P/2005 water", "temperature_K": 298.15, "production_ns": 4.0, "finished": True, "per_side": 41, "smiles": pfoa,
+         "forcefield": "OPLS-AA/PF", "sigma_mN_m": 25.0, "sigma_se": 1.0, "area_per_molecule_A2": 41.0, "notes": [],
+         "water": {"surface_tension": "69 mN/m"}}
+    text = A.format_report(r)
+    assert "41 ± 2 Å² per molecule and a surface tension of 22.6 mN/m, so a surface pressure of about 49 mN/m" in text and "Hill et al." in text
+    d = ran / "pfoa"
+    WS.write_water_slab(F.type_molecule(pfoa, "PFOA", "oplsaa-pf", ions=True), d, WS.WaterSlabConfig(lateral=26, thickness=20, per_side=4), force=True)
+    meta = json.loads((d / "liquid_setup.json").read_text(encoding="utf-8"))
+    m = next(c["molecule"] for c in meta["components"] if c["role"] == "film")
+    assert m["tier"] == "transferred" and any("fitted to quantum chemistry" in n for n in m["notes"])
+
+
 def test_the_isotherm_needs_the_clean_slab(ran, capsys):
     _fake_run(ran / "film", 50.0, seed=1)
     _fake_run(ran / "clean", 69.0, seed=2)
