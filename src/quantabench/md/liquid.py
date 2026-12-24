@@ -831,7 +831,21 @@ def _ff_choice_comments(tm: TypedMolecule) -> list[str]:
     if "fccf_torsion" in tm.options:
         out.append(f"# Option fccf_torsion = {tm.options['fccf_torsion']} (F-C-C-F torsion; "
                    f"{tm.options.get('fccf_dihedrals', 0)} per molecule).")
+    out += [f"# Override: {k}: {override_text(v)}." for k, v in tm.overrides.items()]
     return [_ascii(x) for x in out]
+
+
+def override_text(rec: Mapping) -> str:
+    """One overridden parameter in words (README.txt, ff.params): ``TypedMolecule.overrides``' records."""
+    if "epsilon" in rec:
+        what = f"epsilon {rec['epsilon']:.6g} kcal/mol, sigma {rec['sigma']:.6g} A"
+    elif "charge" in rec:
+        what = f"{rec['charge']:+.6g} e (was {rec['was']:+.6g})"
+    elif "charges" in rec:
+        what = " ".join(f"{q:+.4f}" for q in rec["charges"]) + " e, in atom order"
+    else:
+        what = f"{rec.get('style', '')} " + " ".join(f"{c:.6g}" for c in rec.get("coeffs", []))
+    return f"{what}; {rec.get('source', '')}"
 
 
 def write_ff_params(path: Path, tm: TypedMolecule) -> None:
@@ -1522,7 +1536,9 @@ def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legac
                "mixing": tm.mixing, "special_lj": list(tm.special_lj), "special_coul": list(tm.special_coul)}
     par = sim.Parameterization(
         components=[{"component": tm.name, "forcefield": tm.forcefield, "label": tm.label, "resolution": "all-atom",
-                     "charges": tm.forcefield, "overrides": list(tm.overrides),
+                     "charges": tm.forcefield + (" + overrides" if any(k.startswith("charge") for k in tm.overrides)
+                                                 else ""),
+                     "overrides": list(tm.overrides),
                      # FF-1b: the force field asked for, the one used, and why; its options
                      "forcefield_requested": (tm.ff_choice or {}).get("requested", tm.forcefield),
                      "forcefield_automatic": bool((tm.ff_choice or {}).get("automatic")),
@@ -1899,7 +1915,8 @@ def _readme(tm: TypedMolecule, cfg: LiquidSlabConfig, s: LiquidSetup, counts: di
             L.append(f"    {k:28s} {t.style:9s} {_coeff_text(t.style, t.coeffs)}")
             L.append(f"      {t.source}")
     if tm.overrides:
-        L.append(f"  Overridden LJ parameters: {', '.join(tm.overrides)} (see liquid_setup.json).")
+        L += ["  Overridden parameters (liquid_setup.json has the numbers):"]
+        L += [f"    {k}: {override_text(v)}" for k, v in tm.overrides.items()]
     L += ["  References:"] + [f"    - {r}" for r in tm.references]
     if tm.notes:
         L += ["  Notes:"] + [f"    - {n}" for n in tm.notes]

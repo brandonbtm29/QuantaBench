@@ -40,9 +40,9 @@ hands the driver the molecule as a MOL block, so the atom order is QuantaBench's
     conda create -n qbmd -c conda-forge python=3.12 ambertools packmol openff-toolkit-base \\
         openff-interchange-base openff-forcefields
 
-Hook for refits: ``TypedMolecule.apply_overrides`` replaces Lennard-Jones parameters by atom type and records the
-source; the setup JSON then lists the overridden types. Lennard-Jones only: Träg & Zahn's GAFF2 fluorocarbon refit
-(J. Mol. Model. 2019, 25, 39) changes torsions, which need torsion overrides first (BACKLOG FF-1c).
+Hook for refits: ``TypedMolecule.apply_overrides`` replaces Lennard-Jones parameters and charges by atom type, and
+torsions by their label, and records the source; the setup JSON then lists what was overridden. Träg & Zahn's GAFF2
+fluorocarbon refit (J. Mol. Model. 2019, 25, 39) changes torsions; its numbers are not shipped (BACKLOG FF-1c).
 """
 
 from __future__ import annotations
@@ -73,8 +73,47 @@ FCCF_TORSIONS = O.FCCF_TORSIONS
 STRICT_NOTE = "--ff oplsaa keeps the strict behaviour (it refuses this molecule)"
 
 
+#: a list of charges printed with few decimals may miss the formal charge by this much (e); the rest is spread evenly
+CHARGE_ROUNDING = 0.01
+
+
 class ForceFieldError(ValueError):
     """A force field cannot type this molecule, or its backend is not installed."""
+
+
+def _same_dihedral(label: str, key: str) -> bool:
+    """Whether ``label`` names the dihedral type ``key``: the key itself, or its four atom types either way round
+    (GAFF2's keys carry the term after a colon: ``c3-c3-c3-f:0.1:3:0``)."""
+    name = key.split(":")[0]
+    if label in (key, name):
+        return True
+    a, b = label.split("-"), name.split("-")
+    return len(a) == 4 and a[::-1] == b
+
+
+def _dihedral_coeffs(label: str, value, style: str) -> list[float]:
+    """The LAMMPS coefficients of a dihedral override in ``style`` (V1..V4, or (K, n, phase) terms)."""
+    try:
+        if style == "opls":
+            c = [float(x) for x in value]
+            if len(c) != 4:
+                raise ValueError("opls wants four numbers, V1 V2 V3 V4 in kcal/mol")
+            return c
+        if style == "fourier":
+            out = []
+            for t in value:
+                k, n, d = (float(x) for x in t)
+                if n != int(n) or n < 0:
+                    raise ValueError("the multiplicity n is a whole number")
+                out += [k, n, d]
+            if not out:
+                raise ValueError("fourier wants [[K, n, phase], ...] (kcal/mol, whole number, degrees)")
+            return out
+    except (TypeError, ValueError) as exc:
+        why = str(exc) if str(exc).startswith(("opls", "fourier", "the multi")) else \
+            "opls wants [V1, V2, V3, V4], fourier wants [[K, n, phase], ...]"
+        raise ForceFieldError(f"dihedral override {label!r}: {why}") from exc
+    raise ForceFieldError(f"dihedral override {label!r}: style {style!r} has no overrides")
 
 
 @dataclass
@@ -161,18 +200,137 @@ class TypedMolecule:
                 raise ForceFieldError(f"atom type {t} has no Lennard-Jones parameters")
 
     def apply_overrides(self, overrides: dict) -> None:
-        """Replace Lennard-Jones parameters by type name: ``{"lj": {"f": {"epsilon": .., "sigma": ..}},
-        "source": "who and where"}`` (kcal/mol, Å). An unknown type name is an error, not ignored."""
+        """Replace parameters of this molecule, with their source (a refit, a scan arm)::
+
+            {"source": "who and where",
+             "lj": {"f": {"epsilon": .., "sigma": ..}},                          kcal/mol, Å, by atom type
+             "charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"},  e, by atom type
+             "charges": {"atoms": [q0, q1, ...]},                                or every atom, in this atom order
+             "dihedrals": {"F-CT-CT-F": [-2.5, 0.0, 0.25, 0.0]}}                 the molecule's own dihedral style
+
+        ``balance`` names the type whose atoms take up what the other changes add to the net charge, in equal parts;
+        without it the new charges must keep the molecule at its formal charge. ``dihedrals`` goes by the label of
+        the torsion (as ff.params lists them, read either way round; GAFF2's ``c3-c3-f-f:K:n:phase`` terms by the four
+        types) and replaces every term of that label: V1..V4 (``opls``) or ``[[K, n, phase], ...]`` (``fourier``).
+        Anything unknown is an error, never ignored: a section, a type, a label. Nothing is changed when one part
+        is wrong."""
+        unknown = sorted(set(overrides) - {"lj", "charges", "dihedrals", "source", "note"})
+        if unknown:
+            raise ForceFieldError(f"overrides: unknown section(s) {', '.join(map(repr, unknown))} "
+                                  "(lj, charges, dihedrals, source, note)")
         src = str(overrides.get("source") or "user override")
-        for name, p in (overrides.get("lj") or {}).items():
+        lj = self._lj_overrides(overrides.get("lj") or {}, src)
+        charges, qrec, qnotes = self._charge_overrides(overrides.get("charges") or {}, src)
+        dih = self._dihedral_overrides(overrides.get("dihedrals") or {}, src)
+        for name, new in lj.items():
+            self.lj_types[name] = new
+            self.overrides[name] = {"epsilon": new.epsilon, "sigma": new.sigma, "source": src}
+        if charges is not None:
+            self.charges = charges
+            self.overrides.update(qrec)
+            self.notes += qnotes
+        for label, (old_keys, term) in dih.items():
+            self._replace_dihedral(label, old_keys, term)
+            self.overrides[f"dihedral {label}"] = {"style": term.style, "coeffs": list(term.coeffs), "source": src}
+        if lj or dih or charges is not None:
+            what = [w for w, x in (("Lennard-Jones", lj), ("charges", charges is not None), ("torsions", dih)) if x]
+            self.label += f"; {', '.join(what)} overridden ({src})"
+
+    def _lj_overrides(self, lj: dict, src: str) -> dict[str, LJType]:
+        out = {}
+        for name, p in lj.items():
             if name not in self.lj_types:
                 raise ForceFieldError(f"override for unknown atom type {name!r} (types: {', '.join(self.lj_types)})")
+            bad = sorted(set(p) - {"epsilon", "sigma"})
+            if bad:
+                raise ForceFieldError(f"override of {name!r}: unknown key(s) {', '.join(map(repr, bad))} (epsilon, sigma)")
             old = self.lj_types[name]
-            self.lj_types[name] = LJType(name, old.element, old.mass, float(p.get("epsilon", old.epsilon)),
-                                         float(p.get("sigma", old.sigma)), f"{src} (was ε {old.epsilon:.5g}, "
-                                         f"σ {old.sigma:.5g}: {old.source})")
-            self.overrides[name] = {"epsilon": self.lj_types[name].epsilon, "sigma": self.lj_types[name].sigma,
-                                    "source": src}
+            out[name] = LJType(name, old.element, old.mass, float(p.get("epsilon", old.epsilon)),
+                               float(p.get("sigma", old.sigma)), f"{src} (was ε {old.epsilon:.5g}, "
+                               f"σ {old.sigma:.5g}: {old.source})")
+        return out
+
+    def _charge_overrides(self, spec: dict, src: str) -> tuple[np.ndarray | None, dict[str, dict], list[str]]:
+        """(new charges, records, notes); (None, {}, []) without charge overrides."""
+        if not spec:
+            return None, {}, []
+        bad = sorted(set(spec) - {"types", "balance", "atoms"})
+        if bad:
+            raise ForceFieldError(f"charge overrides: unknown key(s) {', '.join(map(repr, bad))} (types, balance, atoms)")
+        old, notes = np.array(self.charges, dtype=float), []
+        if spec.get("atoms") is not None:
+            if spec.get("types") or spec.get("balance"):
+                raise ForceFieldError("charge overrides: give either 'atoms' or 'types' (with 'balance'), not both")
+            q = np.array([float(x) for x in spec["atoms"]])
+            if len(q) != self.n_atoms:
+                raise ForceFieldError(f"charge overrides: {len(q)} charges for {self.n_atoms} atoms (order: "
+                                      f"{' '.join(self.elements)})")
+            miss = self.formal_charge - float(q.sum())
+            if 1e-9 < abs(miss) <= CHARGE_ROUNDING:          # charges rounded for printing: as antechamber's are
+                q += miss / self.n_atoms
+                notes.append(f"overridden charges summed to {self.formal_charge - miss:+.4f} e: {miss:+.4f} e spread evenly")
+            rec = {"charges (all atoms)": {"charges": [round(float(x), 6) for x in q], "source": src}}
+        else:
+            q, rec = old.copy(), {}
+            types = np.array(self.atom_types)
+            wanted = dict(spec.get("types") or {})
+            balance = spec.get("balance")
+            for name in [*wanted, *([balance] if balance else [])]:
+                if name not in self.lj_types:
+                    raise ForceFieldError(f"charge override for unknown atom type {name!r} "
+                                          f"(types: {', '.join(self.lj_types)})")
+            if not wanted:
+                raise ForceFieldError("charge overrides: 'types' is empty")
+            if balance in wanted:
+                raise ForceFieldError(f"charge overrides: {balance!r} is both set and the balance")
+            for name, value in wanted.items():
+                q[types == name] = float(value)
+            if balance:
+                hit = types == balance
+                q[hit] += (self.formal_charge - q.sum()) / hit.sum()
+            for name in [*wanted, *([balance] if balance else [])]:
+                hit = types == name
+                rec[f"charge {name}"] = {"charge": round(float(q[hit][0]), 6), "was": round(float(old[hit][0]), 6),
+                                         "source": src + ("; balances the others" if name == balance else "")}
+        if abs(q.sum() - self.formal_charge) > 1e-6:
+            raise ForceFieldError(f"the overridden charges sum to {q.sum():+.4f} e, not the formal charge "
+                                  f"{self.formal_charge:+d}: name a 'balance' type, or change a neutral group")
+        return q, rec, notes
+
+    def _dihedral_overrides(self, spec: dict, src: str) -> dict[str, tuple[list[str], TermType]]:
+        """label -> (the dihedral types it replaces, the new term)."""
+        out, used = {}, {}
+        style = self.styles.get("dihedral", "opls")
+        for label, value in spec.items():
+            keys = [k for k in self.dihedral_types if _same_dihedral(label, k)]
+            if not keys:
+                raise ForceFieldError(f"override for unknown dihedral {label!r} (this molecule's: "
+                                      + ", ".join(dict.fromkeys(k.split(":")[0] for k in self.dihedral_types)) + ")")
+            for k in keys:
+                if k in used:
+                    raise ForceFieldError(f"dihedral overrides {used[k]!r} and {label!r} are the same torsion")
+                used[k] = label
+            out[label] = (keys, TermType(style, _dihedral_coeffs(label, value, style),
+                                         f"{src} (was " + "; ".join(f"{k.split(':')[0]} " + " ".join(
+                                             f"{c:.5g}" for c in self.dihedral_types[k].coeffs) for k in keys)
+                                         + f": {self.dihedral_types[keys[0]].source})"))
+        return out
+
+    def _replace_dihedral(self, label: str, old_keys: list[str], term: TermType) -> None:
+        """Every dihedral of ``old_keys`` gets ``term``, once per four atoms (GAFF2 lists one entry per Fourier term);
+        the type keeps its place, so an unchanged torsion keeps its LAMMPS type number."""
+        new_key = old_keys[0].split(":")[0]
+        self.dihedral_types = {(new_key if k == old_keys[0] else k): (term if k == old_keys[0] else v)
+                               for k, v in self.dihedral_types.items() if k == old_keys[0] or k not in old_keys}
+        out, seen = [], set()
+        for d in self.dihedrals:
+            if d[4] in old_keys:
+                if d[:4] in seen:
+                    continue
+                seen.add(d[:4])
+                d = (*d[:4], new_key)
+            out.append(d)
+        self.dihedrals = out
 
     def to_dict(self) -> dict:
         d = asdict(self)

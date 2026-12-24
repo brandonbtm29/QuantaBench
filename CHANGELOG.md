@@ -2,6 +2,15 @@
 
 ## Unreleased (after 0.3.0)
 
+### Charge and torsion overrides (FF-1c, 2026-12-23)
+- **`md liquid-slab --overrides FILE.json` now replaces charges and torsions too**, not only Lennard-Jones parameters:
+  `"charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"}` (the balance type keeps the molecule neutral) or
+  every atom's charge (`"atoms": [...]`), and `"dihedrals": {"F-CT-CT-F": [-2.5, 0, 0.25, 0]}` (V1 to V4, or
+  `[[K, n, phase], ...]` for the Fourier style of GAFF2, OpenFF and perfluoroethers). Every replaced value is recorded
+  with the old one and its source, in ff.params too, and the force field's label says it was overridden.
+- **Changed: an unknown section in the file is an error.** A misspelt section used to be ignored, so the run went on
+  with the force field's own parameters.
+
 ### A Campaigns dock, and pausing a campaign's machine (CAMPAIGN-2, 2026-12-19)
 - **View > Campaigns** (Simulate workspace): the MD campaigns in the output folder, each with its slot counts and
   MAE, one row per machine (working, stopping, paused, stopped or idle; its run with ns done and the ETA; its stop

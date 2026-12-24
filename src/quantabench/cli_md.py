@@ -59,8 +59,11 @@ def register(msub) -> None:
                          "1,2-difluoride term, V3 = 0, as the validated pilots ran) or wj2001 (Watkins & Jorgensen "
                          "2001's own term, V3 = 0.25 kcal/mol)")
     ls.add_argument("--offxml", default=None, help="with --ff openff: the SMIRNOFF file (default openff-2.3.0.offxml)")
-    ls.add_argument("--overrides", help="JSON file of Lennard-Jones overrides by atom type: "
-                                        '{"lj": {"f": {"epsilon": .., "sigma": ..}}, "source": "..."}')
+    ls.add_argument("--overrides", metavar="FILE.json",
+                    help="JSON file of parameters to replace, with their source: Lennard-Jones and charges by atom type, "
+                         'torsions by label, e.g. {"source": "...", "lj": {"f": {"epsilon": 0.06, "sigma": 2.9}}, '
+                         '"charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"}, '
+                         '"dihedrals": {"F-CT-CT-F": [-2.5, 0, 0.25, 0]}} (docs/ENGINES.md)')
     lr = ls.add_argument_group("long-range interactions (md.long_range; without a choice the recommendation for this "
                                "setup is used, and it is printed either way)")
     lr.add_argument("--long-range", default="auto", metavar="METHOD",
@@ -514,6 +517,16 @@ def _md_pause(args) -> int:
     return 0
 
 
+def _read_overrides(path) -> dict | None:
+    """The ``--overrides`` file (``TypedMolecule.apply_overrides``); None without one."""
+    if not path:
+        return None
+    data = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object {\"source\": .., \"lj\": .., \"charges\": .., \"dihedrals\": ..}")
+    return data
+
+
 def _liquid_slab(args) -> int:
     from .md import forcefield as F
     from .md import liquid as L
@@ -529,9 +542,11 @@ def _liquid_slab(args) -> int:
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 2
-    overrides = None
-    if args.overrides:
-        overrides = json.loads(Path(args.overrides).read_text(encoding="utf-8"))
+    try:
+        overrides = _read_overrides(args.overrides)
+    except (OSError, ValueError) as exc:
+        print(f"--overrides {args.overrides}: {exc}", file=sys.stderr)
+        return 2
     try:
         mol = F.prepare_molecule(args.smiles, seed=args.seed)
         rho, how = F.estimate_density(mol)

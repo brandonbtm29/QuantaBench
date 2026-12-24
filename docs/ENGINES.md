@@ -1660,10 +1660,24 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
 - **AM1-BCC** is computed on the one conformer QuantaBench embeds (ETKDGv3 + MMFF94s), so it can differ slightly
   from a multi-conformer (ELF10) charge set. Rounded antechamber charges (±0.002 e on C6F14) are spread evenly
   so the molecule is exactly neutral, with a note.
-- **Hook for refits.** `--overrides FILE.json` (`{"lj": {"f": {"epsilon": .., "sigma": ..}}, "source": ".."}`)
-  replaces Lennard-Jones parameters by atom type and records the source. It carries Lennard-Jones refits only:
-  Träg & Zahn's GAFF2 fluorocarbon refit (J. Mol. Model. 2019, 25, 39) is a refit of the torsions, which needs
-  torsion overrides first (BACKLOG FF-1c).
+- **Hook for refits and scans.** `--overrides FILE.json` replaces parameters of the typed molecule and records the
+  old value and the source in ff.params, README.txt, liquid_setup.json and run.json:
+
+  ```json
+  {"source": "charge arm 1.2x",
+   "lj": {"opls_956": {"epsilon": 0.0915, "sigma": 2.94}},
+   "charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"},
+   "dihedrals": {"F-CT-CT-F": [-2.5, 0, 0.25, 0]}}
+  ```
+
+  `lj` goes by atom type (kcal/mol, Å; leave out what stays). `charges` goes by atom type, with `balance` naming the
+  type that takes up the difference so the molecule stays neutral, or lists every atom in the molecule's order
+  (`"atoms": [...]`, for example CM5 charges; a rounding miss up to 0.01 e is spread evenly, with a note).
+  `dihedrals` goes by the torsion's label in ff.params, either way round, with V1 to V4 for the OPLS force fields or
+  `[[K, n, phase], ...]` for the molecules written with `dihedral_style fourier` (GAFF2, OpenFF, perfluoroethers); all
+  terms of that label are replaced. An unknown section, type or label, or charges that do not add up to the formal
+  charge, refuse the folder. Träg & Zahn's GAFF2 fluorocarbon refit (J. Mol. Model. 2019, 25, 39) is such a torsion
+  refit; its numbers are not shipped (BACKLOG FF-1c).
 
 **Analysis** (`md.surface_tension`): σ = (Lz/2)·⟨Pzz − (Pxx + Pyy)/2⟩ over the production samples (Lz the whole
 box; 1 atm·Å = 0.0101325 mN/m), its standard error from 1 ns blocks (at least 4; shorter runs get 4 equal blocks

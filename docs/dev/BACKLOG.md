@@ -251,12 +251,17 @@ area per molecule, Γmax, the area an amount covers and the amount a surface hol
 areas should be a setting that can be turned off or sampled more coarsely in big QSAR batches (about 0.05-0.1 s per
 PFAS conformer), and whether the calculator should remember its last choices.
 
-## FF-1c: Torsion overrides, for Träg & Zahn's GAFF2 fluorocarbon refit · ready (found 2026-11-29, DOCS-MD-1)
+## FF-1c: Torsion and charge overrides, for Träg & Zahn's GAFF2 fluorocarbon refit and the C-F charge arm · overrides in-PR 2026-12-23 (branch `feat/ff-overrides`); the refit's numbers and its check are open
 Träg & Zahn 2019 (J. Mol. Model. 25, 39) refit GAFF2's torsions for fluorinated alkanes (tested on fluorinated
-monolayers, not liquid densities). `--overrides FILE.json` (`TypedMolecule.apply_overrides`) replaces only
-Lennard-Jones parameters, so it cannot carry that refit; SIMULATE_DESIGN.md, ENGINES.md and `md.forcefield` said it
-could (fixed 2026-11-30). Next: overrides for dihedral terms by atom-type quadruple (with the source recorded), the
-refit's numbers taken from the paper (not from memory), then a C6F14 bulk density check before any slab.
+monolayers, not liquid densities). `--overrides FILE.json` (`TypedMolecule.apply_overrides`) replaced only
+Lennard-Jones parameters, so it could not carry that refit, nor the C-F charge scan that the monofluoroalkanes' low
+densities ask for (set 2a: doubling the fluorine's epsilon closes only half the gap).
+- **Done (in-PR 2026-12-23):** `charges` (by atom type with a `balance` type, or per atom) and `dihedrals` (by label,
+  every Fourier term of it) beside `lj`; unknown sections, types and labels refuse, and nothing changes when one part
+  is wrong; the records reach ff.params, README.txt, liquid_setup.json, run.json and the pre-flight note.
+- **Left:** the refit's numbers taken from the paper (not from memory), then a C6F14 bulk density check before any slab;
+  bond and angle overrides if a refit needs them.
+
 
 ## FF-1d: FF-1's perfluorodiglyme reads 5 % dense and 18 % over-bound · ready (found 2026-12-06, the FF-2 gate)
 FF-1 (`oplsaa-pf`, Black et al. 2017's perfluoroether groups) gave perfluorodiglyme (CF3O(CF2CF2O)2CF3) a density of

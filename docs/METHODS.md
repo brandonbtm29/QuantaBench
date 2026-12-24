@@ -2162,9 +2162,9 @@ tleap, reads the result with ParmEd and writes QuantaBench's own inputs. Lorentz
 - **Watch out:** Out for perfluorinated chains unless refitted: in QuantaBench's C6F14 pilot (2026-11-21) its
   bulk density was 1.836 g/cm³ against the measured 1.675 (+10 %) and its slab σ 32.18 ± 2.11 mN/m, 2.6 times
   the measured 12.23. Träg and Zahn refitted GAFF2's torsions for fluorinated alkanes and tested them on
-  fluorinated monolayers, not on liquid densities; `--overrides FILE.json` replaces Lennard-Jones parameters
-  by atom type (and records the source), so it can carry a Lennard-Jones refit but not a torsion refit like
-  theirs. Any refit needs the bulk-density check before a slab. Rounded antechamber charges (±0.002 e on
+  fluorinated monolayers, not on liquid densities; `--overrides FILE.json` replaces Lennard-Jones parameters,
+  charges and torsions (and records the source), so it can carry such a refit once its numbers are taken from
+  the paper. Any refit needs the bulk-density check before a slab. Rounded antechamber charges (±0.002 e on
   C6F14) are spread evenly so that the molecule is exactly neutral, with a note.
 - **Cost:** As [OpenFF Sage (openff)](#openff-sage): an AM1 calculation per molecule when the folder is
   written, in the conda environment with AmberTools (no native Windows build).

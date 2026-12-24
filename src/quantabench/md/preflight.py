@@ -573,7 +573,7 @@ def _guessed(ctx: _Ctx) -> list[Finding]:
             out.append(Finding(fid, "note", f"{name}: force field {choice.get('used')} instead of the default "
                                f"{choice.get('default')}: {choice.get('reason', '')}", values={"molecule": name}))
         if m.get("overrides"):
-            out.append(Finding(fid, "note", f"{name}: Lennard-Jones overrides for type(s) "
+            out.append(Finding(fid, "note", f"{name}: overridden parameters: "
                                + ", ".join(f"{k} ({v.get('source', '')})" for k, v in m["overrides"].items()),
                                values={"molecule": name}))
         if not hits:
