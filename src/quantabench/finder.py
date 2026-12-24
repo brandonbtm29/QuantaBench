@@ -76,6 +76,10 @@ _BULK = Route(MD, "A bulk liquid in a box, with a gas phase beside it", "Density
 _FLOW = Route(MD, "A bulk liquid kept flowing by a weak wave-shaped force", "Needs the right density: 1 % off there is about 10 % here.",
               "an hour or two on a GPU", "transport_properties.md",
               'quantabench-cli md setup --template liquid-transport --smiles "{smiles}"', "md:liquid-transport")
+_SWITCH = Route(MD, "One molecule in a box of the liquid, switched off step by step (free energy simulation)", "The force field's own number, with a "
+                "statistical error of 0.05 to 0.2 kcal/mol. OPLS-AA's alkanes are 0.6 to 1.1 too high in water.",
+                "an hour or two on a GPU", "solvation_energy.md",
+                'quantabench-cli md setup --template solvation --smiles "{smiles}"', "md:solvation")
 _PARTITION = Route(QUANTUM, "GFN2-xTB conformers and the CPCM-X solvation model", "Neutral PFAS: about 0.4 log units off for log Kaw, "
                    "about a unit too low for log Kow. Other molecules: about 1. Much better from a measured relative.", "about a minute",
                    "Tools > Partition coefficients...", 'quantabench-cli partition "{smiles}"', "dialog:partition")
@@ -156,7 +160,7 @@ PROPERTIES: tuple[Property, ...] = (
              "esp mep sigma hole surface potential charge distribution"),
     Property("kaw", "Air/water partitioning (log Kaw)", "Henry's constant: how readily a molecule leaves water for air.", "log units",
              "between-air-water-and-octanol", (_measured("log_kaw", "Every value with its source and how it was made. Values for one PFAS can lie two powers of ten apart.",
-                                                       "Sander's compilation of Henry's law constants (10,173 species)"), _PARTITION), "henry volatility air water henrys law kaw"),
+                                                       "Sander's compilation of Henry's law constants (10,173 species)"), _PARTITION, _SWITCH), "henry volatility air water henrys law kaw"),
     Property("kow", "Octanol/water partitioning (log Kow)", "log P: how a molecule splits between octanol and water; with "
              "a pKa also at a pH (log D).", "log units", "between-air-water-and-octanol",
              (_measured("log_kow", "Many common compounds, few PFAS: surfactants foam and gather between the two liquids.", "PubChem's records, "
@@ -180,7 +184,7 @@ PROPERTIES: tuple[Property, ...] = (
     Property("solvation", "Solvation free energy", "The free energy of moving a molecule from the gas into a solvent.", "kcal/mol",
              "between-air-water-and-octanol",
              (_PARTITION,
-              _build("dG_solv_kcal in paired.csv", "Makes perfluoroalkyl chains far too soluble.", options=" --phases gas,water",
+              _SWITCH, _build("dG_solv_kcal in paired.csv", "Makes perfluoroalkyl chains far too soluble.", options=" --phases gas,water",
                      kind=QUANTUM, how="ALPB, with the conformers optimized in both phases")),
              "hydration free energy solubility water dg solv"),
     Property("density", "Liquid density", "Of the pure liquid at a temperature.", "g/cm³", "density-and-heat-of-vaporization",

@@ -86,6 +86,9 @@ MODELS: dict[str, WaterModel] = {m.key: m for m in (
     WaterModel("spce", "SPC/E", 1.0, 109.47, 0.15535, 3.166, 0.4238, 0.0,
                "Berendsen, Grigera, Straatsma. The missing term in effective pair potentials. J. Phys. Chem. 1987, 91, "
                "6269-6271. doi:10.1021/j100308a038", "about 10 mN/m below the measured one"),
+    WaterModel("tip4p", "TIP4P", 0.9572, 104.52, 0.15504, 3.15365, 0.52, 0.15,
+               "Jorgensen, Chandrasekhar, Madura, Impey, Klein. Comparison of simple potential functions for simulating liquid "
+               "water. J. Chem. Phys. 1983, 79, 926-935. doi:10.1063/1.445869", "about 15 mN/m below the measured one"),
     WaterModel("tip3p", "TIP3P", 0.9572, 104.52, 0.1521, 3.15061, 0.417, 0.0,
                "Jorgensen, Chandrasekhar, Madura, Impey, Klein. Comparison of simple potential functions for simulating liquid "
                "water. J. Chem. Phys. 1983, 79, 926-935. doi:10.1063/1.445869", "about 20 mN/m below the measured one"),

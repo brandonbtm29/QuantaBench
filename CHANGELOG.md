@@ -2,6 +2,12 @@
 
 ## Unreleased (after 0.3.0)
 
+### Free energy of solvation from a simulation (MD-FEP-1, 2026-12-24)
+- **`quantabench-cli md solvation`** and Simulate > Set up > One molecule in water or another liquid switch a molecule off step by step in water, another
+  liquid or its own, and **`md solvation-energy`** gives the free energy with its error (MBAR), log Kaw, the partition coefficient between two
+  liquids or the vapour pressure, with checks of the windows' overlap and of their two halves. On OpenMM, with pause and resume like every run.
+- TIP4P joins the water models.
+
 ### pKa of acids and bases (PKA-1, 2026-12-24)
 - **Tools > pKa...** and **`quantabench-cli pka`** compute the pKa of every acidic hydrogen and every basic nitrogen of a molecule in seconds,
   each with the mean error for its kind of group and the share that is charged at a pH: GFN2-xTB energies in water with and without the proton,

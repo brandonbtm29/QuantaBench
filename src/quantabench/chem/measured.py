@@ -227,6 +227,7 @@ MD_REFERENCES: dict[str, dict[str, str]] = {
     "water-liquid": {"sigma_ref": "interfacial_tension_water"},
     "bulk-liquid": {"density_ref": "density", "dhvap_ref": "heat_of_vaporization"},
     "liquid-transport": {"viscosity_ref": "viscosity", "diffusion_ref": "self_diffusion", "density_ref": "density"},
+    "solvation": {"logkaw_ref": "log_kaw"},
 }
 
 

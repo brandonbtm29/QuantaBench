@@ -467,15 +467,15 @@ def build_system(model: LammpsModel, phys: Physics, *, box_A: Sequence[float] | 
 COULOMB_KJ_NM = 138.93545764438198
 
 
-def molecule_pairs(model: LammpsModel) -> list[tuple[int, int, bool]]:
-    """(i, j, 1-4 pair) of every pair of atoms of one molecule that interacts: more than two bonds apart, by the
+def molecule_pairs(model: LammpsModel, molecules: Sequence[np.ndarray] | None = None) -> list[tuple[int, int, bool]]:
+    """(i, j, 1-4 pair) of every pair of atoms of one molecule (of ``molecules``, atom indices; default all) that interacts: more than two bonds apart, by the
     shortest path, as LAMMPS' special_bonds and OpenMM's exceptions count it."""
     nb: list[list[int]] = [[] for _ in range(model.n_atoms)]
     for i, j, _t in model.bonds:
         nb[int(i)].append(int(j))
         nb[int(j)].append(int(i))
     out = []
-    for mol in model.molecules():
+    for mol in model.molecules() if molecules is None else molecules:
         atoms = [int(a) for a in mol]
         for i in atoms:
             near = {i: 0}

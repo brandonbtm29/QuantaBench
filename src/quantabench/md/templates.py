@@ -183,6 +183,18 @@ TEMPLATES: tuple[SetupTemplate, ...] = (
         {"kind": "water-liquid", "settle_ns": 2.0, "production_ns": 8.0, "vacuum": 40.0, "thickness": 50.0, "timestep": 2.0,
          "cutoff": None, "water": "tip4p2005", "size": "pilot", "lateral": None, "molecules": None}),
     SetupTemplate(
+        "solvation", "One molecule in a liquid: free energy of solvation", "solvation",
+        "One molecule in a box of water or another liquid, switched off step by step: first its charges, then its Lennard-Jones energy",
+        "the free energy of solvation with its error; in water log Kaw and Henry's constant, in the molecule's own liquid the vapour "
+        "pressure, and from two runs the partition coefficient between two liquids",
+        "The quantity that says whether a force field gets a molecule in water right, and a route to log Kaw that does not rest on "
+        "quantum chemistry. A box 30 to 40 Å wide with about 1,000 water molecules, 14 to 25 windows of 1 ns at 2 fs: an hour or "
+        "two on a GPU. TIP4P/2005 water by default; the force field's own water model (TIP4P for OPLS-AA) compares with published "
+        "values. All windows are joined with MBAR, and the report shows whether they overlap and have settled. Neutral molecules "
+        "only. The report is md solvation-energy. OpenMM only.",
+        {"kind": "solvation", "bulk_ns": 0.5, "production_ns": 1.0, "timestep": 2.0, "cutoff": None, "water": "tip4p2005", "solvent": "",
+         "size": "pilot", "lateral": None, "molecules": None, "density": None}),
+    SetupTemplate(
         "solvation-box", "Solvation box: a solute in water (planned)", "solvation",
         "A solute (any charge) in a box of water or another solvent, with counter-ions",
         "solute-solvent RDFs and coordination numbers, the first-shell water count, the solute's conformers",
@@ -241,7 +253,7 @@ def apply(template: SetupTemplate | str, choices: SlabChoices | None = None) -> 
     t = get(template) if isinstance(template, str) else template
     if not t.ready:
         raise ValueError(f"{t.title}: not built yet")
-    if t.kind not in ("liquid-slab", "bulk", "water"):
+    if t.kind not in ("liquid-slab", "bulk", "water", "solvation"):
         raise ValueError(f"{t.title}: set up with the Surface builder, not as a liquid slab")
     ch = choices or SlabChoices()
     kind = t.values.get("kind", "liquid-slab")

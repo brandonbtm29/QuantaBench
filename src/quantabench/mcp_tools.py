@@ -233,7 +233,7 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
                 raise ToolError("The structure is read from a slab of a pure liquid.")
             return _cut(desk.cli(["md", "structure", "-q", "--", str(d), *(str(desk.inside(x)) for x in a.get("with_runs", ()))], call, 1800))
         cmd = {"liquid-slab": "surface-tension", "bulk-liquid": "bulk-properties", "liquid-transport": "transport-properties",
-               "water-slab": "water-slab-properties"}.get(kind)
+               "water-slab": "water-slab-properties", "solvation": "solvation-energy"}.get(kind)
         if not cmd:
             raise ToolError(f"{desk.shown(d)} is not a liquid run this can analyse ({kind or 'no MD folder'}).")
         more = [str(desk.inside(x)) for x in a.get("with_runs", ())]

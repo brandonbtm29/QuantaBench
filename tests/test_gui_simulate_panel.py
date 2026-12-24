@@ -456,3 +456,41 @@ def test_film_on_water_kind_sets_up_checks_writes_and_reports(tmp_path):
         assert form.isRowVisible(p.packing) and not form.isRowVisible(p.film_row)
     finally:
         _close(app, w)
+
+
+def test_one_molecule_in_a_liquid_kind(tmp_path):
+    """MD-FEP-1: the liquid around the molecule, the time of a window, and OpenMM alone."""
+    from quantabench.md import sim
+    from quantabench.md.liquid import read_setup
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        p.set_molecule("CCO", "ethanol")
+        _select(p.kind, "solvation")
+        ch = p.read_form()
+        assert ch.solvated and p.template_box.currentData() == "solvation" and ch.solvent == "" and ch.timestep == 2.0
+        form = p.system_form
+        assert form.isRowVisible(p.solvent) and form.isRowVisible(p.water_box) and p.protocol_form.isRowVisible(p.refs_on)
+        assert not any(form.isRowVisible(r) for r in (p.film_row, p.cation_box, p.packing, p.orientation, p.vacuum, p.size_row, p.thick_row))
+        assert not p.engine_box.isEnabled() and p.protocol_form.labelForField(p.production_ns).text() == "Each window"
+        assert "in TIP4P/2005 water" in p.sec_system.summary.text() and "ns in all" in p.sec_protocol.summary.text()
+        assert p.stage_tree.topLevelItemCount() == 3 + 18 and "⚠" not in p.template_help.text()
+        p.run_review()
+        assert _wait(app, lambda: not p.busy and p.review is not None)
+        assert not p.review.errors and "18 windows of 1 ns" in p.review_text.text()
+        p.steps.open("system")
+        _shot(p, tmp_path / "solvation_system.png")
+        folder = tmp_path / "solv"
+        p.folder_edit.setText(str(folder))
+        p.write_folder(run=False)
+        assert _wait(app, lambda: not p.busy and (folder / "run.json").is_file())
+        assert read_setup(folder)["solvent"]["water"] == "tip4p2005" and sim.Run.load(folder).template == "solvation"
+        p.solvent.setText("CCO")
+        p.solvent.editingFinished.emit()
+        assert "in CCO" in p.sec_system.summary.text() and not p.water_box.isEnabled()
+        _select(p.kind, "bulk-liquid")
+        assert not form.isRowVisible(p.solvent) and p.engine_box.isEnabled()
+    finally:
+        _close(app, w)

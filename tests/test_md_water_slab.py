@@ -48,7 +48,7 @@ def test_water_models_have_their_published_shape():
         if m.sites == 4:
             assert p[3] == pytest.approx((1 - 2 * m.w_H) * p[0] + m.w_H * (p[1] + p[2]))
     mu = {k: 4.80320 * np.linalg.norm((m.typed().charges[:, None] * m.positions()).sum(axis=0)) for k, m in W.MODELS.items()}
-    assert mu == pytest.approx({"tip4p2005": 2.305, "opc": 2.48, "spce": 2.351, "tip3p": 2.347}, abs=0.006)
+    assert mu == pytest.approx({"tip4p2005": 2.305, "opc": 2.48, "spce": 2.351, "tip4p": 2.177, "tip3p": 2.347}, abs=0.006)
     assert W.surface_tension(298.15) == pytest.approx(71.97, abs=0.03)
     with pytest.raises(F.ForceFieldError, match="unknown water model"):
         W.model("tip5p")

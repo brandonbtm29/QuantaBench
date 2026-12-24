@@ -413,6 +413,12 @@ R_TEMPRA = _ref("Tempra, Ollila, Javanainen", "Accurate simulations of lipid mon
                 "surface tension", "J. Chem. Theory Comput.", 2022, "18", "1862-1869", "10.1021/acs.jctc.1c00951")
 R_LEMAY = _ref("Lemay, Bourg", "Interactions between per- and polyfluoroalkyl substances (PFAS) at the water-air interface",
                "Environ. Sci. Technol.", 2025, "59", "2201-2210", "10.1021/acs.est.4c08285")
+R_MBAR = _ref("Shirts, Chodera", "Statistically optimal analysis of samples from multiple equilibrium states", "J. Chem. Phys.", 2008, "129",
+              "124105", "10.1063/1.2978177")
+R_BEUTLER = _ref("Beutler, Mark, van Schaik et al.", "Avoiding singularities and numerical instabilities in free energy calculations based on "
+                 "molecular simulations", "Chem. Phys. Lett.", 1994, "222", "529-539", "10.1016/0009-2614(94)00397-1")
+R_JORGENSEN_HYDRATION = _ref("Jorgensen", "Enthalpies and entropies of hydration from Monte Carlo simulations", "Phys. Chem. Chem. Phys.", 2024,
+                             "26", "8141-8147", "10.1039/d4cp00297k")
 R_PRACHT_PKA = _ref("Pracht, Grimme", "Efficient quantum-chemical calculations of acid dissociation constants from free-energy relationships",
                     "J. Phys. Chem. A", 2021, "125", "5681-5692", "10.1021/acs.jpca.1c03463")
 R_BALASURYIA = _ref("Balasuryia, Queral-Beltran, Vick et al.", "Experimental determination of pKa for 10 PFAS, mono-, di-, and trifluoroacetic "
@@ -2316,6 +2322,25 @@ _ENTRIES: tuple[Entry, ...] = (
         aliases=("viscosity", "shear viscosity", "self-diffusion", "diffusion coefficient", "transport", "nemd",
                  "cosine acceleration", "periodic perturbation"),
         see_also=("md-thermostats", "md-ensembles", "md-block-averaging"),
+    ),
+    Entry(
+        "md-solvation", "Free energy of solvation by switching a molecule off", _FAMILY_MDB,
+        "One molecule in a box of a liquid loses first its charges, then its Lennard-Jones energy; what that costs is ΔG(solv).",
+        "Between the molecule that is fully there and the one that is not lie 14 to 30 windows, each a simulation at partly switched energies. The "
+        "Lennard-Jones energy fades through a soft core, so that nothing diverges when a water molecule enters the empty place. At every sample the "
+        "energy at all the other windows' switches is computed as well, and MBAR joins them all into the free energy with the smallest error. The "
+        "energy inside the molecule is not switched, so no second simulation in a vacuum is needed.",
+        "Whether a force field gets a molecule in water right; log Kaw, partition coefficients and vapour pressures that rest on the force field "
+        "instead of a continuum. `md solvation`, or Simulate > Set up > One molecule in water or another liquid.",
+        "The error in the report is statistical: the force field's own is often larger. Neighbouring windows have to overlap, and a molecule that "
+        "changes its shape in the liquid needs longer windows; the report checks both. No ions: their free energy depends on the box.",
+        "15 to 30 ns for about 4,000 atoms: an hour or two on a GPU.",
+        "A cutoff with the homogeneous tail; the molecule's own part of it is added at the end ([[md-long-range]]).",
+        "Any liquid the force field has.",
+        (R_MBAR, R_BEUTLER, R_JORGENSEN_HYDRATION),
+        aliases=("free energy perturbation", "fep", "mbar", "alchemical", "hydration free energy", "thermodynamic integration", "soft core",
+                 "decoupling"),
+        see_also=("md-water-film", "md-long-range", "cpcm-x", "md-block-averaging"),
     ),
     Entry(
         "md-water-film", "A film on water: surface tension and surface pressure", _FAMILY_MDB,

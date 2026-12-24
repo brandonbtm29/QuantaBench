@@ -46,10 +46,19 @@ LR_PURPOSES = ("screen", "reference")
 
 
 def register(msub) -> None:
-    from . import cli_md_bulk, cli_md_ff, cli_md_structure, cli_md_transport, cli_md_water, cli_md_write_up
+    from . import (
+        cli_md_bulk,
+        cli_md_ff,
+        cli_md_solvation,
+        cli_md_structure,
+        cli_md_transport,
+        cli_md_water,
+        cli_md_write_up,
+    )
 
     cli_md_bulk.register(msub)
     cli_md_structure.register(msub)
+    cli_md_solvation.register(msub)
     cli_md_transport.register(msub)
     cli_md_ff.register(msub)
     cli_md_water.register(msub)
@@ -439,7 +448,8 @@ def _md_setup(args) -> int:
     print(f"Wrote {', '.join(p.name for p in s.files)} to {s.out_dir}")
     print(f"  Run: quantabench-cli md run {s.out_dir} [--detach]   (or Simulate > Run MD folder...)")
     then = {"bulk-liquid": "bulk-properties", "liquid-transport": "transport-properties",
-            "water-slab": "water-slab-properties", "water-liquid": "water-slab-properties"}.get(ch.kind, "surface-tension")
+            "water-slab": "water-slab-properties", "water-liquid": "water-slab-properties",
+            "solvation": "solvation-energy"}.get(ch.kind, "surface-tension")
     print(f"  Then: quantabench-cli md {then} {s.out_dir}")
     return 0
 

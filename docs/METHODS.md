@@ -56,10 +56,11 @@ Edit the data there, not this file (a test checks that the two agree).
 - **MD basics:** [Ensembles: NVE, NVT, NPT](#md-ensembles), [Thermostats and barostats: Nosé-Hoover, Langevin,
   Monte Carlo](#md-thermostats), [Time step and constraints](#md-timestep), [Equilibration: what it is and how
   long](#md-equilibration), [Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range),
-  [Viscosity and self-diffusion from a driven flow](#md-transport), [A film on water: surface tension and
-  surface pressure](#md-water-film), [Water and another liquid: interfacial tension](#md-water-oil), [How a
-  liquid and its surface are built](#md-structure), [Arithmetic precision on GPUs: single, mixed, double
-  (FP64)](#md-precision), [Block averaging and statistical inefficiency](#md-block-averaging)
+  [Viscosity and self-diffusion from a driven flow](#md-transport), [Free energy of solvation by switching a
+  molecule off](#md-solvation), [A film on water: surface tension and surface pressure](#md-water-film),
+  [Water and another liquid: interfacial tension](#md-water-oil), [How a liquid and its surface are
+  built](#md-structure), [Arithmetic precision on GPUs: single, mixed, double (FP64)](#md-precision), [Block
+  averaging and statistical inefficiency](#md-block-averaging)
 - **Surface tension from MD:** [Surface tension from MD: overview](#st-overview), [Building the
   slab](#st-slab-build), [Slab size and shape](#st-slab-size), [σ from the pressure tensor
   (Kirkwood-Buff)](#st-pressure-tensor), [Long-range dispersion and σ](#st-long-range), [Why a slab and not a
@@ -2722,6 +2723,43 @@ that hydrodynamics gives from the viscosity and the box, and that is added back.
     [doi:10.1021/jp0477147](https://doi.org/10.1021/jp0477147)
 - **Also found as:** `viscosity`, `shear viscosity`, `self-diffusion`, `diffusion coefficient`, `transport`,
   `nemd`, `cosine acceleration`, `periodic perturbation`
+
+<a id="md-solvation"></a>
+
+### Free energy of solvation by switching a molecule off
+
+> One molecule in a box of a liquid loses first its charges, then its Lennard-Jones energy; what that costs is
+> ΔG(solv).
+
+Between the molecule that is fully there and the one that is not lie 14 to 30 windows, each a simulation at
+partly switched energies. The Lennard-Jones energy fades through a soft core, so that nothing diverges when a
+water molecule enters the empty place. At every sample the energy at all the other windows' switches is
+computed as well, and MBAR joins them all into the free energy with the smallest error. The energy inside the
+molecule is not switched, so no second simulation in a vacuum is needed.
+
+- **Good for:** Whether a force field gets a molecule in water right; log Kaw, partition coefficients and
+  vapour pressures that rest on the force field instead of a continuum. `md solvation`, or Simulate \> Set up
+  \> One molecule in water or another liquid.
+- **Watch out:** The error in the report is statistical: the force field's own is often larger. Neighbouring
+  windows have to overlap, and a molecule that changes its shape in the liquid needs longer windows; the
+  report checks both. No ions: their free energy depends on the box.
+- **Cost:** 15 to 30 ns for about 4,000 atoms: an hour or two on a GPU.
+- **Dispersion:** A cutoff with the homogeneous tail; the molecule's own part of it is added at the end
+  ([Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range)).
+- **Solvation:** Any liquid the force field has.
+- **See also:** [A film on water: surface tension and surface pressure](#md-water-film), [Long-range
+  interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range), [CPCM-X](#cpcm-x), [Block averaging
+  and statistical inefficiency](#md-block-averaging)
+- **References:**
+  - Shirts, Chodera. Statistically optimal analysis of samples from multiple equilibrium states. J. Chem.
+    Phys. 129, 124105 (2008). [doi:10.1063/1.2978177](https://doi.org/10.1063/1.2978177)
+  - Beutler, Mark, van Schaik et al. Avoiding singularities and numerical instabilities in free energy
+    calculations based on molecular simulations. Chem. Phys. Lett. 222, 529-539 (1994).
+    [doi:10.1016/0009-2614(94)00397-1](https://doi.org/10.1016/0009-2614%2894%2900397-1)
+  - Jorgensen. Enthalpies and entropies of hydration from Monte Carlo simulations. Phys. Chem. Chem. Phys. 26,
+    8141-8147 (2024). [doi:10.1039/d4cp00297k](https://doi.org/10.1039/d4cp00297k)
+- **Also found as:** `free energy perturbation`, `fep`, `mbar`, `alchemical`, `hydration free energy`,
+  `thermodynamic integration`, `soft core`, `decoupling`
 
 <a id="md-water-film"></a>
 

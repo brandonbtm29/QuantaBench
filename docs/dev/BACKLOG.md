@@ -3125,6 +3125,10 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
   solubility in water and pKa as measured properties, and the vapour pressure, boiling and melting point where the others have none.
   Tests: `tests/test_pubchem_measured.py`. **Left:** log Koc and bioconcentration (PubChem's environmental sections); EPA's PHYSPROP data as
   its own source; the pKa found there offered in the Partition window's "Ionizes" fields.
+- **MD-FEP-1, free energy of solvation from a simulation · in-PR 2026-12-24 (branch `feat/solvation`):** `md.solvation`, `md.alchemy`, `md.solvation_analysis`,
+  `md solvation`, `md solvation-energy`, the Simulate dock's kind (docs/SOLVATION_MD.md). **Left:** a validation set of about ten molecules on a GPU (FreeSolv's
+  fluorinated ones, 6:2 FTOH, hexafluoropropanol) in TIP4P/2005 against TIP4P; the methods paragraph (`md write-up`) for this kind; a live plot of
+  the windows; replica exchange between windows; ions with their finite-size corrections; LJ-PME for the liquid.
 - **PKA-1, computed pKa · in-PR 2026-12-24 (branch `feat/pka`):** `chem.pka`, `quantabench-cli pka`, Tools > pKa... (docs/PKA.md). **Left:** the macroscopic
   pKa values and the species of a molecule with several groups at a pH; amidines and guanidines, phosphonic acids and hydroperoxides (no usable line yet: few or
   scattered values); the sulfonamide line, whose IUPAC values include doubtful ones and which reads N-aryl trifluoromethanesulfonamides 1.2 to 2.1 too high;

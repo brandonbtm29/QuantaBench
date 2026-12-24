@@ -236,12 +236,18 @@ class Engine:
 
     def __init__(self, model: OE.LammpsModel, phys: OE.Physics, cfg: dict, *, platform: str, precision: str,
                  device: str | None, threads: int | None, box_A: Sequence[float], barostat: bool,
-                 shift: bool = False, mts: bool = False, flow: dict | None = None, z_only: bool = False):
+                 shift: bool = False, mts: bool = False, flow: dict | None = None, z_only: bool = False, switched: int = 0):
         import openmm as mm
 
         self.mm = mm
         self.model = model
-        self.system = OE.build_system(model, phys, box_A=box_A)
+        if switched:                                 # md.solvation: the first atoms, whose energy with the rest is switched
+            from . import alchemy
+
+            self.system = OE.build_system(model, alchemy.liquid_physics(model, phys, switched), box_A=box_A)
+            alchemy.decouple(self.system, model, phys, switched)
+        else:
+            self.system = OE.build_system(model, phys, box_A=box_A)
         self.shift_group = OE.add_cutoff_shift(self.system, model, phys) if shift else None
         self.n = model.n_atoms
         self.dof = 3 * int(np.count_nonzero(np.asarray(model.masses) > 0)) - len(model.constraints) - 3
@@ -604,11 +610,12 @@ class Runner:
         return plat, prec
 
     def engine(self, model: OE.LammpsModel, stage: str, box: Sequence[float], barostat: bool,
-               shift: bool = False, mts: bool = False, flow: dict | None = None, z_only: bool = False) -> Engine:
+               shift: bool = False, mts: bool = False, flow: dict | None = None, z_only: bool = False,
+               switched: int = 0) -> Engine:
         phys = OE.physics_from_setup(self.meta, stage)
         return Engine(model, phys, self.cfg, platform=self.platform, precision=self.precision, device=self.device,
                       threads=self.threads, box_A=box, barostat=barostat, shift=shift, mts=mts,
-                      flow=flow, z_only=z_only)
+                      flow=flow, z_only=z_only, switched=switched)
 
     def sigma_mode(self) -> str:
         """Where this segment's σ samples are evaluated: "double" (a second double-precision context) or "run" (the
@@ -1020,6 +1027,45 @@ class Runner:
         self.log.line(f"QB_FLOW done: {TR.FLOW_FILE} written")
         return 0
 
+    # ------------------------------------------------------------------ a molecule switched off (md.solvation)
+    def run_solvation(self) -> int:
+        """The molecule fully in the liquid (warm-up under pressure, NPT), then the windows: ``solvation.txt`` gets the energy at
+        every window's switches at each sample."""
+        from . import alchemy as AL
+        from . import solvation as SV
+
+        folder, w = self.folder, self.meta["windows"]
+        model = OE.rigid_model(OE.load_model(folder / SV.START_DATA, folder / "ff.params"), self.meta.get("rigid"))
+        self.model_atoms = model.n_atoms
+        start = self.start_state()
+        eng = self.engine(model, "bulk", model.box_len, barostat=True, z_only=True, switched=int(w["solute_atoms"]))
+        states = [(float(s["lambda_elec"]), float(s["lambda_vdw"])) for s in w["stages"]]
+        self.header(eng, f"{self.meta['name']}, {len(states)} windows, {model.n_atoms} atoms")
+        if start is None:
+            OE.set_state(eng.context, model, velocities=False)
+            self.minimize_and_heat(eng)
+            step = 0
+        else:
+            step = eng.load_xml(folder / self.checkpoint)
+            self.log.line(f"QB_RESUME solvation from {self.checkpoint} at step {step}")
+        sampler = SwitchSampler(folder / SV.SAMPLES, int(w["sample_every"]), states, fresh=start is None)
+        for stage in self.part.stages:
+            if not stage.steps or step >= stage.end:
+                continue
+            k = next((i for i, s in enumerate(w["stages"]) if s["start"] == stage.start), None)
+            here = states[k] if k is not None else (1.0, 1.0)
+            for name, value in zip((AL.ELEC, AL.VDW), here, strict=True):
+                eng.context.setParameter(name, value)
+            sampler.window = k
+            self.log.line(f"QB_STAGE solvation {stage.name} steps {max(step, stage.start)}-{stage.end} dt {stage.timestep_fs:g} fs"
+                          + (f", charges {here[0]:g}, Lennard-Jones {here[1]:g}" if k is not None else ""))
+            step, paused = self.run_stage(eng, stage, max(step, stage.start), [sampler] if k is not None else [], slab=False)
+            if paused:
+                return 0
+        eng.save_xml(folder / FINAL_XML.format(part="solvation"), step)
+        self.log.line(f"QB_SOLVATION done: {SV.SAMPLES} written")
+        return 0
+
     def go(self) -> int:
         try:
             self.platform, self.precision = self.resolve_platform()
@@ -1031,7 +1077,9 @@ class Runner:
                 return self.run_gas()
             if self.part.name == "flow":
                 return self.run_flow()
-            raise RunFailed(f"part {self.part.name!r}: the OpenMM engine runs liquids (bulk, slab, gas, flow)")
+            if self.part.name == "solvation":
+                return self.run_solvation()
+            raise RunFailed(f"part {self.part.name!r}: the OpenMM engine runs liquids (bulk, slab, gas, flow, solvation)")
         except Exception as exc:  # noqa: BLE001 - every failure ends as QB_ERROR in the log
             self.log.line(f"QB_ERROR: {type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ''}"[:300])
             import traceback
@@ -1126,6 +1174,40 @@ class FlowSampler(Output):
         if math.isfinite(v):
             with open(self.path, "a", encoding="utf-8") as fh:
                 fh.write(f"{step} {v * 0.01:.8g} {t:.8g}\n")                   # nm/ps -> Å/fs
+
+
+class SwitchSampler(Output):
+    """``solvation.txt``: at every sample the window, the volume and the energy at each window's switches less that at the window's own
+    (kcal/mol). The volume is the same for all, so the pressure needs no term."""
+
+    def __init__(self, path: Path, every: int, states: list[tuple[float, float]], fresh: bool):
+        self.path, self.every, self.states = path, every, states
+        self.window: int | None = None
+        if fresh or not path.is_file():
+            path.write_text("# Samples of the solvation free energy (QuantaBench OpenMM engine)\n"
+                            "# windows (charges, Lennard-Jones): " + " ".join(f"{e:g},{v:g}" for e, v in states) + "\n"
+                            "# TimeStep window volume_A3 dU_kcal[each window]\n", encoding="utf-8")
+
+    def after(self, eng: Engine, step: int) -> None:
+        if step % self.every or self.window is None:
+            return
+        from . import alchemy as AL
+
+        volume = float(np.prod(eng.box_A(eng.state())))
+        here = self.states[self.window]
+        charges, soft = {}, {}
+        for e in {s[0] for s in self.states}:                        # the soft core does not see the charges, nor they it
+            eng.context.setParameter(AL.ELEC, e)
+            charges[e] = eng.state(energy=True, groups={OE.GROUPS["nonbonded"]}).getPotentialEnergy()._value / OE.KCAL
+        for v in {s[1] for s in self.states}:
+            eng.context.setParameter(AL.VDW, v)
+            soft[v] = eng.state(energy=True, groups={AL.SOFTCORE_GROUP}).getPotentialEnergy()._value / OE.KCAL
+        for name, value in zip((AL.ELEC, AL.VDW), here, strict=True):
+            eng.context.setParameter(name, value)
+        d = np.array([charges[e] - charges[here[0]] + soft[v] - soft[here[1]] for e, v in self.states])
+        d = np.where(np.isfinite(d), np.clip(d, -AL.WALL, AL.WALL), AL.WALL)
+        with open(self.path, "a", encoding="utf-8") as fh:
+            fh.write(f"{step} {self.window} {volume:.3f} " + " ".join(f"{x:.6g}" for x in d) + "\n")
 
 
 class MoleculeCentres(Output):
@@ -1432,7 +1514,7 @@ class TestArea(Output):
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m quantabench.md.openmm_run")
     ap.add_argument("folder")
-    ap.add_argument("--part", required=True, choices=["bulk", "slab", "gas", "flow"])
+    ap.add_argument("--part", required=True, choices=["bulk", "slab", "gas", "flow", "solvation"])
     ap.add_argument("--log", required=True)
     ap.add_argument("--checkpoint")
     ap.add_argument("--platform", default="auto")

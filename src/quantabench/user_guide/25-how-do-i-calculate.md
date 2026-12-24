@@ -34,6 +34,7 @@ selected molecule, and opens the right place. The same on the command line is `q
 | the interfacial tension between water and an oil or a perfluorinated liquid | [Water and another liquid](#water-and-another-liquid) | `water_slab.md` |
 | which functional group of a sorbent holds a PFAS best | [Binding to a functional group](#binding-to-a-functional-group) | the Binding energy window, `binding --out` |
 | how strongly a molecule holds on to graphite, how much fits on a sorbent | [On a surface](#on-a-surface) | `md parse`, the Monolayer calculator |
+| the same from a simulation, a vapour pressure | [A molecule in a liquid, by simulation](#a-molecule-in-a-liquid-by-simulation) | `solvation_energy.md` |
 | the pKa of an acid or a base, how much of it is charged | [How acidic, how basic](#how-acidic-how-basic) | the pKa window, `pka --out` |
 | a measured value to compare with, the solubility in water | [Measured values](#measured-values) | the Measured properties window |
 | all of it for a list of molecules | [A table for many molecules](#a-table-for-many-molecules) | `descriptors.csv` |
@@ -177,6 +178,8 @@ can lie two units apart, so read them before you call either side wrong. A relat
 For an acid or a base add its [pKa](#how-acidic-how-basic) and the pH: only the neutral form evaporates or dissolves in octanol, so log D falls by
 one unit per pH unit past the pKa. The method, its accuracy per class of molecule and the PFAS it was tested on are in
 [docs/PARTITION.md](../../../docs/PARTITION.md).
+
+A third way rests on a force field instead of a continuum: [one molecule switched off in a simulation](#a-molecule-in-a-liquid-by-simulation).
 
 The **solvation free energy** of many molecules, conformers optimized in each phase, comes from a build in two phases:
 `--phases gas,water` writes `paired.csv` with `dG_solv_kcal` and every other property's shift between the phases. It uses
@@ -412,6 +415,31 @@ takes back. Drag the picture to turn the best pose. It needs the xtb program and
 - **One pair is not an isotherm.** Chains, salt, pores and PFAS that hold on to each other are missing.
 
 How it is computed and tested: [docs/BINDING.md](../../../docs/BINDING.md) and [the Methods guide](methods:binding-energy).
+
+## A molecule in a liquid, by simulation
+
+How much a molecule gains by going from the gas into water is the plainest question you can ask a force field, and few answer it without a
+surprise. Set up **One molecule in water or another liquid** in the Simulate dock, or:
+
+```
+quantabench-cli md solvation --smiles "OCCC(F)(F)C(F)(F)F" --name ftoh -o ftoh-in-water --refs measured
+quantabench-cli md run ftoh-in-water
+quantabench-cli md solvation-energy ftoh-in-water
+```
+
+The molecule is switched off step by step, first its charges and then the rest, in 15 to 30 windows of 1 ns: an hour or two on a GPU. The
+report gives the free energy of solvation with its error, log Kaw, and what the charges and the cavity contribute.
+
+- **In another liquid:** `--solvent CCCCCCCCO`. Two folders, water first, give the partition coefficient:
+  `md solvation-energy ftoh-in-water ftoh-in-octanol`. Real octanol holds a quarter of water by moles; this one is dry.
+- **In its own liquid:** `--solvent` with the molecule's own SMILES gives the vapour pressure.
+- **Read the checks.** Neighbouring windows have to share samples, and the first and the second half of the windows have to agree. The report
+  says which windows need more time.
+- **The error is the simulation's, not the force field's.** OPLS-AA's alkanes are 0.6 to 1.1 kcal/mol too insoluble in water. Compare a molecule you
+  know first.
+- Neutral molecules only, and only those the force field has: OPLS-AA/PF covers fluorinated and simple molecules, `--ff openff` most others.
+
+The method and the checks against published values are in [docs/SOLVATION_MD.md](../../../docs/SOLVATION_MD.md).
 
 ## On a surface
 

@@ -64,7 +64,7 @@ from . import sim
 from . import telemetry as T
 
 #: the templates whose folder is a liquid (``liquid_setup.json``): the slab (md.liquid) and the bulk (md.bulk)
-LIQUIDS = ("liquid-slab", "bulk-liquid", "liquid-transport", "water-slab")
+LIQUIDS = ("liquid-slab", "bulk-liquid", "liquid-transport", "water-slab", "solvation")
 GRACE_S = 30.0                  # "Stop now": the STOP file's chance to end the run cleanly before LAMMPS is stopped
 PROGRESS_EVERY_S = 2.0
 STALE_S = 300.0                 # a heartbeat this old from another machine: that supervisor is gone
