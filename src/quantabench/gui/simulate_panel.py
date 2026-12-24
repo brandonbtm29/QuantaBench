@@ -590,7 +590,14 @@ class SimulatePanel(QWidget):
         self.sigma_btn.setToolTip(SIGMA_TIP)
         self.sigma_btn.clicked.connect(lambda _c=False: self.compute_sigma())
         self.sigma_label = _label("", "simulate_sigma")
+        self.write_up_btn = QPushButton("Write up...")
+        self.write_up_btn.setObjectName("simulate_write_up_btn")
+        self.write_up_btn.setToolTip("A methods paragraph with its references, a results table and a checklist for "
+                                     "publication, from this run and its replicas or any others "
+                                     "(quantabench-cli md write-up)")
+        self.write_up_btn.clicked.connect(lambda _c=False: self.write_up())
         srow.addWidget(self.sigma_btn)
+        srow.addWidget(self.write_up_btn)
         srow.addWidget(self.sigma_label, 1)
         lay.addLayout(srow)
         return w
@@ -1280,6 +1287,7 @@ class SimulatePanel(QWidget):
         self.stop_btn.setEnabled(bool(folder) and (alive or job is not None))
         self.open_btn.setEnabled(bool(folder))
         bulk = bool(folder) and SIM.is_bulk_folder(folder)
+        self.write_up_btn.setEnabled(bool(folder) and SIM.is_liquid_folder(folder))
         self.sigma_btn.setText("Bulk properties" if bulk else "Surface tension")
         self.sigma_btn.setToolTip(BULK_TIP if bulk else SIGMA_TIP)
         self.sigma_btn.setEnabled(bool(folder) and not self.busy
@@ -1357,6 +1365,18 @@ class SimulatePanel(QWidget):
             self.sigma_label.setText(html.escape(text) + f" (report: {'bulk_properties' if bulk else 'surface_tension'}.md)")
 
         self._start("sigma", SIM.analyze_bulk if bulk else SIM.analyze_sigma, done, folder)
+
+    def write_up(self):
+        """The write-up window on the listed runs, the selected one and its replicas ticked."""
+        from .write_up_dialog import WriteUpDialog
+
+        dlg = getattr(self, "_write_up", None)
+        if dlg is None:
+            dlg = self._write_up = WriteUpDialog(self.win)
+        dlg.set_runs([r["folder"] for r in self.runs], self.selected_run())
+        dlg.show()
+        dlg.raise_()
+        return dlg
 
 
 # ---------------------------------------------------------------------------------------------- install

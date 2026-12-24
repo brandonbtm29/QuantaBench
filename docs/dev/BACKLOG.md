@@ -1280,6 +1280,14 @@ Brandon (2026-11-23): "For the MD, I would like to eventually have some default 
   what the run is for. Checked on a finished 12-ns slab: the running mean ends at `md surface-tension`'s σ to 0.01 mN/m.
 - Left for later: the same numbers in the Jobs dock's row and in the campaigns' table; frames on the playback bar.
 
+## WRITE-UP-1: Methods paragraph, references, table and checklist from run folders · in-PR 2026-12-24 (branch `feat/methods-write-up`)
+From the review of 2026-12-24 (build 5): every tool records settings, none writes them up. `md.write_up`,
+`quantabench-cli md write-up`, `gui.write_up_dialog` (Simulate > Runs > Write up...), `tests/test_md_write_up.py`. Tried
+on the 53 folders of set 2a: 23 liquids, one page of text, 15 references, 0.1 s.
+- Only liquid slabs and bulk liquids. **Left:** steered pulls; the QM side (optimizations, conformer searches, descriptors)
+  from a project's records; the box correction as an option (a campaign's `summary.csv` has it); a table of changed
+  parameters with old and new values for the supporting information; a Word file.
+
 ## SIM-3: Pre-flight checks for MD setups · PR 1 built 2026-12-02 (PR #98, branch `feat/sim-3-preflight`); the rest waits for SIM-1 PR 2 and SIM-2
 - **Brandon, 2026-12-02 (#98's questions):** a 9-10-step time step is a note; an error after the bulk stops
   the run before the slab (both done, the 2026-12-02 follow-ups). Open: a longer bulk NPT or melt-and-cool by

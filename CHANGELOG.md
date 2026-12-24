@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### Writing up MD runs (WRITE-UP-1, 2026-12-24)
+- **Simulate > Runs > Write up...** and **`quantabench-cli md write-up DIR...`** turn finished liquid slabs and bulk liquids
+  into a methods section: paragraphs with every recorded setting (a range where the runs differ), the references behind
+  them, a results table with the replicas pooled beside the measured values, and a checklist of what to fix or to say
+  before the numbers are published. Citations as numbers, as author and year, or as `\cite{...}` with BibTeX; the table
+  as CSV.
+
 ### The User guide: recipes, molecular dynamics and pictures (USER-GUIDE-1, 2026-12-24)
 - **"How do I calculate ...?"** (chapter 25): one recipe per property, from conformers and spectra to partition
   coefficients, densities, surface tensions and tables for thousands of molecules, each with the button, the command, the

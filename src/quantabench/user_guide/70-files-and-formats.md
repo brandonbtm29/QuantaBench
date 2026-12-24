@@ -212,6 +212,10 @@ A **bulk liquid** (`md bulk-liquid --out DIR`) has the same files without the sl
 the gas phase; its run adds `log.gas` and `gas_energy.txt` (1-ps averages of the temperature and the energy of all
 copies), and `md bulk-properties DIR` writes `bulk_properties.json` and `bulk_properties.md`.
 
+`quantabench-cli md write-up DIR...` reads those files of any number of folders and writes a methods paragraph with its
+references, a results table and a checklist ([Writing it up](35-molecular-dynamics.md#writing-it-up)); it changes nothing
+in the folders.
+
 `quantabench-cli md status DIR` sums a folder up. A steered pull (`md smd`, or the surface builder's LAMMPS folder)
 has `system.data`, `in.smd`, `README.txt` and `smd_setup.json`, and after its run `log.lammps`, `pull_force.txt`,
 `smd.lammpstrj`, `equilibrated.data` and `final.data`.

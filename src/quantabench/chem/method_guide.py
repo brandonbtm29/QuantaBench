@@ -382,6 +382,15 @@ R_MC_BAROSTAT = _ref("Åqvist, Wennerström, Nervall, Bjelic, Brandsdal", "Molec
 R_SWOPE = _ref("Swope, Andersen, Berens, Wilson", "A computer simulation method for the calculation of equilibrium "
                "constants for the formation of physical clusters of molecules: application to small water clusters",
                "J. Chem. Phys.", 1982, "76", "637-649", "10.1063/1.442716")
+R_NOSE = _ref("Nosé", "A unified formulation of the constant temperature molecular dynamics methods", "J. Chem. Phys.",
+              1984, "81", "511-519", "10.1063/1.447334")
+R_RESPA = _ref("Tuckerman, Berne, Martyna", "Reversible multiple time scale molecular dynamics", "J. Chem. Phys.", 1992,
+               "97", "1990-2001", "10.1063/1.463137")
+R_LAGARDERE = _ref("Lagardère, Aviat, Piquemal", "Pushing the limits of multiple-time-step strategies for polarizable "
+                   "point dipole molecular dynamics", "J. Phys. Chem. Lett.", 2019, "10", "2593-2599",
+                   "10.1021/acs.jpclett.9b00901")
+R_BLOKHUIS = _ref("Blokhuis, Bedeaux, Holcomb, Zollweg", "Tail corrections to the surface tension of a Lennard-Jones "
+                  "liquid-vapour interface", "Mol. Phys.", 1995, "85", "665-669", "10.1080/00268979500101371")
 R_SHAKE = _ref("Ryckaert, Ciccotti, Berendsen", "Numerical integration of the cartesian equations of motion of a system "
                "with constraints: molecular dynamics of n-alkanes", "J. Comput. Phys.", 1977, "23", "327-341",
                "10.1016/0021-9991(77)90098-5")

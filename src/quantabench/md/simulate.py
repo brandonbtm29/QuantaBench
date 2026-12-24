@@ -666,6 +666,11 @@ def has_bulk_outputs(folder: str | Path) -> bool:
     return is_bulk_folder(folder) and (Path(folder) / "bulk_density.txt").is_file()
 
 
+def is_liquid_folder(folder: str | Path) -> bool:
+    """Whether the folder is a liquid slab's or a bulk liquid's (what ``md.write_up`` describes)."""
+    return (Path(folder) / "liquid_setup.json").is_file() and (Path(folder) / "run.json").is_file()
+
+
 def analyze_bulk(folder: str | Path) -> dict:
     """``md bulk-properties`` on the folder and its report written: bulk_properties.json / .md."""
     from . import bulk_analysis as A

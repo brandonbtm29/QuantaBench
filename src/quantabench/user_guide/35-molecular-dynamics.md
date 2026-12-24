@@ -1,7 +1,7 @@
 ---
 title: Molecular dynamics, from a molecule to a number
 order: 35
-keywords: molecular dynamics, md, surface tension, liquid slab, bulk liquid, density, heat of vaporization, solubility parameter, thermal expansion, compressibility, force field, oplsaa, opls-aa/pf, lammps, openmm, box size, replica, error bar, campaign, overrides, pull, graphite, desorption, simulate, how long
+keywords: molecular dynamics, md, methods section, references, bibtex, checklist, publish, supporting information, surface tension, liquid slab, bulk liquid, density, heat of vaporization, solubility parameter, thermal expansion, compressibility, force field, oplsaa, opls-aa/pf, lammps, openmm, box size, replica, error bar, campaign, overrides, pull, graphite, desorption, simulate, how long
 ---
 
 This chapter takes one liquid from a SMILES to a surface tension you can put in a table: which kind of run answers
@@ -167,7 +167,27 @@ with one row per liquid. View > Campaigns shows it.
   impure samples by more. **Measured properties** shows the values side by side with their articles.
 - What you did not vary: the force field, the cutoff, the temperature.
 
-`run.json` and `liquid_setup.json` in the folder hold every setting, parameter and version for the methods section.
+### Writing it up
+
+**Write up...** in the Runs step (or `quantabench-cli md write-up DIR...`) turns finished runs into the parts of a paper:
+
+- **the methods paragraphs**, with every setting the folders recorded (the force field, the boxes, the stages, the engine
+  and its version, the analysis), stated once and as a range where the runs differ;
+- **the references** behind them, the force field's own included, as numbers, as author and year, or as BibTeX;
+- **a results table**, the replicas of a liquid pooled, beside the measured values;
+- **a checklist** of what a reviewer asks. *Fix* means before the numbers go out: a liquid with one run, a production
+  that has not settled, an input file that is gone. *Say* means that it belongs in the text: the box size, changed
+  parameters, where the measured values come from.
+
+The window starts with the selected run and its replicas; tick more, or **Add folder...** for a campaign. On the command
+line, name the campaign's `runs` folder:
+
+```
+quantabench-cli md write-up my-campaign/runs --finished -o methods.md --csv table_s1.csv --bib methods.bib
+```
+
+It writes only what the folders say. Read it against what you did, and put the liquids' proper names in place of the
+short ones. `run.json` and `liquid_setup.json` hold everything it was written from.
 
 ## A molecule pulled off a surface
 
