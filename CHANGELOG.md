@@ -2,6 +2,11 @@
 
 ## Unreleased (after 0.3.0)
 
+### QuantaBench as a tool for Claude and other assistants (MCP-1, 2026-12-24)
+- **`quantabench-cli mcp`** is a Model Context Protocol server: an assistant such as Claude Desktop or Claude Code can read
+  the guides, measured values, runs, reports and tables, and start builds and MD runs. `--config` prints its settings,
+  `--read-only` leaves out what starts or writes something. It stays in the output folder and deletes nothing.
+
 ### Films on water: surface tension and surface pressure (MD-WATER-1, 2026-12-24)
 - **`quantabench-cli md water-slab`** puts a PFAS or another surfactant on both surfaces of a layer of water at a chosen area
   per molecule, with Li⁺, Na⁺ or K⁺ for an anion, or writes clean water. **`md water-slab-properties`** gives the surface

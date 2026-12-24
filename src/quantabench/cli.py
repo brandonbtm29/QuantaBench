@@ -1538,6 +1538,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_partition import register as register_partition
 
     register_partition(sub)     # partition: log Kaw, Kow, Koa from CPCM-X (quantabench.chem.partition)
+    from .cli_mcp import register as register_mcp
+
+    register_mcp(sub)           # mcp: the tools for Claude and other assistants (quantabench.mcp_server)
 
     se = sub.add_parser("settings", help="show settings, or move them (e.g. into a synced folder)")
     se.add_argument("--set-dir", nargs="?", const="", help="new settings folder ('' = default)")

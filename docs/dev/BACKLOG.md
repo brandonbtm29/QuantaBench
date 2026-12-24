@@ -307,6 +307,14 @@ command, so it can reuse these typings only if the same variable is set there.
   5. The solvation box (one molecule in water, NPT) with Packmol; SIMULATE_DESIGN.md §9 and §15.1.
   6. The same on LAMMPS (`fix rigid/small` or SHAKE, `pppm/disp/tip4p`).
 
+## MCP-1: QuantaBench's tools for Claude and other assistants · in-PR 2026-12-24 (branch `feat/mcp-server`)
+Item 6 of the scoping review of 2026-12-24. `mcp_server` (the protocol), `mcp_tools` (20 tools), `quantabench-cli mcp`,
+the User guide's chapter 30, `tests/test_mcp.py`.
+- Two generations of the protocol: 2026-07-28 (the version in every request) and the `initialize` handshake of 2024-11-05 to
+  2025-11-25. Clients of the older kind stay common for a while. Tried with the official Python SDK 2.4.1, both ways.
+- **Left:** one try in Claude Desktop on each of Brandon's computers; pictures of a structure or a report's plot in the
+  answers; progress notifications while a tool works; the campaign commands; a `--folder` list in the settings.
+
 ## GUARD-2: LAMMPS' blow-up guard checks the energy's size, not its jumps · done 2026-12-02 (PR #97, with OPENMM-2's blow-up bullet)
 SLAB-START-1 (#77) bounds LAMMPS' potential energy in size (|PE| within `guard_pe_kt` kT per atom), because a LAMMPS
 input cannot keep the previous thermo row; OpenMM bounds the jump between rows. A liquid with more than 100 kT per atom
