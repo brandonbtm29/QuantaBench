@@ -183,7 +183,7 @@ def _doctor(args) -> int:
     print(f"  Settings      {settings_mod.settings_dir() / settings_mod.SETTINGS_FILE}")
     from . import app_log
 
-    print(f"  Logs          {app_log.log_dir()} (the app's job log: {app_log.JOB_LOG})")
+    print(f"  Logs          {app_log.log_dir()} (the app's job log: {app_log.JOB_LOG}; its errors: {app_log.ERROR_LOG})")
     from .dist import profile
 
     print(f"  Machine       {profile.machine_name()} (registry {profile.registry_dir()}: `quantabench-cli machines`)")

@@ -134,7 +134,7 @@ class FunctionWorker(QObject):
         try:
             self.done.emit(self.fn(*self.args, **self.kwargs))
         except Exception as exc:
-            self.failed.emit(f"{type(exc).__name__}: {exc}")
+            self.failed.emit(f"{type(exc).__name__}: {str(exc).strip() or type(exc).__name__}")
 
 
 class _Relay(QObject):

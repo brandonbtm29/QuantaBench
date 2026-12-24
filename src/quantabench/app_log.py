@@ -11,6 +11,8 @@ folder for QuantaBench (``platformdirs.user_log_dir``: ``%LOCALAPPDATA%\\QuantaB
 never the synced settings folder. ``quantabench-cli doctor`` prints it, and the User guide's Troubleshooting chapter
 points to it.
 
+Unexpected errors in the window go to ``errors.log`` there (``error``; ``gui.error_box``).
+
 Writing never raises: a log folder that cannot be made or written is reported once, through ``problem``, and the
 app goes on without the file.
 """
@@ -26,6 +28,8 @@ from pathlib import Path
 
 APP_NAME = "QuantaBench"
 JOB_LOG = "jobs.log"
+ERROR_LOG = "errors.log"
+MAX_ERRORS = 1_000_000
 MAX_BYTES = 5_000_000
 BACKUPS = 3
 ENV = "QUANTABENCH_LOG_DIR"
@@ -95,6 +99,22 @@ def job_line(job: str, line: str, when: datetime | None = None) -> bool:
             _failed = f"{type(exc).__name__}: {exc}"
             return False
     return not _failed
+
+
+def error(text: str, when: datetime | None = None) -> bool:
+    """Append an unexpected error's traceback to ``errors.log``; past ``MAX_ERRORS`` the file moves to ``errors.log.1``. Never raises."""
+    stamp = (when or datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
+    path = log_dir() / ERROR_LOG
+    with _lock:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.is_file() and path.stat().st_size > MAX_ERRORS:
+                os.replace(path, path.with_name(path.name + ".1"))
+            with open(path, "a", encoding="utf-8", errors="replace") as fh:
+                fh.write(f"{stamp}\n{text.rstrip()}\n\n")
+        except OSError:
+            return False
+    return True
 
 
 def close() -> None:

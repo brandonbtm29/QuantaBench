@@ -129,7 +129,7 @@ Every run leaves files you can read afterwards:
 | A job on a worker | `worker.log` in that job's run folder |
 | An external program (xtb, CREST, MOPAC, Psi4, g-xTB) | its job folder in the scratch folder (Settings > Engines > Scratch folder; default `%TEMP%\QuantaBench` on Windows, `/tmp/QuantaBench` elsewhere). A failed job keeps its inputs and logs there for 3 days, and the error message gives the folder. `quantabench-cli scratch` lists the folder |
 | An MD run folder | `supervisor.log` (what the supervisor did), the engine's logs (`log.bulk`, `log.slab`, then `log.slab.seg2`, ... per segment), each segment's screen output (`screen.slab.seg2.txt`), `run.json` (every segment: machine, engine build, variant, threads, exit, error) and `progress.json`. `quantabench-cli md status DIR` sums them up |
-| An error in the app | a "QuantaBench error" window with the Python traceback. The Start Menu shortcut and `QuantaBench.bat` start the app without a console, so to see what it prints, start it from a terminal in the QuantaBench folder: `.venv\Scripts\python -m quantabench` (macOS, Linux: `.venv/bin/python -m quantabench`) |
+| An error in the app | a window that says what went wrong, with **Show Details...** for the Python traceback and **Copy details**. Every such error also goes to `errors.log` in the app's log folder (the row above), with the time; the window does not come back for the same error within a minute. The Start Menu shortcut and `QuantaBench.bat` start the app without a console, so to see what it prints, start it from a terminal in the QuantaBench folder: `.venv\Scripts\python -m quantabench` (macOS, Linux: `.venv/bin/python -m quantabench`) |
 
 To keep everything an external program wrote, tick Settings > Engines > **Keep job folders** and run the molecule
 again. This also turns the scratch clean-up off, so untick it afterwards.
@@ -137,7 +137,7 @@ again. This also turns the scratch clean-up off, so untick it afterwards.
 **When you report a problem**, send:
 
 1. what you did: the command line, or the menu and the options you chose;
-2. the error message, in full (the traceback from the error window, or the end of the log);
+2. the error message, in full (**Copy details** in the error window, `errors.log`, or the end of the log);
 3. the output of `quantabench-cli doctor`;
 4. the version: `quantabench-cli --version`, and for a checkout `git rev-parse --short HEAD`;
 5. the log that belongs to it (table above): the failed molecule's line from `summary.csv`, the job folder's log, or
