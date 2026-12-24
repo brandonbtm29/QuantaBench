@@ -1,7 +1,7 @@
 ---
 title: How do I calculate ...?
 order: 25
-keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, surface excess, cmc, critical micelle concentration, langmuir, frumkin, szyszkowski, adsorption, qsar, descriptors, measured value
+keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, surface excess, cmc, critical micelle concentration, langmuir, frumkin, szyszkowski, adsorption, binding energy, sorbent, functional group, amine, quaternary ammonium, host guest, association constant, qsar, descriptors, measured value
 ---
 
 Find the property, follow its recipe. Each one says where the button is, the same thing as a command, the column or
@@ -31,6 +31,7 @@ selected molecule, and opens the right place. The same on the command line is `q
 | the surface pressure of a PFAS film on water, how a surfactant stands there | [A film on water](#a-film-on-water) | `water_slab.md` |
 | the surface excess, the area per molecule or the CMC from measured surface tensions | [Surface tension against concentration](#surface-tension-against-concentration) | the Surface tension isotherm window |
 | the interfacial tension between water and an oil or a perfluorinated liquid | [Water and another liquid](#water-and-another-liquid) | `water_slab.md` |
+| which functional group of a sorbent holds a PFAS best | [Binding to a functional group](#binding-to-a-functional-group) | the Binding energy window, `binding --out` |
 | how strongly a molecule holds on to graphite, how much fits on a sorbent | [On a surface](#on-a-surface) | `md parse`, the Monolayer calculator |
 | a measured value to compare with | [Measured values](#measured-values) | the Measured properties window |
 | all of it for a list of molecules | [A table for many molecules](#a-table-for-many-molecules) | `descriptors.csv` |
@@ -326,6 +327,32 @@ density of each liquid away from the interface, and the profiles across it.
   what the film is compared with.
 
 It takes a few hours on a GPU and needs OpenMM. How it works: [the Methods guide](methods:md-water-oil).
+
+## Binding to a functional group
+
+Which group of a sorbent holds a PFAS best in water, or which PFAS a group holds best. Select the molecule and open **Tools > Binding
+energy...**, or:
+
+```
+quantabench-cli binding "PFBA=[O-]C(=O)C(F)(F)C(F)(F)C(F)(F)F" --to quaternary-ammonium --to amide --to alkyl
+quantabench-cli binding "[O-]C(=O)C(F)(F)C(F)(F)C(F)(F)F" --groups --out groups.csv --structures poses
+```
+
+![PFBA with five groups](img/binding.png)
+
+Seventeen groups are built in; any SMILES works too, so you can try a longer spacer or two groups side by side. α-, β- and
+γ-cyclodextrin are built in as well, and the PFAS is threaded through the ring in half of the start poses. Each row is the
+free energy of one pair at 1 mol/L (below 0 it binds), split into the attraction ΔE, what the pair loses in motion, and what the solvent
+takes back. Drag the picture to turn the best pose. It needs the xtb program and takes a few minutes a pair.
+
+**Watch out:**
+
+- **Draw both as they are at the pH.** PFOA and PFOS are anions; an amine below its pKa is the ammonium ion.
+- **Read the order, not the number.** For two ions in water the answer is what is left of two numbers of about 90 kcal/mol. A difference
+  below 2 kcal/mol is not one.
+- **One pair is not an isotherm.** Chains, salt, pores and PFAS that hold on to each other are missing.
+
+How it is computed and tested: [docs/BINDING.md](../../../docs/BINDING.md) and [the Methods guide](methods:binding-energy).
 
 ## On a surface
 

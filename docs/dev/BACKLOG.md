@@ -3082,6 +3082,16 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
   reductive routes (hydrated electron, plasma). GFN2-xTB geometries of radical anions need checking first.
 - BDE-1d: the conformers of the radicals (they keep the one they are cut from), ring bonds, columns in a build's table.
 
+### BIND-1: Binding free energies of 1:1 pairs · in-PR 2026-12-24 (branch `feat/binding`)
+- Done: the first step of the roadmap's sorbent binding screens (docs/ROADMAP.md, Eventual add-ins, 3): `quantabench-cli binding`,
+  Tools > Binding energy...: any two molecules or the built-in groups, in a solvent (docs/BINDING.md).
+- BIND-1b: explicit water: the pair with its first few waters (as CENSO users do for ions), or a water molecule that may bridge.
+- BIND-1c: CREST's NCI mode or `xtb dock` for large hosts, where 60 rigid starts are few. α-, β- and γ-cyclodextrin have their open
+  ring and starts through it since 2026-12-24.
+- BIND-1e: `scripts/binding_benchmark.py` with g-xTB and CPCM-X on NOVA: nine PFAS on a benzyltributylammonium site (Wahman et al. 2023), six quaternary
+  ammoniums (Jiang et al. 2024), PFBA to PFOA in β-cyclodextrin, two ion pairs. A site with one or two styrene units beside it is the next model.
+- BIND-1d: a build's list as guests from the table, and the result as a column.
+
 ### ISO-1: Surface tension against concentration · in-PR 2026-12-24 (branch `feat/isotherm`)
 - Done: `quantabench-cli isotherm`, Tools > Surface tension isotherm...: surface excess, area per molecule and CMC from measured
   points, and the concentration that makes a simulated film's coverage (docs/ISOTHERMS.md).

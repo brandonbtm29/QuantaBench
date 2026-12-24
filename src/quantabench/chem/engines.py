@@ -126,9 +126,14 @@ def plugin(key: str) -> _Plugin | None:
 
 
 def all_engines() -> dict[str, EngineInfo]:
-    """Every known engine, plugins included (for menus and the CLI)."""
+    """Every known engine, plugins included (for menus and the CLI), in the order of ``PLUGINS`` whichever module was imported first."""
     load_plugins()
-    return dict(ENGINES)
+
+    def place(key: str) -> int:
+        module = _REGISTRY[key].factory.__module__.rsplit(".", 1)[-1] if key in _REGISTRY else ""
+        return PLUGINS.index(module) if module in PLUGINS else len(PLUGINS) if module else -1
+
+    return {k: ENGINES[k] for k in sorted(ENGINES, key=place)}
 
 
 FAMILY_ORDER = ("ML potential", "tight binding", "semi-empirical", "force field", "DFT")

@@ -83,6 +83,10 @@ class PartitionError(ValueError):
     """A molecule, solvent or program these coefficients cannot be computed with."""
 
 
+class NoCpcmx(PartitionError):
+    """This xtb program has no CPCM-X."""
+
+
 def solvent_key(name: str) -> str:
     key = re.sub(r"\s+", "", str(name).strip().lower())
     key = ALIASES.get(key, key)
@@ -216,8 +220,8 @@ def parse_dg(text: str) -> float | None:
 
 
 def cpcmx(folder: Path, numbers: Sequence[int], positions_A, solvent: str, *, threads: int = 1, program=None,
-          multiplicity: int = 1, should_stop: Callable[[], bool] | None = None) -> float:
-    """dG_solv (kcal/mol) of one geometry in ``solvent`` (a key of ``SOLVENTS``)."""
+          multiplicity: int = 1, charge: int = 0, should_stop: Callable[[], bool] | None = None) -> float:
+    """dG_solv (kcal/mol) of one geometry in ``solvent`` (a key of ``SOLVENTS``). Raises ``NoCpcmx`` for an xtb without CPCM-X."""
     from . import eng_xtb, external
 
     program = program or external.require_program("xtb")
@@ -225,7 +229,7 @@ def cpcmx(folder: Path, numbers: Sequence[int], positions_A, solvent: str, *, th
     side = folder / "fort.6"
     side.unlink(missing_ok=True)
     eng_xtb.write_xyz(folder / "calc.xyz", numbers, positions_A, "QuantaBench")
-    cmd = [*program.command(), "calc.xyz", "--gfn", "2", "--chrg", "0", "--uhf", str(max(0, multiplicity - 1)),
+    cmd = [*program.command(), "calc.xyz", "--gfn", "2", "--chrg", str(int(charge)), "--uhf", str(max(0, multiplicity - 1)),
            "--cpcmx", SOLVENTS[solvent][1]]
     run = external.run_program(cmd, folder, threads=threads, env=external.program_env(threads, via_wsl=program.via_wsl),
                                timeout=eng_xtb._timeout(), log_name="xtb.log", should_stop=should_stop, check=False)
@@ -233,6 +237,9 @@ def cpcmx(folder: Path, numbers: Sequence[int], positions_A, solvent: str, *, th
     if side.is_file():
         text += "\n" + side.read_text(encoding="utf-8", errors="replace")
     dg = parse_dg(text)
+    if dg is None and "CPCM-X library was not included" in text:
+        raise NoCpcmx(f"the xtb at {program.path} was built without CPCM-X, as conda-forge's is; the program from "
+                      "github.com/grimme-lab/xtb/releases has it")
     if dg is None:
         m = _BAD_SOLVENT.search(text)
         why = m.group(1).strip() if m else f"exit code {run.returncode}"

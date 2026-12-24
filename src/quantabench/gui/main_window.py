@@ -905,6 +905,9 @@ class MainWindow(QMainWindow):
         t.addAction(act("tools.bond_strengths", "Bond strengths...", self.show_bond_strengths,
                         "Bond dissociation enthalpies: how strong each bond of the selected molecule is and which one "
                         "breaks first, from a density functional or g-xTB"))
+        t.addAction(act("tools.binding", "Binding energy...", self.show_binding_energy,
+                        "How strongly the selected molecule holds on to a sorbent's functional groups, or to another "
+                        "molecule, in water or another solvent"))
         t.addAction(act("tools.isotherm", "Surface tension isotherm...", self.show_isotherm,
                         "From surface tensions measured at several concentrations: how much of a surfactant is at the surface, "
                         "the area per molecule and the critical micelle concentration"))
@@ -1583,6 +1586,13 @@ class MainWindow(QMainWindow):
 
         ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
         bond_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "")
+
+    def show_binding_energy(self, _checked=False) -> None:
+        """Tools > Binding energy... (``gui.binding_dialog``, BIND-1), with the selected molecule's SMILES."""
+        from . import binding_dialog, lookup_menu
+
+        ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
+        binding_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "")
 
     def show_isotherm(self, _checked=False) -> None:
         """Tools > Surface tension isotherm... (``gui.isotherm_dialog``, ISO-1)."""

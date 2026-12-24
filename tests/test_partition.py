@@ -170,7 +170,10 @@ def test_available_needs_xtb_6_6(monkeypatch):
 
 @pytest.mark.skipif(not P.available()[0], reason="needs the xtb program, 6.6 or later")
 def test_ethanol_with_the_real_xtb():
-    p = P.compute("CCO", conformers=2)
+    try:
+        p = P.compute("CCO", conformers=2)
+    except P.NoCpcmx as exc:                                     # conda-forge's program
+        pytest.skip(str(exc))
     assert p.dG["water"] == pytest.approx(-2.81, abs=0.15) and p.uncorrected().log_kow == pytest.approx(0.74, abs=0.15)
     assert p.log_kaw == pytest.approx(-3.6, abs=0.15)              # measured: -3.7 (-5.01 kcal/mol)
 

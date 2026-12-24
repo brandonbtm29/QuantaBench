@@ -46,8 +46,8 @@ Edit the data there, not this file (a test checks that the two agree).
   molar-refractivity polarizability](#polarizability-crippen), [D4-model polarizability](#polarizability-d4),
   [xTB response polarizability (GFN1, GFN2)](#polarizability-xtb), [Sugden parachor](#parachor-sugden),
   [Dimensionless liquid-state groups](#liquid-groups), [Projected area and monolayer
-  packing](#projected-area), [Surface tension against concentration: Langmuir, Volmer,
-  Frumkin](#surface-isotherm)
+  packing](#projected-area), [Binding free energy of a 1:1 complex](#binding-energy), [Surface tension against
+  concentration: Langmuir, Volmer, Frumkin](#surface-isotherm)
 - **MD force fields:** [MD force fields: which one, and the rules](#mdff-overview), [OPLS-AA
   (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [OpenFF Sage (openff)](#openff-sage), [GAFF2
   (gaff2)](#gaff2), [Which parameter, and which way: gradients and reweighting](#md-ff-fit), [UFF, rigid (the
@@ -1950,6 +1950,39 @@ surface holds.
     [doi:10.1016/0022-5193(80)90358-6](https://doi.org/10.1016/0022-5193%2880%2990358-6)
 - **Also found as:** `projected area`, `proj_area`, `cross-section`, `footprint`, `monolayer`, `surface
   excess`, `gamma max`, `area per molecule`
+
+<a id="binding-energy"></a>
+
+### Binding free energy of a 1:1 complex
+
+> Two molecules brought together in many ways, and the free energy of the best pairs in a solvent.
+
+ΔG = ΔE + ΔG(thermal) + ΔΔG(solvation). The start poses are relaxed with GFN-FF and the best with GFN2-xTB in
+the solvent; the electronic energy then comes from g-xTB, a density functional or GFN2-xTB in the gas phase,
+the thermal part from GFN2-xTB frequencies (quasi-harmonic), the solvation from CPCM-X or ALPB. For 1 mol/L of
+each at 298 K. A pose in which a proton moves is another species and is left out.
+
+- **Good for:** Which functional group of a sorbent holds a PFAS best, or which PFAS a group holds best. Tools
+  \> Binding energy, or `binding`.
+- **Watch out:** Two ions in water: the answer is what is left of an attraction and a lost solvation of about
+  90 kcal/mol each, and a continuum has no bridging water. Rank with it, and call a difference below 2
+  kcal/mol no difference. One pair is no isotherm: chains, counter-ions, pores and PFAS holding on to each
+  other are missing.
+- **Cost:** Minutes a pair of about 40 atoms; a cyclodextrin takes hours.
+- **Dispersion:** D4 in GFN2-xTB and g-xTB; a density functional needs its own.
+- **Solvation:** ALPB for geometries and frequencies, CPCM-X for the free energy of solvation (ALPB where xtb
+  has no CPCM-X).
+- **See also:** [Projected area and monolayer packing](#projected-area), [g-xTB](#g-xtb), [CPCM-X](#cpcm-x),
+  [ALPB](#alpb), [Basis-set superposition error and gCP](#gcp)
+- **References:**
+  - Wacławek, Hobbs, Konopáčová et al. Chemical accuracy in computational prediction of PFAS-cyclodextrin
+    binding: a multilevel SQM/QM study with experimental validation. ChemPlusChem 91, e70228 (2026).
+    [doi:10.1002/cplu.70228](https://doi.org/10.1002/cplu.70228)
+  - Debiec, Gronenborn, Chong. Evaluating the strength of salt bridges: a comparison of current biomolecular
+    force fields. J. Phys. Chem. B 118, 6561-6569 (2014).
+    [doi:10.1021/jp500958r](https://doi.org/10.1021/jp500958r)
+- **Also found as:** `binding energy`, `host-guest`, `association constant`, `interaction energy`,
+  `complexation`
 
 <a id="surface-isotherm"></a>
 

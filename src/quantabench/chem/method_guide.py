@@ -409,6 +409,10 @@ R_TEMPRA = _ref("Tempra, Ollila, Javanainen", "Accurate simulations of lipid mon
                 "surface tension", "J. Chem. Theory Comput.", 2022, "18", "1862-1869", "10.1021/acs.jctc.1c00951")
 R_LEMAY = _ref("Lemay, Bourg", "Interactions between per- and polyfluoroalkyl substances (PFAS) at the water-air interface",
                "Environ. Sci. Technol.", 2025, "59", "2201-2210", "10.1021/acs.est.4c08285")
+R_WACLAWEK = _ref("Wacławek, Hobbs, Konopáčová et al.", "Chemical accuracy in computational prediction of PFAS-cyclodextrin binding: a "
+                  "multilevel SQM/QM study with experimental validation", "ChemPlusChem", 2026, "91", "e70228", "10.1002/cplu.70228")
+R_DEBIEC = _ref("Debiec, Gronenborn, Chong", "Evaluating the strength of salt bridges: a comparison of current biomolecular force fields",
+                "J. Phys. Chem. B", 2014, "118", "6561-6569", "10.1021/jp500958r")
 R_CHANG_FRANSES = _ref("Chang, Franses", "Adsorption dynamics of surfactants at the air/water interface: a critical review of "
                        "mathematical models, data, and mechanisms", "Colloids Surf. A", 1995, "100", "1-45", "10.1016/0927-7757(94)03061-4")
 R_EASTOE_GIBBS = _ref("Eastoe, Nave, Downer et al.", "Adsorption of ionic surfactants at the air-solution interface", "Langmuir", 2000, "16",
@@ -1792,6 +1796,24 @@ _ENTRIES: tuple[Entry, ...] = (
         aliases=("projected area", "proj_area", "cross-section", "footprint", "monolayer", "surface excess",
                  "gamma max", "area per molecule"),
         see_also=("surface-isotherm", "liquid-groups", "boltzmann"),
+    ),
+    Entry(
+        "binding-energy", "Binding free energy of a 1:1 complex", _FAMILY_EST,
+        "Two molecules brought together in many ways, and the free energy of the best pairs in a solvent.",
+        "ΔG = ΔE + ΔG(thermal) + ΔΔG(solvation). The start poses are relaxed with GFN-FF and the best with GFN2-xTB in the solvent; the "
+        "electronic energy then comes from g-xTB, a density functional or GFN2-xTB in the gas phase, the thermal part from GFN2-xTB "
+        "frequencies (quasi-harmonic), the solvation from CPCM-X or ALPB. For 1 mol/L of each at 298 K. A pose in which a proton moves is "
+        "another species and is left out.",
+        "Which functional group of a sorbent holds a PFAS best, or which PFAS a group holds best. Tools > Binding energy, or `binding`.",
+        "Two ions in water: the answer is what is left of an attraction and a lost solvation of about 90 kcal/mol each, and a continuum has "
+        "no bridging water. Rank with it, and call a difference below 2 kcal/mol no difference. One pair is no isotherm: chains, counter-ions, "
+        "pores and PFAS holding on to each other are missing.",
+        "Minutes a pair of about 40 atoms; a cyclodextrin takes hours.",
+        "D4 in GFN2-xTB and g-xTB; a density functional needs its own.",
+        "ALPB for geometries and frequencies, CPCM-X for the free energy of solvation (ALPB where xtb has no CPCM-X).",
+        (R_WACLAWEK, R_DEBIEC),
+        aliases=("binding energy", "host-guest", "association constant", "interaction energy", "complexation"),
+        see_also=("projected-area", "g-xtb", "cpcm-x", "alpb", "gcp"),
     ),
     Entry(
         "surface-isotherm", "Surface tension against concentration: Langmuir, Volmer, Frumkin", _FAMILY_EST,

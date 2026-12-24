@@ -6,7 +6,7 @@ that makes it, and the ``action`` that opens the right place in the window:
 
     pipeline[:freq|:qm]      the Pipeline dock, with that step ticked
     dialog:NAME              the Tools menu's Monolayer calculator, Measured properties, Partition coefficients, Bond strengths,
-                             Surface tension isotherm
+                             Binding energy, Surface tension isotherm
     md:KIND                  the Simulate dock, set to that kind of run (``md.simulate.KINDS``)
     dock:NAME                a dock
 
@@ -116,6 +116,14 @@ PROPERTIES: tuple[Property, ...] = (
              (Route(ESTIMATE, "Projected areas of the conformers", "The densest packing there could be: a real layer holds less.",
                     "seconds", "Tools > Monolayer calculator...", 'quantabench-cli monolayer "{smiles}"', "dialog:monolayer"),),
              "monolayer footprint packing surface excess gamma max cross section coverage langmuir"),
+    Property("binding", "Binding to a functional group", "How strongly a molecule holds on to a sorbent's group (quaternary ammonium, amine, "
+             "amide, ...) or to another molecule, in water, another solvent or the gas phase.", "kcal/mol, log K",
+             "binding-to-a-functional-group",
+             (Route(QUANTUM, "Sixty start poses, GFN2-xTB geometries and frequencies, better energies, a solvation model",
+                    "For ranking groups or molecules: the absolute numbers are several kcal/mol uncertain.", "minutes a pair",
+                    "Tools > Binding energy...", 'quantabench-cli binding "{smiles}" --groups', "dialog:binding"),),
+             "host guest complex dimer interaction energy association constant affinity sorbent resin ion exchange amine ammonium cyclodextrin "
+             "counterpoise noncovalent hydrogen bond ion pair"),
     Property("capacity", "Capacity of a sorbent (upper bound)", "The most of a molecule that one layer on a surface can hold.",
              "mg/g", "on-a-surface",
              (Route(ESTIMATE, "A close-packed layer on the surface's area", "An upper bound: real capacity depends on what binds.",

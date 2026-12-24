@@ -1,0 +1,71 @@
+"""gui.binding_dialog and gui.pose_view (BIND-1), with made-up results."""
+
+import numpy as np
+import pytest
+from test_gui_table import _app, _wait, needs_display
+
+from quantabench.chem import binding as X
+
+
+def made(host: str, free: float) -> X.Binding:
+    numbers = [8, 1, 1, 8, 1, 1]
+    pos = np.array([[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0], [2.8, 0, 0], [3.2, 0.8, 0], [3.2, -0.8, 0]], float)
+    return X.Binding(host, "water", "O", "O", (0, 0), "gfn2", "water", "alpb", numbers,
+                     [X.Pose(free - 10.0, 9.0, 1.0, pos, *X.contacts(numbers, pos, 3))], [(0, 1), (0, 2), (3, 4), (3, 5)], 3)
+
+
+@needs_display
+def test_a_run_fills_the_table_strongest_first(monkeypatch, tmp_path):
+    from quantabench.gui import binding_dialog as D
+
+    asked = []
+
+    def screen(hosts, guests, setup, *, progress, should_stop, on_error):
+        asked.append((hosts, guests, setup))
+        for i, (h, f) in enumerate((("amide", 3.0), ("quaternary ammonium", -2.0))):
+            progress(i + 1, 3, h)
+            yield made(h, f)
+        on_error("mine", guests[0], ValueError("not a SMILES"))
+
+    monkeypatch.setattr(X, "screen", screen)
+    monkeypatch.setattr(X, "available", lambda level="": (True, ""))
+    app = _app()
+    d = D.BindingDialog()
+    try:
+        assert "quaternary-ammonium" in d.hosts() and not d.copy_btn.isEnabled()
+        d.compute()
+        assert "Give a molecule" in d.status.text()
+        d.smiles.setText("[O-]C(=O)C(F)(F)F")
+        d.own.setText("mine=C[Q]; CCN")
+        d.compute()
+        assert _wait(app, lambda: d._stop is None and d.table.rowCount() == 2)
+        assert [d.table.item(r, 0).text() for r in range(2)] == ["quaternary ammonium", "amide"]
+        assert asked[0][0][-2:] == ["mine=C[Q]", "CCN"] and asked[0][2].solvent == "water"
+        assert "Failed: mine: not a SMILES" in d.status.text() and "ALPB" in d.status.text()
+        assert d.current().host in ("amide", "quaternary ammonium") and d.view._n_host == 3 and d.view._pairs == [(1, 3)]
+        assert d.table_text().splitlines()[1].split("\t")[1] == "-2.0"
+        path = tmp_path / "t.csv"
+        monkeypatch.setattr(D.QFileDialog, "getSaveFileName", lambda *a, **k: (str(path), ""))
+        d._save_table()
+        assert path.read_text().splitlines()[1].startswith("water,quaternary ammonium,-2.0")
+    finally:
+        d.close()
+
+
+@needs_display
+def test_the_view_turns():
+    from quantabench.gui.pose_view import PoseView
+
+    app = _app()
+    v = PoseView()
+    v.resize(300, 200)
+    b = made("x", 0.0)
+    v.show_pose(b.numbers, b.best.positions, b.bonds, b.n_host, b.best.pairs)
+    v.show()
+    app.processEvents()
+    first = v.grab().toImage()
+    v.turn(0.8, 0.3)
+    assert v._turn @ v._turn.T == pytest.approx(np.eye(3)) and v.grab().toImage() != first
+    v.clear()
+    v.grab()
+    v.close()

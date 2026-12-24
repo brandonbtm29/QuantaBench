@@ -2,6 +2,15 @@
 
 ## Unreleased (after 0.3.0)
 
+### Binding energies (BIND-1, 2026-12-24)
+- **Tools > Binding energy...** and **`quantabench-cli binding`** rank a sorbent's functional groups for a PFAS, or PFAS for a group: the free
+  energy of holding the two together in water, another solvent or the gas phase, its parts, the closest contacts and the best pose,
+  which the window draws. Seventeen groups are built in (quaternary ammonium, amines, amide, urea, fluoroalkyl, ...) and any
+  SMILES works. Energies from g-xTB, a density functional (with a counterpoise correction) or GFN2-xTB.
+- α-, β- and γ-cyclodextrin are built in with an open ring, and half of the start poses thread the guest through it.
+- `scripts/binding_benchmark.py` tests the recipe against measured selectivities of ion-exchange resins, cyclodextrins and ion pairs.
+- An xtb program built without CPCM-X (conda-forge's) now says so in `partition` instead of ending in a page of output.
+
 ### Measured Henry's law constants (HENRY-1, 2026-12-24)
 - **`quantabench-cli measured COMPOUND --property henry`** and Tools > Measured properties... find the measured air/water partition
   coefficients (log Kaw) of a compound in Rolf Sander's compilation of Henry's law constants (10,173 species, PFAS among them), with

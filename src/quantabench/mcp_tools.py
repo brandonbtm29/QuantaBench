@@ -181,6 +181,11 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
                 *(f"--bond={b}" for b in a.get("bonds", ()))]
         return desk.json([*argv, "--", a["smiles"]], call, 7200)
 
+    def binding(a: Mapping, call: Call):
+        argv = ["binding", "--json", "-q", f"--solvent={a.get('solvent', 'water')}", *(f"--to={t}" for t in a["to"]),
+                *([f"--level={a['level']}"] if a.get("level") else []), *([f"--poses={int(a['poses'])}"] if a.get("poses") else [])]
+        return desk.json([*argv, "--", a["smiles"]], call, 14400)
+
     def isotherm(a: Mapping, call: Call):
         return _isotherm(a)
 
@@ -314,6 +319,15 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
              {"smiles": SMILES, "level": _text("gxtb, or functional/basis such as m06-2x/def2-tzvp"),
               "bonds": {"type": "array", "items": STR, "maxItems": 20,
                         "description": "only these bonds (C2-C3, numbered as in the SMILES) or kinds (C-F)"}}, ("smiles",)),
+        Tool("binding_energy", "Binding energy", "How strongly a molecule holds on to functional groups of a sorbent or to other molecules, as "
+             "1:1 pairs at 298 K and 1 mol/L: free energy, its parts, the closest contacts and the best pose. Minutes a pair. For ranking: "
+             "the absolute numbers are several kcal/mol uncertain.", binding,
+             {"smiles": _text("the molecule in the form it has at the pH: PFOA as its anion"),
+              "to": {"type": "array", "items": STR, "minItems": 1, "maxItems": 20,
+                     "description": "built-in groups (" + ", ".join(_binding_groups()) + ") or SMILES"},
+              "solvent": _text("water (default), gas, octanol, hexane, ..."),
+              "level": _text("gxtb (default where installed), gfn2, or functional/basis such as m06-2x/def2-tzvp"),
+              "poses": _num("start poses, default 60")}, ("smiles", "to")),
         Tool("surface_tension_isotherm", "Surface tension isotherm", "From surface tensions a person measured at several concentrations of a "
              "surfactant in water: the maximum surface excess, the area per molecule, the critical micelle concentration, with errors "
              "(Langmuir's, Volmer's or Frumkin's equation). Seconds.", isotherm,
@@ -361,6 +375,12 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
 
 
 # ------------------------------------------------------------------------------------------------- their parts
+def _binding_groups() -> list[str]:
+    from .chem import binding
+
+    return [*binding.GROUPS, *binding.HOSTS]
+
+
 def _isotherm(a: Mapping) -> ToolResult:
     from .analysis import isotherm as I
 

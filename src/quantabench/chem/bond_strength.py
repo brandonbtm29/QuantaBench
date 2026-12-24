@@ -257,11 +257,18 @@ def _relax(sp: _Species, engine: str, should_stop=None) -> float:
 
 
 def _energy(sp: _Species, level: str, folder: Path, threads: int, should_stop=None) -> float:
-    """The electronic energy at ``level``, eV."""
+    return level_energy(sp.numbers, sp.positions, level, folder, charge=sp.charge, multiplicity=sp.multiplicity, threads=threads,
+                        should_stop=should_stop)
+
+
+def level_energy(numbers: Sequence[int], positions, level: str, folder: Path, *, charge: int = 0, multiplicity: int = 1,
+                 threads: int = 1, ghosts: Sequence[int] = (), should_stop=None) -> float:
+    """The gas-phase electronic energy at ``level`` (``GXTB`` or ``functional/basis``), eV. ``ghosts``: atoms that lend only their
+    basis functions (a density functional's counterpoise correction)."""
     if level == GXTB:
         from . import eng_gxtb
 
-        return EV_PER_HARTREE * eng_gxtb.single_point(folder, sp.numbers, sp.positions, sp.charge, sp.multiplicity, threads=threads,
+        return EV_PER_HARTREE * eng_gxtb.single_point(folder, numbers, positions, charge, multiplicity, threads=threads,
                                                        should_stop=should_stop)
     from rdkit import Chem
 
@@ -269,9 +276,9 @@ def _energy(sp: _Species, level: str, folder: Path, threads: int, should_stop=No
 
     table = Chem.GetPeriodicTable()
     method, basis = level.split("/", 1)
-    task = {"symbols": [table.GetElementSymbol(int(z)) for z in sp.numbers],
-            "conformers": [{"id": 0, "positions_A": np.round(sp.positions, 8).tolist()}], "charge": sp.charge,
-            "multiplicity": sp.multiplicity, "method": method, "basis": basis, "task": "energy", "properties": False,
+    task = {"symbols": [table.GetElementSymbol(int(z)) for z in numbers], "ghosts": [int(i) for i in ghosts],
+            "conformers": [{"id": 0, "positions_A": np.round(np.asarray(positions, float), 8).tolist()}], "charge": charge,
+            "multiplicity": multiplicity, "method": method, "basis": basis, "task": "energy", "properties": False,
             "polarizability": False, "cubes": False, "hessian": False, "threads": threads, "memory_gb": qm.memory_gb(None),
             "solvent_pcm": None, "output": qm.PSI4_OUTPUT}
     out = qm.run_driver(task, folder, external.find_python_with("psi4", "psi4_python"), threads=threads,

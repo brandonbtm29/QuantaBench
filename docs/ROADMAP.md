@@ -269,7 +269,7 @@ work best: they build on the MD engines, the job system and the force fields.
    molecule from water to the air-water interface.
 3. **Sorbent binding screens.** PFAS x functional-group binding energies: xTB for every pair, dispersion-corrected DFT
    with counterpoise for the best, then MD uptake in a hydrated gel model. A Calculate task on the batch machinery the
-   PFAS QSAR set uses.
+   PFAS QSAR set uses. The pair calculation is there since 2026-12-24 (BIND-1, `quantabench-cli binding`); the uptake is not.
 4. **Liquid-phase thermodynamics from quantum chemistry (COSMO-RS type).** Activity coefficients, partition
    coefficients, solubility and Henry's law constants from one QM calculation per molecule, for thousands of molecules,
    and new features for the σ models. An open implementation (openCOSMO-RS) to evaluate first: license, inputs, and which
