@@ -180,7 +180,7 @@ def test_the_command_and_the_table(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(M, "default_client", lambda: pubchem(page(TEXTS)))
     assert cli.main(["measured", "Cc1ccccc1", "--property", "logkow", "--property", "solubility", "--sources", "-q"]) == 0
     out = capsys.readouterr().out
-    assert "databases  2.73 (1 source)" in out and "Sanemasa 1982 (HSDB)" in out and "pubchem.ncbi.nlm.nih.gov/compound/1140" in out
+    assert "databases   2.73 (1 source)" in out and "Sanemasa 1982 (HSDB)" in out and "pubchem.ncbi.nlm.nih.gov/compound/1140" in out
     assert cli.main(["measured", "Cc1ccccc1", "--property", "pka", "--json", "-q"]) == 0
     got = json.loads(capsys.readouterr().out)
     assert got["properties"][0]["databases"]["value"] == pytest.approx(2.05) and got["pubchem"].endswith("Experimental-Properties")

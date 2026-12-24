@@ -328,7 +328,7 @@ a name, a CAS RN or a SMILES (the selected molecule's is filled in), set the tem
 
 - The table gives each property at that temperature from two kinds of source, side by side: **Articles**, the data of
   journal articles in NIST's ThermoML Archive, and **Handbooks**, compiled values; where neither has one, values from PubChem's
-  records stand there, and the note says so. **±** is the larger of half the
+  records stand there, and the note says so. A pKa stands under Articles, from IUPAC's tables. **±** is the larger of half the
   sources' range and the measurement's own uncertainty; **No.** is how many sources there are.
 - Select a property to see its sources, with sample purity and method, and a plot of every measured point against the
   temperature. The circle is the articles' value, the square the handbooks'. Double-click an article to open it.

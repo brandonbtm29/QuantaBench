@@ -87,7 +87,7 @@ class Property:
     log: bool = False                        # smooth in ln y against 1/T
     at_temperature: bool = True              # False: a transition point, one number
     partner: str = ""                        # InChIKey of the other compound of a pair ("" = the pure compound)
-    elsewhere: str = ""                      # not in this archive: "henry" (Sander's compilation) or "pubchem" (its experimental records)
+    elsewhere: str = ""                      # not in this archive: "henry" (Sander's compilation), "iupac" (its pKa tables) or "pubchem" (its experimental records)
 
     @property
     def words(self) -> str:
@@ -138,7 +138,8 @@ PROPERTIES: dict[str, Property] = {p.key: p for p in (
     Property("log_kaw", "Air/water partition coefficient (log Kaw)", "", {}, 2, "", elsewhere="henry"),
     Property("log_kow", "Octanol/water partition coefficient (log Kow)", "", {}, 2, "", False, False, elsewhere="pubchem"),
     Property("water_solubility", "Solubility in water", "mg/L", {}, 0, "", log=True, elsewhere="pubchem"),
-    Property("pka", "First acid dissociation constant (pKa)", "", {}, 2, "", False, False, elsewhere="pubchem"),
+    Property("pka", "First acid dissociation constant (pKa)", "", {}, 2, "", elsewhere="iupac"),
+    Property("pkah", "pKa of the conjugate acid (of a base)", "", {}, 2, "", elsewhere="iupac"),
 )}
 #: what a liquid simulation is compared with
 DEFAULT_KEYS = ("density", "surface_tension", "heat_of_vaporization", "vapor_pressure", "viscosity")
@@ -154,7 +155,7 @@ def property_keys(names: Iterable[str]) -> list[str]:
              "tc": "critical_temperature", "pc": "critical_pressure", "cp": "heat_capacity", "rho": "density",
              "ift": "interfacial_tension_water", "interfacial_tension": "interfacial_tension_water",
              "diffusion": "self_diffusion", "kaw": "log_kaw", "henry": "log_kaw", "henrys_law_constant": "log_kaw",
-             "kow": "log_kow", "logkow": "log_kow", "logp": "log_kow", "log_p": "log_kow", "solubility": "water_solubility", "aqueous_solubility": "water_solubility", "permittivity": "relative_permittivity", "nd": "refractive_index"}
+             "kow": "log_kow", "logkow": "log_kow", "logp": "log_kow", "log_p": "log_kow", "pkbh": "pkah", "pkb": "pkah", "base_strength": "pkah", "solubility": "water_solubility", "aqueous_solubility": "water_solubility", "permittivity": "relative_permittivity", "nd": "refractive_index"}
     out: list[str] = []
     for n in names:
         k = re.sub(r"[\s-]+", "_", str(n).strip().lower())

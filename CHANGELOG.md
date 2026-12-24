@@ -2,6 +2,11 @@
 
 ## Unreleased (after 0.3.0)
 
+### Measured pKa values from IUPAC's tables (DATA-4, 2026-12-24)
+- **`quantabench-cli measured COMPOUND --property pka`**, and `pkah` for how strong a base is (the pKa of its conjugate acid), read IUPAC's
+  digitized tables: 24,000 graded values in water for more than 9,000 compounds, at the temperature asked for. In Tools > Measured properties..., the Analyze
+  table's columns and the assistants' tool too. The tables are fetched the first time (7 MB) and are not for commercial use (CC BY-NC 4.0).
+
 ### Measured log Kow, solubility in water and pKa (DATA-3, 2026-12-24)
 - **`quantabench-cli measured COMPOUND --property log_kow`** (also `water_solubility`, `pka`) and Tools > Measured properties... read them from
   the experimental records PubChem gathers, each with its source. Estimates are left out and copies count once.

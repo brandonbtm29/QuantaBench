@@ -1,5 +1,5 @@
-"""Measured values from PubChem's experimental records (DATA-3): log Kow, the solubility in water and pKa, which neither NIST's archive nor
-Sander's compilation has, and the vapour pressure, the boiling and the melting point where those know nothing.
+"""Measured values from PubChem's experimental records (DATA-3): log Kow and the solubility in water, which neither NIST's archive nor
+Sander's compilation nor IUPAC's tables have, and a pKa, a vapour pressure, a boiling or a melting point where those know nothing.
 
     fetch(inchikey, client=None) -> Page | None           # the compound's "Experimental Properties", cached (chem.pubchem)
     values(page, key) -> [Value]                          # every number of the property that is one
@@ -31,8 +31,8 @@ ATTRIBUTION = "PubChem (pubchem.ncbi.nlm.nih.gov), experimental records gathered
 #: our property -> PubChem's heading
 HEADINGS = {"log_kow": "LogP", "water_solubility": "Solubility", "pka": "Dissociation Constants", "vapor_pressure": "Vapor Pressure",
             "boiling_point": "Boiling Point", "melting_point": "Melting Point"}
-#: those only PubChem has here, and those it fills in
-OWN, FILLS = ("log_kow", "water_solubility", "pka"), ("vapor_pressure", "boiling_point", "melting_point")
+#: those only PubChem has here, and those it fills in where the other sources have nothing
+OWN, FILLS = ("log_kow", "water_solubility"), ("pka", "vapor_pressure", "boiling_point", "melting_point")
 NEAR_K = 2.0                                 # a value this near the temperature asked for stands for it
 _NUM = r"[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:\s*[xX]\s*10\s*\^?\s*[-+]?\s*\d+|[eE][-+]?\d+)?"
 _GUESS = re.compile(r"\best\b|\bestimat|\bpredict|\bcalculat|\bcomputed\b", re.I)

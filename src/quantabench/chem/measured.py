@@ -7,8 +7,9 @@
     references(smiles, kind, temperature_K)       # the values an MD report compares with (md --refs measured)
 
 The property ``log_kaw`` comes from neither: Sander's compilation of Henry's law constants (``chem.henry``) has it, and its values stand
-in the articles' place, each one measurement of its own. ``log_kow``, ``water_solubility`` and ``pka`` come from PubChem's experimental
-records (``chem.pubchem_measured``), which also fill in the vapour pressure, the boiling and the melting point where the two know nothing.
+in the articles' place, each one measurement of its own. ``pka`` and ``pkah`` (of a base's conjugate acid) come from IUPAC's tables
+(``chem.iupac_pka``) in the same place. ``log_kow`` and ``water_solubility`` come from PubChem's experimental records
+(``chem.pubchem_measured``), which also fill in the vapour pressure, the boiling and the melting point, and a pKa, where the others know nothing.
 
 The two are kept apart, never averaged: an article's value is one measurement with its sample and uncertainty, a
 handbook's is a fit whose data may include that article. A structure drawn with stereo that neither source knows is
@@ -24,6 +25,7 @@ from pathlib import Path
 
 from . import compiled as C
 from . import henry as H
+from . import iupac_pka as I
 from . import pubchem_measured as D
 from . import thermoml as T
 from .pubchem import PubChemClient, PubChemError, default_client
@@ -39,12 +41,14 @@ class Answer:
     cas: str = ""                                    # what the handbook tables file it under
     notes: list[str] = field(default_factory=list)
     henry: H.Species | None = None                   # the compilation's page, when log_kaw was asked for
+    pkas: list[I.Value] = field(default_factory=list)            # IUPAC's rows, when a pKa was asked for
     page: D.Page | None = None                       # PubChem's experimental records, when a property needed them
     page_keys: tuple[str, ...] = ()                  # the properties they were read for
 
     @property
     def records(self) -> list[T.Measurement]:
-        return [*(self.result.records if self.result is not None else []), *H.measurements(self.henry), *D.measurements(self.page, self.page_keys)]
+        return [*(self.result.records if self.result is not None else []), *H.measurements(self.henry),
+                *I.measurements(self.pkas, I.PROPERTIES), *D.measurements(self.page, self.page_keys)]
 
     def all_notes(self) -> list[str]:
         return [*self.notes, *(self.result.notes() if self.result is not None else [])]
@@ -86,9 +90,9 @@ def look_up(text: str, keys: Sequence[str] = T.DEFAULT_KEYS, *, client: T.Thermo
             offline: bool = False, archive: bool = True, max_articles: int = T.MAX_ARTICLES,
             progress: Callable[[int, int], None] | None = None, should_stop: Callable[[], bool] | None = None,
             lookup: Callable[[str], dict] | None = None, henry: H.HenryClient | None = None,
-            pubchem: PubChemClient | None = None) -> Answer:
-    """Ask the sources (module docstring): the compilation of Henry's law constants when ``keys`` have log_kaw, PubChem's records for its
-    own properties and for those the others lack. ``archive=False`` leaves everything online out. An archive that cannot be reached is
+            pubchem: PubChemClient | None = None, pkas: I.Table | None = None) -> Answer:
+    """Ask the sources (module docstring): the compilation of Henry's law constants when ``keys`` have log_kaw, IUPAC's tables for a pKa,
+    PubChem's records for its own properties and for those the others lack. ``archive=False`` leaves everything online out. An archive that cannot be reached is
     a note as long as the handbook tables are there; without them it raises ``ThermoMLError``."""
     inchikey, smiles, how = T.identify(text, lookup)
     have, why = C.available()
@@ -110,6 +114,8 @@ def look_up(text: str, keys: Sequence[str] = T.DEFAULT_KEYS, *, client: T.Thermo
     offline = offline or getattr(client, "offline", False)
     if archive and "log_kaw" in keys:
         _ask_henry(ans, henry, offline)
+    if archive and any(k in I.PROPERTIES for k in keys):
+        _ask_iupac(ans, pkas, offline)
     if archive:
         _ask_pubchem(ans, keys, pubchem, offline)
     if not have and any(not T.PROPERTIES[k].elsewhere for k in keys):
@@ -143,10 +149,27 @@ def _ask_henry(ans: Answer, client: H.HenryClient | None, offline: bool) -> None
         ans.notes.append(f"log Kaw: the measured values lie between {sp[0]:.1f} and {sp[1]:.1f}; look at how each was measured")
 
 
+def _ask_iupac(ans: Answer, table: I.Table | None, offline: bool) -> None:
+    try:
+        table = table or I.load(offline=offline)
+    except I.IupacError as exc:
+        ans.notes.append(f"no pKa from IUPAC's tables: {exc}")
+        return
+    ans.pkas = table.rows(ans.inchikey)
+    if not ans.pkas and (key := _flat(ans.smiles)[0]) and table.rows(key):
+        ans.pkas = table.rows(key)
+        ans.notes.append("pKa: nothing for this stereoisomer; the values are for the compound without stereo")
+    for k in I.PROPERTIES:
+        e = I.estimate(ans.pkas, k)
+        if e is not None and (e.spread or 0.0) > 0.3:
+            ans.notes.append(f"{T.PROPERTIES[k].label}: the articles lie between {e.sources[0].value:.2f} and {e.sources[-1].value:.2f}; "
+                             "look at how each was measured")
+
+
 def _ask_pubchem(ans: Answer, keys: Sequence[str], client: PubChemClient | None, offline: bool) -> None:
     """PubChem's page, for its own properties and for those neither the articles nor the handbooks measured at all."""
     have = {r.property for r in ans.records} | {e.property for e in (C.estimates(ans.inchikey, keys) if ans.cas else [])}
-    want = tuple(k for k in keys if k in D.OWN or (k in D.FILLS and k not in have))
+    want = tuple(k for k in keys if (k in D.OWN or k in D.FILLS) and k not in have)
     if not want:
         return
     if client is None:
@@ -163,9 +186,9 @@ def _ask_pubchem(ans: Answer, keys: Sequence[str], client: PubChemClient | None,
     ans.page, ans.page_keys = page, want
     if "water_solubility" in want and D.says_miscible(page):
         ans.notes.append("solubility in water: it mixes with water in every proportion")
-    for k in D.OWN:
+    for k in ("log_kow", "pka"):
         e = D.estimate(page, k) if k in want else None
-        if e is not None and k != "water_solubility" and (e.spread or 0.0) > 0.5:
+        if e is not None and (e.spread or 0.0) > 0.5:
             ans.notes.append(f"{T.PROPERTIES[k].words}: the sources lie between {e.sources[0].value:.1f} and {e.sources[-1].value:.1f}")
 
 
@@ -189,7 +212,8 @@ def rows(ans: Answer, keys: Sequence[str] = T.DEFAULT_KEYS, temperature_K: float
     archive = ans.result.records if ans.result is not None else []
     for k in keys:
         own = T.PROPERTIES[k].elsewhere
-        a = H.estimate(ans.henry, temperature_K) if own == "henry" else None if own else T.estimate(archive, k, temperature_K)
+        a = (H.estimate(ans.henry, temperature_K) if own == "henry" else I.estimate(ans.pkas, k, temperature_K) if own == "iupac"
+             else None if own else T.estimate(archive, k, temperature_K))
         d = D.estimate(ans.page, k, temperature_K) if k in ans.page_keys else None
         if a is not None or d is not None or k in books:
             out.append(Row(k, a, books.get(k), d))
@@ -271,7 +295,7 @@ def table(queries: Iterable, keys: Sequence[str] = T.DEFAULT_KEYS, temperature_K
             best = r.best
             row[r.key] = T.shown(best.value, r.prop, 1)
             row[f"{r.key}_error"] = "" if best.error is None else T.shown(best.error, r.prop, 1)
-            row[f"{r.key}_source"] = "compilation" if r.prop.elsewhere == "henry" else "databases" if best is r.databases else (
+            row[f"{r.key}_source"] = "databases" if best is r.databases else "compilation" if r.prop.elsewhere else (
                 "articles, derived" if best.derived else "articles") if best is r.articles else "handbooks"
             for name, e in (("articles", r.articles), ("handbooks", r.handbooks)):
                 if e is not None:

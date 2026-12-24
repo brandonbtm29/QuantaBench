@@ -3125,6 +3125,8 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
   solubility in water and pKa as measured properties, and the vapour pressure, boiling and melting point where the others have none.
   Tests: `tests/test_pubchem_measured.py`. **Left:** log Koc and bioconcentration (PubChem's environmental sections); EPA's PHYSPROP data as
   its own source; the pKa found there offered in the Partition window's "Ionizes" fields.
+- **DATA-4, IUPAC's pKa tables · in-PR 2026-12-24 (branch `feat/iupac-pka`):** `chem.iupac_pka`: the properties `pka` and `pkah`. Tests:
+  `tests/test_iupac_pka.py`. **Left:** second and third dissociations; the standard state of values at an ionic strength (now the books' own).
 - **DATA-1d, more sources:** the whole archive as one download (data.nist.gov, mds2-2422, a .tgz) read locally, for lists
   of thousands of molecules; CompTox by DTXSID (PUBCHEM-1; needs a free key), the CCCBDB for gas-phase geometries and
   heats of formation (no API: a bundled table if its terms allow), the COD for crystal structures (has an API).

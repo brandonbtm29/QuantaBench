@@ -400,8 +400,11 @@ pressure, the viscosity and more from journal articles and handbooks, side by si
 quantabench-cli measured perfluorohexane --sources
 ```
 
-Three more come from the texts in PubChem's records, where they are gathered from other databases: log Kow, the solubility in
-water and the pKa. So do a PFAS's vapour pressure and its boiling and melting points when no article has them:
+A pKa (`--property pka`), or how strong a base is (`--property pkah`, the pKa of its conjugate acid), comes from IUPAC's tables of 24,000
+graded values. The first time they are fetched (7 MB) and kept; their licence does not allow commercial use.
+
+Two more come from the texts in PubChem's records, where they are gathered from other databases: log Kow and the solubility in
+water. So do a PFAS's pKa, its vapour pressure and its boiling and melting points when the others have none:
 
 ```
 quantabench-cli measured "OC(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --property water_solubility --property pka --property vapor_pressure --sources

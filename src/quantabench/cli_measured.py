@@ -46,6 +46,7 @@ def register(sub) -> None:
 
 def run(args) -> int:
     from .chem import henry as H
+    from .chem import iupac_pka as I
     from .chem import measured as M
     from .chem import pubchem_measured as D
     from .chem import thermoml as T
@@ -107,6 +108,7 @@ def run(args) -> int:
                           "articles_found": ans.result.found, "articles_read": ans.result.read,
                           "notes": ans.notes, "source": T.ATTRIBUTION,
                           **({"henry": ans.henry.to_dict(), "henry_source": H.ATTRIBUTION} if ans.henry else {}),
+                          **({"iupac_source": I.ATTRIBUTION} if ans.pkas else {}),
                           **({"pubchem": ans.page.url, "pubchem_source": D.ATTRIBUTION} if ans.page else {})}, indent=1, ensure_ascii=False))
         return 0
     for line in report(ans, rows, keys, args.at, args.sources):
@@ -116,7 +118,8 @@ def run(args) -> int:
     return 0
 
 
-def _sources(e) -> list[str]:
+def _sources(e, how: bool) -> list[str]:
+    """``how``: say how each value was made (a compilation's note), not only when it is a line through others."""
     from .chem import thermoml as T
 
     prop = T.PROPERTIES[e.property]
@@ -125,7 +128,7 @@ def _sources(e) -> list[str]:
         err = f" ± {T.shown(s.uncertainty, prop)}" if s.uncertainty is not None else ""
         out.append(f"      {T.shown(s.value, prop)}{err}  {s.source}" + (f", doi:{s.doi}" if s.doi else "")
                    + (f", {s.purity}" if s.purity else "")
-                   + (f" ({s.method})" if prop.elsewhere == "henry" else f" ({s.how})" if s.how in ("line", "point") else ""))
+                   + (f" ({s.method})" if how and s.method else f" ({s.how})" if s.how in ("line", "point") else ""))
     return out
 
 
@@ -133,6 +136,7 @@ def report(ans, rows, keys, at: float, sources: bool) -> list[str]:
     """The answer in plain lines."""
     from .chem import compiled as C
     from .chem import henry as H
+    from .chem import iupac_pka as I
     from .chem import pubchem_measured as D
     from .chem import thermoml as T
 
@@ -146,10 +150,10 @@ def report(ans, rows, keys, at: float, sources: bool) -> list[str]:
         for e, name in ((r.articles, "articles"), (r.handbooks, "handbooks"), (r.databases, "databases")):
             if e is None:
                 continue
-            out.append(f"  {head:36s} {'compilation' if r.prop.elsewhere == 'henry' else name:10s} {e.text()}")
+            out.append(f"  {head:36s} {'compilation' if e is r.articles and r.prop.elsewhere else name:11s} {e.text()}")
             head = ""
             if sources:
-                out += _sources(e)
+                out += _sources(e, e is r.articles and bool(r.prop.elsewhere))
     have = {r.key for r in rows}
     missing = [T.PROPERTIES[k].words for k in keys if k not in have]
     if missing and (rows or ans.records):
@@ -164,6 +168,8 @@ def report(ans, rows, keys, at: float, sources: bool) -> list[str]:
         out.append(f"  Articles: {T.ATTRIBUTION}")
     if ans.henry is not None:
         out.append(f"  log Kaw: {H.ATTRIBUTION}")
+    if any(r.articles and r.key in I.PROPERTIES for r in rows):
+        out.append(f"  pKa: {I.ATTRIBUTION}")
     if any(r.databases for r in rows):
         out.append(f"  Databases: {D.ATTRIBUTION}; {ans.page.url}")
     if any(r.handbooks for r in rows):

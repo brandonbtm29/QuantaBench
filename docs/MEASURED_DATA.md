@@ -34,10 +34,18 @@ property `log_kaw` (also `henry`), the air/water partition coefficient that `par
 because neither other source has it. One page of the site per compound, asked for by InChIKey, at most one a second, kept on this
 computer for a year. See "Henry's law constants" below.
 
+**pKa: IUPAC's tables, digitized** (`chem.iupac_pka`; https://github.com/IUPAC/Dissociation-Constants, version 2.4). Perrin's books on
+bases (1965, 1972) and Serjeant and Dempsey's on acids (1979) as one table of 24,211 rows for 10,626 compounds in water, by Zheng and
+Lafontant-Joseph (doi:10.5281/zenodo.7236452). It gives two properties: `pka`, the first dissociation of the compound as drawn, and `pkah`, the
+pKa of its conjugate acid, which says how strong a base it is and whether an amine is charged at a pH. The two files (7 MB) are fetched from
+GitHub at the first question and kept on this computer.
+**Their licence is CC BY-NC 4.0: with attribution, and not for commercial use.** That is why they do not come with QuantaBench. For
+commercial work ask IUPAC, or leave the two properties out.
+
 **PubChem's experimental records** (`chem.pubchem_measured`; https://pubchem.ncbi.nlm.nih.gov). PubChem gathers what other databases say about
 a compound, as short texts with their references: the Hazardous Substances Data Bank, HMDB, the ILO's safety cards, Sangster's log P
-collection, CAMEO, university laboratories. Three properties come only from there: `log_kow`, `water_solubility` and `pka`. The vapour
-pressure, the boiling and the melting point are filled in from there when neither articles nor handbooks have them, which is the rule for
+collection, CAMEO, university laboratories. Two properties come only from there: `log_kow` and `water_solubility`. A pKa, the vapour
+pressure, the boiling and the melting point are filled in from there when the other sources have none, which is the rule for
 PFAS. See "PubChem's texts" below.
 
 Neither of the first two has everything. The archive has nothing on 1-fluorobutane; the handbooks have only its vapour pressure. A
@@ -89,6 +97,22 @@ dependence B. QuantaBench shows log Kaw = −log₁₀(Hˢᶜᵖ R T), at anothe
 
 A structure drawn with stereo that neither source knows is asked for again without it, with a note: most measurements
 of, say, perfluorodecalin are of the commercial mixture of isomers.
+
+## IUPAC's pKa values
+
+```
+quantabench-cli measured "OC(=O)C(F)(F)F" --property pka --sources
+quantabench-cli measured trimethylamine --property pkah --at 298.15 --sources
+```
+
+- **One value per article** at the temperature: measured within 2 K of it, or between two of its temperatures (a straight line); a value without
+  a temperature stands for 25 °C.
+- **The best grade alone counts.** IUPAC graded each value: *Reliable* (known within 0.005), *Approximate* (0.04) and *Uncertain*. The median is
+  over the articles of the best grade there is; `--sources` prints the grade, the ionic strength and the method's notes.
+- **Left out:** mixed solvents, strong acid as the solvent, high pressure, excited states, bounds.
+- A base constant pKb at 25 °C becomes 13.995 − pKb when nothing else is there, and the answer says so.
+- The books end in 1979. PFAS are rare in them (trifluoroacetic acid 0.52, pentafluoropropanoic −0.41); a longer acid's value comes from
+  PubChem's records, where they disagree by units.
 
 ## PubChem's texts
 
