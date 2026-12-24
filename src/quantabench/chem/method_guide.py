@@ -244,6 +244,10 @@ R_CPCMX = _ref("Stahn, Ehlert, Grimme", "Extended conductor-like polarizable con
 R_FREESOLV = _ref("Duarte Ramos Matos, Kyu, Loeffler, Chodera, Shirts, Mobley", "Approaches for calculating solvation "
                   "free energies and enthalpies demonstrated with an update of the FreeSolv database",
                   "J. Chem. Eng. Data", 2017, "62", "1559-1569", "10.1021/acs.jced.7b00104")
+R_ATCT = _ref("Ruscic, Bross", "Active Thermochemical Tables (ATcT) values based on ver. 1.202 of the Thermochemical Network",
+              "Argonne National Laboratory", 2024, "", "", "10.17038/CSE/2440256")
+R_LORPAIBOON = _ref("Lorpaiboon, Ho", "High-Level Quantum Chemical Prediction of C-F Bond Dissociation Energies of Perfluoroalkyl "
+                    "Substances", "J. Phys. Chem. A", 2023, "127", "7943-7953", "10.1021/acs.jpca.3c04750")
 R_ENDO_KAW = _ref("Endo, Hammer, Matsuzawa", "Experimental determination of air/water partition coefficients for 21 per- "
                   "and polyfluoroalkyl substances reveals variable performance of property prediction models",
                   "Environ. Sci. Technol.", 2023, "57", "8406-8413", "10.1021/acs.est.3c02545")
@@ -1292,6 +1296,27 @@ _ENTRIES: tuple[Entry, ...] = (
         (R_SMD,),
         aliases=("smd solvation",),
         see_also=("pcm", "solvation"),
+    ),
+    Entry(
+        "bond-strengths", "Bond dissociation enthalpies", _FAMILY_CONCEPTS,
+        "The enthalpy of breaking a bond into two radicals: which bond of a molecule gives way first.",
+        "BDE = H(A•) + H(B•) − H(A-B) at 298.15 K in the gas phase. QuantaBench (Tools > Bond strengths..., `quantabench-cli "
+        "bond-strengths`) breaks every single bond outside a ring, relaxes the molecule and each fragment with [[gfn2-xtb|GFN2-xTB]], "
+        "takes the zero point and thermal terms from its frequencies and the energies from a density functional through Psi4 "
+        "(ωB97M-V/def2-TZVPPD by default) or from [[g-xtb|g-xTB]]. A bare halogen atom gets its spin-orbit energy. For an anion the "
+        "charge goes to the fragment that costs less.",
+        "Finding the weakest bond and ranking the bonds of similar molecules; the C-C, C-F and C-H bonds of PFAS. With ωB97M-V the "
+        "mean absolute error over 18 bonds with well-known heats of formation is 1.1 kcal/mol, with M06-2X 1.4, with ωB97X-D "
+        "2.5 (nearly all too low) and with g-xTB 3.6 (docs/BOND_STRENGTHS.md).",
+        "Bonds in rings, double bonds and dative bonds are left out. The radicals keep the conformer they are cut from. A strength is "
+        "not a rate: a reaction in water, on a catalyst or with an electron or a radical added takes other paths, and a bond is much "
+        "weaker once the molecule has taken up an electron. Two bonds closer than about 2 kcal/mol can't be told apart.",
+        "One GFN2-xTB optimization with frequencies and one energy per fragment: about a minute with g-xTB, minutes to hours with DFT.",
+        "Of the functional chosen; ωB97M-V has its own (VV10).",
+        "No: gas phase.",
+        (R_ATCT, R_LORPAIBOON),
+        aliases=("bde", "bond dissociation energy", "bond dissociation enthalpy", "homolysis", "bond strength"),
+        see_also=("g-xtb", "wb97m", "m06-2x"),
     ),
     # ------------------------------------------------------------------ optimizers
     Entry(

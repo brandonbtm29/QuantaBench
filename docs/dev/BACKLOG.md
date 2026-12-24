@@ -3068,6 +3068,17 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
 - PART-1d: log Kow of PFAS alcohols is 1 to 2 too low (octanol's acceptor strength for an acidic OH); columns in the
   Analyze table (`log_kaw`, ...) for a built list.
 
+### BDE-1: Bond strengths · in-PR 2026-12-24 (branch `feat/bond-strengths`)
+- `chem.bond_strength`, `quantabench-cli bond-strengths`, Tools > Bond strengths..., the assistants' tool `bond_strengths`:
+  every acyclic single bond, neutral molecules and singly charged anions, GFN2-xTB geometries and frequencies, energies from
+  Psi4 or g-xTB. docs/BOND_STRENGTHS.md, `scripts/benchmark_bonds.py`.
+- **BDE-1b, a cheap correction · idea:** g-xTB's error belongs to the radical more than to the bond (about +4.7 kcal/mol per
+  CF3 radical, +1.8 per CF2 radical, near 0 for alkyl radicals), so a constant per radical centre, fitted to DFT values, would
+  give a list of PFAS their weakest bonds in a minute each. Needs a set of a few hundred DFT strengths.
+- **BDE-1c, bonds after an electron is added · idea:** the same machinery with a radical anion as the parent, for the
+  reductive routes (hydrated electron, plasma). GFN2-xTB geometries of radical anions need checking first.
+- BDE-1d: the conformers of the radicals (they keep the one they are cut from), ring bonds, columns in a build's table.
+
 ### DATA-1: Measured properties from outside databases · in-PR 2026-12-24
 - Done: NIST's ThermoML Archive and the compiled tables of `thermo`/`chemicals`: `quantabench-cli measured`, Tools >
   Measured properties..., `--list` for molecule lists (docs/MEASURED_DATA.md).

@@ -173,6 +173,7 @@ def test_every_tool_makes_a_command_line_that_exists(monkeypatch, desk):
                "max_conformers": 5, "ph": 7},
               {"tool": "partition_coefficients", "smiles": EVIL, "solvents": ["hexane"], "coefficient": "log_kow",
                "relatives": [{"smiles": EVIL, "value": 3.3}]},
+              {"tool": "bond_strengths", "smiles": EVIL, "level": "gxtb"},
               {"tool": "monolayer", "smiles": EVIL, "orientation": "flat"}, {"tool": "md_templates", "name": "bulk-liquid"},
               {"tool": "check_md_setup", "template": "bulk-liquid", "smiles": EVIL, "name": EVIL, "molecules": 300, "seed": 3},
               {"tool": "set_up_md", "template": "water-slab", "smiles": EVIL, "area_A2": 60, "water": "spce", "cation": "K",

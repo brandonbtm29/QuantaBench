@@ -5,7 +5,7 @@
 that makes it, and the ``action`` that opens the right place in the window:
 
     pipeline[:freq|:qm]      the Pipeline dock, with that step ticked
-    dialog:NAME              Tools > Monolayer calculator, Measured properties or Partition coefficients
+    dialog:NAME              the Tools menu's Monolayer calculator, Measured properties, Partition coefficients, Bond strengths
     md:KIND                  the Simulate dock, set to that kind of run (``md.simulate.KINDS``)
     dock:NAME                a dock
 
@@ -124,6 +124,16 @@ PROPERTIES: tuple[Property, ...] = (
              "infrared-spectrum-and-thermochemistry", (_FREQ,), "ir ftir vibration frequency wavenumber normal mode"),
     Property("gibbs", "Free energy, enthalpy and entropy", "Thermochemistry of the gas at 298.15 K and 1 atm.", "kcal/mol, cal/mol/K",
              "infrared-spectrum-and-thermochemistry", (_FREQ,), "gibbs thermochemistry zero point zpe reaction energy heat of reaction"),
+    Property("bond-strength", "Bond strengths (dissociation enthalpies)", "How much energy it takes to break each bond, and so which one "
+             "breaks first.", "kcal/mol", "bond-strengths",
+             (Route(QUANTUM, "The molecule and both fragments of every bond, with DFT (Psi4)", "Within about 1 kcal/mol for small molecules, about 2 for long perfluorinated "
+                    "chains.",
+                    "minutes to hours, by size", "Tools > Bond strengths...", 'quantabench-cli bond-strengths "{smiles}"', "dialog:bonds"),
+              Route(QUANTUM, "The same with g-xTB", "Right about the order of most bonds; several kcal/mol too high where a CF3 "
+                    "group comes off.",
+                    "about a minute", "Tools > Bond strengths...", 'quantabench-cli bond-strengths "{smiles}" --level gxtb',
+                    "dialog:bonds")),
+             "bde bond dissociation energy homolysis radical c-f bond degradation defluorination thermal stability weakest bond"),
     Property("esp", "Electrostatic potential", "Where a molecule attracts positive or negative charge.", "kcal/mol/e",
              "electrostatic-potential",
              (_build("the Surfaces dock, qm_surf_*", "On the electron density's surface.", options=" --qm wb97x-d/def2-svp --cubes",
@@ -205,8 +215,6 @@ MISSING: tuple[Missing, ...] = (
                                                                                                               "color tddft fluorescence"),
     Missing("Critical micelle concentration", "No free energy of a micelle here. The surface pressure of a film on water is the nearest.",
             "cmc micelle aggregation surfactant"),
-    Missing("Bond dissociation energy", "No recipe yet. Free energies of the molecule and of both fragments (frequencies, one method) "
-                                        "give it by hand.", "bde homolysis c-f bond strength degradation"),
     Missing("Reaction barrier", "Transition states are not built in. Use ORCA, Gaussian or CREST's own tools and import the output.",
             "transition state activation energy kinetics rate"),
     Missing("Glass transition temperature", "Polymer melts are planned; there is no polymer builder yet.", "tg polymer melt"),

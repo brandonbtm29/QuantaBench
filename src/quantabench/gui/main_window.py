@@ -902,6 +902,9 @@ class MainWindow(QMainWindow):
         t.addAction(act("tools.partition", "Partition coefficients...", self.show_partition_coefficients,
                         "Air/water (Henry's law constant), octanol/water and octanol/air partition coefficients of the "
                         "selected molecule, computed with GFN2-xTB and the CPCM-X solvation model"))
+        t.addAction(act("tools.bond_strengths", "Bond strengths...", self.show_bond_strengths,
+                        "Bond dissociation enthalpies: how strong each bond of the selected molecule is and which one "
+                        "breaks first, from a density functional or g-xTB"))
         h = m.addMenu("&Help")
         self.a_user_guide = act("help.user_guide", "User guide...", lambda _checked=False: self.show_user_guide(),
                                 "How to do things in QuantaBench: getting started, the workspaces, running jobs, your "
@@ -1570,6 +1573,13 @@ class MainWindow(QMainWindow):
 
         ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
         partition_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "")
+
+    def show_bond_strengths(self, _checked=False) -> None:
+        """Tools > Bond strengths... (``gui.bond_dialog``, BDE-1), with the selected molecule's SMILES."""
+        from . import bond_dialog, lookup_menu
+
+        ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
+        bond_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "")
 
     # ================================================================== molecules
     def log(self, msg: str) -> None:

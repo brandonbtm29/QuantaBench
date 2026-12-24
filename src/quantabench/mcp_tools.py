@@ -174,6 +174,11 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
             argv += [f"--of={a.get('coefficient', 'log_kaw')}", *(f"--like={r['smiles']}={r['value']}" for r in a["relatives"])]
         return desk.json([*argv, "--", a["smiles"]], call, 1800)
 
+    def bond_strengths(a: Mapping, call: Call):
+        argv = ["bond-strengths", "--json", "-q", *([f"--level={a['level']}"] if a.get("level") else []),
+                *(f"--bond={b}" for b in a.get("bonds", ()))]
+        return desk.json([*argv, "--", a["smiles"]], call, 7200)
+
     def monolayer(a: Mapping, call: Call):
         return desk.json(["monolayer", "--json", f"--orientation={a.get('orientation', 'upright')}", "--", a["smiles"]], call, 300)
 
@@ -295,6 +300,12 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
                             "items": {"type": "object", "properties": {"smiles": SMILES, "value": _num("its measured value")},
                                       "required": ["smiles", "value"], "additionalProperties": False}},
               "coefficient": _text("which one the relatives' values are", enum=["log_kaw", "log_kow", "log_koa"])}, ("smiles",)),
+        Tool("bond_strengths", "Bond strengths", "The enthalpy at 298 K of breaking each single bond of a molecule, weakest first. "
+             "level gxtb takes about a minute and is several kcal/mol too high for bonds to a CF3 group; the default, a density "
+             "functional through Psi4, takes minutes to hours and is within about 1.5 kcal/mol.", bond_strengths,
+             {"smiles": SMILES, "level": _text("gxtb, or functional/basis such as m06-2x/def2-tzvp"),
+              "bonds": {"type": "array", "items": STR, "maxItems": 20,
+                        "description": "only these bonds (C2-C3, numbered as in the SMILES) or kinds (C-F)"}}, ("smiles",)),
         Tool("monolayer", "Area per molecule", "The projected area of a molecule and the densest monolayer it could make, from its "
              "conformers.", monolayer,
              {"smiles": SMILES, "orientation": _text("how it lies", enum=["upright", "flat", "random", "all"])}, ("smiles",)),

@@ -39,7 +39,7 @@ def test_every_recipe_and_action_exists():
         for r in p.routes:
             what, _, arg = r.action.partition(":")
             assert (what, arg) in {("pipeline", ""), ("pipeline", "freq"), ("pipeline", "qm"), ("dialog", "monolayer"),
-                                   ("dialog", "measured"), ("dialog", "partition"), ("dock", "surfaces"), ("dock", "table")} \
+                                   ("dialog", "measured"), ("dialog", "partition"), ("dialog", "bonds"), ("dock", "surfaces"), ("dock", "table")} \
                 or (what == "md" and arg in SIM.KINDS), (p.key, r.action)
     assert len({p.key for p in finder.PROPERTIES}) == len(finder.PROPERTIES)
 

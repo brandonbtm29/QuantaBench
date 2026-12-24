@@ -101,7 +101,7 @@ default) shrinks the dock to one row for a molecule with a single conformer, so 
   Reset layout and Reset all workspace layouts ([Arranging the docks](#arranging-the-docks)).
 - **Tools:** Settings... (Ctrl+comma), Keyboard controls..., Hardware report, Monolayer calculator... (the
   close-packed monolayer of the selected molecule, a SMILES or a typed area: see below), Partition coefficients...
-  (between air, water and octanol: see below) and Measured properties... (what articles and handbooks have for a
+  (between air, water and octanol: see below), Bond strengths... (which bond breaks first: see below) and Measured properties... (what articles and handbooks have for a
   compound: see below).
 - **Help:** a search field at the top (on macOS, Help > Search menus and settings...; Ctrl+Shift+P anywhere in the
   window) that finds menu commands, settings, keys and Methods guide entries; Check for updates..., Create app
@@ -303,6 +303,18 @@ one, another solvent. It needs the xtb program and takes seconds to a minute; **
 
 On the command line `quantabench-cli partition SMILES`, or `--list FILE --out FILE` for many molecules. How the numbers are
 made and how good they are, class by class: [docs/PARTITION.md](../../../docs/PARTITION.md).
+
+### Bond strengths
+
+**Tools > Bond strengths...** computes how much energy it takes to break each single bond of the selected molecule outside
+its rings. Choose where the energies come from (a density functional through Psi4, or g-xTB for an answer in about a minute),
+clear **Bonds to hydrogen too** for a shorter table, and press **Compute**; **Stop** ends it.
+
+- The drawing has the strengths in kcal/mol on the bonds, *H* and a number at an atom for its weakest bond to hydrogen, and
+  the weakest bond of all marked. **Save drawing...** writes it as SVG.
+- The table numbers the atoms as in the SMILES. **Alike** is how many bonds are the same by symmetry.
+
+On the command line `quantabench-cli bond-strengths SMILES`. [The recipe](25-how-do-i-calculate.md#bond-strengths) says how good the numbers are.
 
 ### Measured properties
 

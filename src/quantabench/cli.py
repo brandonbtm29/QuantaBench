@@ -1538,6 +1538,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_partition import register as register_partition
 
     register_partition(sub)     # partition: log Kaw, Kow, Koa from CPCM-X (quantabench.chem.partition)
+    from .cli_bonds import register as register_bonds
+
+    register_bonds(sub)         # bond-strengths: bond dissociation enthalpies (quantabench.chem.bond_strength)
     from .cli_find import register as register_find
 
     register_find(sub)          # find: which property comes from where (quantabench.finder)

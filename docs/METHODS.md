@@ -62,10 +62,11 @@ Edit the data there, not this file (a test checks that the two agree).
   droplet](#st-slab-vs-droplet), [Pressure tensor, steered pull or test-area](#st-other-routes), [Error bars
   and the report's checks](#st-error-bars), [Comparing with experiment, and what a reviewer
   asks](#st-vs-experiment)
-- **Concepts:** [Dispersion corrections (D3, D3(BJ), D4, -D)](#dispersion), [Single point vs
-  optimization](#single-point), [Boltzmann weighting](#boltzmann), [HOMO and LUMO energies](#homo-lumo),
-  [Basis-set superposition error and gCP](#gcp), [Ranking conformers (which level picks the
-  lowest)](#conformer-ranking), [Protonation state at pH](#protonation), [Auto (best available)](#auto)
+- **Concepts:** [Bond dissociation enthalpies](#bond-strengths), [Dispersion corrections (D3, D3(BJ), D4,
+  -D)](#dispersion), [Single point vs optimization](#single-point), [Boltzmann weighting](#boltzmann), [HOMO
+  and LUMO energies](#homo-lumo), [Basis-set superposition error and gCP](#gcp), [Ranking conformers (which
+  level picks the lowest)](#conformer-ranking), [Protonation state at pH](#protonation), [Auto (best
+  available)](#auto)
 
 ## Which molecules each method takes
 
@@ -3215,6 +3216,41 @@ in TRC's Web Thermo Tables and DIPPR 801 (subscriptions). `--sigma-ref` and `--d
   `experimental surface tension`
 
 ## Concepts
+
+<a id="bond-strengths"></a>
+
+### Bond dissociation enthalpies
+
+> The enthalpy of breaking a bond into two radicals: which bond of a molecule gives way first.
+
+BDE = H(A•) + H(B•) − H(A-B) at 298.15 K in the gas phase. QuantaBench (Tools \> Bond strengths...,
+`quantabench-cli bond-strengths`) breaks every single bond outside a ring, relaxes the molecule and each
+fragment with [GFN2-xTB](#gfn2-xtb), takes the zero point and thermal terms from its frequencies and the
+energies from a density functional through Psi4 (ωB97M-V/def2-TZVPPD by default) or from [g-xTB](#g-xtb). A
+bare halogen atom gets its spin-orbit energy. For an anion the charge goes to the fragment that costs less.
+
+- **Good for:** Finding the weakest bond and ranking the bonds of similar molecules; the C-C, C-F and C-H
+  bonds of PFAS. With ωB97M-V the mean absolute error over 18 bonds with well-known heats of formation is 1.1
+  kcal/mol, with M06-2X 1.4, with ωB97X-D 2.5 (nearly all too low) and with g-xTB 3.6
+  (docs/BOND\_STRENGTHS.md).
+- **Watch out:** Bonds in rings, double bonds and dative bonds are left out. The radicals keep the conformer
+  they are cut from. A strength is not a rate: a reaction in water, on a catalyst or with an electron or a
+  radical added takes other paths, and a bond is much weaker once the molecule has taken up an electron. Two
+  bonds closer than about 2 kcal/mol can't be told apart.
+- **Cost:** One GFN2-xTB optimization with frequencies and one energy per fragment: about a minute with g-xTB,
+  minutes to hours with DFT.
+- **Dispersion:** Of the functional chosen; ωB97M-V has its own (VV10).
+- **Solvation:** No: gas phase.
+- **See also:** [g-xTB](#g-xtb), [ωB97M-D3(BJ) / ωB97M-V](#wb97m), [M06-2X](#m06-2x)
+- **References:**
+  - Ruscic, Bross. Active Thermochemical Tables (ATcT) values based on ver. 1.202 of the Thermochemical
+    Network. Argonne National Laboratory (2024).
+    [doi:10.17038/CSE/2440256](https://doi.org/10.17038/CSE/2440256)
+  - Lorpaiboon, Ho. High-Level Quantum Chemical Prediction of C-F Bond Dissociation Energies of Perfluoroalkyl
+    Substances. J. Phys. Chem. A 127, 7943-7953 (2023).
+    [doi:10.1021/acs.jpca.3c04750](https://doi.org/10.1021/acs.jpca.3c04750)
+- **Also found as:** `bde`, `bond dissociation energy`, `bond dissociation enthalpy`, `homolysis`, `bond
+  strength`
 
 <a id="dispersion"></a>
 

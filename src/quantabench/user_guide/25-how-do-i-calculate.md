@@ -1,7 +1,7 @@
 ---
 title: How do I calculate ...?
 order: 25
-keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, adsorption, qsar, descriptors, measured value
+keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, adsorption, qsar, descriptors, measured value
 ---
 
 Find the property, follow its recipe. Each one says where the button is, the same thing as a command, the column or
@@ -23,6 +23,7 @@ selected molecule, and opens the right place. The same on the command line is `q
 | the dipole, the HOMO-LUMO gap, the polarizability | [Electronic properties](#electronic-properties) | `dipole_debye_boltz`, `gfn2_gap_ev`, `qm_*` |
 | the volume, the surface area, how a molecule packs | [Size, shape and monolayers](#size-shape-and-monolayers) | `vdw_volume_A3_boltz`, `proj_area_*` |
 | the infrared spectrum, the free energy | [Infrared spectrum and thermochemistry](#infrared-spectrum-and-thermochemistry) | `<id>_ir.csv`, `vib_*` |
+| how strong each bond is, which one breaks first | [Bond strengths](#bond-strengths) | the Bond strengths window, `bond-strengths --out` |
 | where a molecule is positive or negative | [Electrostatic potential](#electrostatic-potential) | the Surfaces dock, `qm_surf_*` |
 | solvation, Henry's constant, log Kow, log D | [Between air, water and octanol](#between-air-water-and-octanol) | `dG_solv_kcal`, `log_kaw`, `log_kow` |
 | the density, the heat of vaporization, the solubility parameter | [Density and heat of vaporization](#density-and-heat-of-vaporization) | `density_*`, `bulk_properties.md` |
@@ -113,6 +114,28 @@ The Spectra dock shows the spectrum, plays each vibration in the 3D view and ove
 
 **Watch out:** `vib_n_imaginary` must be 0, else the structure is not a minimum. The frequencies are unscaled: DFT's are a
 few percent high. For a reaction, both sides need the same method.
+
+## Bond strengths
+
+**Tools > Bond strengths...** breaks every single bond outside a ring of the selected molecule and gives what each costs, as
+a table and on a drawing with the weakest one marked:
+
+```
+quantabench-cli bond-strengths "OCCC(F)(F)C(F)(F)F" --image bonds.svg
+```
+
+![Bond strengths of 2:2 FTOH](img/bonds.png)
+
+The number is the enthalpy at 25 °C of pulling the bond apart into two fragments in the gas phase. By default the energies
+come from ωB97M-V/def2-TZVPPD (it needs Psi4), within about 1 kcal/mol of the best known values for small molecules. The
+molecule in the picture took 17 minutes on eight cores; one twice as long takes hours. Two quicker choices: M06-2X/def2-TZVP, nearly
+as good, and g-xTB, a minute for everything and right about the order of most bonds, but several kcal/mol too high wherever a
+CF₃ group comes off. `--bond C-C` or `--bond C2-C3` breaks only those, `--no-hydrogens` leaves out the bonds to hydrogen, and
+`--list FILE --out FILE` does a list.
+
+**Watch out:** the weakest bond is where a hot molecule in the gas phase falls apart. In water, on a catalyst, or after
+an electron or a radical has been added, the path is another one. How the numbers were tested is in
+[docs/BOND_STRENGTHS.md](../../../docs/BOND_STRENGTHS.md).
 
 ## Electrostatic potential
 

@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### Bond strengths (BDE-1, 2026-12-24)
+- **Tools > Bond strengths...** and **`quantabench-cli bond-strengths`** compute the enthalpy at 25 °C of breaking each
+  single bond outside a ring, weakest first, as a table and on a drawing of the molecule (`--image`), for neutral molecules
+  and singly charged anions such as PFOA's. The energies come from ωB97M-V/def2-TZVPPD through Psi4 (mean absolute error
+  1.1 kcal/mol over 18 bonds with well-known values), another functional, or g-xTB in about a minute (3.6 kcal/mol).
+  `--list` does a list; Find a property and the assistants' tools know it. docs/BOND_STRENGTHS.md has the test.
+
 ### Fixed: a crash of the window when docks are re-arranged (TEST-WIN-1, 2026-12-24)
 - When a group of docks was taken apart while Qt was still moving its tabs (a workspace switch, closing or dragging a dock),
   Qt could crash the whole program. It is Qt's own fault: it destroys the group's tab bar before the animation that moves
