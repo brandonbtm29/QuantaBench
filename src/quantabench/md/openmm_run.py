@@ -1,6 +1,7 @@
-"""One OpenMM segment of a liquid-slab run (OPENMM-1): the process the run supervisor starts for an OpenMM run.
+"""One OpenMM segment of a liquid-slab or bulk-liquid run (OPENMM-1): the process the run supervisor starts for an
+OpenMM run.
 
-    <OpenMM env python> -m quantabench.md.openmm_run FOLDER --part bulk|slab --log log.bulk [--checkpoint FILE]
+    <OpenMM env python> -m quantabench.md.openmm_run FOLDER --part bulk|slab|gas --log log.bulk [--checkpoint FILE]
         [--platform auto|OpenCL|CUDA|HIP|CPU] [--precision auto|single|mixed|double] [--device N] [--threads N]
         [--sigma-precision auto|double|run]
 
@@ -19,6 +20,8 @@ the Jobs dock and ``md surface-tension`` read an OpenMM run like a LAMMPS one:
   production on, or from step 0 with ``frames_in_settle``: ``first_frame_step``; molecules whole and their centres in
   the box), ``sigma_kb.txt`` (on-the-fly Kirkwood-Buff samples, below), optionally
   ``test_area.txt``, and ``slab_final.data`` / ``slab_final.xml``.
+* **gas** (``md.bulk``): the copies of the molecule in ``gas.data``, each alone (``openmm_engine``: only the pairs
+  inside a molecule), Langevin at T -> ``gas_energy.txt`` (1-ps averages of the temperature and the energy).
 * the log (``log.bulk``, ``log.slab``, ``log.<part>.segN``) has LAMMPS' shape: a ``Step ...`` header and thermo rows,
   ``Loop time ...`` and ``Performance: X ns/day ...`` after each stage, and the tags ``QB_PAUSED <part> step N``,
   ``QB_BULK done``, ``QB_SLAB done``, ``QB_ERROR: ...`` (``md.telemetry`` reads it as it grows).
@@ -908,6 +911,37 @@ class Runner:
         self.log.line("QB_SLAB done")
         return 0
 
+    # ------------------------------------------------------------------ gas (md.bulk)
+    def run_gas(self) -> int:
+        """The molecule in the gas phase: ``gas.data``'s copies, none of which sees another."""
+        folder, cfg = self.folder, self.cfg
+        model = OE.load_model(folder / "gas.data", folder / "ff.params")
+        self.model_atoms = model.n_atoms
+        start = self.start_state()
+        eng = self.engine(model, "gas", model.box_len, barostat=False)
+        self.header(eng, f"gas phase, {len(model.molecules())} copies that do not interact, {model.n_atoms} atoms")
+        if start is None:
+            OE.set_state(eng.context, model, velocities=False)
+            eng.mm.LocalEnergyMinimizer.minimize(eng.context, 1.0, 2000)
+            eng.context.setVelocitiesToTemperature(float(cfg.get("temperature", 298.15)), int(cfg.get("seed", 1)))
+            step = 0
+        else:
+            step = eng.load_xml(folder / self.checkpoint)
+            self.log.line(f"QB_RESUME gas from {self.checkpoint} at step {step}")
+        energy = GasEnergy(folder / "gas_energy.txt", fresh=start is None)
+        for stage in self.part.stages:
+            if not stage.steps or step >= stage.end:
+                continue
+            self.log.line(f"QB_STAGE gas {stage.name} steps {max(step, stage.start)}-{stage.end} "
+                          f"dt {stage.timestep_fs:g} fs")
+            step, paused = self.run_stage(eng, stage, max(step, stage.start), [energy] if stage.name == "gas" else [],
+                                          slab=True)
+            if paused:
+                return 0
+        eng.save_xml(folder / FINAL_XML.format(part="gas"), step)
+        self.log.line("QB_GAS done: gas_energy.txt written")
+        return 0
+
     def go(self) -> int:
         try:
             self.platform, self.precision = self.resolve_platform()
@@ -915,7 +949,9 @@ class Runner:
                 return self.run_bulk()
             if self.part.name == "slab":
                 return self.run_slab()
-            raise RunFailed(f"part {self.part.name!r}: the OpenMM engine runs liquid slabs (bulk, slab)")
+            if self.part.name == "gas":
+                return self.run_gas()
+            raise RunFailed(f"part {self.part.name!r}: the OpenMM engine runs liquids (bulk, slab, gas)")
         except Exception as exc:  # noqa: BLE001 - every failure ends as QB_ERROR in the log
             self.log.line(f"QB_ERROR: {type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ''}"[:300])
             import traceback
@@ -963,6 +999,30 @@ class BulkDensity(Output):
             m = np.mean(self.acc[-10:], axis=0)
             with open(self.path, "a", encoding="utf-8") as fh:
                 fh.write(f"{step} " + " ".join(f"{v:.8g}" for v in m) + "\n")
+            self.acc = []
+
+
+class GasEnergy(Output):
+    """``in.gas``'s ``fix ave/time 100 10 1000 v_qb_temp v_qb_pe``: written at multiples of 1000 steps."""
+
+    every = 100
+
+    def __init__(self, path: Path, fresh: bool):
+        self.path = path
+        if fresh or not path.is_file():
+            path.write_text("# Time-averaged data for fix gasavg (QuantaBench OpenMM engine)\n"
+                            "# TimeStep v_qb_temp v_qb_pe\n", encoding="utf-8")
+        self.acc: list[tuple[float, float]] = []
+
+    def after(self, eng: Engine, step: int) -> None:
+        if step % 100:
+            return
+        th = eng.thermo(eng.state(energy=True))
+        self.acc.append((th["temp"], th["pe"]))
+        if step % 1000 == 0:
+            t, pe = np.mean(self.acc[-10:], axis=0)
+            with open(self.path, "a", encoding="utf-8") as fh:
+                fh.write(f"{step} {t:.8g} {pe:.10g}\n")
             self.acc = []
 
 
@@ -1240,7 +1300,7 @@ class TestArea(Output):
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m quantabench.md.openmm_run")
     ap.add_argument("folder")
-    ap.add_argument("--part", required=True, choices=["bulk", "slab"])
+    ap.add_argument("--part", required=True, choices=["bulk", "slab", "gas"])
     ap.add_argument("--log", required=True)
     ap.add_argument("--checkpoint")
     ap.add_argument("--platform", default="auto")

@@ -1,7 +1,8 @@
 """The Simulate panel's model (SIM-1 PR 2), without Qt.
 
-The panel (``gui.simulate_panel``) is a form over a liquid-slab setup: the molecule, the box, the force field, the
-long-range physics, the protocol and the engine. ``SlabChoices`` holds those choices, with the defaults of
+The panel (``gui.simulate_panel``) is a form over a liquid setup, a slab or a bulk liquid with its gas phase
+(``SlabChoices.kind``; ``md.bulk``): the molecule, the box, the force field, the long-range physics, the protocol and
+the engine. ``SlabChoices`` holds those choices, with the defaults of
 ``quantabench-cli md liquid-slab`` (the panel writes the folder the CLI writes for the same choices). The slow steps
 run on a worker thread and are plain functions here:
 
@@ -33,8 +34,9 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime
 from pathlib import Path
 
-#: what the panel can set up: a liquid slab here, a molecule on a surface through the Surface builder
+#: what the panel can set up: a liquid slab or a bulk liquid here, a molecule on a surface through the Surface builder
 KINDS = {"liquid-slab": "Liquid slab (surface tension)",
+         "bulk-liquid": "Bulk liquid (density, heat of vaporization)",
          "surface": "Molecule on a surface (rigid pull, Surface builder)"}
 #: the force-field choices (``md.forcefield.BACKENDS``); "" is the default (``md liquid-slab`` without --ff)
 FF_LABELS = {"": "Default: OPLS-AA (OPLS-AA/PF where OPLS-AA refuses the molecule)",
@@ -95,6 +97,11 @@ class SlabChoices:
     density_ref: float | None = None
     ref_note: str = ""
     template: str = ""                      # the setup template these choices came from (SIM-2), "" = none
+    # a bulk liquid (md.bulk): bulk_ns is the NPT's equilibration, production_ns its production; no slab
+    kind: str = "liquid-slab"               # liquid-slab | bulk-liquid
+    gas: bool = True                        # the gas-phase part, for the heat of vaporization
+    gas_ns: float = 1.0                     # ns per gas-phase copy
+    dhvap_ref: float | None = None          # kJ/mol, for the report
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -121,7 +128,13 @@ class SlabChoices:
         return out
 
     @property
+    def bulk(self) -> bool:
+        return self.kind == "bulk-liquid"
+
+    @property
     def total_ns(self) -> float:
+        if self.bulk:
+            return float(self.bulk_ns) + float(self.production_ns) + (float(self.gas_ns) if self.gas else 0.0)
         return float(self.bulk_ns) + float(self.settle_ns) + float(self.production_ns)
 
 
@@ -220,6 +233,17 @@ def build_config(ch: SlabChoices, typed: Typed, engine: str | None = None):
     return cfg, record, eng
 
 
+def bulk_config(ch: SlabChoices, engine: str):
+    """The ``md.bulk.BulkLiquidConfig`` of the choices."""
+    from . import bulk as B
+
+    return B.BulkLiquidConfig(temperature=float(ch.temperature), molecules=ch.molecules, equil_ns=float(ch.bulk_ns),
+                              production_ns=float(ch.production_ns), timestep=float(ch.timestep), engine=engine,
+                              long_range=ch.long_range or "auto", cutoff=float(ch.cutoff or 12.0), density=ch.density,
+                              packing=ch.packing, seed=int(ch.seed), gas=bool(ch.gas), gas_ns=float(ch.gas_ns),
+                              reference_density=ch.density_ref, reference_dhvap=ch.dhvap_ref, reference_note=ch.ref_note)
+
+
 @dataclass
 class Review:
     """What a folder written from the choices would be, and what the pre-flight checks say about it."""
@@ -259,10 +283,24 @@ class Review:
 
     @property
     def slab_box(self) -> tuple[float, float, float]:
+        if self.choices.bulk:
+            return self.box
         return (self.box[0], self.box[1], self.box[2] + 2.0 * float(self.config.vacuum))
+
+    def _bulk_lines(self) -> list[str]:
+        ch, cfg, tm = self.choices, self.config, self.typed.tm
+        gas = f"the gas phase: 64 copies that do not interact, {ch.gas_ns:g} ns each" if ch.gas else \
+            "no gas phase, so no heat of vaporization"
+        return [f"{tm.name}: {tm.label}",
+                f"{self.n_molecules} molecules ({self.n_atoms:,} atoms) packed at {self.density:.3f} g/cm³ "
+                f"({self.density_source}) in a {self.box[0]:.1f} Å cube; {gas}",
+                f"engine {self.engine} ({self.engine_why}); time step {float(cfg.timestep):g} fs",
+                self.long_range["recommendation"]["summary"]]
 
     def lines(self) -> list[str]:
         """The review in plain lines (the panel's text and its tests)."""
+        if self.choices.bulk:
+            return self._bulk_lines()
         cfg, tm = self.config, self.typed.tm
         out = [f"{tm.name}: {tm.label}",
                f"{self.n_molecules} molecules ({self.n_atoms:,} atoms) packed at {self.density:.3f} g/cm³ "
@@ -289,7 +327,22 @@ def stage_rows(cfg, packing: str = "lattice") -> list[dict]:
     """The protocol's stages as the writer will write them (``md.liquid.protocol_for``): part, stage, what, ns."""
     from . import liquid as L
 
-    proto = L.protocol_for(cfg, compress=(packing == "lattice"))
+    return _protocol_rows(L.protocol_for(cfg, compress=(packing == "lattice")))
+
+
+def bulk_stage_rows(ch: SlabChoices, engine: str = "lammps", packing: str = "lattice") -> list[dict]:
+    """``stage_rows`` of a bulk liquid's choices, before the molecule is typed."""
+    from . import bulk as B
+
+    bc = bulk_config(ch, engine)
+    bc.check()
+    cfg = base_config(replace(ch, settle_ns=0.0, mts_every=1, bulk_ns=float(ch.bulk_ns) + float(ch.production_ns)), engine)
+    cfg = replace(cfg, dispersion=bc.dispersion, cutoff=bc.cutoff).resolved()
+    gas = {"copies": bc.gas_copies, "equil_ps": bc.gas_equil_ps, "ns": bc.gas_ns, "warmup_ps": 5.0} if bc.gas else None
+    return _protocol_rows(B.protocol_for(cfg, packing == "lattice", gas, bc.equil_ns))
+
+
+def _protocol_rows(proto) -> list[dict]:
     rows = []
     for part in proto.parts:
         for s in part.stages:
@@ -316,6 +369,8 @@ def review(ch: SlabChoices, typed: Typed | None = None, *, folder: str | Path | 
     from . import preflight as PF
 
     typed = typed or type_choices(ch)
+    if ch.bulk:
+        return _review_bulk(ch, typed, folder=folder, engine=engine, estimate=estimate)
     cfg, record, (eng, why) = build_config(ch, typed, engine)
     cfg = cfg.resolved()
     rho = float(ch.density or typed.density)
@@ -331,25 +386,62 @@ def review(ch: SlabChoices, typed: Typed | None = None, *, folder: str | Path | 
     return rv
 
 
+def _review_bulk(ch: SlabChoices, typed: Typed, *, folder=None, engine: str | None = None,
+                 estimate: bool = True) -> Review:
+    """``review`` for a bulk liquid (``md.bulk``)."""
+    from . import bulk as B
+    from . import liquid as L
+    from . import preflight as PF
+
+    eng, why = (engine, "given") if engine else resolve_engine(ch.engine)
+    bc = bulk_config(ch, eng)
+    rho = float(ch.density or typed.density)
+    cfg = B.liquid_config(typed.tm, rho, bc).resolved()
+    n, target = L.plan_box(typed.tm, rho, cfg, check=False)
+    gas = B.gas_record(typed.tm, bc)
+    meta = {"kind": B.KIND, "n_molecules": n, "n_atoms": n * typed.tm.n_atoms, "box_target_A": list(target),
+            "density_pack_g_cm3": rho, "gas": gas, "equil_ns": float(ch.bulk_ns), "packing": _packing_used(cfg)}
+    run = B.run_record(typed.tm, cfg, meta)
+    what = ("full long-range dispersion" if bc.method == "ewald" else
+            "an LJ cutoff with the homogeneous tail correction, valid in a uniform liquid")
+    record = {"chosen_by": "recommendation" if ch.long_range == "auto" else "user", "differences": [], "warnings": [],
+              "notes": [], "recommendation": {"summary": f"Long range: {what}, cutoff {float(cfg.cutoff):g} Å"}}
+    rv = Review(ch, typed, cfg, record, eng, why, n, n * typed.tm.n_atoms, tuple(target), rho,
+                "given" if ch.density else typed.density_source, _protocol_rows(run.protocol),
+                PF.check_liquid(typed.tm, cfg, meta, run=run, folder=folder))
+    if estimate:
+        rv.estimate = estimate_lines(rv)
+    return rv
+
+
 def estimate_lines(rv: Review) -> list[str]:
     """The run time on each machine with an MD benchmark (``md.bench.estimate_lines``), or why there is none."""
     from . import bench
 
     cfg = rv.config
-    ns = float(cfg.bulk_ns) + float(cfg.anneal_ns) + float(cfg.settle_ns) + float(cfg.production_ns)
+    if rv.choices.bulk:                       # the gas part is minutes
+        ns, geometry = float(cfg.bulk_ns), "bulk"
+    else:
+        ns = float(cfg.bulk_ns) + float(cfg.anneal_ns) + float(cfg.settle_ns) + float(cfg.production_ns)
+        geometry = "slab"
     try:
-        lines = bench.estimate_lines(rv.n_atoms, ns, cfg.dispersion, geometry="slab", box=rv.slab_box)
+        lines = bench.estimate_lines(rv.n_atoms, ns, cfg.dispersion, geometry=geometry, box=rv.slab_box)
     except Exception as exc:  # noqa: BLE001 - an estimate never stops a setup
         return [f"no estimate ({type(exc).__name__}: {exc})"]
     return lines or ["no machine has an MD benchmark yet (quantabench-cli machines --bench md on each)"]
 
 
 def write(ch: SlabChoices, out_dir: str | Path, typed: Typed | None = None, *, force: bool = False):
-    """Write the folder (``md.liquid.write_liquid_slab``; a pre-flight error raises ``preflight.PreflightError``
+    """Write the folder (``md.liquid.write_liquid_slab``, or ``md.bulk.write_bulk_liquid``; a pre-flight error raises ``preflight.PreflightError``
     unless ``force``). Returns the ``LiquidSetup``."""
     from . import liquid as L
 
     typed = typed or type_choices(ch)
+    if ch.bulk:
+        from . import bulk as B
+
+        return B.write_bulk_liquid(typed.tm, out_dir, bulk_config(ch, resolve_engine(ch.engine)[0]),
+                                   density_estimate=typed.density, density_source=typed.density_source, force=force)
     cfg, record, _eng = build_config(ch, typed)
     return L.write_liquid_slab(typed.tm, out_dir, cfg, density_estimate=typed.density,
                                density_source=typed.density_source, long_range=record, force=force)
@@ -380,6 +472,8 @@ def fix_for(finding, ch: SlabChoices) -> tuple[str, SlabChoices] | None:
     if getattr(finding, "severity", "") not in ("error", "warning"):
         return None
     fid, v, msg = finding.id, dict(getattr(finding, "values", {}) or {}), finding.message
+    if fid == "cutoff-box" and ch.bulk:
+        return None                         # more molecules: how many depends on the density, so it is the user's
     if fid == "slab-geometry":
         if "of vacuum" in msg:
             rc = float(v.get("cutoff_A") or 0.0) or (float(ch.cutoff) if ch.cutoff else 12.0)
@@ -560,7 +654,40 @@ def analyze_sigma(folder: str | Path) -> dict:
     return result
 
 
-__all__ = ["KINDS", "FF_LABELS", "LONG_RANGE_LABELS", "ENGINE_LABELS", "PLOT_COLUMNS", "SlabChoices", "Typed",
+def is_bulk_folder(folder: str | Path) -> bool:
+    """Whether the folder is a bulk liquid's (``md.bulk``)."""
+    from . import sim
+
+    return (sim.read_json(Path(folder) / "liquid_setup.json") or {}).get("kind") == "bulk-liquid"
+
+
+def has_bulk_outputs(folder: str | Path) -> bool:
+    """Whether ``md bulk-properties`` has something to read in the folder."""
+    return is_bulk_folder(folder) and (Path(folder) / "bulk_density.txt").is_file()
+
+
+def analyze_bulk(folder: str | Path) -> dict:
+    """``md bulk-properties`` on the folder and its report written: bulk_properties.json / .md."""
+    from . import bulk_analysis as A
+
+    result = A.analyze(folder)
+    A.write_report(folder, result)
+    return result
+
+
+def bulk_line(result: Mapping) -> str:
+    """The density, ΔHvap and the solubility parameter from ``md.bulk_analysis.analyze``'s result, in one line."""
+    from .bulk_analysis import _pm
+
+    out = f"density {_pm(result.get('density_g_cm3'), result.get('density_se'), 4)} g/cm³"
+    if result.get("dHvap_kJ_mol") is not None:
+        out += f"; ΔHvap {_pm(result['dHvap_kJ_mol'], result.get('dHvap_se'), 2)} kJ/mol"
+    if result.get("solubility_parameter_MPa05") is not None:
+        out += f"; δ {_pm(result['solubility_parameter_MPa05'], result.get('solubility_parameter_se'), 1)} MPa^0.5"
+    return out
+
+
+__all__ = ["bulk_config", "bulk_stage_rows", "is_bulk_folder", "has_bulk_outputs", "analyze_bulk", "bulk_line", "KINDS", "FF_LABELS", "LONG_RANGE_LABELS", "ENGINE_LABELS", "PLOT_COLUMNS", "SlabChoices", "Typed",
            "Review", "type_choices", "apply_long_range", "resolve_engine", "base_config", "build_config", "review",
            "stage_rows", "estimate_lines", "write", "folder_name", "default_folder", "fix_for", "find_runs",
            "attachable", "thermo_series", "status_line", "sigma_line", "has_sigma_outputs", "analyze_sigma"]

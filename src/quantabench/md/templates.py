@@ -130,14 +130,18 @@ TEMPLATES: tuple[SetupTemplate, ...] = (
         "pause runs the short pull again from its start. Repeated pulls for a PMF (Jarzynski) and pulls in water come "
         "later (v2)."),
     SetupTemplate(
-        "bulk-liquid", "Bulk liquid: density and heat of vaporization (planned)", "bulk",
+        "bulk-liquid", "Bulk liquid: density and heat of vaporization", "bulk",
         "One liquid in a periodic cube, and the same molecule alone in the gas phase",
-        "the density ± error and ΔHvap = ⟨U⟩gas − ⟨U⟩liquid/N + RT; optionally the thermal expansion and the "
-        "compressibility",
-        "At least 500 molecules in a box over 2 x the cutoff + 2 Å; a 12 Å cutoff with LAMMPS' homogeneous tail "
-        "(valid in a uniform liquid); NPT 1 ns + 5 ns of production at 298.15 K and 1 atm; the gas-phase molecule with "
-        "Langevin dynamics and no cutoff. The bulk stages exist (a liquid slab's in.bulk); the bulk-only folder, the "
-        "gas phase and the ΔHvap analysis are still to build.", status="planned"),
+        "the density, ΔHvap = ⟨U⟩gas − ⟨U⟩liquid/N + RT, the cohesive energy density and the solubility parameter, the "
+        "thermal expansion and the compressibility, each ± its standard error",
+        "The first check of a force field on a new liquid: minutes to an hour where a slab takes hours. At least 300 "
+        "molecules, in a cube that clears twice the 12 Å cutoff; NPT at 298.15 K and 1 atm, 0.5 ns to equilibrate and "
+        "5 ns of production; then 64 copies of the molecule that do not see each other, Langevin, 1 ns each. OpenMM "
+        "uses LJ-PME, as the slabs do, so the density is the one a slab of the same model has; LAMMPS an LJ cutoff "
+        "with the homogeneous tail correction, which is sound in a uniform liquid. The report is md bulk-properties. "
+        "ΔHvap leaves out the corrections for polarization, quantum vibrations and the vapour's non-ideality.",
+        {"kind": "bulk-liquid", "bulk_ns": 0.5, "production_ns": 5.0, "gas": True, "gas_ns": 1.0, "molecules": None,
+         "long_range": "auto", "cutoff": None, "timestep": 1.0, "engine": ""}),
     SetupTemplate(
         "solvation-box", "Solvation box: a solute in water (planned)", "solvation",
         "A solute (any charge) in a box of water or another solvent, with counter-ions",
@@ -197,9 +201,14 @@ def apply(template: SetupTemplate | str, choices: SlabChoices | None = None) -> 
     t = get(template) if isinstance(template, str) else template
     if not t.ready:
         raise ValueError(f"{t.title}: not built yet")
-    if t.kind != "liquid-slab":
+    if t.kind not in ("liquid-slab", "bulk"):
         raise ValueError(f"{t.title}: set up with the Surface builder, not as a liquid slab")
     ch = choices or SlabChoices()
+    kind = t.values.get("kind", "liquid-slab")
+    if ch.kind != kind:                      # a slab's stage lengths mean nothing for a bulk liquid, and the reverse
+        d = SlabChoices()
+        ch = replace(ch, kind=kind, bulk_ns=d.bulk_ns, settle_ns=d.settle_ns, production_ns=d.production_ns,
+                     molecules=None, thickness=None)
     return replace(ch, template=t.key, **dict(t.values))
 
 

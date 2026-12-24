@@ -2,6 +2,15 @@
 
 ## Unreleased (after 0.3.0)
 
+### A bulk liquid with its gas phase (SIM-2, 2026-12-24)
+- **`quantabench-cli md bulk-liquid`** writes a run folder for a bulk liquid (NPT) and the same molecule in the gas
+  phase, on LAMMPS or OpenMM, with the force fields, overrides, pre-flight checks, pause and resume of the slabs.
+- **`md bulk-properties DIR...`** gives the density, the heat of vaporization, the cohesive energy density and the
+  solubility parameter, the thermal expansion and the isothermal compressibility, each with its standard error, against
+  measured values when the folder has them; several folders make a table.
+- **Simulate > Set up > Bulk liquid** (and the `bulk-liquid` template, until now listed as planned) does the same in the
+  window, with **Bulk properties** in the Runs step.
+
 ### Charge and torsion overrides (FF-1c, 2026-12-23)
 - **`md liquid-slab --overrides FILE.json` now replaces charges and torsions too**, not only Lennard-Jones parameters:
   `"charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"}` (the balance type keeps the molecule neutral) or

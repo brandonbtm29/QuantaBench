@@ -1792,7 +1792,8 @@ quantabench-cli md setup --template liquid-slab-validated --smiles "FC(F)(F)..."
 | `liquid-slab-2fs` | the same at 2 fs, every step-counted interval halved (`md.liquid.at_timestep`) | Molecules without hydrogen only (refused otherwise): C-F's period is 30.8 fs, 15.4 steps at 2 fs; the pre-flight check asks for 10. In the 2 fs comparison σ agreed with 1 fs (C8F18 −0.12 ± 0.44, C6F14 +0.32 ± 0.60 mN/m) and a run was 1.19x faster on the workstation, 1.62x on the MacBook. An option, not the default |
 | `liquid-slab-reference` | LAMMPS, converged pppm/disp on the CPU, purpose reference | The pilots' reference protocol (A-fine); slow, no tail approximation |
 | `rigid-pull` | (the Surface builder) | The rigid pull off graphite, as before |
-| `bulk-liquid`, `solvation-box`, `polymer-melt`, `liquid-liquid` | planned | Listed with what they will measure; not selectable yet |
+| `bulk-liquid` | a bulk liquid with its gas phase: 0.5 + 5 ns of NPT, 64 gas copies x 1 ns, LJ-PME on OpenMM, 12 Å + tail on LAMMPS | Density, ΔHvap, solubility parameter, thermal expansion, compressibility: "The bulk liquid", below |
+| `solvation-box`, `polymer-melt`, `liquid-liquid` | planned | Listed with what they will measure; not selectable yet |
 
 The slab templates' help describes the **box-size trade-off** without choosing: in the C8F18 controls the 40 Å box
 read about 1 mN/m above the infinite-box fit (16.15 ± 0.28 against 15.07 ± 0.33 mN/m), while 2x, 3x and 4x the area
@@ -1852,6 +1853,49 @@ last periodic restart file.
 keeps binary restart files and trajectory dumps on the machine that wrote them (they are of no use to another
 build), while logs, data files (`*.pause.data`, `bulk_final.data`), the pressure tensor, the profiles and `run.json`
 sync, so a run can be analyzed, and resumed from its data file, on another machine.
+
+### The bulk liquid: density and heat of vaporization (`md bulk-liquid`, `md bulk-properties`; SIM-2)
+
+The cheapest test of a force field on a liquid: minutes to an hour where a slab takes hours, and the two properties
+most force fields are fitted to.
+
+```
+quantabench-cli md bulk-liquid --smiles CCCCCC --name hexane -o hexane_bulk \
+    [--equil-ns 0.5] [--production-ns 5] [--gas-ns 1] [--overrides arm.json] \
+    [--density-ref 0.6548 --dhvap-ref 31.56 --ref-note "where they are from"]
+quantabench-cli md run hexane_bulk                      # or Simulate > Set up > Bulk liquid
+quantabench-cli md bulk-properties hexane_bulk [more folders for a table] [--skip-ns NS] [--json]
+```
+
+**The run** (`md.bulk`) has two parts on the supervisor's machinery (pause, resume, the Jobs dock, the blow-up guard):
+
+- `bulk`: the liquid slab's own bulk stages (`in.bulk`) in a cube of at least 300 molecules whose edge clears twice the
+  cutoff by 6 Å, so the NPT may shrink it.
+- `gas`: 64 copies of the molecule, 60 Å or more apart, that do not see each other. LAMMPS leaves the pairs between
+  molecules out of the neighbour list (`neigh_modify exclude molecule/inter`) and runs the part on the CPU (`suffix
+  off`: the GPU package's neighbour lists cannot exclude); OpenMM gets each molecule's own pairs as bonds and nothing
+  else (`openmm_engine._gas_nonbonded`). Every pair inside a molecule counts in full, whatever its length. Langevin at
+  the liquid's temperature. A paused gas part starts again on LAMMPS (it takes minutes) and continues on OpenMM.
+
+**Long range** (`--long-range auto`): LJ-PME on OpenMM, as the slabs run, so the density is that of a slab of the same
+model; an LJ cutoff with the homogeneous tail in the energy and the pressure on LAMMPS, which is sound in a uniform
+liquid and several times faster than `pppm/disp` on a CPU.
+
+**The analysis** (`md.bulk_analysis`): the density and the potential energy over the production, ΔHvap = ⟨U⟩gas −
+⟨U⟩liquid/N + RT, the cohesive energy density (ΔHvap − RT)/Vm and its root (the Hildebrand solubility parameter), and
+from the NPT's fluctuations the isothermal compressibility, (⟨V²⟩ − ⟨V⟩²)/(kT⟨V⟩), and the thermal expansion, cov(V, U +
+PV)/(kT²⟨V⟩). The equilibration time is dropped, and more when the density or the energy settled later (the report says
+so). Errors are the larger of ten blocks' and the statistical inefficiency's; the fluctuation properties take a
+jackknife. ΔHvap has no corrections for polarization, quantum vibrations or the vapour's non-ideality.
+
+**Both parts must come from the same engine and time step** (they do: a folder has one of each). At 1 fs velocity
+Verlet, LAMMPS' integrator, samples stiff bonds too wide: by 1/(1 − (ωΔt/2)²), 8 % more potential energy in each C-H
+stretch, about 2 kJ/mol in a hexane. OpenMM's `LangevinMiddleIntegrator` samples positions nearly without that error.
+It is the same in the gas and in the liquid, so ΔHvap does not see it, but a LAMMPS gas with an OpenMM liquid would.
+
+**Checked** (2026-12-24): the gas-phase energy of the same coordinates agrees between the engines to 2e-6 kcal/mol (64
+hexanes), and with the sum over the pairs. The gas's mean energy at 1 fs is 84.45 ± 0.11 kJ/mol on LAMMPS and 82.56 ± 0.27 on
+OpenMM; LAMMPS at 0.5 fs gives 82.93 ± 0.07, which leaves a quarter of the 1 fs error, as the formula says. Propane at 231 K (160 molecules, 60 ps, LAMMPS, 9 Å) ran end to end.
 
 ### Pre-flight checks (`md check`; SIM-3)
 

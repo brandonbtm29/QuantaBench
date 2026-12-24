@@ -63,6 +63,8 @@ from . import guard as G
 from . import sim
 from . import telemetry as T
 
+#: the templates whose folder is a liquid (``liquid_setup.json``): the slab (md.liquid) and the bulk (md.bulk)
+LIQUIDS = ("liquid-slab", "bulk-liquid")
 GRACE_S = 30.0                  # "Stop now": the STOP file's chance to end the run cleanly before LAMMPS is stopped
 PROGRESS_EVERY_S = 2.0
 STALE_S = 300.0                 # a heartbeat this old from another machine: that supervisor is gone
@@ -717,7 +719,7 @@ class Supervisor:
                         run.save(folder)
                         raise sim.RunError(f"part {part.name}: {', '.join(missing)} missing")
                     seg = self._segment(run, part, info, build, accel, threads)
-                    if seg.status == "done" and run.template == "liquid-slab" and part.name == "bulk":
+                    if seg.status == "done" and run.template in LIQUIDS and part.name == "bulk":
                         self._bulk_end_check(run, part, seg)
                     if seg.status != "done":
                         run.state = {"paused": "paused", "stopped": "stopped"}.get(seg.status, "failed")
@@ -730,7 +732,7 @@ class Supervisor:
                                     "; continue with: quantabench-cli md resume " + str(folder)
                                     if run.state in sim.RESUMABLE else ""))
                         return run
-                    if run.template == "liquid-slab" and part.name == "bulk":
+                    if run.template in LIQUIDS and part.name == "bulk":
                         self._bulk_isotropy()
                     stop_why = self._after_part(run, part)
                     if stop_why:                      # SIM-3: an error after the bulk stops it before the slab
@@ -844,11 +846,11 @@ class Supervisor:
 
     # ------------------------------------------------------------------ the blow-up guard (md.guard)
     def _setup_config(self) -> dict:
-        """A liquid slab's config (``liquid_setup.json``), {} for other folders."""
+        """A liquid folder's config (``liquid_setup.json``), {} for other folders."""
         return (sim.read_json(self.folder / "liquid_setup.json") or {}).get("config") or {}
 
     def _guard_settings(self, run: sim.Run) -> dict | None:
-        if run.template != "liquid-slab":
+        if run.template not in LIQUIDS:
             return None
         return G.settings(run.protocol.guard, run.engine, self._setup_config())
 
@@ -1076,7 +1078,7 @@ class Supervisor:
         return seg
 
     def _write_segment_input(self, run: sim.Run, part: sim.Part, ckpt: sim.Checkpoint, n: int) -> str:
-        if run.template == "liquid-slab":
+        if run.template in LIQUIDS:
             from . import liquid as L
 
             return L.write_segment_input(self.folder, part.name, ckpt, n)
@@ -1127,7 +1129,7 @@ class Supervisor:
 
     def _target_T(self, run: sim.Run) -> float | None:
         with contextlib.suppress(Exception):
-            if run.template == "liquid-slab":
+            if run.template in LIQUIDS:
                 meta = sim.read_json(self.folder / "liquid_setup.json") or {}
                 return float((meta.get("config") or {}).get("temperature"))
         return None

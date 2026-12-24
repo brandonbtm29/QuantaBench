@@ -46,6 +46,9 @@ LR_PURPOSES = ("screen", "reference")
 
 
 def register(msub) -> None:
+    from . import cli_md_bulk
+
+    cli_md_bulk.register(msub)
     ls = msub.add_parser("liquid-slab", help="liquid-vapour slab of a pure liquid (bulk NPT, then NVT slab) for its "
                                              "surface tension, for LAMMPS or OpenMM")
     ls.add_argument("--smiles", help="the molecule (neutral; one fragment)")
@@ -404,7 +407,7 @@ def _md_setup(args) -> int:
         return 2
     print(f"Wrote {', '.join(p.name for p in s.files)} to {s.out_dir}")
     print(f"  Run: quantabench-cli md run {s.out_dir} [--detach]   (or Simulate > Run MD folder...)")
-    print(f"  Then: quantabench-cli md surface-tension {s.out_dir}")
+    print(f"  Then: quantabench-cli md {'bulk-properties' if ch.bulk else 'surface-tension'} {s.out_dir}")
     return 0
 
 

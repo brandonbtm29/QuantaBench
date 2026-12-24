@@ -276,3 +276,55 @@ def test_setup_templates_fill_the_form(tmp_path):
         assert p.kind.currentData() == "surface" and box.currentData() == "liquid-slab-2fs"
     finally:
         _close(app, w)
+
+
+def test_bulk_liquid_kind_sets_up_checks_writes_and_reports(tmp_path):
+    """SIM-2: Set up > Bulk liquid (or its template) shows the bulk's rows only, reviews and writes an md.bulk folder,
+    and the Runs step's button gives its properties."""
+    from test_md_bulk import _fake_run
+
+    from quantabench.md import sim
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        p.set_molecule("CCCCCC", "hexane")
+        _select(p.engine_box, "lammps")
+        _select(p.kind, "bulk-liquid")
+        ch = p.read_form()
+        assert ch.kind == "bulk-liquid" and p.template_box.currentData() == "bulk-liquid"
+        assert (ch.bulk_ns, ch.production_ns, ch.gas, ch.gas_ns) == (0.5, 5.0, True, 1.0)
+        assert not p.system_form.isRowVisible(p.vacuum) and not p.protocol_form.isRowVisible(p.settle_ns)
+        assert p.protocol_form.isRowVisible(p.gas_row)
+        assert p.protocol_form.labelForField(p.bulk_ns).text() == "Equilibration"
+        parts = [p.stage_tree.topLevelItem(i).text(0) for i in range(p.stage_tree.topLevelItemCount())]
+        assert parts[0] == "bulk" and parts[-1] == "gas"
+        assert "gas 1 ns" in p.sec_protocol.summary.text() and "vacuum" not in p.sec_system.summary.text()
+        p.steps.open("protocol")
+        _shot(p, tmp_path / "bulk_protocol.png")
+        p.engine_box.setCurrentIndex(p.engine_box.findData("lammps"))
+        p.run_review()
+        assert _wait(app, lambda: not p.busy and p.review is not None)
+        assert not p.review.errors and "Å cube" in p.review_text.text()
+        folder = tmp_path / "bulk"
+        p.folder_edit.setText(str(folder))
+        p.write_folder(run=False)
+        assert _wait(app, lambda: not p.busy and (folder / "run.json").is_file())
+        assert sim.Run.load(folder).template == "bulk-liquid"
+        assert p.selected_run() == str(folder) and p.sigma_btn.text() == "Bulk properties"
+        assert not p.sigma_btn.isEnabled()                                   # nothing has run yet
+        _fake_run(folder)
+        p.refresh_run()
+        assert p.sigma_btn.isEnabled()
+        p.compute_sigma()
+        assert _wait(app, lambda: not p.busy)
+        assert "ΔHvap" in p.sigma_label.text() and (folder / "bulk_properties.md").is_file()
+        # back to the slab: its rows, its default stage lengths
+        _select(p.kind, "liquid-slab")
+        ch = p.read_form()
+        assert ch.kind == "liquid-slab" and (ch.bulk_ns, ch.settle_ns, ch.production_ns) == (1.0, 2.0, 10.0)
+        assert p.system_form.isRowVisible(p.vacuum) and not p.protocol_form.isRowVisible(p.gas_row)
+        assert p.template_box.currentData() == "liquid-slab"
+    finally:
+        _close(app, w)

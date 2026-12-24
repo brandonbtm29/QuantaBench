@@ -264,14 +264,16 @@ class Physics:
     ewald_tolerance: float = 1e-5        # Coulomb PME (OpenMM's ewaldErrorTolerance)
     disp_gewald: float | None = None     # LJ-PME splitting G, 1/Å (None: md.long_range's rule, 2.77 / rc)
     disp_spacing: float | None = None    # LJ-PME largest mesh spacing, Å (None: the rule's 0.52 / G)
+    gas: bool = False                    # the gas phase of md.bulk: only the pairs inside a molecule, in full
 
     def to_dict(self) -> dict:
         return asdict(self)
 
 
 def physics_from_setup(meta: Mapping, stage: str) -> Physics:
-    """The physics of ``stage`` ("bulk" or "slab") of a liquid-slab folder, from its ``liquid_setup.json``: the
-    molecule's styles, mixing and 1-4 scaling, and the config's long-range settings (``md.long_range``)."""
+    """The physics of ``stage`` ("bulk", "slab", or "gas": ``md.bulk``'s copies that do not interact) of a liquid
+    folder, from its ``liquid_setup.json``: the molecule's styles, mixing and 1-4 scaling, and the config's long-range
+    settings (``md.long_range``)."""
     mol = meta.get("molecule") or {}
     cfg = meta.get("config") or {}
     disp = str(cfg.get("dispersion") or "ewald").lower()
@@ -285,7 +287,8 @@ def physics_from_setup(meta: Mapping, stage: str) -> Physics:
                    cutoff_A=rc, lj="pme" if ewald else "cutoff", tail=(not ewald and stage == "bulk"),
                    ewald_tolerance=max(float(acc) if acc else OPENMM_EWALD_TOLERANCE, OPENMM_EWALD_TOLERANCE),
                    disp_gewald=(float(cfg["disp_gewald"]) if ewald and cfg.get("disp_gewald") else None),
-                   disp_spacing=(float(cfg["disp_spacing"]) if ewald and cfg.get("disp_spacing") else None))
+                   disp_spacing=(float(cfg["disp_spacing"]) if ewald and cfg.get("disp_spacing") else None),
+                   gas=stage == "gas")
 
 
 def read_setup(folder: str | Path) -> dict:
@@ -313,7 +316,7 @@ def _check(model: LammpsModel, phys: Physics) -> None:
     missing = sorted(set(model.types.tolist()) - set(model.pair))
     if missing:
         raise OpenMMModelError(f"no pair_coeff for atom types {missing}")
-    if np.any(model.box_len <= 2.0 * phys.cutoff_A):
+    if not phys.gas and np.any(model.box_len <= 2.0 * phys.cutoff_A):
         raise OpenMMModelError(f"box {np.round(model.box_len, 2).tolist()} Å is not more than twice the cutoff "
                                f"{phys.cutoff_A:g} Å")
 
@@ -392,8 +395,58 @@ def build_system(model: LammpsModel, phys: Physics, *, box_A: Sequence[float] | 
         f.setForceGroup(GROUPS[kind])
         f.setUsesPeriodicBoundaryConditions(True)
         s.addForce(f)
-    _nonbonded(s, model, phys, box)
+    if phys.gas:
+        _gas_nonbonded(s, model, phys)
+    else:
+        _nonbonded(s, model, phys, box)
     return s
+
+
+#: 1 / (4 pi eps0) in kJ/mol nm / e^2, as OpenMM's own NonbondedForce has it
+COULOMB_KJ_NM = 138.93545764438198
+
+
+def molecule_pairs(model: LammpsModel) -> list[tuple[int, int, bool]]:
+    """(i, j, 1-4 pair) of every pair of atoms of one molecule that interacts: more than two bonds apart, by the
+    shortest path, as LAMMPS' special_bonds and OpenMM's exceptions count it."""
+    nb: list[list[int]] = [[] for _ in range(model.n_atoms)]
+    for i, j, _t in model.bonds:
+        nb[int(i)].append(int(j))
+        nb[int(j)].append(int(i))
+    out = []
+    for mol in model.molecules():
+        atoms = [int(a) for a in mol]
+        for i in atoms:
+            near = {i: 0}
+            frontier = [i]
+            for d in (1, 2, 3):
+                frontier = [k for a in frontier for k in nb[a] if k not in near and near.setdefault(k, d) == d]
+            out += [(i, j, near.get(j) == 3) for j in atoms if j > i and near.get(j, 4) >= 3]
+    return out
+
+
+def _gas_nonbonded(s, model: LammpsModel, phys: Physics) -> None:
+    """The gas phase's nonbonded energy: the pairs inside each molecule as bonds, Lennard-Jones and Coulomb with no
+    cutoff, the 1-4 pairs scaled; nothing between molecules."""
+    import openmm as mm
+
+    f = mm.CustomBondForce("qq/r + a/r^12 - b/r^6")
+    for name in ("qq", "a", "b"):
+        f.addPerBondParameter(name)
+    cache: dict[tuple[int, int], tuple[float, float]] = {}
+    q = model.charges
+    for i, j, one_four in molecule_pairs(model):
+        key = (int(model.types[i]), int(model.types[j]))
+        if key not in cache:
+            e_ij, s_ij = _mixed(model, *key, phys.mixing)
+            s6 = (s_ij / 10.0) ** 6
+            cache[key] = (4.0 * e_ij * KCAL * s6 * s6, 4.0 * e_ij * KCAL * s6)
+        a, b = cache[key]
+        fq, fl = (float(phys.special_coul[2]), float(phys.special_lj[2])) if one_four else (1.0, 1.0)
+        f.addBond(i, j, [COULOMB_KJ_NM * float(q[i]) * float(q[j]) * fq, a * fl, b * fl])
+    f.setForceGroup(GROUPS["nonbonded"])
+    f.setUsesPeriodicBoundaryConditions(True)
+    s.addForce(f)
 
 
 def ljpme_parameters(phys: Physics, box_A: Sequence[float]) -> tuple[float, tuple[int, int, int]]:

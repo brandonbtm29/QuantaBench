@@ -31,7 +31,7 @@ def test_the_templates_are_well_formed():
             with pytest.raises(ValueError):
                 T.apply(t)
     assert [t.key for t in T.TEMPLATES if t.ready] == ["liquid-slab", "liquid-slab-validated", "liquid-slab-2fs",
-                                                       "liquid-slab-reference", "rigid-pull"]
+                                                       "liquid-slab-reference", "rigid-pull", "bulk-liquid"]
     with pytest.raises(ValueError):
         T.apply("rigid-pull")                                 # the Surface builder's
     with pytest.raises(KeyError):
@@ -68,6 +68,18 @@ def test_two_fs_is_for_molecules_without_hydrogen():
     assert any(f.id == "timestep" for f in bad.errors)
 
 
+def test_switching_between_slab_and_bulk_resets_the_stage_lengths():
+    ch = SIM.SlabChoices(smiles=C6F14, name="C6F14", production_ns=20.0, thickness=80.0, temperature=310.0)
+    b = T.apply("bulk-liquid", ch)
+    assert b.bulk and (b.bulk_ns, b.production_ns, b.total_ns) == (0.5, 5.0, 6.5) and b.temperature == 310.0
+    back = T.apply("liquid-slab", b)
+    d = SIM.SlabChoices()
+    assert not back.bulk and (back.bulk_ns, back.settle_ns, back.production_ns) == (d.bulk_ns, d.settle_ns, d.production_ns)
+    assert T.apply("liquid-slab-validated", SIM.SlabChoices(thickness=80.0)).thickness == 80.0      # slab to slab: kept
+    rows = SIM.bulk_stage_rows(b)
+    assert [r["part"] for r in rows if r["ns"] >= 0.5] == ["bulk", "gas"] and rows[-1]["ns"] == 1.0
+
+
 def test_cli_templates_and_setup(tmp_path, capsys):
     assert cli.main(["md", "templates"]) == 0
     out = capsys.readouterr().out
@@ -94,7 +106,14 @@ def test_cli_templates_and_setup(tmp_path, capsys):
                      str(tmp_path / "h")]) == 2
     assert "hydrogen" in capsys.readouterr().err and not (tmp_path / "h").exists()
     assert cli.main(["md", "setup", "--template", "rigid-pull", "--smiles", C6F14, "-o", str(tmp_path / "r")]) == 2
-    assert cli.main(["md", "setup", "--template", "bulk-liquid", "--smiles", C6F14, "-o", str(tmp_path / "b")]) == 2
+    assert cli.main(["md", "setup", "--template", "solvation-box", "--smiles", C6F14, "-o", str(tmp_path / "b")]) == 2
+    capsys.readouterr()
+    assert cli.main(["md", "setup", "--template", "bulk-liquid", "--smiles", C6F14, "--name", "C6F14", "--engine",
+                     "openmm", "-o", str(tmp_path / "bulk")]) == 0
+    out = capsys.readouterr().out
+    assert "md bulk-properties" in out and "64 copies" in out
+    meta = json.loads((tmp_path / "bulk" / "liquid_setup.json").read_text(encoding="utf-8"))
+    assert meta["kind"] == "bulk-liquid" and meta["config"]["dispersion"] == "ewald" and meta["equil_ns"] == 0.5
     assert cli.main(["md", "setup", "--template", "liquid-slab-2fs", "--smiles", C6F14, "--check", "-o",
                      str(tmp_path / "chk")]) == 0
     assert "time step 2 fs" in capsys.readouterr().out and not (tmp_path / "chk").exists()

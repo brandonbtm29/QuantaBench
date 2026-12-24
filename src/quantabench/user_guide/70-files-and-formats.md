@@ -208,6 +208,10 @@ are LAMMPS' `real` units: Å, fs, kcal/mol, g/mol, e and atm.
 | Checkpoints | LAMMPS: binary `*.restart` files (only that LAMMPS build on that computer can read them) and `<part>.pause.data` after a pause (any computer can); OpenMM: `<part>.state.a.xml` and `<part>.state.b.xml`, `<part>.pause.xml` and `<part>_final.xml` (portable) |
 | The results | `surface_tension.json` and `surface_tension.md` (`md surface-tension DIR`), `test_area.json` and `test_area.md` (`md test-area DIR`); while they run, the frame rerun of `md surface-tension` writes `progress.rerun.json` and `md test-area` writes `progress.test-area.json` |
 
+A **bulk liquid** (`md bulk-liquid --out DIR`) has the same files without the slab's, and `gas.data` with `in.gas` for
+the gas phase; its run adds `log.gas` and `gas_energy.txt` (1-ps averages of the temperature and the energy of all
+copies), and `md bulk-properties DIR` writes `bulk_properties.json` and `bulk_properties.md`.
+
 `quantabench-cli md status DIR` sums a folder up. A steered pull (`md smd`, or the surface builder's LAMMPS folder)
 has `system.data`, `in.smd`, `README.txt` and `smd_setup.json`, and after its run `log.lammps`, `pull_force.txt`,
 `smd.lammpstrj`, `equilibrated.data` and `final.data`.

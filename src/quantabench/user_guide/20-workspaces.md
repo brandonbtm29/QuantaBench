@@ -179,8 +179,9 @@ Build > Resume run folder continues the unfinished molecules of a run folder wit
 **Simulate** (Alt+3) is for molecular dynamics. Its docks: Molecules on the left; Simulate and Appearance on the
 right; Results and Jobs at the bottom.
 
-The **Simulate** dock is a stepper: choose what to set up (a **liquid slab** for its surface tension, or a
-**molecule on a surface**, which opens the Surface builder), then go through six steps. Each step folds away to one
+The **Simulate** dock is a stepper: choose what to set up (a **liquid slab** for its surface tension, a **bulk liquid**
+for its density and heat of vaporization, or a **molecule on a surface**, which opens the Surface builder), then go
+through six steps. Each step folds away to one
 line that says what it holds, with ✓ when it is done and ⚠ or ✗ when something needs a look.
 
 1. **System:** the molecule selected in the Molecules dock (**Use selected** takes another), the box's lateral edge
@@ -206,9 +207,16 @@ line that says what it holds, with ✓ when it is done and ⚠ or ✗ when somet
    of its temperature, energy, density or pressure, and **Run** / **Resume**, **Pause**, **Stop now**, **Open folder**
    and **Surface tension** (σ with its error bar, and a report in the folder).
 
+A **bulk liquid** takes the same steps with fewer choices: no vacuum or slab, a box size that is automatic unless you
+give a number of molecules, and the lengths of the equilibration, the production and the **gas phase** (copies of the
+molecule that do not see each other, which the heat of vaporization needs). For such a run the last button of the Runs
+step is **Bulk properties**: the density, the heat of vaporization, the solubility parameter, the thermal expansion and
+the compressibility, each with its error, and a report in the folder. It is the quickest way to see whether a force
+field suits a liquid before a slab run.
+
 Below the steps: **Surface builder...** (also Build > Surface builder...: the selected molecule on a graphite slab,
 moved with the mouse, written out as a LAMMPS steered-MD set-up), **Run MD folder...** (runs any folder written by the
-panel, the Surface builder or `quantabench-cli md liquid-slab` / `md smd` as a job) and **Open in OVITO viewport**
+panel, the Surface builder or `quantabench-cli md liquid-slab` / `md bulk-liquid` / `md smd` as a job) and **Open in OVITO viewport**
 (with the `ovito` package installed). The text at the top links the Methods guide's chapters on
 [surface tension from MD](methods:st-overview) and [MD force fields](methods:mdff-overview).
 
