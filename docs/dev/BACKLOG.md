@@ -2978,6 +2978,22 @@ Follow-ups (ready):
 - **A DFT polarizability subset of each batch:** `--qm wb97x-d/def2-svpd` on about 50 molecules per batch gives the
   reference α at about 1-5 min per molecule (8 threads), anions included (diffuse basis; finite field in PCM).
 
+### PART-1: Partition coefficients from quantum chemistry · in-PR 2026-12-24 (branch `feat/partition`)
+The review of 2026-12-24 ranked PFAS partitioning first in value: the free tools miss it by 1.3 to 2.2 log units in log
+Kaw, the good one (COSMOtherm, 0.4) is commercial.
+- `chem.partition`, `quantabench-cli partition`, Tools > Partition coefficients...: GFN2-xTB conformers, CPCM-X in water,
+  octanol and 20 other solvents, constants for aliphatic OH and iodine from FreeSolv, relatives, pH, lists.
+  docs/PARTITION.md: RMSE 0.42 in log Kaw for 21 PFAS outside the fit, 1.2 over FreeSolv, 1.0 in log Kow for 12 PFAS.
+- **PART-1b, the rest of the error from FreeSolv itself · idea, needs-Brandon:** a Gaussian process on Tanimoto similarity
+  over the 642 residuals takes the cross-validated RMSE from 1.19 to 0.70-0.77 without hurting the PFAS (0.44) when the
+  similarity is squared, and would give each answer its own error bar. It means shipping FreeSolv's values (CC BY 4.0, about
+  40 kB) and a number that is part measurement.
+- **PART-1c, a blind test on PFAS · ready:** the two groups were picked after seeing the 21 PFAS. Candidates: the ether and
+  thioether alcohols of Licul-Kucera et al. 2025 (10.1021/acs.est.4c11447, log Kaw -2.6 to -1.0; their SMILES are in the
+  SI) and the hexadecane/air values of 64 PFAS (Hammer and Endo 2022, 10.1021/acs.est.2c05804).
+- PART-1d: log Kow of PFAS alcohols is 1 to 2 too low (octanol's acceptor strength for an acidic OH); columns in the
+  Analyze table (`log_kaw`, ...) for a built list.
+
 ### DATA-1: Measured properties from outside databases · in-PR 2026-12-24
 - Done: NIST's ThermoML Archive and the compiled tables of `thermo`/`chemicals`: `quantabench-cli measured`, Tools >
   Measured properties..., `--list` for molecule lists (docs/MEASURED_DATA.md).

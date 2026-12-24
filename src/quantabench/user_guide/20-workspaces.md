@@ -100,8 +100,9 @@ default) shrinks the dock to one row for a molecule with a single conformer, so 
 - **View:** Workspace, Show 2D, Hydrogens in 2D, Mouse mode, a toggle per dock, Pop out panel, Dock all panels,
   Reset layout and Reset all workspace layouts ([Arranging the docks](#arranging-the-docks)).
 - **Tools:** Settings... (Ctrl+comma), Keyboard controls..., Hardware report, Monolayer calculator... (the
-  close-packed monolayer of the selected molecule, a SMILES or a typed area: see below) and Measured properties...
-  (what articles and handbooks have for a compound: see below).
+  close-packed monolayer of the selected molecule, a SMILES or a typed area: see below), Partition coefficients...
+  (between air, water and octanol: see below) and Measured properties... (what articles and handbooks have for a
+  compound: see below).
 - **Help:** a search field at the top (on macOS, Help > Search menus and settings...; Ctrl+Shift+P anywhere in the
   window) that finds menu commands, settings, keys and Methods guide entries; Check for updates..., Create app
   shortcuts..., User guide..., Methods guide... (F1) and About QuantaBench.
@@ -262,6 +263,21 @@ an upper bound: charged head groups and water keep real monolayers looser. On th
 `quantabench-cli monolayer "PFOA:OC(=O)C(F)(F)..." --orientation all --surface-m2 1000`, or `--run RUN_DIR` for a run
 folder's molecules, or `--area 30 --molar-mass 414.07` for a typed area. The method and its accuracy are in the
 Methods guide's entry *Projected area and monolayer packing*.
+
+### Partition coefficients
+
+**Tools > Partition coefficients...** computes how the selected neutral molecule divides itself at 25 °C between air and
+water (log Kaw, with Henry's law constant), octanol and water (log Kow), octanol and air (log Koa) and, if you choose
+one, another solvent. It needs the xtb program and takes seconds to a minute; **Stop** ends it.
+
+- **Measured relative:** a close relative's SMILES and its measured value. The method's error is much the same for close
+  relatives, so the column **From the relative** is the better answer when there is one.
+- **Ionizes, pKa:** the value at a pH, where only the neutral form leaves the water. Changing the pKa, the pH or the
+  measured value needs no new run.
+- **Uncorrected** is the value before the constants that aliphatic OH groups and iodine get.
+
+On the command line `quantabench-cli partition SMILES`, or `--list FILE --out FILE` for many molecules. How the numbers are
+made and how good they are, class by class: [docs/PARTITION.md](../../../docs/PARTITION.md).
 
 ### Measured properties
 

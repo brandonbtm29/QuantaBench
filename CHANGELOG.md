@@ -2,6 +2,16 @@
 
 ## Unreleased (after 0.3.0)
 
+### Partition coefficients between air, water and octanol (PART-1, 2026-12-24)
+- **Tools > Partition coefficients...** and **`quantabench-cli partition`**: log Kaw with Henry's law constant, log Kow and
+  log Koa of a neutral molecule at 25 °C, and the coefficients with 20 other solvents, from GFN2-xTB conformers and the
+  CPCM-X solvation model (the xtb program, 6.6 or later). From a measured relative with `--like`, at a pH with `--pka`,
+  for a list with `--list` (a second run continues it).
+- Two groups that CPCM-X solvates too weakly, aliphatic OH and iodine, get a constant fitted to the 642 measured hydration
+  free energies of FreeSolv. With it, log Kaw of 21 neutral PFAS that are not in FreeSolv has an RMSE of 0.42 log units
+  (1.19 without it; GFN2-xTB/ALPB 2.79). log Kow of PFAS is less good (1.0). docs/PARTITION.md has every number.
+- The Methods guide has an entry on CPCM-X.
+
 ### Measured properties of a compound, from journal articles and handbooks (DATA-1, 2026-12-24)
 - **Tools > Measured properties...** (also in the molecule list's right-click menu) and **`quantabench-cli measured`**:
   density, surface tension, heat of vaporization, vapour pressure, viscosity and 12 more properties of a pure compound

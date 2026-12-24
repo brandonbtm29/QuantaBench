@@ -895,6 +895,9 @@ class MainWindow(QMainWindow):
         t.addAction(act("tools.measured", "Measured properties...", self.show_measured_properties,
                         "Measured density, surface tension, heat of vaporization, vapour pressure, viscosity and more "
                         "of the selected molecule, or of a name or CAS RN, from NIST's ThermoML Archive"))
+        t.addAction(act("tools.partition", "Partition coefficients...", self.show_partition_coefficients,
+                        "Air/water (Henry's law constant), octanol/water and octanol/air partition coefficients of the "
+                        "selected molecule, computed with GFN2-xTB and the CPCM-X solvation model"))
         h = m.addMenu("&Help")
         self.a_user_guide = act("help.user_guide", "User guide...", lambda _checked=False: self.show_user_guide(),
                                 "How to do things in QuantaBench: getting started, the workspaces, running jobs, your "
@@ -1549,6 +1552,13 @@ class MainWindow(QMainWindow):
         ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
         smiles = str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else ""
         measured_dialog.show_for(self, smiles)
+
+    def show_partition_coefficients(self, _checked=False) -> None:
+        """Tools > Partition coefficients... (``gui.partition_dialog``, PART-1), with the selected molecule's SMILES."""
+        from . import lookup_menu, partition_dialog
+
+        ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
+        partition_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "")
 
     # ================================================================== molecules
     def log(self, msg: str) -> None:
