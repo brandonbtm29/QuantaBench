@@ -251,6 +251,9 @@ class MainWindow(QMainWindow):
         self._install_panels()
         self.workspaces = workspaces_mod.WorkspaceManager(self)
         self._build_workspace_menu()
+        from . import menu_order
+
+        menu_order.arrange(self)                   # after everything that adds an entry (UI-11)
         self._restore_window()
         QTimer.singleShot(50, self._detect_hardware)
 

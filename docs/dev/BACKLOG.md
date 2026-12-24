@@ -643,6 +643,10 @@ Done in the branch:
   `gui.user_guide_window.help_search_items` (each chapter and `##` section; Enter: `MainWindow.show_user_guide`),
   registered by `user_guide_window.install` with the window's panels.
 - Tests: `tests/test_gui_help_search.py`. Screenshots: `docs/dev/screenshots/UI-10/`.
+
+## UI-11: The View and Tools menus in groups · in-PR 2026-12-24 (branch `feat/menu-order`)
+
+`gui.menu_order` sorts what the panels added. **Left:** the Build menu, and the molecule list's right-click menu with the calculators.
 - Brandon's answers (2026-11-30): keep Ctrl+Shift+P; the docks' own fields later (below); Settings buttons stay in
   the results, but destructive ones (`help_search.is_destructive`: Reset..., Remove, Clear, Use default) only open their
   page, never focused or pressed from the search; on macOS the Methods guide moved off ⌘? (the system's Help search)

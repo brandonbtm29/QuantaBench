@@ -2,6 +2,10 @@
 
 ## Unreleased (after 0.3.0)
 
+### Menus in order (2026-12-24)
+- **View** and **Tools** list their entries in groups, in the order one looks for them, instead of the order the panels were built in: under Tools first Find a
+  property, the Molecule sheet and Measured properties, then the calculators for one molecule, then those for measurements, then the app's own.
+
 ### Everything about a molecule on one page (SHEET-1, 2026-12-24)
 - **Tools > Molecule sheet...**, the molecule list's right-click menu and **`quantabench-cli sheet MOLECULE --out page.html`** put the computed pKa, the charge
   at a pH, log Kow, log D, log Kaw, Henry's constant and, if asked, the bond strengths beside what was measured, and the density, the surface tension,
