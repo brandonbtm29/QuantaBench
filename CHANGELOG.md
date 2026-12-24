@@ -2,6 +2,12 @@
 
 ## Unreleased (after 0.3.0)
 
+### Find a property (FIND-1, 2026-12-24)
+- **Tools > Find a property...** (Ctrl+Shift+F) and **`quantabench-cli find`**: type what you want to know, such as "log P" or
+  "heat of vaporization", and see every way QuantaBench gets it: measured, estimated, from quantum chemistry or from
+  molecular dynamics, how good each is, how long it takes, the command for your molecule, and a button that opens the right
+  place. It also says what QuantaBench cannot do and what comes nearest. Help > Search finds the properties too.
+
 ### QuantaBench as a tool for Claude and other assistants (MCP-1, 2026-12-24)
 - **`quantabench-cli mcp`** is a Model Context Protocol server: an assistant such as Claude Desktop or Claude Code can read
   the guides, measured values, runs, reports and tables, and start builds and MD runs. `--config` prints its settings,

@@ -307,6 +307,14 @@ command, so it can reuse these typings only if the same variable is set there.
   5. The solvation box (one molecule in water, NPT) with Packmol; SIMULATE_DESIGN.md §9 and §15.1.
   6. The same on LAMMPS (`fix rigid/small` or SHAKE, `pppm/disp/tip4p`).
 
+## FIND-1: Find a property: from a question to the way to answer it · in-PR 2026-12-24 (branch `feat/property-finder`)
+`finder.PROPERTIES` (one row per property with its routes) and `finder.MISSING`; `gui.finder_dialog`, `quantabench-cli find`, the
+assistants' `find_property`, Help > Search. Tests run every command through the parser and every button in a window
+(`tests/test_finder.py`, `tests/test_gui_finder.py`).
+- **Rule:** a new recipe adds its row here in the same PR.
+- **Left:** the measured value of the selected molecule shown in the window when the cache has it; the page as the start of
+  an empty window.
+
 ## MCP-1: QuantaBench's tools for Claude and other assistants · in-PR 2026-12-24 (branch `feat/mcp-server`)
 Item 6 of the scoping review of 2026-12-24. `mcp_server` (the protocol), `mcp_tools` (20 tools), `quantabench-cli mcp`,
 the User guide's chapter 30, `tests/test_mcp.py`.

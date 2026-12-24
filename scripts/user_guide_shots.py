@@ -274,6 +274,17 @@ class Shots:
         self.save(self.win._monolayer_dialog.grab(), "monolayer")
         self.win._monolayer_dialog.close()
 
+    def do_finder(self) -> None:
+        from quantabench import finder
+
+        self.win.show_property_finder()
+        d = self.win._finder_dialog
+        d.use_smiles("OCCC(F)(F)C(F)(F)F")
+        d.resize(860, 520)
+        d.list.setCurrentRow([p.key for p in finder.PROPERTIES].index("density"))
+        self.save(d.grab(), "finder")
+        d.close()
+
     def do_partition(self) -> None:
         from quantabench.chem import partition as P
 

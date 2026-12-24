@@ -28,7 +28,7 @@ LONGEST = 60_000                            # characters of one answer
 INSTRUCTIONS = (
     "QuantaBench is a desktop workbench for molecular modeling: conformers and geometries with xTB, AIMNet2 or MMFF, "
     "descriptors, partition coefficients, and molecular dynamics of liquids and films. Molecules are SMILES. Runs are folders in "
-    "the output folder; give their names back as list_runs shows them. Before a method or a number is recommended, read "
+    "the output folder; give their names back as list_runs shows them. find_property says which way leads to a number. Before a method or a number is recommended, read "
     "methods_guide: it says what each method is bad at. build_molecules and start_md_run return at once and work on; ask "
     "run_status later. Report every simulated number with its error and what the report's notes say about it.")
 
@@ -136,6 +136,10 @@ def _tail(text: str, lines: int = 12) -> str:
 
 # ------------------------------------------------------------------------------------------------- the tools
 def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
+    def find(a: Mapping, call: Call):
+        smiles = [f"--smiles={a['smiles']}"] if a.get("smiles") else []
+        return _cut(desk.cli(["find", *smiles, *(["--", a["property"]] if a.get("property") else [])], call))
+
     def methods(a: Mapping, call: Call):
         if a.get("search"):
             return _cut(desk.cli(["methods", "--search=" + a["search"]], call))
@@ -256,6 +260,11 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
              "cation": _text("film on water: counter-ion of an anion", enum=["Li", "Na", "K"])}
 
     out = [
+        Tool("find_property", "Find a property", "How QuantaBench gets a property: measured, estimated, from quantum chemistry or "
+             "from molecular dynamics, how good each way is, how long it takes and the command; or that it does not do it. Ask "
+             "this first. Without arguments: the list of properties.", find,
+             {"property": _text("the property in any words, such as heat of vaporization or log P"),
+              "smiles": {**SMILES, "description": "the molecule, to fill in the commands"}}),
         Tool("methods_guide", "Methods guide", "What a method, basis set, solvent model or MD force field is, what it is good and "
              "bad at, and what it costs. Without arguments: the list of entries.", methods,
              {"name": _text("an entry, such as gfn2, wb97x-d, crest, oplsaa-pf, md-water-film"),

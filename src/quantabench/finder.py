@@ -1,0 +1,271 @@
+"""Which property comes from where (FIND-1): one table of the properties QuantaBench gives, each with its routes.
+
+``PROPERTIES`` is what Tools > Find a property... (``gui.finder_dialog``), ``quantabench-cli find`` and the assistants' tool
+``find_property`` read. A route says how the number is made, how good it is, how long it takes, where it lands, the command
+that makes it, and the ``action`` that opens the right place in the window:
+
+    pipeline[:freq|:qm]      the Pipeline dock, with that step ticked
+    dialog:NAME              Tools > Monolayer calculator, Measured properties or Partition coefficients
+    md:KIND                  the Simulate dock, set to that kind of run (``md.simulate.KINDS``)
+    dock:NAME                a dock
+
+``MISSING`` holds what people look for and QuantaBench does not do, with what comes nearest. ``search`` ranks both. A test
+runs every command through the command line's own parser and looks up every link, so the table cannot drift.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+RECIPES = "how-do-i-calculate"                        # the User guide's chapter the sections are in
+ESTIMATE, QUANTUM, MD, MEASURED = "estimate", "quantum", "md", "measured"
+KINDS = {ESTIMATE: "Estimate", QUANTUM: "Quantum chemistry", MD: "Molecular dynamics", MEASURED: "Measured"}
+
+
+@dataclass(frozen=True)
+class Route:
+    kind: str
+    how: str                    # one line: what is done
+    good: str                   # how good it is, or what to watch out for
+    time: str
+    gives: str                  # the column, file or window the number is in
+    command: str                # {smiles} is the molecule
+    action: str = ""
+    columns: tuple[str, ...] = ()               # descriptor or summary columns (a test checks that builds write them)
+
+
+@dataclass(frozen=True)
+class Property:
+    key: str
+    name: str
+    what: str
+    units: str
+    section: str                                # the recipe's anchor in RECIPES
+    routes: tuple[Route, ...]
+    words: str = ""                             # other names people type
+
+
+@dataclass(frozen=True)
+class Missing:
+    name: str
+    why: str
+    words: str = ""
+
+
+def _build(gives: str, good: str, *columns: str, how: str = "Comes with every build", options: str = "", action: str = "pipeline",
+           kind: str = ESTIMATE, time: str = "seconds to minutes a molecule") -> Route:
+    return Route(kind, how, good, time, gives, f'quantabench-cli build "{{smiles}}"{options}', action, columns)
+
+
+def _measured(name: str, good: str = "Each article's value and the spread between them; not every compound has one.") -> Route:
+    return Route(MEASURED, "Journal articles (NIST ThermoML) and handbooks", good, "a minute, needs the internet",
+                 "Tools > Measured properties...", f'quantabench-cli measured "{{smiles}}" --property {name}', "dialog:measured")
+
+
+_QM = " --qm wb97x-d/def2-tzvp"
+_BULK = Route(MD, "A bulk liquid in a box, with a gas phase beside it", "Density within 1 to 2 % where the force field was fitted, "
+              "worse for fluorine beside hydrogen. Compare it with a measured value first.", "about an hour on a GPU",
+              "bulk_properties.md", 'quantabench-cli md setup --template bulk-liquid --smiles "{smiles}"', "md:bulk-liquid")
+_FLOW = Route(MD, "A bulk liquid kept flowing by a weak wave-shaped force", "Needs the right density: 1 % off there is about 10 % here.",
+              "an hour or two on a GPU", "transport_properties.md",
+              'quantabench-cli md setup --template liquid-transport --smiles "{smiles}"', "md:liquid-transport")
+_PARTITION = Route(QUANTUM, "GFN2-xTB conformers and the CPCM-X solvation model", "Neutral PFAS: about 0.4 log units off for log Kaw, "
+                   "about a unit too low for log Kow. Other molecules: about 1. Much better from a measured relative.", "about a minute",
+                   "Tools > Partition coefficients...", 'quantabench-cli partition "{smiles}"', "dialog:partition")
+_FREQ = Route(QUANTUM, "Frequencies of the best conformer", "Needs a real minimum (no imaginary frequency). Compare only numbers from "
+              "one method.", "minutes with GFN2-xTB, hours with DFT", "vib_* columns, the Spectra dock",
+              'quantabench-cli freq "{smiles}" --method gfn2-xtb', "pipeline:freq")
+
+PROPERTIES: tuple[Property, ...] = (
+    Property("structure", "3D structure and conformers", "The shapes a molecule takes, with their energies and weights.", "",
+             "structure-and-conformers",
+             (_build("<id>.xyz, <id>_conformers.sdf", "Energies below 0.5 kcal/mol are within the error. Add CREST for a flexible "
+                     "molecule.", "n_conformers", "best_energy_eV", kind=QUANTUM, how="Conformer search, then GFN2-xTB or AIMNet2"),),
+             "geometry conformer coordinates xyz sdf boltzmann crest rotamer shape optimize"),
+    Property("charge", "Charge at a pH", "Which form of an acid or a base is there at a pH.", "e", "charge-at-a-ph",
+             (_build("charge and smiles in summary.csv", "Rules by group: check a molecule whose pKa is near the pH.", "charge",
+                     "smiles", options=" --ph 7.4", how="Rules by functional group", time="instant"),),
+             "protonation ionization deprotonate acid base ion state"),
+    Property("dipole", "Dipole moment", "How unevenly the charge sits.", "D", "electronic-properties",
+             (_build("dipole_debye_boltz", "Take the average over the conformers: they can differ a lot.", "dipole_debye_boltz",
+                     "dipole_debye_best", kind=QUANTUM, how="From the refinement of every build"),
+              _build("qm_dipole_debye", "The one to publish.", options=_QM, action="pipeline:qm", kind=QUANTUM,
+                     how="DFT (Psi4) on the lowest conformer", time="minutes to hours")),
+             "polarity moment debye"),
+    Property("gap", "HOMO, LUMO and gap", "The frontier orbitals' energies.", "eV", "electronic-properties",
+             (_build("qm_homo_ev, qm_lumo_ev, qm_gap_ev", "Never compare gaps from two methods.", options=_QM, action="pipeline:qm",
+                     kind=QUANTUM, how="DFT (Psi4) on the lowest conformer", time="minutes to hours"),
+              _build("gfn2_gap_ev", "For trends within one kind of molecule only.", kind=QUANTUM, how="From an xTB refinement")),
+             "orbital energy band gap frontier electron affinity ionization energy hardness electronegativity"),
+    Property("polarizability", "Polarizability", "How easily the electrons shift in a field.", "Å³", "electronic-properties",
+             (_build("qm_polarizability_iso_A3", "Needs diffuse functions to be good.", options=_QM + " --qm-polarizability",
+                     action="pipeline:qm", kind=QUANTUM, how="DFT (Psi4)", time="minutes to hours"),
+              _build("polarizability_bosque_A3", "A sum over atoms: a few percent for ordinary molecules.", "polarizability_bosque_A3")),
+             "refractivity"),
+    Property("volume", "Molecular volume and surface area", "The van der Waals volume and area, and the area a solvent can touch.",
+             "Å³, Å²", "size-shape-and-monolayers",
+             (_build("vdw_volume_A3_boltz, vdw_area_A2_boltz, sasa_A2_boltz", "Depends on the radii set: keep one through a study.",
+                     "vdw_volume_A3_boltz", "vdw_area_A2_boltz", "sasa_A2_boltz"),),
+             "size sasa cpk solvent accessible radius gyration shape"),
+    Property("projected-area", "Area per molecule in a monolayer", "The shadow of a molecule standing up or lying down, and the "
+             "densest layer it could make.", "Å², µmol/m²", "size-shape-and-monolayers",
+             (Route(ESTIMATE, "Projected areas of the conformers", "The densest packing there could be: a real layer holds less.",
+                    "seconds", "Tools > Monolayer calculator...", 'quantabench-cli monolayer "{smiles}"', "dialog:monolayer"),),
+             "monolayer footprint packing surface excess gamma max cross section coverage langmuir"),
+    Property("capacity", "Capacity of a sorbent (upper bound)", "The most of a molecule that one layer on a surface can hold.",
+             "mg/g", "on-a-surface",
+             (Route(ESTIMATE, "A close-packed layer on the surface's area", "An upper bound: real capacity depends on what binds.",
+                    "seconds", "Tools > Monolayer calculator...", 'quantabench-cli monolayer "{smiles}" --surface-m2 1000',
+                    "dialog:monolayer"),),
+             "adsorption loading bet carbon q max sorbent adsorbent"),
+    Property("ir", "Infrared spectrum", "The vibrations and how strongly each absorbs.", "cm⁻¹, km/mol",
+             "infrared-spectrum-and-thermochemistry", (_FREQ,), "ir ftir vibration frequency wavenumber normal mode"),
+    Property("gibbs", "Free energy, enthalpy and entropy", "Thermochemistry of the gas at 298.15 K and 1 atm.", "kcal/mol, cal/mol/K",
+             "infrared-spectrum-and-thermochemistry", (_FREQ,), "gibbs thermochemistry zero point zpe reaction energy heat of reaction"),
+    Property("esp", "Electrostatic potential", "Where a molecule attracts positive or negative charge.", "kcal/mol/e",
+             "electrostatic-potential",
+             (_build("the Surfaces dock, qm_surf_*", "On the electron density's surface.", options=" --qm wb97x-d/def2-svp --cubes",
+                     action="pipeline:qm", kind=QUANTUM, how="DFT (Psi4) with cube files", time="minutes to hours"),
+              Route(ESTIMATE, "Atomic charges on a van der Waals surface", "A sketch.", "instant", "the Surfaces dock",
+                    'quantabench-cli build "{smiles}"', "dock:surfaces")),
+             "esp mep sigma hole surface potential charge distribution"),
+    Property("kaw", "Air/water partitioning (log Kaw)", "Henry's constant: how readily a molecule leaves water for air.", "log units",
+             "between-air-water-and-octanol", (_PARTITION,), "henry volatility air water henrys law kaw"),
+    Property("kow", "Octanol/water partitioning (log Kow)", "log P: how a molecule splits between octanol and water; with "
+             "a pKa also at a pH (log D).", "log units", "between-air-water-and-octanol",
+             (_PARTITION, _build("logp_crippen", "Unreliable for PFAS.", "logp_crippen", how="A sum over groups (Crippen)",
+                                 time="instant")),
+             "logp log p logd hydrophobicity lipophilicity octanol kow bioaccumulation"),
+    Property("koa", "Octanol/air partitioning (log Koa)", "How a molecule splits between octanol and air.", "log units",
+             "between-air-water-and-octanol", (_PARTITION,), "koa octanol air"),
+    Property("solvation", "Solvation free energy", "The free energy of moving a molecule from the gas into a solvent.", "kcal/mol",
+             "between-air-water-and-octanol",
+             (_PARTITION,
+              _build("dG_solv_kcal in paired.csv", "Makes perfluoroalkyl chains far too soluble.", options=" --phases gas,water",
+                     kind=QUANTUM, how="ALPB, with the conformers optimized in both phases")),
+             "hydration free energy solubility water dg solv"),
+    Property("density", "Liquid density", "Of the pure liquid at a temperature.", "g/cm³", "density-and-heat-of-vaporization",
+             (_measured("density"), _BULK,
+              _build("density_* columns", "A guess from the molecule's volume: off by 5 % and more.", time="instant")),
+             "specific gravity mass per volume rho"),
+    Property("dhvap", "Heat of vaporization", "The energy to take a molecule out of its liquid.", "kJ/mol",
+             "density-and-heat-of-vaporization", (_measured("heat_of_vaporization"), _BULK),
+             "enthalpy of vaporization dhvap latent heat evaporation cohesive energy"),
+    Property("solubility-parameter", "Solubility parameter", "Hildebrand's: what mixes with what.", "MPa^0.5",
+             "density-and-heat-of-vaporization", (_BULK,), "hildebrand hansen miscibility cohesive energy density polymer solvent"),
+    Property("expansion", "Thermal expansion and compressibility", "How the volume answers to temperature and pressure.", "1/K, 1/GPa",
+             "density-and-heat-of-vaporization", (_measured("thermal_expansion"), _BULK),
+             "bulk modulus isothermal compressibility expansivity"),
+    Property("viscosity", "Viscosity", "How hard the liquid is to make flow.", "mPa·s", "viscosity-and-self-diffusion",
+             (_measured("viscosity"), _FLOW), "rheology flow shear fluidity thickness"),
+    Property("diffusion", "Self-diffusion coefficient", "How fast the molecules wander in their own liquid.", "10⁻⁹ m²/s",
+             "viscosity-and-self-diffusion", (_measured("self_diffusion"), _FLOW), "diffusivity mobility transport"),
+    Property("surface-tension", "Surface tension of a liquid", "The pure liquid against its own vapour.", "mN/m", "surface-tension",
+             (_measured("surface_tension"),
+              Route(MD, "A slab of the liquid with vacuum on both sides", "As good as the force field: test it on the bulk liquid "
+                    "first.", "5 to 8 hours on a GPU", "surface_tension.md",
+                    'quantabench-cli md setup --template liquid-slab-validated --smiles "{smiles}"', "md:liquid-slab"),
+              _build("parachor_sugden, with a density", "Rough: σ goes with the density to the fourth power.", "parachor_sugden",
+                     how="Sugden's parachor", time="instant")),
+             "sigma gamma interfacial surface energy wetting parachor"),
+    Property("surface-pressure", "Surface pressure of a film on water", "How much a PFAS or another surfactant lowers the surface "
+             "tension of water at a given area per molecule, and how it stands there.", "mN/m", "a-film-on-water",
+             (Route(MD, "The molecule on both surfaces of a layer of water, and clean water beside it", "You choose the coverage; the run "
+                    "does not say which concentration makes it.", "a few hours each on a GPU", "water_slab.md",
+                    'quantabench-cli md water-slab --smiles "{smiles}" --area 60 --out film', "md:water-slab"),),
+             "surfactant monolayer isotherm langmuir film air water interface cmc surface activity pfas foam tilt"),
+    Property("adsorption", "Adhesion to graphite", "How strongly a molecule holds on: the force and work to pull it off.", "pN, kcal/mol",
+             "on-a-surface",
+             (Route(MD, "A pull with a moving spring", "In vacuum, with the molecule rigid: for comparing molecules, not a binding free "
+                    "energy.", "minutes", "md parse",
+                    'quantabench-cli slab --molecule "{smiles}" --output on_graphite.extxyz --lammps-dir pull', "md:surface"),),
+             "adsorb binding energy adhesion desorption carbon graphene interaction steered"),
+    Property("vapour-pressure", "Vapour pressure", "Of the pure liquid at a temperature.", "kPa", "measured-values",
+             (_measured("vapor_pressure"),), "vapor pressure volatility psat"),
+    Property("boiling-point", "Boiling and melting points", "Of the pure compound.", "K", "measured-values",
+             (_measured("boiling_point"),), "boiling melting freezing transition temperature tb tm"),
+    Property("heat-capacity", "Heat capacity", "Of the liquid (measured) or of the ideal gas (from frequencies).", "J/mol/K",
+             "measured-values", (_measured("heat_capacity"), _FREQ), "cp cv calorimetry"),
+    Property("refractive-index", "Refractive index and permittivity", "Of the pure liquid.", "", "measured-values",
+             (_measured("refractive_index"),), "optical dielectric constant relative permittivity"),
+    Property("descriptors", "Descriptors for QSAR", "Some eighty columns for a whole list of molecules.", "",
+             "a-table-for-many-molecules",
+             (Route(QUANTUM, "A build of the list", "Read the notes column of summary.csv.", "minutes to days, by the list",
+                    "descriptors.csv, the Table dock", "quantabench-cli build --file molecules.csv --run-dir run", "dock:table"),),
+             "qsar qspr machine learning features table batch list many molecules regression"),
+)
+
+MISSING: tuple[Missing, ...] = (
+    Missing("pKa", "QuantaBench takes a pKa but does not compute one. PubChem's records often have it (quantabench-cli pubchem lookup "
+                   "NAME --experimental).", "acidity acid dissociation constant"),
+    Missing("NMR shifts", "Psi4 has none. Use ORCA or Gaussian and import the output (File > Open...).", "chemical shift shielding spectrum"),
+    Missing("UV/vis spectrum", "Excited states are not built in. Use ORCA or Gaussian and import the output.", "absorption excitation "
+                                                                                                              "color tddft fluorescence"),
+    Missing("Critical micelle concentration", "No free energy of a micelle here. The surface pressure of a film on water is the nearest.",
+            "cmc micelle aggregation surfactant"),
+    Missing("Bond dissociation energy", "No recipe yet. Free energies of the molecule and of both fragments (frequencies, one method) "
+                                        "give it by hand.", "bde homolysis c-f bond strength degradation"),
+    Missing("Reaction barrier", "Transition states are not built in. Use ORCA, Gaussian or CREST's own tools and import the output.",
+            "transition state activation energy kinetics rate"),
+    Missing("Glass transition temperature", "Polymer melts are planned; there is no polymer builder yet.", "tg polymer melt"),
+    Missing("Interfacial tension of two liquids", "Mixtures are planned. Now: a liquid against its vapour, or a film on water.",
+            "oil water liquid-liquid interface"),
+    Missing("Binding free energy to a protein", "Out of scope: use a docking or free-energy package.", "docking affinity ligand"),
+)
+
+_SMALL = {"of", "the", "a", "an", "in", "on", "to", "is", "what", "how", "do", "does", "it", "i", "calculate", "compute", "find", "get", "and", "for"}
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z0-9]+", text.lower().replace("'", "")) if w not in _SMALL]
+
+
+def _score(query: Sequence[str], name: str, more: str, need_all: bool) -> int:
+    """How well the words of the query fit (the start of a word is enough); with ``need_all`` 0 when one fits nowhere."""
+    title, rest = _words(name), _words(more)
+    total = 0
+    for q in query:
+        best = 0
+        for words, exact, start in ((title, 10, 7), (rest, 5, 3)):
+            if q in words:
+                best = max(best, exact)
+            elif len(q) > 1 and any(w.startswith(q) for w in words):
+                best = max(best, start)
+        if need_all and not best:
+            return 0
+        total += best
+    return total
+
+
+def search(text: str) -> tuple[list[Property], list[Missing]]:
+    """The properties (and the ones QuantaBench does not do) that ``text`` may mean, best first; all of them for ""."""
+    q = _words(text)
+    if not q:
+        return list(PROPERTIES), []
+    for need_all in (True, False):                      # a whole sentence rarely fits word for word
+        hits = [(_score(q, p.name, f"{p.words} {p.key} {p.what}", need_all), -i, p) for i, p in enumerate(PROPERTIES)]
+        gone = [(_score(q, m.name, m.words, need_all), -i, m) for i, m in enumerate(MISSING)]
+        a = [p for s, _i, p in sorted(hits, key=lambda t: t[:2], reverse=True) if s]
+        b = [m for s, _i, m in sorted(gone, key=lambda t: t[:2], reverse=True) if s]
+        if a or b:
+            return (a, b) if need_all else (a[:5], b[:2])
+    return [], []
+
+
+def get(key: str) -> Property:
+    return next(p for p in PROPERTIES if p.key == key)
+
+
+def text(prop: Property, smiles: str = "") -> str:
+    """The entry as plain text, with ``smiles`` in its commands."""
+    lines = [prop.name + (f" ({prop.units})" if prop.units else ""), f"  {prop.what}"]
+    for r in prop.routes:
+        lines += ["", f"  {KINDS[r.kind]}: {r.how}", f"    How good: {r.good}", f"    Time: {r.time}. Result: {r.gives}",
+                  f"    {command(r, smiles)}"]
+    return "\n".join([*lines, "", f"  The recipe: quantabench-cli guide {RECIPES} ({prop.section})"])
+
+
+def command(route: Route, smiles: str = "") -> str:
+    return route.command.replace("{smiles}", smiles or "SMILES")

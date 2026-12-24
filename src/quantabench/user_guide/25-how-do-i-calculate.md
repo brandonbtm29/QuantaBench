@@ -8,6 +8,12 @@ Find the property, follow its recipe. Each one says where the button is, the sam
 file the number lands in, and what to watch out for. The commands use a small fluorotelomer alcohol, `OCCC(F)(F)C(F)(F)F`;
 put your own SMILES, name or file in its place.
 
+In the window, **Tools > Find a property...** (Ctrl+Shift+F) is this chapter as a search: type what you want to know, in
+your own words. It lists the ways to get it with how good each one is and how long it takes, shows the command for the
+selected molecule, and opens the right place. The same on the command line is `quantabench-cli find "heat of vaporization"`.
+
+![Find a property: the three ways to a liquid's density](img/finder.png)
+
 ## At a glance
 
 | You want | Recipe | The number is in |

@@ -93,10 +93,10 @@ TIP = "Search the menus, Settings, the key bindings and the Methods guide"
 
 #: what each kind of result is called on its second line
 KIND_LABELS = {"menu": "Menu", "page": "Settings page", "section": "Settings section", "setting": "Setting",
-               "user_guide": "User guide", "key": "Key binding", "guide": "Methods guide"}
+               "user_guide": "User guide", "property": "Property", "key": "Key binding", "guide": "Methods guide"}
 #: within one rank: menu commands first, then Settings pages, sections and fields, the User guide, key bindings, the
 #: Methods guide (a provider's own kind: with the guides)
-KIND_ORDER = {"menu": 7, "page": 6, "section": 5, "setting": 4, "user_guide": 3, "key": 2, "guide": 1}
+KIND_ORDER = {"property": 8, "menu": 7, "page": 6, "section": 5, "setting": 4, "user_guide": 3, "key": 2, "guide": 1}
 
 EXACT, PREFIX, WORD, PLACE, FUZZY = 5, 4, 3, 2, 1
 

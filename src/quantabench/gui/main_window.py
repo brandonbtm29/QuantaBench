@@ -261,6 +261,7 @@ class MainWindow(QMainWindow):
             campaigns_panel,
             clean_up,
             clipboard,
+            finder_dialog,
             help_search,
             import_action,
             job_monitor,
@@ -283,7 +284,7 @@ class MainWindow(QMainWindow):
 
         for panel in (spectra_panel, surface_panel, table_panel, plot_panel, project_actions, import_action,
                       machines_panel, machine_monitor, job_monitor, simulate_panel, campaigns_panel, update_action, help_search,
-                      user_guide_window, clipboard, sketcher_dock, model_kit, clean_up, review_panel, results_fold,
+                      finder_dialog, user_guide_window, clipboard, sketcher_dock, model_kit, clean_up, review_panel, results_fold,
                       popout):
             try:
                 panel.install(self)
@@ -889,6 +890,9 @@ class MainWindow(QMainWindow):
                               "and your own key bindings")
         t.addAction(self.a_controls)
         t.addAction(act("tools.hardware_report", "Hardware report", self.show_hardware_report))
+        t.addAction(act("tools.find_property", "Find a property...", self.show_property_finder,
+                        "What do you want to know about a molecule? The ways to get it, how good each is, how long it takes, "
+                        "and a button that opens the right place"))
         t.addAction(act("tools.monolayer", "Monolayer calculator...", self.show_monolayer_calculator,
                         "Area per molecule and maximum surface excess (Γmax) of a close-packed monolayer, from the "
                         "selected molecule's projected areas, a SMILES or a typed area"))
@@ -1530,6 +1534,13 @@ class MainWindow(QMainWindow):
             lines.append(f"  {'✔' if ok else '✖'} {info.label} {why}")
         lines += ["", "Settings: " + str(settings_mod.settings_dir() / settings_mod.SETTINGS_FILE)] + rep.notes
         QMessageBox.information(self, "Hardware report", "\n".join(lines))
+
+    def show_property_finder(self, _checked=False, text: str | None = None) -> None:
+        """Tools > Find a property... (``gui.finder_dialog``, FIND-1), its commands for the selected molecule."""
+        from . import finder_dialog, lookup_menu
+
+        ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
+        finder_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "", text)
 
     def show_monolayer_calculator(self, _checked=False) -> None:
         """Tools > Monolayer calculator... (``gui.monolayer_dialog``): one modeless dialog that follows the

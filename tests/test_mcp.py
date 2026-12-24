@@ -165,7 +165,7 @@ def test_every_tool_makes_a_command_line_that_exists(monkeypatch, desk):
     WS.write_water_slab(None, run, WS.WaterSlabConfig(lateral=26, thickness=20), force=True)
     assert L.read_setup(run)["kind"] == "water-slab"
     one = {"id": "a", "smiles": EVIL}
-    for a in ({"tool": "methods_guide", "name": EVIL}, {"tool": "methods_guide", "search": EVIL}, {"tool": "methods_guide"},
+    for a in ({"tool": "find_property", "property": EVIL, "smiles": EVIL}, {"tool": "methods_guide", "name": EVIL}, {"tool": "methods_guide", "search": EVIL}, {"tool": "methods_guide"},
               {"tool": "user_guide", "chapter": EVIL}, {"tool": "user_guide", "search": EVIL}, {"tool": "doctor"},
               {"tool": "measured_properties", "compound": EVIL, "properties": ["density", EVIL], "temperature_K": 300},
               {"tool": "pubchem_lookup", "identifier": EVIL, "experimental": True},
