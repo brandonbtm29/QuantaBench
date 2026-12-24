@@ -614,13 +614,14 @@ def _real_xtb():
 @pytest.mark.external
 def test_real_singlepoints_match_xtb_printout():
     _real_xtb()
-    # total energies xtb 6.7.1 prints for this geometry (default accuracy)
+    # total energies xtb 6.7.1 prints for this geometry (default accuracy). xtb 6.8.0's differ by a fixed amount at any
+    # --acc: GFN2 -2.7e-9, GFN1 -4.3e-9, GFN-FF +3.7e-10 Eh, so the tolerance is 1e-7 Eh (0.0003 kJ/mol)
     ref = {"xtb-gfn2": -5.070325128562, "xtb-gfn1": -5.768602223514, "gfnff": -0.327252506734}
     for key, e_ref in ref.items():
         calc = eng_xtb.XtbCalculator(WATER.numbers, key, threads=1, accuracy=1.0)
         a = WATER.copy()
         a.calc = calc
-        assert a.get_potential_energy() / HARTREE_EV == pytest.approx(e_ref, abs=1e-9)
+        assert a.get_potential_energy() / HARTREE_EV == pytest.approx(e_ref, abs=1e-7)
         f = a.get_forces()
         h = 1e-3                                  # central difference of one force component
         e_pm = []
@@ -646,7 +647,7 @@ def test_real_properties_water_in_water():
     p = eng_xtb.properties(WATER.numbers, WATER.positions, 0, 1, method="xtb-gfn2", solvent="water", threads=1)
     # xtb 6.7.1: E(ALPB) -5.084788707376, E(gas) -5.070325128562, "-> Gsolv" -0.019208209254 Eh,
     # gap 15.157425814181 eV, Mol. α(0) 9.532856 au
-    assert p["gfn2_energy_ev"] / HARTREE_EV == pytest.approx(-5.084788707376, abs=1e-9)
+    assert p["gfn2_energy_ev"] / HARTREE_EV == pytest.approx(-5.084788707376, abs=1e-7)
     assert p["gfn2_gsolv_kcal"] == pytest.approx(-9.0760, abs=1e-3)
     assert p["gfn2_gsolv_term_kcal"] == pytest.approx(-12.0533, abs=1e-3)
     assert p["gfn2_gap_ev"] == pytest.approx(15.1574, abs=1e-3)
