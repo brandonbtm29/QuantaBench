@@ -1,5 +1,6 @@
 """Tools > Surface tension isotherm... (``analysis.isotherm``, ISO-1): measured surface tensions at several concentrations, to the
-maximum surface excess, the area per molecule and the critical micelle concentration, with MD films beside the curve.
+maximum surface excess, the area per molecule and the critical micelle concentration, with MD films beside the curve, and the curve that
+``chem.surface_activity`` estimates for a molecule, with or without measured points.
 
 The data are a table in a text field: typed, pasted from a spreadsheet, or opened from a CSV file. The fit follows the text and the
 options by itself, on a worker thread."""
@@ -33,10 +34,11 @@ from PySide6.QtWidgets import (
 )
 
 from ..analysis import isotherm as I
+from ..chem import surface_activity as S
 
 HINT = "c (mM)\tsurface tension (mN/m)\n0\t72.0\n0.1\t71.2\n0.3\t69.5\n1\t64.9\n..."
 WHAT = ("Paste a table with a column of concentrations and one of surface tensions, titles included, or open a CSV file. "
-        "A row at concentration 0 is the water alone.")
+        "A row at concentration 0 is the water alone. Without measurements, a molecule under Estimate gives a first idea.")
 UNITS = (("From the column's title", ""), ("mol/L", "mol/L"), ("mmol/L", "mmol/L"), ("µmol/L", "umol/L"), ("nmol/L", "nmol/L"),
          ("g/L", "g/L"), ("mg/L", "mg/L"), ("µg/L", "ug/L"), ("ng/L", "ng/L"))
 KINDS = (("Neutral, or ionic with much added salt", 1.0), ("Ionic (1:1), no salt added", 2.0))
@@ -101,6 +103,13 @@ class IsothermDialog(QDialog):
         self.kelvin.setValue(298.15)
         self.kelvin.setSuffix(" K")
         self.kelvin.valueChanged.connect(self._later)
+        self.guess = QLineEdit()
+        self.guess.setObjectName("isotherm_estimate")
+        self.guess.setPlaceholderText("SMILES, for a dashed line to compare with")
+        self.guess.setToolTip("The curve expected from the molecule's size and charge alone, right within a factor of 2.5 along the concentration on "
+                              "average. Leave out the counter-ion")
+        self.guess.textChanged.connect(self._later)
+        self.guess_: S.Estimate | None = None
         self.films_btn = QPushButton("Add films from MD...")
         self.films_btn.setToolTip("Folders of Film on water runs with their reports: each is put on the curve at its area per molecule")
         self.films_btn.clicked.connect(self._add_films)
@@ -114,6 +123,7 @@ class IsothermDialog(QDialog):
         form.addRow("Temperature", self.kelvin)
         form.addRow("Equation", self.model)
         form.addRow("Plateau (CMC)", self.plateau)
+        form.addRow("Estimate", self.guess)
         left = QWidget()
         side = QVBoxLayout(left)
         side.setContentsMargins(0, 0, 0, 0)
@@ -221,9 +231,16 @@ class IsothermDialog(QDialog):
     # ------------------------------------------------------------------ the fit
     def fit(self) -> None:
         self._timer.stop()
-        text = self.data.toPlainText()
+        text, wrong = self.data.toPlainText(), ""
+        try:
+            self.guess_ = S.estimate(self.guess.text(), salt=self.kind.currentData() == 1.0, kelvin=self.kelvin.value()) if self.guess.text().strip() else None
+        except ValueError as exc:
+            self.guess_, wrong = None, f"Estimate: {exc}."
         if not text.strip():
-            self._clear()
+            if self.guess_ is None:
+                self._clear(wrong or WHAT)
+            else:
+                self._show_estimate()
             return
         if self._busy:                       # the text changed while a fit runs: fit again after it
             self._again = True
@@ -268,15 +285,24 @@ class IsothermDialog(QDialog):
             b.setEnabled(False)
 
     # ------------------------------------------------------------------ showing
-    def use_result(self, fit: I.Fit, films: list[dict]) -> None:
-        self.fit_, self.films_ = fit, films
+    def _show_estimate(self) -> None:
+        """The estimated curve alone."""
+        self.fit_, self.films_ = None, []
+        self._fill(self._estimate_rows())
+        e = self.guess_
+        self.status.setText(f"An estimate from the molecule's size and charge, for {'water with salt' if e.salt else 'water without salt'}. The curve ends where "
+                            "the molecule forms micelles or no longer dissolves, which this does not know." + "".join(f" Note: {_sentence(n)}" for n in e.notes))
+        self._draw()
+        self.copy_btn.setEnabled(True)
+        self.save_btn.setEnabled(False)
+
+    def _estimate_rows(self) -> list[tuple[str, str, str]]:
+        e = self.guess_
+        return [] if e is None else [("Estimated log K_ia", f"{e.log_kia:.1f} ± {e.error:.1f}", "K_ia in cm"),
+                                     ("Estimate: the surface tension starts to fall at", S.amount(e.fall, e.molar_mass), "")]
+
+    def _fill(self, lines: list[tuple[str, str, str]]) -> None:
         self.table.setRowCount(0)
-        lines = list(I.rows(fit))
-        for f in films:
-            c = f["concentration_mM"]
-            lines.append((f"Film {f['film']} ({f['area_A2']:.0f} Å², Π {f['pressure_mN_m']:.1f} mN/m) would need",
-                          "denser than the fit allows" if c is None else f"{c:.3g}" + (" (above the CMC)" if f["beyond_cmc"] else ""),
-                          "" if c is None else "mmol/L"))
         for line in lines:
             r = self.table.rowCount()
             self.table.insertRow(r)
@@ -285,6 +311,16 @@ class IsothermDialog(QDialog):
                 if k == 1:
                     item.setTextAlignment(int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter))
                 self.table.setItem(r, k, item)
+
+    def use_result(self, fit: I.Fit, films: list[dict]) -> None:
+        self.fit_, self.films_ = fit, films
+        lines = list(I.rows(fit))
+        for f in films:
+            c = f["concentration_mM"]
+            lines.append((f"Film {f['film']} ({f['area_A2']:.0f} Å², Π {f['pressure_mN_m']:.1f} mN/m) would need",
+                          "denser than the fit allows" if c is None else f"{c:.3g}" + (" (above the CMC)" if f["beyond_cmc"] else ""),
+                          "" if c is None else "mmol/L"))
+        self._fill(lines + self._estimate_rows())
         self.status.setText(f"{I.NAMES[fit.model]}, n = {fit.ions:g}: {fit.n_points} points, {fit.rms:.2f} mN/m around the line. ± is one standard error "
                             "from that scatter." + "".join(f" Note: {_sentence(n)}" for n in fit.notes))
         self._draw()
@@ -311,7 +347,20 @@ class IsothermDialog(QDialog):
         fg, muted = self._colors()
         pi.clear()
         self._axes()
-        line = I.curve(fit)
+        guess = self.guess_
+        if fit is None:
+            line = [(c, s, None) for c, s in S.curve(guess)]
+        else:
+            line = I.curve(fit)
+        lo, hi = math.log10(1e3 * line[0][0]), math.log10(1e3 * line[-1][0])
+        if guess is not None:
+            there = S.curve(guess) if fit is None else S.curve(guess, line[0][0], line[-1][0])
+            there = [(c, s) for c, s in there if s > S.LOWEST]
+            pi.addItem(pg.PlotDataItem([1e3 * c for c, _s in there], [s for _c, s in there], pen=pg.mkPen(muted, width=1.6, style=Qt.PenStyle.DashLine)))
+        pi.getAxis("bottom").setTicks(ticks(lo, hi))
+        if fit is None:
+            pi.enableAutoRange()
+            return
         pi.addItem(pg.PlotDataItem([1e3 * c for c, _s, _a in line], [s for _c, s, _a in line], pen=pg.mkPen("#1f77b4", width=2.0)))
         pi.addItem(pg.PlotDataItem(1e3 * fit.data.c, fit.data.sigma, pen=None, symbol="o", symbolSize=8, symbolPen=pg.mkPen(fg),
                                    symbolBrush=None))
@@ -322,12 +371,13 @@ class IsothermDialog(QDialog):
         if placed:
             pi.addItem(pg.PlotDataItem([f["concentration_mM"] for f in placed], [fit.sigma0 - f["pressure_mN_m"] for f in placed], pen=None,
                                        symbol="d", symbolSize=12, symbolPen=pg.mkPen(fg), symbolBrush=pg.mkBrush("#d95f02")))
-        lo, hi = math.log10(1e3 * line[0][0]), math.log10(1e3 * line[-1][0])
-        pi.getAxis("bottom").setTicks(ticks(lo, hi))
         pi.enableAutoRange()
 
     def report(self) -> str:
-        return "" if self.fit_ is None else I.format_report(self.fit_, self.films_)
+        if self.fit_ is None:
+            return "" if self.guess_ is None else "\n".join(S.lines(self.guess_)) + "\n"
+        more = "" if self.guess_ is None else "\nEstimated from the size and charge of the molecule:\n" + "\n".join(S.lines(self.guess_)) + "\n"
+        return I.format_report(self.fit_, self.films_) + more
 
     def _save(self) -> None:
         path, _f = QFileDialog.getSaveFileName(self, "Save curve", "isotherm.csv", "CSV (*.csv)")

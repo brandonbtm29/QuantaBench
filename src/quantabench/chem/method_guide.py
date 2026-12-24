@@ -431,6 +431,10 @@ R_CHANG_FRANSES = _ref("Chang, Franses", "Adsorption dynamics of surfactants at 
                        "mathematical models, data, and mechanisms", "Colloids Surf. A", 1995, "100", "1-45", "10.1016/0927-7757(94)03061-4")
 R_EASTOE_GIBBS = _ref("Eastoe, Nave, Downer et al.", "Adsorption of ionic surfactants at the air-solution interface", "Langmuir", 2000, "16",
                       "4511-4518", "10.1021/la991564n")
+R_BRUSSEAU = _ref("Brusseau", "The influence of molecular structure on the adsorption of PFAS to fluid-fluid interfaces: Using QSPR to predict "
+                  "interfacial adsorption coefficients", "Water Res.", 2019, "152", "148-158", "10.1016/j.watres.2018.12.057")
+R_BRUSSEAU_SALT = _ref("Brusseau, Van Glubt", "The influence of molecular structure on PFAS adsorption at air-water interfaces in electrolyte "
+                       "solutions", "Chemosphere", 2021, "281", "130829", "10.1016/j.chemosphere.2021.130829")
 R_WANG_NIVEN = _ref("Wang, Niven", "Unification of surface tension isotherms of PFOA or GenX salts in electrolyte solutions by mean ionic "
                     "activity", "Chemosphere", 2021, "280", "130715", "10.1016/j.chemosphere.2021.130715")
 R_YEH_HUMMER = _ref("Yeh, Hummer", "System-size dependence of diffusion coefficients and viscosities from molecular dynamics "
@@ -1844,6 +1848,25 @@ _ENTRIES: tuple[Entry, ...] = (
         (R_WACLAWEK, R_DEBIEC),
         aliases=("binding energy", "host-guest", "association constant", "interaction energy", "complexation"),
         see_also=("projected-area", "g-xtb", "cpcm-x", "alpb", "gcp"),
+    ),
+    Entry(
+        "surface-activity", "Adsorption to the surface of water (K_ia), estimated", _FAMILY_EST,
+        "log K_ia from the molar volume and the charge: how strongly a surfactant gathers at the surface of water.",
+        "K_ia is the amount on 1 cm² of surface divided by the concentration in the water. A bigger hydrophobic molecule costs more room in water, so "
+        "log K_ia grows in step with the molar volume, and one line holds fluorinated and hydrocarbon surfactants together. QuantaBench takes Girolami's "
+        "volume, which needs only the formula, and gives anions and cations a constant of their own; the four numbers were fitted to 39 of Brusseau's "
+        "values. Szyszkowski's equation turns K_ia into the curve of the surface tension against the concentration.",
+        "A first idea of how surface-active a PFAS is, for choosing the concentrations of a measurement, or for a whole list of molecules. "
+        "`surface-activity`, `columns --with surface`, or Estimate in Tools > Surface tension isotherm.",
+        "0.4 log units off on average, a factor of 2.5, each molecule predicted from the others; 0.6 for neutral molecules. Isomers come out alike. "
+        "The curve does not know the critical micelle concentration.",
+        "No time.",
+        "Water with 0.01 mol/L of a salt or more: 8 times as much of an ion at the surface.",
+        "Molar volumes of 70 to 510 cm³/mol: from trifluoroacetate to C12 surfactants. Leave out the counter-ion.",
+        (R_BRUSSEAU, R_BRUSSEAU_SALT),
+        aliases=("kia", "k_ia", "air-water interfacial adsorption coefficient", "surface activity", "interfacial adsorption coefficient",
+                 "critical reference concentration"),
+        see_also=("surface-isotherm", "md-water-film"),
     ),
     Entry(
         "surface-isotherm", "Surface tension against concentration: Langmuir, Volmer, Frumkin", _FAMILY_EST,

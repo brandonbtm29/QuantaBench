@@ -273,6 +273,7 @@ class Fit:
                "sigma_cmc_mN_m": None if self.cmc is None else float(self.sigma_at(self.cmc)),
                "area_top_A2": float(self.area_at(top)),
                "area_slope_A2": self.slope_area[0] if self.slope_area else None, "pC20": None if c20 is None else -math.log10(c20),
+               "log_kia_cm": math.log10(0.1 * self.gamma_max * self.K),                    # Γ/c as c goes to 0, for all three equations
                "dG_ads_kJ_mol": -1e-3 * R * self.temperature_K * math.log(self.K * WATER_MOLAR) if self.ions == 1 else None}
         return out
 
@@ -505,6 +506,7 @@ LABELS = (("gamma_max_umol_m2", "Maximum surface excess", "µmol/m²", 2), ("are
           ("K_L_mol", "Adsorption constant K", "L/mol", 3), ("frumkin_a", "Interaction a (above 0: attraction)", "", 2),
           ("cmc_mM", "Critical micelle concentration", "mmol/L", 3), ("sigma_cmc_mN_m", "Surface tension there", "mN/m", 1),
           ("area_top_A2", "Area per molecule there", "Å²", 1), ("area_slope_A2", "The same from the slope alone", "Å²", 1), ("pC20", "pC20 (−log c for 20 mN/m less)", "", 2),
+          ("log_kia_cm", "log K_ia (surface excess over concentration, dilute)", "K_ia in cm", 2),
           ("dG_ads_kJ_mol", "Free energy of adsorption, mole fraction scale", "kJ/mol", 1))
 
 

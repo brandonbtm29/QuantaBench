@@ -74,3 +74,29 @@ def test_ticks():
     named, small = isotherm_dialog.ticks(-1.0, 1.0)
     assert (0.0, "1") in named and any(t == "0.05" for _x, t in named) and all(not t for _x, t in small)
     assert {t.strip("0.") for _x, t in isotherm_dialog.ticks(-4.0, 1.0)[0]} == {"1"}
+
+
+@needs_display
+def test_the_estimate_alone_and_beside_the_points():
+    from quantabench.gui import isotherm_dialog
+
+    app = _app()
+    d = isotherm_dialog.IsothermDialog()
+    try:
+        d.guess.setText("OC(=O)" + "C(F)(F)" * 6 + "C(F)(F)F")
+        d.fit()
+        assert d.fit_ is None and "log K_ia" in d.table.item(0, 0).text() and d.copy_btn.isEnabled() and not d.save_btn.isEnabled()
+        assert "log K_ia" in d.report() and len(d.plot.getPlotItem().listDataItems()) == 1
+        salt = d.guess_.log_kia                                       # the first line of "Surfactant" is with much salt
+        d.kind.setCurrentIndex(1)
+        d.fit()
+        assert d.guess_.log_kia < salt
+        d.set_text(TABLE)
+        assert _wait(app, lambda: d.fit_ is not None)
+        assert len(d.plot.getPlotItem().listDataItems()) == 3 and "Estimated from" in d.report()
+        d.set_text("")
+        d.guess.setText("nonsense((")
+        d.fit()
+        assert d.guess_ is None and "not a SMILES" in d.status.text() and not d.copy_btn.isEnabled()
+    finally:
+        d.close()

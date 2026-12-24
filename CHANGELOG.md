@@ -2,6 +2,12 @@
 
 ## Unreleased (after 0.3.0)
 
+### How strongly a molecule gathers at the surface of water (SURF-1, 2026-12-24)
+- **`quantabench-cli surface-activity SMILES`** estimates log K_ia, the air-water interfacial adsorption coefficient, and the concentration from which the
+  surface tension falls, from the molar volume and the charge: 0.4 log units off on average over 39 measured surfactants, each predicted from the others.
+- **Tools > Surface tension isotherm...** draws the estimated curve of a SMILES as a dashed line, alone or beside the measured points, and gives the log
+  K_ia of your own measurements. `columns --with surface` adds the estimate to a table.
+
 ### Errors in the window (2026-12-24)
 - On Windows, started from the Start menu, an unexpected error was never shown: the app has no console there, and the attempt to write to it failed first.
   Every such error now goes to `errors.log` in the app's log folder and opens a window that says it in a sentence, with the traceback behind Show Details
