@@ -2,6 +2,17 @@
 
 ## Unreleased (after 0.3.0)
 
+### A Campaigns dock, and pausing a campaign's machine (CAMPAIGN-2, 2026-12-19)
+- **View > Campaigns** (Simulate workspace): the MD campaigns in the output folder, each with its slot counts and
+  MAE, one row per machine (working, stopping, paused, stopped or idle; its run with ns done and the ETA; its stop
+  file), the liquids' summary table, the runs and the selected machine's log, read every 30 s while shown. **Pause
+  now**, **Stop after this run** and **Resume** act on the selected machine, this computer or another one.
+- **`quantabench-cli campaign pause|stop|resume DIR [--machine NAME]`**: the same from the command line. Pause writes
+  the machine's stop file and asks its running run to pause at its next checkpoint; resume removes the stop file and,
+  on this computer, starts the agent, which continues the paused run. Both reach another machine through SyncThing.
+- An agent now waits 60 s before resuming a run that paused on request, so a stop file that syncs a little after the
+  pause still holds it. A paused run's progress shows its real ns done (the `md status` count).
+
 ### GBSA as a choice; GIPF at 0.001 au too; A₊/A₋ cut at V = 0; a color bar in the 3D view (ENG-3, 2026-12-15)
 - **Refinement > Solvation model** (`build --solvation-model alpb|gbsa`, setting `build.solvation_model`): ALPB, the
   default as before, or GBSA for the xtb program and tblite. A science setting, stored with each run. Where GBSA has

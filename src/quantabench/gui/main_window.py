@@ -258,6 +258,7 @@ class MainWindow(QMainWindow):
     def _install_panels(self) -> None:
         """Optional analysis panels; one that fails to load is logged and skipped."""
         from . import (
+            campaigns_panel,
             clean_up,
             clipboard,
             help_search,
@@ -281,7 +282,7 @@ class MainWindow(QMainWindow):
         )
 
         for panel in (spectra_panel, surface_panel, table_panel, plot_panel, project_actions, import_action,
-                      machines_panel, machine_monitor, job_monitor, simulate_panel, update_action, help_search,
+                      machines_panel, machine_monitor, job_monitor, simulate_panel, campaigns_panel, update_action, help_search,
                       user_guide_window, clipboard, sketcher_dock, model_kit, clean_up, review_panel, results_fold,
                       popout):
             try:
