@@ -362,6 +362,28 @@ and the smallest area is an extrapolation beyond the data. Quote the area at the
 it, and compare your surfactants with the same equation. A dip before the plateau means an impurity. How it works: [docs/ISOTHERMS.md](../../../docs/ISOTHERMS.md) and
 [the Methods guide](methods:surface-isotherm).
 
+## How strongly it gathers at the surface of water
+
+Before anybody has measured anything: how surface-active is this molecule, and at which concentration does it begin to lower the surface
+tension? The estimate takes no time and needs only the structure:
+
+```
+quantabench-cli surface-activity "PFOA=OC(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --at "100 mg/L"
+quantabench-cli columns pfas.csv --with surface
+```
+
+log K_ia is the amount on 1 cm² of surface over the concentration in the water, on a log scale: PFBA has -5.6, PFOA -3.6, PFOS -2.7. The
+second number is the concentration at which the surface tension is 2.5 % lower than water's: measure from a tenth of it upwards. In **Tools >
+Surface tension isotherm...**, a SMILES under **Estimate** draws the expected curve as a dashed line, alone or beside your points.
+
+![Measured surface tensions of a PFOA salt, the fit, and the estimate as a dashed line](img/surface-activity.png)
+
+With `--salt` the water has 0.01 mol/L of a salt or more, and eight times as much of an ion goes to the surface.
+
+**Watch out:** the estimate is off by a factor of 2.5 on average, and it goes by size and charge only, so isomers come out alike. It does not
+know at which concentration micelles form. Draw the molecule without its counter-ion. How it is made and tested:
+[docs/SURFACE_ACTIVITY.md](../../../docs/SURFACE_ACTIVITY.md) and [the Methods guide](methods:surface-activity).
+
 ## Water and another liquid
 
 The interfacial tension between water and a liquid that does not mix with it, such as an alkane or a perfluoroalkane. First

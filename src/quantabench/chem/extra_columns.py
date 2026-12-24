@@ -1,12 +1,13 @@
-"""The property recipes' results for many molecules, as columns to join to a table (COL-1): the pKa, the partition coefficients and the weakest
-bond of every molecule of a run or a list.
+"""The property recipes' results for many molecules, as columns to join to a table (COL-1): the pKa, the partition coefficients, the surface activity
+and the weakest bond of every molecule of a run or a list.
 
     kinds = ["pka", "partition"]
     rows = run(queries, kinds, ph=7.4, jobs=4)               # one dict per molecule, with its id
     write_csv("computed.csv", rows, columns(kinds))
 
 ``KINDS`` says what there is. A build has the molecule in the form it has at its pH; these recipes want the neutral one, so an ion is
-given its protons back first, and ``computed_note`` says so. What one molecule cannot do is a note in its row, never the end of the list.
+given its protons back first, and ``computed_note`` says so; the surface activity alone takes the ion as it is. What one molecule cannot do
+is a note in its row, never the end of the list.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ class Kind:
     columns: tuple[str, ...]
     available: Callable[[], tuple[bool, str]]
     compute: Callable[[str, dict, Callable[[], bool] | None], dict]     # neutral SMILES, options -> {column: value}, NOTE for a remark
+    as_given: bool = False                   # in the form the run has it, an ion as an ion
 
 
 def _pka_available():
@@ -105,6 +107,18 @@ def _bonds(smiles: str, options: dict, should_stop) -> dict:
     return out
 
 
+def _always():
+    return True, ""
+
+
+def _surface(smiles: str, options: dict, should_stop) -> dict:
+    from . import surface_activity as S
+
+    e = S.estimate(smiles)
+    return {"log_kia_estimate": round(e.log_kia, 2), "tension_falls_at_mg_L": float(f"{1e3 * e.fall * e.molar_mass:.3g}")} | (
+        {NOTE: "; ".join(e.notes)} if e.notes else {})
+
+
 KINDS: dict[str, Kind] = {k.key: k for k in (
     Kind("pka", "pKa of the strongest acid and base, charged share at the pH",
          "GFN2-xTB energies on lines fitted to IUPAC's values, each with the mean error of its kind of group (docs/PKA.md)", "a few seconds",
@@ -112,6 +126,9 @@ KINDS: dict[str, Kind] = {k.key: k for k in (
     Kind("partition", "log Kaw, log Kow, log Koa of the neutral molecule",
          "GFN2-xTB conformers and CPCM-X solvation (docs/PARTITION.md): for neutral PFAS log Kaw is about 0.4 off on average", "about a minute",
          ("log_kaw_cpcmx", "log_kow_cpcmx", "log_koa_cpcmx", "dG_water_kcal", "dG_octanol_kcal"), _partition_available, _partition),
+    Kind("surface", "How strongly it gathers at the surface of water (log K_ia)",
+         "from the molar volume and the charge (docs/SURFACE_ACTIVITY.md): 0.4 log units off on average; K_ia in cm, without salt", "no time",
+         ("log_kia_estimate", "tension_falls_at_mg_L"), _always, _surface, as_given=True),
     Kind("bonds", "The weakest bond and its strength",
          "g-xTB, for ranking (docs/BOND_STRENGTHS.md): of all single bonds outside a ring, and of those between two heavy atoms", "about a minute",
          ("weakest_bond", "weakest_bond_kcal", "weakest_heavy_bond", "weakest_heavy_bond_kcal"), _bonds_available, _bonds),
@@ -150,13 +167,13 @@ def one(ident: str, smiles: str, wanted: Sequence[Kind], options: dict, should_s
         neutral, changed = neutral_form(smiles)
     except ValueError as exc:
         return row | {NOTE: str(exc).splitlines()[0]}
-    if changed:
+    if changed and not all(k.as_given for k in wanted):
         notes.append("of the neutral form")
     for k in wanted:
         if should_stop is not None and should_stop():
             break
         try:
-            got = k.compute(neutral, options, should_stop)
+            got = k.compute(smiles if k.as_given else neutral, options, should_stop)
             if said := got.pop(NOTE, ""):
                 notes.append(f"{k.key}: {said}")
             row |= got

@@ -47,7 +47,8 @@ Edit the data there, not this file (a test checks that the two agree).
   [xTB response polarizability (GFN1, GFN2)](#polarizability-xtb), [Sugden parachor](#parachor-sugden),
   [Dimensionless liquid-state groups](#liquid-groups), [Projected area and monolayer
   packing](#projected-area), [pKa from GFN2-xTB energies on fitted lines](#computed-pka), [Binding free energy
-  of a 1:1 complex](#binding-energy), [Surface tension against concentration: Langmuir, Volmer,
+  of a 1:1 complex](#binding-energy), [Adsorption to the surface of water (K\_ia),
+  estimated](#surface-activity), [Surface tension against concentration: Langmuir, Volmer,
   Frumkin](#surface-isotherm)
 - **MD force fields:** [MD force fields: which one, and the rules](#mdff-overview), [OPLS-AA
   (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [OpenFF Sage (openff)](#openff-sage), [GAFF2
@@ -2015,6 +2016,40 @@ each at 298 K. A pose in which a proton moves is another species and is left out
     [doi:10.1021/jp500958r](https://doi.org/10.1021/jp500958r)
 - **Also found as:** `binding energy`, `host-guest`, `association constant`, `interaction energy`,
   `complexation`
+
+<a id="surface-activity"></a>
+
+### Adsorption to the surface of water (K\_ia), estimated
+
+> log K\_ia from the molar volume and the charge: how strongly a surfactant gathers at the surface of water.
+
+K\_ia is the amount on 1 cm² of surface divided by the concentration in the water. A bigger hydrophobic
+molecule costs more room in water, so log K\_ia grows in step with the molar volume, and one line holds
+fluorinated and hydrocarbon surfactants together. QuantaBench takes Girolami's volume, which needs only the
+formula, and gives anions and cations a constant of their own; the four numbers were fitted to 39 of
+Brusseau's values. Szyszkowski's equation turns K\_ia into the curve of the surface tension against the
+concentration.
+
+- **Good for:** A first idea of how surface-active a PFAS is, for choosing the concentrations of a
+  measurement, or for a whole list of molecules. `surface-activity`, `columns --with surface`, or Estimate in
+  Tools \> Surface tension isotherm.
+- **Watch out:** 0.4 log units off on average, a factor of 2.5, each molecule predicted from the others; 0.6
+  for neutral molecules. Isomers come out alike. The curve does not know the critical micelle concentration.
+- **Cost:** No time.
+- **Dispersion:** Water with 0.01 mol/L of a salt or more: 8 times as much of an ion at the surface.
+- **Solvation:** Molar volumes of 70 to 510 cm³/mol: from trifluoroacetate to C12 surfactants. Leave out the
+  counter-ion.
+- **See also:** [Surface tension against concentration: Langmuir, Volmer, Frumkin](#surface-isotherm), [A film
+  on water: surface tension and surface pressure](#md-water-film)
+- **References:**
+  - Brusseau. The influence of molecular structure on the adsorption of PFAS to fluid-fluid interfaces: Using
+    QSPR to predict interfacial adsorption coefficients. Water Res. 152, 148-158 (2019).
+    [doi:10.1016/j.watres.2018.12.057](https://doi.org/10.1016/j.watres.2018.12.057)
+  - Brusseau, Van Glubt. The influence of molecular structure on PFAS adsorption at air-water interfaces in
+    electrolyte solutions. Chemosphere 281, 130829 (2021).
+    [doi:10.1016/j.chemosphere.2021.130829](https://doi.org/10.1016/j.chemosphere.2021.130829)
+- **Also found as:** `kia`, `k_ia`, `air-water interfacial adsorption coefficient`, `surface activity`,
+  `interfacial adsorption coefficient`, `critical reference concentration`
 
 <a id="surface-isotherm"></a>
 
