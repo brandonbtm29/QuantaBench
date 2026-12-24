@@ -2,6 +2,11 @@
 
 ## Unreleased (after 0.3.0)
 
+### Everything about a molecule on one page (SHEET-1, 2026-12-24)
+- **Tools > Molecule sheet...**, the molecule list's right-click menu and **`quantabench-cli sheet MOLECULE --out page.html`** put the computed pKa, the charge
+  at a pH, log Kow, log D, log Kaw, Henry's constant and, if asked, the bond strengths beside what was measured, and the density, the surface tension,
+  the boiling point and more, measured and from your own finished MD runs of the molecule. Saved as a web page in one file, a PDF, Markdown or JSON; the assistants' tool is `molecule_sheet`.
+
 ### A new README (2026-12-24)
 - What QuantaBench does today, with pictures, a short list of commands and the way into the guides. What it said about every button is in the User guide.
 

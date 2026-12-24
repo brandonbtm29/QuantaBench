@@ -1,7 +1,7 @@
 ---
 title: How do I calculate ...?
 order: 25
-keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, surface excess, cmc, critical micelle concentration, langmuir, frumkin, szyszkowski, adsorption, binding energy, sorbent, functional group, amine, quaternary ammonium, host guest, association constant, qsar, descriptors, measured value, acid, base, acidity, basicity, ionization
+keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, surface excess, cmc, critical micelle concentration, langmuir, frumkin, szyszkowski, adsorption, binding energy, sorbent, functional group, amine, quaternary ammonium, host guest, association constant, qsar, descriptors, measured value, molecule sheet, fact sheet, data sheet, acid, base, acidity, basicity, ionization
 ---
 
 Find the property, follow its recipe. Each one says where the button is, the same thing as a command, the column or
@@ -37,6 +37,7 @@ selected molecule, and opens the right place. The same on the command line is `q
 | the same from a simulation, a vapour pressure | [A molecule in a liquid, by simulation](#a-molecule-in-a-liquid-by-simulation) | `solvation_energy.md` |
 | the pKa of an acid or a base, how much of it is charged | [How acidic, how basic](#how-acidic-how-basic) | the pKa window, `pka --out` |
 | a measured value to compare with, the solubility in water | [Measured values](#measured-values) | the Measured properties window |
+| everything about one molecule, to print or to send | [One page about a molecule](#one-page-about-a-molecule) | the Molecule sheet window, `sheet --out` |
 | all of it for a list of molecules | [A table for many molecules](#a-table-for-many-molecules) | `descriptors.csv` |
 
 Two habits save most mistakes. Run one molecule you know the answer for before the list. And read the `notes` column
@@ -472,6 +473,21 @@ Estimates in those records are left out, and copies of one number count as one s
 
 `quantabench-cli pubchem` adds PubChem's identifiers and its experimental notes for a list. When the sources disagree by
 more than your calculation's error, that is worth a sentence in the paper: there is no single "experimental value".
+
+## One page about a molecule
+
+**Tools > Molecule sheet...** (also on the right-click menu of the molecule list) runs the recipes of this chapter on one molecule and puts their numbers
+beside the measured ones: the pKa of every group and the charge at your pH, log Kow, log D, log Kaw and Henry's constant, the measured
+density, surface tension, boiling point and more beside what your own finished MD runs of it gave, and if you tick it the strength of every bond. Each number has its error and where it is from.
+**Save...** makes a web page in one file, a PDF, Markdown or JSON.
+
+```
+quantabench-cli sheet "perfluorobutanoic acid" --out pfba.html
+quantabench-cli sheet "OCCC(F)(F)C(F)(F)F" --name "2:2 FTOH" --with all --ph 8
+```
+
+**Watch out:** the page is about the neutral molecule, and says so when you give it an ion. A part that cannot run on this computer, for example the
+partition coefficients without CPCM-X, is missing and named at the bottom. Bond strengths take minutes and are off unless you ask for them.
 
 ## A table for many molecules
 

@@ -1544,6 +1544,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_columns import register as register_columns
 
     register_columns(sub)       # columns: the recipes' results for every molecule of a run (quantabench.chem.extra_columns)
+    from .cli_sheet import register as register_sheet
+
+    register_sheet(sub)         # sheet: everything about one molecule on one page (quantabench.chem.sheet)
     from .cli_pka import register as register_pka
 
     register_pka(sub)           # pka: the acids and bases of a molecule (quantabench.chem.pka)

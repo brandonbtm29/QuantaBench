@@ -180,6 +180,7 @@ SPECS: tuple[ActionSpec, ...] = (
     ActionSpec("tools.controls", "Keyboard controls...", "Tools"),
     ActionSpec("tools.hardware_report", "Hardware report", "Tools"),
     ActionSpec("tools.find_property", "Find a property...", "Tools", ("Ctrl+Shift+F",)),
+    ActionSpec("tools.sheet", "Molecule sheet", "Tools"),
     ActionSpec("tools.monolayer", "Monolayer calculator", "Tools"),
     ActionSpec("tools.measured", "Measured properties", "Tools"),
     ActionSpec("tools.partition", "Partition coefficients", "Tools"),

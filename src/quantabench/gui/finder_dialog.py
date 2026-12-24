@@ -36,7 +36,7 @@ def go(win, action: str) -> bool:
         {"monolayer": win.show_monolayer_calculator, "measured": win.show_measured_properties,
          "partition": win.show_partition_coefficients, "bonds": win.show_bond_strengths,
          "isotherm": win.show_isotherm, "binding": win.show_binding_energy,
-         "pka": win.show_pka}[arg]()
+         "pka": win.show_pka, "sheet": win.show_sheet}[arg]()
         return True
     if what == "md":
         if arg == "surface":

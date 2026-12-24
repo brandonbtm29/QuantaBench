@@ -893,6 +893,9 @@ class MainWindow(QMainWindow):
         t.addAction(act("tools.find_property", "Find a property...", self.show_property_finder,
                         "What do you want to know about a molecule? The ways to get it, how good each is, how long it takes, "
                         "and a button that opens the right place"))
+        t.addAction(act("tools.sheet", "Molecule sheet...", self.show_sheet,
+                        "Everything about the selected molecule on one page: pKa, partition coefficients, bond strengths and "
+                        "liquid properties, computed and measured, to save as a web page or a PDF"))
         t.addAction(act("tools.monolayer", "Monolayer calculator...", self.show_monolayer_calculator,
                         "Area per molecule and maximum surface excess (Γmax) of a close-packed monolayer, from the "
                         "selected molecule's projected areas, a SMILES or a typed area"))
@@ -1595,6 +1598,14 @@ class MainWindow(QMainWindow):
 
         ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
         pka_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "")
+
+    def show_sheet(self, _checked=False) -> None:
+        """Tools > Molecule sheet... (``gui.sheet_dialog``, SHEET-1), with the selected molecule."""
+        from . import lookup_menu, sheet_dialog
+
+        ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
+        v = lookup_menu.molecule_values(self, ident) if ident else {}
+        sheet_dialog.show_for(self, str(v.get("smiles") or ""), str(v.get("name") or ident or ""))
 
     def show_binding_energy(self, _checked=False) -> None:
         """Tools > Binding energy... (``gui.binding_dialog``, BIND-1), with the selected molecule's SMILES."""

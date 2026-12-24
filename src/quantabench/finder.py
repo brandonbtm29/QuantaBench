@@ -6,7 +6,7 @@ that makes it, and the ``action`` that opens the right place in the window:
 
     pipeline[:freq|:qm]      the Pipeline dock, with that step ticked
     dialog:NAME              the Tools menu's Monolayer calculator, Measured properties, Partition coefficients, Bond strengths,
-                             Binding energy, pKa, Surface tension isotherm
+                             Binding energy, pKa, Surface tension isotherm, Molecule sheet
     md:KIND                  the Simulate dock, set to that kind of run (``md.simulate.KINDS``)
     dock:NAME                a dock
 
@@ -88,6 +88,12 @@ _FREQ = Route(QUANTUM, "Frequencies of the best conformer", "Needs a real minimu
               'quantabench-cli freq "{smiles}" --method gfn2-xtb', "pipeline:freq")
 
 PROPERTIES: tuple[Property, ...] = (
+    Property("sheet", "Everything about one molecule", "Its pKa, partition coefficients, liquid properties and bond strengths on one page, computed "
+             "beside measured.", "", "one-page-about-a-molecule",
+             (Route(QUANTUM, "The recipes for a molecule one after another, and the measured values beside them", "As good as each recipe, which the "
+                    "page names. A part that cannot run here is left out and named too.", "one or two minutes, with bond strengths longer",
+                    "a page to read, print or save (.html, .pdf, .md)", 'quantabench-cli sheet "{smiles}" --out sheet.html', "dialog:sheet"),),
+             "fact sheet data sheet report summary overview profile all properties one page print pdf"),
     Property("structure", "3D structure and conformers", "The shapes a molecule takes, with their energies and weights.", "",
              "structure-and-conformers",
              (_build("<id>.xyz, <id>_conformers.sdf", "Energies below 0.5 kcal/mol are within the error. Add CREST for a flexible "
