@@ -2,6 +2,7 @@
 the energies taken apart against OpenMM's own, and the statistics on ensembles whose answers are known."""
 
 import copy
+import importlib.util
 import json
 import math
 import shutil
@@ -19,6 +20,7 @@ from quantabench.md import openmm_engine as OE
 from quantabench.md import reweight as R
 
 KCAL = 4.184
+OPENMM = importlib.util.find_spec("openmm") is not None
 
 
 @pytest.fixture(scope="module")
@@ -34,7 +36,8 @@ def _write(tm, out, **kw):
 
 @pytest.fixture(scope="module")
 def folder(etf, tmp_path_factory):
-    """A folder as if it had run: frames that jitter around the lattice, with OpenMM's energies in its logs."""
+    """A folder as if it had run: frames that jitter around the lattice, with the energies in its logs that OpenMM gives
+    (without OpenMM: the sums' own, off by a constant, as an LJ-PME run's are)."""
     s = _write(etf, tmp_path_factory.mktemp("rw") / "etf", reference_density=0.80, reference_dhvap=20.1)
     out, rng = s.out_dir, np.random.default_rng(3)
     meta = json.loads((out / "liquid_setup.json").read_text(encoding="utf-8"))
@@ -62,7 +65,14 @@ def folder(etf, tmp_path_factory):
             m2 = copy.copy(m)
             m2.positions = x + m.box_lo
             m2.box_len, m2.box_lo = box0 * f, m.box_lo
-            e = OE.energies(m2, phys, "CPU")["pe"] if i % 6 == 0 else math.nan
+            if i % 6:
+                e = math.nan
+            elif OPENMM:
+                e = OE.energies(m2, phys, "CPU")["pe"]
+            elif part == "bulk":
+                e = float(B.energy(B.liquid_frame(x, box0 * f, etf, B.layout(etf), 8.0), etf, B.layout(etf), len(mols))) + 0.3
+            else:
+                e = float(B.energy(B.gas_frame(x.reshape(len(mols), -1, 3), etf, B.layout(etf)), etf, B.layout(etf)).sum())
             rows.append((step, e))
             density.append(etf.mass * len(mols) / 0.602214076 / float(np.prod(box0 * f)))
         head = "Step Time Temp PotEng KinEng TotEng Density Lx Ly Lz\n"
@@ -81,6 +91,7 @@ def folder(etf, tmp_path_factory):
 
 
 # ------------------------------------------------------------------------------------------------- the energies
+@pytest.mark.skipif(not OPENMM, reason="needs OpenMM")
 def test_the_sums_give_openmms_energy_with_any_parameters(etf, folder):
     """The frame's energy from its sums, for the run's force field and for one with every kind of parameter changed: the
     difference between the two must be OpenMM's, and so must each energy but for the mesh's error."""
