@@ -45,7 +45,9 @@ Edit the data there, not this file (a test checks that the two agree).
   density](#density-packing), [Bosque-Sales additive polarizability](#polarizability-bosque), [Crippen
   molar-refractivity polarizability](#polarizability-crippen), [D4-model polarizability](#polarizability-d4),
   [xTB response polarizability (GFN1, GFN2)](#polarizability-xtb), [Sugden parachor](#parachor-sugden),
-  [Dimensionless liquid-state groups](#liquid-groups), [Projected area and monolayer packing](#projected-area)
+  [Dimensionless liquid-state groups](#liquid-groups), [Projected area and monolayer
+  packing](#projected-area), [Surface tension against concentration: Langmuir, Volmer,
+  Frumkin](#surface-isotherm)
 - **MD force fields:** [MD force fields: which one, and the rules](#mdff-overview), [OPLS-AA
   (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [OpenFF Sage (openff)](#openff-sage), [GAFF2
   (gaff2)](#gaff2), [Which parameter, and which way: gradients and reweighting](#md-ff-fit), [UFF, rigid (the
@@ -1941,12 +1943,52 @@ surface holds.
 - **Cost:** About 0.05-0.1 s per conformer for PFAS-sized molecules, in the descriptors step.
 - **Dispersion:** Not applicable.
 - **Solvation:** None: the conformers are the phase's, the areas are geometry.
-- **See also:** [Dimensionless liquid-state groups](#liquid-groups), [Boltzmann weighting](#boltzmann)
+- **See also:** [Surface tension against concentration: Langmuir, Volmer, Frumkin](#surface-isotherm),
+  [Dimensionless liquid-state groups](#liquid-groups), [Boltzmann weighting](#boltzmann)
 - **References:**
   - Feder. Random sequential adsorption. J. Theor. Biol. 87, 237-254 (1980).
     [doi:10.1016/0022-5193(80)90358-6](https://doi.org/10.1016/0022-5193%2880%2990358-6)
 - **Also found as:** `projected area`, `proj_area`, `cross-section`, `footprint`, `monolayer`, `surface
   excess`, `gamma max`, `area per molecule`
+
+<a id="surface-isotherm"></a>
+
+### Surface tension against concentration: Langmuir, Volmer, Frumkin
+
+> Equations that turn surface tensions measured at several concentrations into a surface excess and an area
+> per molecule.
+
+Gibbs' equation says that the surface excess Γ is the slope of the surface tension σ against ln c, divided by
+−nRT. An isotherm gives that slope a shape. Langmuir's, σ₀ − σ = nRTΓₘ ln(1 + Kc) (Szyszkowski), has sites
+that do not feel each other; Volmer's has molecules that move freely and take room; Frumkin's adds one number
+for how the molecules attract or repel each other. Above the critical micelle concentration σ stays put.
+
+- **Good for:** Measured surface tensions of a PFAS or another surfactant in water: the maximum surface
+  excess, the area per molecule, the CMC, and which concentration makes the coverage of a simulated film ([A
+  film on water: surface tension and surface pressure](#md-water-film)). Tools \> Surface tension isotherm, or
+  `isotherm`.
+- **Watch out:** n is 1 for a neutral surfactant or an ionic one in much added salt, and 2 for a 1:1 ionic
+  surfactant alone; a wrong n doubles or halves the area. Neutron reflection confirmed the 2 for anionic and
+  cationic surfactants, fluorinated ones included. The area is a slope, and the smallest area lies beyond the
+  data: two equations that fit equally well can put it at 30 and 47 Å². Compare surfactants with one equation,
+  at the CMC. Impurities, and long chains that take hours to reach the surface, spoil the data before any
+  equation does.
+- **Cost:** Seconds.
+- **Dispersion:** Not applicable.
+- **Solvation:** None: the data are of the surfactant in water.
+- **See also:** [Projected area and monolayer packing](#projected-area), [A film on water: surface tension and
+  surface pressure](#md-water-film)
+- **References:**
+  - Chang, Franses. Adsorption dynamics of surfactants at the air/water interface: a critical review of
+    mathematical models, data, and mechanisms. Colloids Surf. A 100, 1-45 (1995).
+    [doi:10.1016/0927-7757(94)03061-4](https://doi.org/10.1016/0927-7757%2894%2903061-4)
+  - Eastoe, Nave, Downer et al. Adsorption of ionic surfactants at the air-solution interface. Langmuir 16,
+    4511-4518 (2000). [doi:10.1021/la991564n](https://doi.org/10.1021/la991564n)
+  - Wang, Niven. Unification of surface tension isotherms of PFOA or GenX salts in electrolyte solutions by
+    mean ionic activity. Chemosphere 280, 130715 (2021).
+    [doi:10.1016/j.chemosphere.2021.130715](https://doi.org/10.1016/j.chemosphere.2021.130715)
+- **Also found as:** `langmuir isotherm`, `szyszkowski`, `volmer isotherm`, `frumkin isotherm`, `gibbs
+  adsorption`, `cmc`, `surfactant isotherm`, `critical micelle concentration`
 
 ## MD force fields
 
@@ -2634,17 +2676,19 @@ the Π-A isotherm.
   \> Set up \> Film on water.
 - **Watch out:** The coverage is set, not found: the run says what the film is like at that coverage, not
   which concentration in the water makes it. To compare with a measured surface tension against concentration,
-  turn that into a coverage with Gibbs' or Langmuir's equation, as Lemay and Bourg did for PFOA, PFBS and
-  PFHxS. The water model's own surface tension is part of the error ([Water and ion models](#md-water-ions)):
-  give Π beside σ. Short chains partly dissolve; the report counts the molecules still in the film. A film
-  takes nanoseconds to settle, and a dense one longer.
+  turn that into a coverage with an isotherm ([Surface tension against concentration: Langmuir, Volmer,
+  Frumkin](#surface-isotherm)), as Lemay and Bourg did for PFOA, PFBS and PFHxS. The water model's own surface
+  tension is part of the error ([Water and ion models](#md-water-ions)): give Π beside σ. Short chains partly
+  dissolve; the report counts the molecules still in the film. A film takes nanoseconds to settle, and a dense
+  one longer.
 - **Cost:** About 10,000 atoms, 2 + 8 ns at 2 fs: as long as a liquid slab. One clean slab serves every film
   on the same water.
 - **Dispersion:** Full long-range dispersion always, as for every surface ([Long-range dispersion and
   σ](#st-long-range)).
 - **Solvation:** Explicit rigid water: TIP4P/2005 by default.
-- **See also:** [Water and ion models](#md-water-ions), [Pressure tensor, steered pull or
-  test-area](#st-other-routes), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf)
+- **See also:** [Surface tension against concentration: Langmuir, Volmer, Frumkin](#surface-isotherm), [Water
+  and ion models](#md-water-ions), [Pressure tensor, steered pull or test-area](#st-other-routes), [OPLS-AA/PF
+  (oplsaa-pf)](#oplsaa-pf)
 - **References:**
   - Vega, de Miguel. Surface tension of the most popular models of water by using the test-area simulation
     method. J. Chem. Phys. 126, 154707 (2007). [doi:10.1063/1.2715577](https://doi.org/10.1063/1.2715577)

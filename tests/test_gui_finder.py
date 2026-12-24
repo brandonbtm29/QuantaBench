@@ -79,11 +79,12 @@ def test_buttons_open_the_right_place(tmp_path, monkeypatch):
         finder_dialog.go(w, "dock:table")
         assert w.workspaces.current == "analyze"
         opened = []
-        for name in ("show_monolayer_calculator", "show_measured_properties", "show_partition_coefficients", "show_bond_strengths", "open_surface_builder"):
+        for name in ("show_monolayer_calculator", "show_measured_properties", "show_partition_coefficients", "show_bond_strengths",
+                     "show_isotherm", "open_surface_builder"):
             monkeypatch.setattr(w, name, lambda *a, n=name: opened.append(n))
         for action in {r.action for p in finder.PROPERTIES for r in p.routes}:
             assert finder_dialog.go(w, action), action
-        assert len(opened) == 5
+        assert len(opened) == 6
         assert w.show_property_finder() is None and w._finder_dialog is d and d.isVisible()
         seen = []
         monkeypatch.setattr(w, "show_user_guide", lambda *a: seen.append(a))

@@ -3082,6 +3082,14 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
   reductive routes (hydrated electron, plasma). GFN2-xTB geometries of radical anions need checking first.
 - BDE-1d: the conformers of the radicals (they keep the one they are cut from), ring bonds, columns in a build's table.
 
+### ISO-1: Surface tension against concentration · in-PR 2026-12-24 (branch `feat/isotherm`)
+- Done: `quantabench-cli isotherm`, Tools > Surface tension isotherm...: surface excess, area per molecule and CMC from measured
+  points, and the concentration that makes a simulated film's coverage (docs/ISOTHERMS.md).
+- ISO-1b, idea: added salt through the mean ionic activity (Wang and Niven 2021), so curves at several salt levels fit together; it
+  needs a column for the salt and an activity model.
+- ISO-1c, idea: a check of the film recipe that does not rest on an equation: 9 mmol/L ammonium perfluorooctanoate has 33.5 mN/m of
+  pressure and 47 ± 2 Å² by neutrons (Ottewill and Ottewill 1998); it needs the carboxylate's head group in the force field.
+
 ### DATA-1: Measured properties from outside databases · in-PR 2026-12-24
 - Done: NIST's ThermoML Archive and the compiled tables of `thermo`/`chemicals`: `quantabench-cli measured`, Tools >
   Measured properties..., `--list` for molecule lists (docs/MEASURED_DATA.md).

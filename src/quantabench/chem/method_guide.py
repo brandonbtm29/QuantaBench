@@ -409,6 +409,12 @@ R_TEMPRA = _ref("Tempra, Ollila, Javanainen", "Accurate simulations of lipid mon
                 "surface tension", "J. Chem. Theory Comput.", 2022, "18", "1862-1869", "10.1021/acs.jctc.1c00951")
 R_LEMAY = _ref("Lemay, Bourg", "Interactions between per- and polyfluoroalkyl substances (PFAS) at the water-air interface",
                "Environ. Sci. Technol.", 2025, "59", "2201-2210", "10.1021/acs.est.4c08285")
+R_CHANG_FRANSES = _ref("Chang, Franses", "Adsorption dynamics of surfactants at the air/water interface: a critical review of "
+                       "mathematical models, data, and mechanisms", "Colloids Surf. A", 1995, "100", "1-45", "10.1016/0927-7757(94)03061-4")
+R_EASTOE_GIBBS = _ref("Eastoe, Nave, Downer et al.", "Adsorption of ionic surfactants at the air-solution interface", "Langmuir", 2000, "16",
+                      "4511-4518", "10.1021/la991564n")
+R_WANG_NIVEN = _ref("Wang, Niven", "Unification of surface tension isotherms of PFOA or GenX salts in electrolyte solutions by mean ionic "
+                    "activity", "Chemosphere", 2021, "280", "130715", "10.1016/j.chemosphere.2021.130715")
 R_YEH_HUMMER = _ref("Yeh, Hummer", "System-size dependence of diffusion coefficients and viscosities from molecular dynamics "
                     "simulations with periodic boundary conditions", "J. Phys. Chem. B", 2004, "108", "15873-15879",
                     "10.1021/jp0477147")
@@ -1785,7 +1791,29 @@ _ENTRIES: tuple[Entry, ...] = (
         (R_FEDER,),
         aliases=("projected area", "proj_area", "cross-section", "footprint", "monolayer", "surface excess",
                  "gamma max", "area per molecule"),
-        see_also=("liquid-groups", "boltzmann"),
+        see_also=("surface-isotherm", "liquid-groups", "boltzmann"),
+    ),
+    Entry(
+        "surface-isotherm", "Surface tension against concentration: Langmuir, Volmer, Frumkin", _FAMILY_EST,
+        "Equations that turn surface tensions measured at several concentrations into a surface excess and an area per molecule.",
+        "Gibbs' equation says that the surface excess Γ is the slope of the surface tension σ against ln c, divided by −nRT. An isotherm "
+        "gives that slope a shape. Langmuir's, σ₀ − σ = nRTΓₘ ln(1 + Kc) (Szyszkowski), has sites that do not feel each other; Volmer's "
+        "has molecules that move freely and take room; Frumkin's adds one number for how the molecules attract or repel each other. Above the critical micelle concentration σ stays put.",
+        "Measured surface tensions of a PFAS or another surfactant in water: the maximum surface excess, the area per molecule, the CMC, "
+        "and which concentration makes the coverage of a simulated film ([[md-water-film]]). Tools > Surface tension isotherm, or "
+        "`isotherm`.",
+        "n is 1 for a neutral surfactant or an ionic one in much added salt, and 2 for a 1:1 ionic surfactant alone; a wrong n doubles or "
+        "halves the area. Neutron reflection confirmed the 2 for anionic and cationic surfactants, fluorinated ones included. The area is "
+        "a slope, and the smallest area lies beyond the data: two equations that fit equally well can put it at 30 and 47 Å². Compare "
+        "surfactants with one equation, at the CMC. Impurities, and long chains that take "
+        "hours to reach the surface, spoil the data before any equation does.",
+        "Seconds.",
+        "Not applicable.",
+        "None: the data are of the surfactant in water.",
+        (R_CHANG_FRANSES, R_EASTOE_GIBBS, R_WANG_NIVEN),
+        aliases=("langmuir isotherm", "szyszkowski", "volmer isotherm", "frumkin isotherm", "gibbs adsorption", "cmc", "surfactant isotherm",
+                 "critical micelle concentration"),
+        see_also=("projected-area", "md-water-film"),
     ),
     # ------------------------------------------------------------------ MD force fields (DOCS-MD-1)
     Entry(
@@ -2253,8 +2281,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "PFAS and other surfactants at the surface of water: how far a given coverage lowers the surface tension, how many "
         "molecules fit, how they stand and where the ions sit. `md water-slab`, or Simulate > Set up > Film on water.",
         "The coverage is set, not found: the run says what the film is like at that coverage, not which concentration in the water "
-        "makes it. To compare with a measured surface tension against concentration, turn that into a coverage with Gibbs' or "
-        "Langmuir's equation, as Lemay and Bourg did for PFOA, PFBS and PFHxS. The water model's own surface tension is part of "
+        "makes it. To compare with a measured surface tension against concentration, turn that into a coverage with an "
+        "isotherm ([[surface-isotherm]]), as Lemay and Bourg did for PFOA, PFBS and PFHxS. The water model's own surface tension is part of "
         "the error ([[md-water-ions]]): give Π beside σ. Short chains partly dissolve; the report counts the molecules still in "
         "the film. A film takes nanoseconds to settle, and a dense one longer.",
         "About 10,000 atoms, 2 + 8 ns at 2 fs: as long as a liquid slab. One clean slab serves every film on the same water.",
@@ -2263,7 +2291,7 @@ _ENTRIES: tuple[Entry, ...] = (
         (R_VEGA_SURFACE, R_LEMAY, R_TEMPRA),
         aliases=("surface pressure", "film on water", "water slab", "langmuir film", "surfactant", "pressure-area isotherm",
                  "air-water interface"),
-        see_also=("md-water-ions", "st-other-routes", "oplsaa-pf"),
+        see_also=("surface-isotherm", "md-water-ions", "st-other-routes", "oplsaa-pf"),
     ),
     Entry(
         "md-water-oil", "Water and another liquid: interfacial tension", _FAMILY_MDB,

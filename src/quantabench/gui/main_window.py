@@ -905,6 +905,9 @@ class MainWindow(QMainWindow):
         t.addAction(act("tools.bond_strengths", "Bond strengths...", self.show_bond_strengths,
                         "Bond dissociation enthalpies: how strong each bond of the selected molecule is and which one "
                         "breaks first, from a density functional or g-xTB"))
+        t.addAction(act("tools.isotherm", "Surface tension isotherm...", self.show_isotherm,
+                        "From surface tensions measured at several concentrations: how much of a surfactant is at the surface, "
+                        "the area per molecule and the critical micelle concentration"))
         h = m.addMenu("&Help")
         self.a_user_guide = act("help.user_guide", "User guide...", lambda _checked=False: self.show_user_guide(),
                                 "How to do things in QuantaBench: getting started, the workspaces, running jobs, your "
@@ -1580,6 +1583,12 @@ class MainWindow(QMainWindow):
 
         ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
         bond_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "")
+
+    def show_isotherm(self, _checked=False) -> None:
+        """Tools > Surface tension isotherm... (``gui.isotherm_dialog``, ISO-1)."""
+        from . import isotherm_dialog
+
+        isotherm_dialog.show_for(self)
 
     # ================================================================== molecules
     def log(self, msg: str) -> None:

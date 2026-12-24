@@ -39,7 +39,8 @@ def test_every_recipe_and_action_exists():
         for r in p.routes:
             what, _, arg = r.action.partition(":")
             assert (what, arg) in {("pipeline", ""), ("pipeline", "freq"), ("pipeline", "qm"), ("dialog", "monolayer"),
-                                   ("dialog", "measured"), ("dialog", "partition"), ("dialog", "bonds"), ("dock", "surfaces"), ("dock", "table")} \
+                                   ("dialog", "measured"), ("dialog", "partition"), ("dialog", "bonds"),
+                                   ("dialog", "isotherm"), ("dock", "surfaces"), ("dock", "table")} \
                 or (what == "md" and arg in SIM.KINDS), (p.key, r.action)
     assert len({p.key for p in finder.PROPERTIES}) == len(finder.PROPERTIES)
 
@@ -66,6 +67,7 @@ def test_search_finds_it_by_any_name(words, key):
 
 def test_what_is_missing_is_said_with_the_nearest_thing(capsys):
     assert finder.search("nmr")[1][0].name == "NMR shifts" and finder.search("cmc")[1][0].name.startswith("Critical micelle")
+    assert finder.search("cmc")[0][0].key == "surface-excess"
     assert finder.search("zzz qqq") == ([], []) and len(finder.search("")[0]) == len(finder.PROPERTIES)
     assert cli.main(["find", "pKa"]) == 0
     assert "not in QuantaBench" in capsys.readouterr().out

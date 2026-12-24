@@ -1541,6 +1541,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_bonds import register as register_bonds
 
     register_bonds(sub)         # bond-strengths: bond dissociation enthalpies (quantabench.chem.bond_strength)
+    from .cli_isotherm import register as register_isotherm
+
+    register_isotherm(sub)      # isotherm: surface tension against concentration (quantabench.analysis.isotherm)
     from .cli_find import register as register_find
 
     register_find(sub)          # find: which property comes from where (quantabench.finder)

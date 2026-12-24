@@ -179,6 +179,9 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
                 *(f"--bond={b}" for b in a.get("bonds", ()))]
         return desk.json([*argv, "--", a["smiles"]], call, 7200)
 
+    def isotherm(a: Mapping, call: Call):
+        return _isotherm(a)
+
     def monolayer(a: Mapping, call: Call):
         return desk.json(["monolayer", "--json", f"--orientation={a.get('orientation', 'upright')}", "--", a["smiles"]], call, 300)
 
@@ -306,6 +309,16 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
              {"smiles": SMILES, "level": _text("gxtb, or functional/basis such as m06-2x/def2-tzvp"),
               "bonds": {"type": "array", "items": STR, "maxItems": 20,
                         "description": "only these bonds (C2-C3, numbered as in the SMILES) or kinds (C-F)"}}, ("smiles",)),
+        Tool("surface_tension_isotherm", "Surface tension isotherm", "From surface tensions a person measured at several concentrations of a "
+             "surfactant in water: the maximum surface excess, the area per molecule, the critical micelle concentration, with errors "
+             "(Langmuir's, Volmer's or Frumkin's equation). Seconds.", isotherm,
+             {"points": {"type": "array", "minItems": 4, "maxItems": 200, "description": "one per concentration; concentration 0 is the water alone",
+                         "items": {"type": "object", "properties": {"concentration": _num("in the unit given"), "surface_tension": _num("mN/m")},
+                                   "required": ["concentration", "surface_tension"], "additionalProperties": False}},
+              "unit": _text("of the concentrations", enum=["mol/L", "mmol/L", "umol/L", "nmol/L", "g/L", "mg/L", "ug/L", "ng/L"]),
+              "molar_mass": _num("g/mol, for concentrations by mass"),
+              "ionic": {"type": "boolean", "description": "true for a 1:1 ionic surfactant without added salt (Gibbs' n = 2)"},
+              "temperature_K": _num("default 298.15")}, ("points", "unit", "ionic")),
         Tool("monolayer", "Area per molecule", "The projected area of a molecule and the densest monolayer it could make, from its "
              "conformers.", monolayer,
              {"smiles": SMILES, "orientation": _text("how it lies", enum=["upright", "flat", "random", "all"])}, ("smiles",)),
@@ -343,6 +356,18 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
 
 
 # ------------------------------------------------------------------------------------------------- their parts
+def _isotherm(a: Mapping) -> ToolResult:
+    from .analysis import isotherm as I
+
+    table = "c,surface tension\n" + "".join(f"{p['concentration']},{p['surface_tension']}\n" for p in a["points"])
+    try:
+        fit = I.fit_isotherm(I.read_text(table, unit=a["unit"], molar_mass=a.get("molar_mass")), ions=2.0 if a["ionic"] else 1.0,
+                             temperature=float(a.get("temperature_K", 298.15)))
+    except I.IsothermError as exc:
+        raise ToolError(f"{exc}.") from exc
+    return ToolResult(I.format_report(fit), fit.to_dict())
+
+
 def _smiles_args(molecules: Sequence[Mapping]) -> list[str]:
     return [m["smiles"] for m in molecules]
 

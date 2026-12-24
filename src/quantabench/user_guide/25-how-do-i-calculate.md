@@ -1,7 +1,7 @@
 ---
 title: How do I calculate ...?
 order: 25
-keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, adsorption, qsar, descriptors, measured value
+keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, surface excess, cmc, critical micelle concentration, langmuir, frumkin, szyszkowski, adsorption, qsar, descriptors, measured value
 ---
 
 Find the property, follow its recipe. Each one says where the button is, the same thing as a command, the column or
@@ -29,6 +29,7 @@ selected molecule, and opens the right place. The same on the command line is `q
 | the density, the heat of vaporization, the solubility parameter | [Density and heat of vaporization](#density-and-heat-of-vaporization) | `density_*`, `bulk_properties.md` |
 | the surface tension of a liquid | [Surface tension](#surface-tension) | `surface_tension.md` |
 | the surface pressure of a PFAS film on water, how a surfactant stands there | [A film on water](#a-film-on-water) | `water_slab.md` |
+| the surface excess, the area per molecule or the CMC from measured surface tensions | [Surface tension against concentration](#surface-tension-against-concentration) | the Surface tension isotherm window |
 | the interfacial tension between water and an oil or a perfluorinated liquid | [Water and another liquid](#water-and-another-liquid) | `water_slab.md` |
 | how strongly a molecule holds on to graphite, how much fits on a sorbent | [On a surface](#on-a-surface) | `md parse`, the Monolayer calculator |
 | a measured value to compare with | [Measured values](#measured-values) | the Measured properties window |
@@ -246,7 +247,8 @@ they stand, and the density of water, heads, tails and ions through the layer. M
 
 Three things to know:
 
-- **You choose the coverage.** The run does not say which concentration in the water would make it.
+- **You choose the coverage.** The run does not say which concentration in the water would make it; a measured
+  curve does ([next recipe](#surface-tension-against-concentration)).
 - **One clean layer serves every film** with the same water model, temperature and box. It takes as long as a film: a liquid
   slab's time, so a few hours on a GPU. It needs OpenMM.
 - **What can be typed:** sulfonates such as PFBS and PFOS, fluorotelomer alcohols and other neutral molecules of OPLS-AA/PF.
@@ -254,6 +256,43 @@ Three things to know:
 
 A fluorocarbon chain standing upright covers about 28 Å², which is the densest film to try. How it works:
 [the Methods guide](methods:md-water-film).
+
+## Surface tension against concentration
+
+You have measured the surface tension of a surfactant solution at several concentrations, or found such a curve in an article.
+**Tools > Surface tension isotherm...** turns it into how much of the surfactant is at the surface, the area each molecule has
+there, and the critical micelle concentration (CMC). Paste the table from a spreadsheet, titles included, or open a CSV file:
+
+```
+c (mM)   surface tension (mN/m)
+0        72.0
+0.3      69.4
+1        63.0
+...
+```
+
+![A surface tension isotherm](img/isotherm.png)
+
+The fit follows whatever you change. Two choices matter:
+
+- **Neutral or ionic.** A 1:1 ionic surfactant without added salt takes its counterion to the surface, so the same slope means
+  half as many molecules there. PFOA's or PFOS's salts in pure water are ionic; with much added salt, or for a fluorotelomer
+  alcohol, take the first line.
+- **The equation.** Automatic takes Langmuir's, the usual one, unless Volmer's or Frumkin's fits clearly better, and says when
+  another fits as well.
+
+On the command line, with folders of films on water ([the recipe above](#a-film-on-water)) placed on the measured curve:
+
+```
+quantabench-cli isotherm pfbs.csv --ionic --films pfbs-60 pfbs-80
+```
+
+Each film gets the concentration that would make its coverage, and the pressure the measured curve has there.
+
+**Watch out:** any good fit reproduces the surface tension, but the area is its slope, so it is less sure than the curve looks,
+and the smallest area is an extrapolation beyond the data. Quote the area at the CMC, with the one from the points alone beside
+it, and compare your surfactants with the same equation. A dip before the plateau means an impurity. How it works: [docs/ISOTHERMS.md](../../../docs/ISOTHERMS.md) and
+[the Methods guide](methods:surface-isotherm).
 
 ## Water and another liquid
 

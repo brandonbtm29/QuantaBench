@@ -5,7 +5,8 @@
 that makes it, and the ``action`` that opens the right place in the window:
 
     pipeline[:freq|:qm]      the Pipeline dock, with that step ticked
-    dialog:NAME              the Tools menu's Monolayer calculator, Measured properties, Partition coefficients, Bond strengths
+    dialog:NAME              the Tools menu's Monolayer calculator, Measured properties, Partition coefficients, Bond strengths,
+                             Surface tension isotherm
     md:KIND                  the Simulate dock, set to that kind of run (``md.simulate.KINDS``)
     dock:NAME                a dock
 
@@ -185,7 +186,14 @@ PROPERTIES: tuple[Property, ...] = (
              (Route(MD, "The molecule on both surfaces of a layer of water, and clean water beside it", "You choose the coverage; the run "
                     "does not say which concentration makes it.", "a few hours each on a GPU", "water_slab.md",
                     'quantabench-cli md water-slab --smiles "{smiles}" --area 60 --out film', "md:water-slab"),),
-             "surfactant monolayer isotherm langmuir film air water interface cmc surface activity pfas foam tilt"),
+             "surfactant monolayer isotherm langmuir film air water interface surface activity pfas foam tilt"),
+    Property("surface-excess", "Surface excess and critical micelle concentration", "From your own surface tensions at several "
+             "concentrations: how much of a surfactant is at the surface of water, the area each molecule has there, and the CMC.",
+             "µmol/m², Å², mol/L", "surface-tension-against-concentration",
+             (Route(ESTIMATE, "Langmuir's, Volmer's or Frumkin's equation fitted to the measured points", "The surface tension and the CMC are "
+                    "as good as the points; the area is a slope, sure to 10 or 20 %.", "seconds", "Tools > Surface tension isotherm...",
+                    "quantabench-cli isotherm measured.csv", "dialog:isotherm"),),
+             "cmc micelle concentration isotherm szyszkowski frumkin langmuir gibbs adsorption area per molecule surfactant gamma max tensiometry"),
     Property("interfacial-tension", "Interfacial tension against water", "An oil or a perfluorinated liquid next to water.", "mN/m",
              "water-and-another-liquid",
              (_measured("interfacial_tension_water"),
@@ -220,8 +228,9 @@ MISSING: tuple[Missing, ...] = (
     Missing("NMR shifts", "Psi4 has none. Use ORCA or Gaussian and import the output (File > Open...).", "chemical shift shielding spectrum"),
     Missing("UV/vis spectrum", "Excited states are not built in. Use ORCA or Gaussian and import the output.", "absorption excitation "
                                                                                                               "color tddft fluorescence"),
-    Missing("Critical micelle concentration", "No free energy of a micelle here. The surface pressure of a film on water is the nearest.",
-            "cmc micelle aggregation surfactant"),
+    Missing("Critical micelle concentration from the structure alone", "No free energy of a micelle here. Tools > Surface tension isotherm reads "
+                                                                       "it from measured surface tensions.",
+            "cmc predict micelle aggregation surfactant"),
     Missing("Reaction barrier", "Transition states are not built in. Use ORCA, Gaussian or CREST's own tools and import the output.",
             "transition state activation energy kinetics rate"),
     Missing("Glass transition temperature", "Polymer melts are planned; there is no polymer builder yet.", "tg polymer melt"),

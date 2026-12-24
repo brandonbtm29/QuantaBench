@@ -2,6 +2,12 @@
 
 ## Unreleased (after 0.3.0)
 
+### Surface tension against concentration (ISO-1, 2026-12-24)
+- **Tools > Surface tension isotherm...** and **`quantabench-cli isotherm FILE.csv`** turn surface tensions measured at several
+  concentrations into the maximum surface excess, the area per molecule and the critical micelle concentration, with errors, by
+  Langmuir's (Szyszkowski), Volmer's or Frumkin's equation, and say when another one fits as well and gives another area. `--films` puts films on water from MD on the measured curve: which concentration
+  makes each, and the pressure measured there. Find a property, the Methods guide and the assistants' tools know it.
+
 ### Measured values as columns of the Analyze table (DATA-1c, 2026-12-24)
 - **Columns > Look up measured values...** finds the measured density, surface tension or any other property of Measured
   properties for every molecule the table shows, and adds each as a column with its unit, its error and its source: a target for a
