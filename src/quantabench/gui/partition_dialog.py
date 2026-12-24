@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..chem import henry as H
 from ..chem import partition as P
 
 ACCURACY = ("For the neutral molecule at 25 °C. The error is typically half a log unit to one log unit, by the kind of "
@@ -36,18 +37,24 @@ ACCURACY = ("For the neutral molecule at 25 °C. The error is typically half a l
 RELATIVE_KEYS = (("log Kaw", "log_kaw"), ("log Kow", "log_kow"), ("log Koa", "log_koa"))
 
 
-def work(smiles: str, solvents, relative: str, conformers: int, stop: threading.Event | None = None, tick=None):
-    """The worker thread's job: ``(molecule, relative or None)``."""
+def work(smiles: str, solvents, relative: str, conformers: int, measured: bool = False, stop: threading.Event | None = None, tick=None):
+    """The worker thread's job: ``(molecule, relative or None, its page of Henry's law constants, None, or why there is none)``."""
     n = 2 if relative else 1
     out = []
     for i, s in enumerate([smiles, *([relative] if relative else [])]):
         out.append(P.compute(s, solvents, conformers=conformers, should_stop=stop.is_set if stop else None,
                              progress=(lambda a, b, i=i: tick(i + a / b, n)) if tick else None))
-    return out[0], out[1] if relative else None
+    known: H.Species | str | None = None
+    if measured:
+        try:
+            known = H.look_up(smiles) or "Sander's compilation has no Henry's law constant for it"
+        except H.HenryError as exc:
+            known = str(exc)
+    return out[0], out[1] if relative else None, known
 
 
 class PartitionDialog(QDialog):
-    """Modeless. ``compute()`` runs; ``use_result(molecule, relative)`` shows."""
+    """Modeless. ``compute()`` runs; ``use_result(molecule, relative, known)`` shows."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -56,6 +63,7 @@ class PartitionDialog(QDialog):
         self.resize(640, 520)
         self.result_: P.Partition | None = None
         self.relative_: P.Partition | None = None
+        self.known_: H.Species | None = None
         self._stop: threading.Event | None = None
         self._ticks = (0.0, 1)
 
@@ -92,6 +100,12 @@ class PartitionDialog(QDialog):
         rel.addWidget(self.rel_smiles, 1)
         rel.addWidget(self.rel_key)
         rel.addWidget(self.rel_value)
+        self.find_btn = QPushButton("Look up")
+        self.find_btn.setObjectName("partition_find")
+        self.find_btn.setAutoDefault(False)
+        self.find_btn.setToolTip("The relative's measured log Kaw from Sander's compilation of Henry's law constants (henrys-law.org)")
+        self.find_btn.clicked.connect(self._find_relative)
+        rel.addWidget(self.find_btn)
         tip = ("The method's error is much the same for close relatives (a longer chain, the same head group), so the "
                "difference between two of them is far more accurate than either value")
         for w in (self.rel_smiles, self.rel_key, self.rel_value):
@@ -114,6 +128,10 @@ class PartitionDialog(QDialog):
         ion.addWidget(QLabel("at pH"))
         ion.addWidget(self.ph)
 
+        self.measured = QCheckBox("Compare with measured log Kaw")
+        self.measured.setObjectName("partition_measured")
+        self.measured.setToolTip("Asks henrys-law.org, Sander's compilation of Henry's law constants, for the values measured for this "
+                                 "molecule. They fill the Measured column; point at it for the sources")
         self.go = QPushButton("Compute")
         self.go.setObjectName("partition_go")
         self.go.setDefault(True)
@@ -122,6 +140,7 @@ class PartitionDialog(QDialog):
         self.bar.setTextVisible(False)
         self.bar.hide()
         run = QHBoxLayout()
+        run.addWidget(self.measured)
         run.addWidget(self.bar, 1)
         run.addStretch(1)
         run.addWidget(self.go)
@@ -131,16 +150,16 @@ class PartitionDialog(QDialog):
         form.addRow("Other solvent", row)
         form.addRow("Measured relative", rel)
         form.addRow("", ion)
-        self.table = QTableWidget(0, 6)
+        self.table = QTableWidget(0, 7)
         self.table.setObjectName("partition_table")
-        self.table.setHorizontalHeaderLabels(["", "Computed", "Uncorrected", "From the relative", "At the pH", "What it is"])
+        self.table.setHorizontalHeaderLabels(["", "Computed", "Uncorrected", "From the relative", "At the pH", "Measured", "What it is"])
         self.table.verticalHeader().hide()
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeaderItem(2).setToolTip("Before the constants for aliphatic OH groups and iodine, which "
                                                       "CPCM-X solvates too weakly (docs/PARTITION.md)")
-        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.ResizeMode.Stretch)
         self.status = QLabel(ACCURACY)
         self.status.setObjectName("partition_status")
         self.status.setWordWrap(True)
@@ -192,6 +211,7 @@ class PartitionDialog(QDialog):
         from . import workers
 
         stop = self._stop = threading.Event()
+        self.clear()
         self._ticks = (0.0, 1)
         self.go.setText("Stop")
         self.bar.setValue(0)
@@ -209,28 +229,66 @@ class PartitionDialog(QDialog):
             self.bar.hide()
             self.go.setText("Compute")
 
-        def done(pair):
+        def done(got):
             ended()
-            self.use_result(*pair)
+            self.use_result(*got)
 
         def failed(msg):
             ended()
             self.status.setText("Stopped." if stop.is_set() else msg.split(": ", 1)[-1].splitlines()[0])
 
-        workers.start(workers.FunctionWorker(work, smiles, solvents, relative, self.conformers.value(), stop=stop, tick=tick),
+        workers.start(workers.FunctionWorker(work, smiles, solvents, relative, self.conformers.value(), self.measured.isChecked(),
+                                             stop=stop, tick=tick),
                       self.parent() or self, on_done=done, on_failed=failed)
+
+    def _find_relative(self) -> None:
+        """The relative's measured log Kaw, into its field."""
+        smiles = self.rel_smiles.text().strip()
+        if not smiles:
+            return
+        from . import workers
+
+        self.find_btn.setEnabled(False)
+
+        def done(species):
+            self.find_btn.setEnabled(True)
+            est = H.estimate(species)
+            if est is None:
+                self.status.setText("Sander's compilation has no measured Henry's law constant for this relative.")
+                return
+            self.rel_key.setCurrentIndex(self.rel_key.findData("log_kaw"))
+            self.rel_value.setValue(est.value)
+            self.status.setText(f"{species.trivial or species.name}: measured log Kaw {est.text()}. " + _listed(species))
+
+        def failed(msg):
+            self.find_btn.setEnabled(True)
+            self.status.setText(msg.split(": ", 1)[-1].splitlines()[0])
+
+        workers.start(workers.FunctionWorker(H.look_up, smiles), self.parent() or self, on_done=done, on_failed=failed)
 
     def _tick(self) -> None:
         i, n = self._ticks
         self.bar.setValue(int(1000 * i / n))
 
     # ------------------------------------------------------------------ showing
-    def use_result(self, p: P.Partition, relative: P.Partition | None = None) -> None:
+    def clear(self) -> None:
+        """No result: another molecule's must not stand beside this one's SMILES."""
+        self.result_ = self.relative_ = self.known_ = None
+        self.table.setRowCount(0)
+        self.copy_btn.setEnabled(False)
+        if self.go.isEnabled():
+            self.status.setText(ACCURACY)
+
+    def use_result(self, p: P.Partition, relative: P.Partition | None = None, known: H.Species | str | None = None) -> None:
         self.result_, self.relative_ = p, relative
+        self.known_ = known if isinstance(known, H.Species) else None
+        said = known if isinstance(known, str) else ""
+        if self.known_ is not None and not self.known_.measured():
+            said = "Nobody measured its Henry's law constant"
         fixed = p.correction_text()
         self.status.setText(f"{p.formula}, {p.n_conformers} conformer{'' if p.n_conformers == 1 else 's'}"
                             + (f", corrected for {fixed}" if fixed else "") + f". {ACCURACY}"
-                            + ("".join(f" Note: {n}." for n in p.notes)))
+                            + ("".join(f" Note: {n}." for n in [*p.notes, *([said] if said else [])])))
         self.refill()
 
     def refill(self, *_args) -> None:
@@ -241,6 +299,7 @@ class PartitionDialog(QDialog):
         rel_key = self.rel_key.currentData()
         rel = P.from_relatives(p, [(self.relative_, self.rel_value.value())], rel_key) if self.relative_ else None
         raw = p.uncorrected().coefficients() if p.correction_text() else {}
+        known, tip = H.estimate(self.known_), "\n".join(H.lines(self.known_)) if self.known_ else ""
         what = {"log_kaw": ("log Kaw", "air/water"), "log_kow": ("log Kow", "octanol/water"),
                 "log_koa": ("log Koa", "octanol/air")}
         for key, value in p.coefficients().items():
@@ -252,12 +311,13 @@ class PartitionDialog(QDialog):
             theirs = rel[0] if rel and key == rel_key else None
             before = raw.get(key) if key in what else None
             self._add([label, f"{value:.2f}", "" if before is None else f"{before:.2f}", "" if theirs is None else f"{theirs:.2f}",
-                       self._at_ph(key, value if theirs is None else theirs), text])
+                       self._at_ph(key, value if theirs is None else theirs),
+                       _measured_text(known) if known and key == "log_kaw" else "", text], tip if key == "log_kaw" else "")
             if key == "log_kaw":
                 self._add(["H", P.henry_text(value), "" if before is None else P.henry_text(before), "" if theirs is None else P.henry_text(theirs), "",
-                           "Henry's law constant, Pa m³/mol"])
+                           P.henry_text(known.value) if known else "", "Henry's law constant, Pa m³/mol"], tip)
         for s, g in p.dG.items():
-            self._add([f"ΔG {P.SOLVENTS[s][0]}", f"{g + p.correction(s):.2f}", f"{g:.2f}" if p.correction(s) else "", "", "",
+            self._add([f"ΔG {P.SOLVENTS[s][0]}", f"{g + p.correction(s):.2f}", f"{g:.2f}" if p.correction(s) else "", "", "", "",
                        "free energy of solvation, kcal/mol"])
         self.copy_btn.setEnabled(True)
 
@@ -267,12 +327,14 @@ class PartitionDialog(QDialog):
             return ""
         return f"{P.ionized(value, self.ph.value(), self.pka.value(), bool(self.kind.currentData())):.2f}"
 
-    def _add(self, cells) -> None:
+    def _add(self, cells, measured_tip: str = "") -> None:
         r = self.table.rowCount()
         self.table.insertRow(r)
         for c, text in enumerate(cells):
             item = QTableWidgetItem(text)
-            if 1 <= c <= 4:
+            if c == 5:
+                item.setToolTip(measured_tip)
+            if 1 <= c <= 5:
                 item.setTextAlignment(int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter))
             self.table.setItem(r, c, item)
 
@@ -288,12 +350,25 @@ class PartitionDialog(QDialog):
         super().closeEvent(event)
 
 
+def _measured_text(est) -> str:
+    """"0.38 (5 values, −0.57 to 0.68)"."""
+    if len(est.sources) == 1:
+        return f"{est.value:.2f}"
+    return f"{est.value:.2f} ({len(est.sources)} values, {est.sources[0].value:.2f} to {est.sources[-1].value:.2f})"
+
+
+def _listed(species: H.Species) -> str:
+    return "Sources: " + "; ".join(" ".join(x.split()) for x in H.lines(species)) + "."
+
+
 def show_for(win, smiles: str = "") -> QWidget:
     """The window's one dialog, with ``smiles`` in its field when it is not running."""
     dlg = getattr(win, "_partition_dialog", None)
     if dlg is None:
         dlg = win._partition_dialog = PartitionDialog(win)
     if smiles and dlg._stop is None:
+        if smiles != dlg.smiles.text().strip():
+            dlg.clear()
         dlg.smiles.setText(smiles)
     dlg.show()
     dlg.raise_()

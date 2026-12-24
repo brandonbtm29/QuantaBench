@@ -45,6 +45,7 @@ def register(sub) -> None:
 
 
 def run(args) -> int:
+    from .chem import henry as H
     from .chem import measured as M
     from .chem import thermoml as T
 
@@ -102,7 +103,8 @@ def run(args) -> int:
                           "properties": [{"property": r.key, "articles": r.articles.to_dict() if r.articles else None,
                                           "handbooks": r.handbooks.to_dict() if r.handbooks else None} for r in rows],
                           "articles_found": ans.result.found, "articles_read": ans.result.read,
-                          "notes": ans.notes, "source": T.ATTRIBUTION}, indent=1, ensure_ascii=False))
+                          "notes": ans.notes, "source": T.ATTRIBUTION,
+                          **({"henry": ans.henry.to_dict(), "henry_source": H.ATTRIBUTION} if ans.henry else {})}, indent=1, ensure_ascii=False))
         return 0
     for line in report(ans, rows, keys, args.at, args.sources):
         print(line)
@@ -119,13 +121,15 @@ def _sources(e) -> list[str]:
     for s in e.sources:
         err = f" ± {s.uncertainty:.{d}f}" if s.uncertainty is not None else ""
         out.append(f"      {s.value:.{d}f}{err}  {s.source}" + (f", doi:{s.doi}" if s.doi else "")
-                   + (f", {s.purity}" if s.purity else "") + (f" ({s.how})" if s.how in ("line", "point") else ""))
+                   + (f", {s.purity}" if s.purity else "")
+                   + (f" ({s.method})" if T.PROPERTIES[e.property].elsewhere else f" ({s.how})" if s.how in ("line", "point") else ""))
     return out
 
 
 def report(ans, rows, keys, at: float, sources: bool) -> list[str]:
     """The answer in plain lines."""
     from .chem import compiled as C
+    from .chem import henry as H
     from .chem import thermoml as T
 
     out = [f"{ans.query}  {ans.inchikey}" + (f"  ({ans.how})" if ans.how not in ("SMILES", "InChIKey") else "")
@@ -138,7 +142,7 @@ def report(ans, rows, keys, at: float, sources: bool) -> list[str]:
         for e, name in ((r.articles, "articles"), (r.handbooks, "handbooks")):
             if e is None:
                 continue
-            out.append(f"  {head:36s} {name:10s} {e.text()}")
+            out.append(f"  {head:36s} {'compilation' if r.prop.elsewhere else name:10s} {e.text()}")
             head = ""
             if sources:
                 out += _sources(e)
@@ -152,8 +156,10 @@ def report(ans, rows, keys, at: float, sources: bool) -> list[str]:
                 ranges.append(f"{T.PROPERTIES[k].words} {min(ts):.1f}-{max(ts):.1f} K")
         out.append(f"  Nothing at {at:g} K for: {', '.join(missing)}" + (f" (measured: {'; '.join(ranges)})" if ranges else ""))
     out += [f"  note: {n}" for n in ans.all_notes()]
-    if ans.records:
+    if ans.result is not None and ans.result.records:
         out.append(f"  Articles: {T.ATTRIBUTION}")
+    if ans.henry is not None:
+        out.append(f"  log Kaw: {H.ATTRIBUTION}")
     if any(r.handbooks for r in rows):
         out.append(f"  Handbooks: {C.ATTRIBUTION}")
     return out

@@ -87,6 +87,7 @@ class Property:
     log: bool = False                        # smooth in ln y against 1/T
     at_temperature: bool = True              # False: a transition point, one number
     partner: str = ""                        # InChIKey of the other compound of a pair ("" = the pure compound)
+    elsewhere: bool = False                  # not in this archive: from Sander's compilation (chem.henry)
 
     @property
     def words(self) -> str:
@@ -134,6 +135,7 @@ PROPERTIES: dict[str, Property] = {p.key: p for p in (
     Property("melting_point", "Normal melting point", "K", {"Normal melting temperature, K": 1.0}, 2, "", False, False),
     Property("critical_temperature", "Critical temperature", "K", {"Critical temperature, K": 1.0}, 2, "", False, False),
     Property("critical_pressure", "Critical pressure", "MPa", {"Critical pressure, kPa": 1e-3}, 3, "", False, False),
+    Property("log_kaw", "Air/water partition coefficient (log Kaw)", "", {}, 2, "", elsewhere=True),
 )}
 #: what a liquid simulation is compared with
 DEFAULT_KEYS = ("density", "surface_tension", "heat_of_vaporization", "vapor_pressure", "viscosity")
@@ -148,7 +150,7 @@ def property_keys(names: Iterable[str]) -> list[str]:
              "heat_of_vaporization", "vapour_pressure": "vapor_pressure", "bp": "boiling_point", "mp": "melting_point",
              "tc": "critical_temperature", "pc": "critical_pressure", "cp": "heat_capacity", "rho": "density",
              "ift": "interfacial_tension_water", "interfacial_tension": "interfacial_tension_water",
-             "diffusion": "self_diffusion", "permittivity": "relative_permittivity", "nd": "refractive_index"}
+             "diffusion": "self_diffusion", "kaw": "log_kaw", "henry": "log_kaw", "henrys_law_constant": "log_kaw", "permittivity": "relative_permittivity", "nd": "refractive_index"}
     out: list[str] = []
     for n in names:
         k = re.sub(r"[\s-]+", "_", str(n).strip().lower())
@@ -572,6 +574,8 @@ class ThermoMLClient:
         want = list(dict.fromkeys([*keys, *(DERIVED[k] for k in keys if k in DERIVED)]))
         dois: dict[str, None] = {}
         for k in want:
+            if PROPERTIES[k].elsewhere:
+                continue
             total, seen = 0, 0
             for name in PROPERTIES[k].names:
                 if total >= ENOUGH_ARTICLES:            # the other ways to write it (a molar volume) add little then

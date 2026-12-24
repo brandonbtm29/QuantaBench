@@ -187,8 +187,9 @@ def test_cli_arguments():
 
     assert split_name("C=CC") == ("", "C=CC") and split_name("propene=C=CC") == ("propene", "C=CC")
     assert split_like("C=CC=-1.2") == ("", "C=CC", -1.2) and split_like("my own=CC=0.4") == ("my own", "CC", 0.4)
+    assert split_like("CCO") == ("", "CCO", None)                                   # its measured value is looked up (test_henry)
     with pytest.raises(ValueError, match="SMILES=VALUE"):
-        split_like("CCO")
+        split_like("not a molecule")
     assert _key("Kow") == "log_kow" and _key("log_k_n-hexadecane_water") == "log_k_hexadecane_water"
     with pytest.raises(ValueError, match="one of log_kaw"):
         _key("solubility")
@@ -245,7 +246,7 @@ def test_dialog(fake_xtb, monkeypatch):
         app.processEvents()
         time.sleep(0.01)
     assert dlg.result_ is not None and dlg.relative_ is not None and dlg.go.text() == "Compute"
-    cells = {dlg.table.item(r, 0).text() + "|" + dlg.table.item(r, 5).text(): [dlg.table.item(r, c).text() for c in range(6)]
+    cells = {dlg.table.item(r, 0).text() + "|" + dlg.table.item(r, 6).text(): [dlg.table.item(r, c).text() for c in range(6)]
              for r in range(dlg.table.rowCount())}
     kaw = cells["log Kaw|air/water"]
     assert float(kaw[3]) == pytest.approx(-3.74 + dlg.result_.log_kaw - dlg.relative_.log_kaw, abs=0.006) and kaw[4] == ""

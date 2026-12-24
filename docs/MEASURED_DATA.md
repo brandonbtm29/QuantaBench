@@ -28,7 +28,13 @@ VDI Heat Atlas, Perry's Handbook (DIPPR), the CRC Handbook, Landolt-Börnstein, 
 equations of state. Offline and instant. Estimates (Joback, Wilson-Jasperson and other group contributions) are left
 out, and so is a correlation outside its temperature range.
 
-Neither has everything. The archive has nothing on 1-fluorobutane; the handbooks have only its vapour pressure. A
+**Henry's law constants: Rolf Sander's compilation** (`chem.henry`; https://www.henrys-law.org, Atmos. Chem. Phys. 2023, 23,
+10901-12440, CC BY 4.0). 46,434 values for 10,173 species in water from 995 references, PFAS among them. Its values become the
+property `log_kaw` (also `henry`), the air/water partition coefficient that `partition` computes; it stands in the articles' place,
+because neither other source has it. One page of the site per compound, asked for by InChIKey, at most one a second, kept on this
+computer for a year. See "Henry's law constants" below.
+
+Neither of the first two has everything. The archive has nothing on 1-fluorobutane; the handbooks have only its vapour pressure. A
 compound without a hit is worth a literature search, not a conclusion that nobody measured it: older data (before
 2003) are only in the handbooks, and newer data (after 2019) in neither.
 
@@ -55,6 +61,25 @@ compound without a hit is worth a literature search, not a conclusion that nobod
   for volatile liquids), and the thermal expansion from the slope of the densities.
 - **At most 40 articles per property** (`--max-articles`). A common solvent is in hundreds; the answer says how many of
   them were read.
+
+## Henry's law constants
+
+```
+quantabench-cli measured "OCCC(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --property henry --sources
+```
+
+The compilation gives Hˢᶜᵖ, the concentration in water over the pressure (mol m⁻³ Pa⁻¹), at 298.15 K and often its temperature
+dependence B. QuantaBench shows log Kaw = −log₁₀(Hˢᶜᵖ R T), at another temperature through B; without B a value counts within 2 K.
+
+- **Only measured values count.** Each row has a type. Values evaluated in a literature review (L) and measured ones (M) are used; if
+  there are none, vapour pressure over solubility (V), then recalculated or thermodynamic ones (R, T, X), and the answer says so.
+  Predictions (Q, E: EPI Suite, SPARC, COSMOtherm, group contributions) are listed in the JSON and never enter the value, though they
+  often outnumber the measurements.
+- **The median and the spread:** half the range, from five values on half the range of their middle two thirds. For 4:2 fluorotelomer alcohol four measured values run from −1.5 to +0.8: more than two powers of
+  ten. The answer says when the spread is more than half a unit. Read the notes with `--sources`: a value extrapolated from a higher
+  temperature, or measured in a small vial where a surfactant sits on the glass and at the surface, is worth less than its place in a median.
+- The compilation closed in 2023, so newer work is not in it, such as Endo, Hammer and Matsuzawa's 21 PFAS
+  ([docs/PARTITION.md](PARTITION.md)).
 
 A structure drawn with stereo that neither source knows is asked for again without it, with a note: most measurements
 of, say, perfluorodecalin are of the commercial mixture of isomers.

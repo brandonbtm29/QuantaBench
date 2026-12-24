@@ -26,9 +26,12 @@ def register(sub) -> None:
     p.add_argument("smiles", nargs="*", help="SMILES of neutral molecules; NAME=SMILES to name one")
     p.add_argument("--solvent", action="append", default=[], metavar="NAME",
                    help=f"also K between this solvent and water, and air; may be repeated. One of {', '.join(P.SOLVENTS)}")
-    p.add_argument("--like", action="append", default=[], metavar="SMILES=VALUE",
+    p.add_argument("--like", action="append", default=[], metavar="SMILES[=VALUE]",
                    help="a relative and its measured coefficient (--of): the answer is then also computed from it; may be "
-                        "repeated (the mean of them)")
+                        "repeated (the mean of them). Without a value, its log Kaw is looked up (see --measured)")
+    p.add_argument("--measured", action="store_true",
+                   help="beside it the measured log Kaw values of Sander's compilation of Henry's law constants (henrys-law.org), with "
+                        "their sources")
     p.add_argument("--of", default="log_kaw", metavar="KEY",
                    help="the coefficient --like gives: log_kaw (default), log_kow, log_koa or log_k_SOLVENT_water")
     p.add_argument("--pka", type=float, help="pKa of the acid (or, with --base, of the base's conjugate acid): the apparent "
@@ -65,15 +68,23 @@ def split_name(arg: str) -> tuple[str, str]:
     return "", arg
 
 
-def split_like(arg: str) -> tuple[str, str, float]:
-    """``(name, SMILES, value)`` of "SMILES=VALUE" or "NAME=SMILES=VALUE"."""
+def split_like(arg: str) -> tuple[str, str, float | None]:
+    """``(name, SMILES, value)`` of "SMILES=VALUE" or "NAME=SMILES=VALUE"; None for the value of a relative without one."""
+    from rdkit import Chem, rdBase
+
     head, sep, value = arg.rpartition("=")
     try:
         number = float(value)
     except ValueError:
         sep = ""
     if not sep or not head:
-        raise ValueError(f"--like {arg!r}: write SMILES=VALUE, for example OCCC(F)(F)F=-1.57")
+        name, smiles = split_name(arg)
+        quiet = rdBase.BlockLogs()
+        ok = bool(smiles) and Chem.MolFromSmiles(smiles) is not None
+        del quiet
+        if not ok:
+            raise ValueError(f"--like {arg!r}: write SMILES=VALUE, for example OCCC(F)(F)F=-1.57")
+        return name, smiles, None
     name, smiles = split_name(head)
     return name, smiles, number
 
@@ -91,9 +102,42 @@ def _key(text: str) -> str:
     raise ValueError(f"--of {text!r}: one of log_kaw, log_kow, log_koa, log_k_SOLVENT_water, log_k_SOLVENT_air")
 
 
+def _looked_up(relatives, of: str) -> list[tuple[str, str, float]]:
+    """The relatives, those without a value with the measured log Kaw of the compilation of Henry's law constants."""
+    from .chem import henry as H
+
+    out = []
+    for name, smiles, value in relatives:
+        if value is None:
+            if of != "log_kaw":
+                raise ValueError(f"--like {name or smiles} needs its measured value: only log Kaw is looked up")
+            sp = H.look_up(smiles)
+            est = H.estimate(sp)
+            if est is None:
+                raise ValueError(f"--like {name or smiles}: no measured Henry's law constant in Sander's compilation; give the value")
+            name, value = name or sp.trivial or sp.name, est.value
+            print(f"{name}: measured {est.text()}", *("  " + x for x in H.lines(sp)), sep="\n", file=sys.stderr)
+        out.append((name, smiles, value))
+    return out
+
+
+def _known(args, smiles: str):
+    """The compilation's page of the molecule with --measured; None without it, or when it has none."""
+    if not args.measured:
+        return None
+    from .chem import henry as H
+
+    try:
+        return H.look_up(smiles)
+    except H.HenryError as exc:
+        print(f"partition: {exc}", file=sys.stderr)
+        return None
+
+
 def run(args) -> int:
     from .chem import external
     from .chem import partition as P
+    from .chem.henry import HenryError
 
     if bool(args.smiles) == bool(args.list):
         print("Give SMILES, or a list with --list.", file=sys.stderr)
@@ -110,6 +154,7 @@ def run(args) -> int:
         ok, why = P.available()
         if not ok:
             raise P.PartitionError(why)
+        relatives = _looked_up(relatives, of)
         if args.list:
             return _list(args, solvents, of, relatives)
         molecules = [split_name(s) for s in args.smiles]
@@ -117,18 +162,18 @@ def run(args) -> int:
         rows = []
         for name, smiles in molecules:
             p = _one(args, name, smiles, solvents)
-            rows.append((p, P.from_relatives(p, likes, of) if likes else None))
-    except (ValueError, OSError, external.ExternalProgramError) as exc:
+            rows.append((p, P.from_relatives(p, likes, of) if likes else None, _known(args, smiles)))
+    except (ValueError, OSError, external.ExternalProgramError, HenryError) as exc:
         print(f"partition: {exc}", file=sys.stderr)
         return 2 if isinstance(exc, ValueError) else 1
-    flat = [_row(args, p, rel, of) for p, rel in rows]
+    flat = [_row(args, p, rel, of, known) for p, rel, known in rows]
     if args.out:
         P.write_csv(args.out, flat)
     if args.json:
         print(P.to_json(flat))
         return 0
-    for p, rel in rows:
-        print("\n".join(report(p, rel, of, args.pka, args.ph, args.base)))
+    for p, rel, known in rows:
+        print("\n".join(report(p, rel, of, args.pka, args.ph, args.base) + (compared(p, known) if args.measured else [])))
     if args.out:
         print(f"Wrote {len(flat)} molecules to {args.out}")
     return 0
@@ -145,7 +190,8 @@ def _one(args, name: str, smiles: str, solvents):
                      threads=args.threads, progress=tick if args.jobs <= 1 else None)
 
 
-def _row(args, p, rel, of: str) -> dict:
+def _row(args, p, rel, of: str, known=None) -> dict:
+    from .chem import henry as H
     from .chem import partition as P
 
     r = P.row(p)
@@ -155,6 +201,11 @@ def _row(args, p, rel, of: str) -> dict:
     if args.pka is not None:
         for key in ("log_kaw", "log_kow"):
             r[f"{key}_pH{args.ph:g}"] = round(P.ionized(r[key], args.ph, args.pka, args.base), 3)
+    if args.measured:
+        est = H.estimate(known)
+        r["log_kaw_measured"] = "" if est is None else round(est.value, 3)
+        r["log_kaw_measured_low"], r["log_kaw_measured_high"] = (round(x, 3) for x in H.spread(known.measured())) if est else ("", "")
+        r["log_kaw_measured_n"] = len(est.sources) if est else 0
     return r
 
 
@@ -184,7 +235,8 @@ def _list(args, solvents, of: str, relatives) -> int:
     def work(q) -> dict:
         try:
             p = _one(args, q.name or str(q.id), q.smiles, solvents)
-            return {"id": q.id, **_row(args, p, P.from_relatives(p, likes, of) if likes else None, of), "error": ""}
+            rel = P.from_relatives(p, likes, of) if likes else None
+            return {"id": q.id, **_row(args, p, rel, of, _known(args, q.smiles)), "error": ""}
         except Exception as exc:  # noqa: BLE001 - one molecule's failure is a row, not the list's
             return {"id": q.id, "name": q.name, "smiles": q.smiles, "error": str(exc).splitlines()[0]}
 
@@ -213,6 +265,24 @@ def _blank(solvents, likes, of):
 
     p = P.Partition("", "", {s: 0.0 for s in dict.fromkeys([*P.BASE, *solvents])})
     return p, P.from_relatives(p, likes, of) if likes else None
+
+
+def compared(p, known) -> list[str]:
+    """The measured log Kaw values beside the computed one."""
+    from .chem import henry as H
+
+    est = H.estimate(known)
+    if est is None:
+        return ["  measured: no Henry's law constant in Sander's compilation" + (
+            f" ({len(known.predicted())} predictions)" if known is not None and known.predicted() else "")]
+    mine = p.coefficients()["log_kaw"]
+    lo, hi = H.spread(known.measured())
+    where = "between them" if lo <= mine <= hi else f"{abs(mine - est.value):.2f} {'above' if mine > est.value else 'below'} their median"
+    n = len(est.sources)
+    out = [f"  measured log Kaw {est.value:.2f}" + (f" (median of {n}, {lo:.2f} to {hi:.2f}); the computed value lies {where}" if n > 1 else
+                                                    f" (one value); the computed one lies {abs(mine - est.value):.2f} "
+                                                    f"{'above' if mine > est.value else 'below'} it")]
+    return out + ["    " + x for x in H.lines(known)] + [f"    {H.ATTRIBUTION}"]
 
 
 def report(p, rel, of: str, pka=None, ph: float = 7.4, base: bool = False) -> list[str]:

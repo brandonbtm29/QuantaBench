@@ -171,7 +171,9 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
     def partition(a: Mapping, call: Call):
         argv = ["partition", "--json", "-q", *(f"--solvent={s}" for s in a.get("solvents", ()))]
         if a.get("relatives"):
-            argv += [f"--of={a.get('coefficient', 'log_kaw')}", *(f"--like={r['smiles']}={r['value']}" for r in a["relatives"])]
+            argv += [f"--of={a.get('coefficient', 'log_kaw')}", *(f"--like={r['smiles']}" + (f"={r['value']}" if "value" in r else "") for r in a["relatives"])]
+        if a.get("measured"):
+            argv.append("--measured")
         return desk.json([*argv, "--", a["smiles"]], call, 1800)
 
     def bond_strengths(a: Mapping, call: Call):
@@ -299,9 +301,12 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
              "from quantum chemistry (GFN2-xTB and CPCM-X). About a minute. For neutral PFAS log Kaw is within about 0.4 on average, "
              "and closer still from a relative whose value has been measured.", partition,
              {"smiles": SMILES, "solvents": {"type": "array", "items": STR, "maxItems": 8, "description": "other solvents, such as hexadecane"},
-              "relatives": {"type": "array", "maxItems": 5, "description": "close relatives with a measured value of the coefficient",
+              "relatives": {"type": "array", "maxItems": 5, "description": "close relatives with a measured value of the coefficient; "
+                            "without a value, the measured log Kaw is looked up",
                             "items": {"type": "object", "properties": {"smiles": SMILES, "value": _num("its measured value")},
-                                      "required": ["smiles", "value"], "additionalProperties": False}},
+                                      "required": ["smiles"], "additionalProperties": False}},
+              "measured": {"type": "boolean", "description": "also the measured log Kaw values of the molecule (Sander's compilation), needs the "
+                                                             "internet"},
               "coefficient": _text("which one the relatives' values are", enum=["log_kaw", "log_kow", "log_koa"])}, ("smiles",)),
         Tool("bond_strengths", "Bond strengths", "The enthalpy at 298 K of breaking each single bond of a molecule, weakest first. "
              "level gxtb takes about a minute and is several kcal/mol too high for bonds to a CF3 group; the default, a density "

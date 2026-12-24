@@ -3099,6 +3099,10 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
 - **DATA-1c, into the Analyze table · in-PR 2026-12-24 (branch `feat/measured-columns`):** Columns > Look up measured values...
   (`gui.measured_columns_dialog`): the values of the molecules shown, written to measured/ and joined, so a QSAR target can come
   from here.
+- **HENRY-1, Henry's law constants · in-PR 2026-12-24 (branch `feat/henry`):** Sander's compilation (henrys-law.org) as the property
+  `log_kaw`, in `measured`, `partition --measured`, `--like SMILES` without a value, and the Partition window. Next: the whole
+  compilation as one download (henry_5.0.0_f90.zip) for lists of thousands, and a test of `partition` against every neutral
+  molecule in it with an L or M value.
 - **DATA-1d, more sources:** the whole archive as one download (data.nist.gov, mds2-2422, a .tgz) read locally, for lists
   of thousands of molecules; CompTox by DTXSID (PUBCHEM-1; needs a free key), the CCCBDB for gas-phase geometries and
   heats of formation (no API: a bundled table if its terms allow), the COD for crystal structures (has an API).

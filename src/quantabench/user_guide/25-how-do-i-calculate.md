@@ -166,6 +166,10 @@ quantabench-cli partition "OCCC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --of 
 
 ![Partition coefficients of 6:2 FTOH, with the measured value of 4:2 FTOH](img/partition.png)
 
+`--measured`, or **Compare with measured log Kaw** in the window, puts the measured values of Sander's compilation of Henry's law
+constants beside the computed one, each with its source. For a PFAS they can lie two log units apart, so read them before you call
+either side wrong. A relative without its value (`--like SMILES`, or **Look up**) gets it from there.
+
 For an acid or a base add its pKa and the pH: only the neutral form evaporates or dissolves in octanol, so log D falls by
 one unit per pH unit past the pKa. The method, its accuracy per class of molecule and the PFAS it was tested on are in
 [docs/PARTITION.md](../../../docs/PARTITION.md).

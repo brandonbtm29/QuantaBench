@@ -6,6 +6,9 @@
     table(queries, keys, ...) -> (rows, columns)  # a molecule list (chem.pubchem_enrich.read_queries), one row each
     references(smiles, kind, temperature_K)       # the values an MD report compares with (md --refs measured)
 
+The property ``log_kaw`` comes from neither: Sander's compilation of Henry's law constants (``chem.henry``) has it, and its values stand
+in the articles' place, each one measurement of its own.
+
 The two are kept apart, never averaged: an article's value is one measurement with its sample and uncertainty, a
 handbook's is a fit whose data may include that article. A structure drawn with stereo that neither source knows is
 asked for again without it, and the answer says so (most measurements name no stereoisomer).
@@ -19,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import compiled as C
+from . import henry as H
 from . import thermoml as T
 
 
@@ -31,10 +35,11 @@ class Answer:
     result: T.Result = None                          # the archive's answer (empty when it could not be asked)
     cas: str = ""                                    # what the handbook tables file it under
     notes: list[str] = field(default_factory=list)
+    henry: H.Species | None = None                   # the compilation's page, when log_kaw was asked for
 
     @property
     def records(self) -> list[T.Measurement]:
-        return self.result.records if self.result is not None else []
+        return [*(self.result.records if self.result is not None else []), *H.measurements(self.henry)]
 
     def all_notes(self) -> list[str]:
         return [*self.notes, *(self.result.notes() if self.result is not None else [])]
@@ -74,12 +79,12 @@ def _flat(smiles: str) -> tuple[str, str]:
 def look_up(text: str, keys: Sequence[str] = T.DEFAULT_KEYS, *, client: T.ThermoMLClient | None = None,
             offline: bool = False, archive: bool = True, max_articles: int = T.MAX_ARTICLES,
             progress: Callable[[int, int], None] | None = None, should_stop: Callable[[], bool] | None = None,
-            lookup: Callable[[str], dict] | None = None) -> Answer:
-    """Ask both sources (module docstring). ``archive=False`` leaves the articles out. An archive that cannot be
+            lookup: Callable[[str], dict] | None = None, henry: H.HenryClient | None = None) -> Answer:
+    """Ask both sources (module docstring), and the compilation of Henry's law constants when ``keys`` have log_kaw. ``archive=False`` leaves the articles out. An archive that cannot be
     reached is a note as long as the handbook tables are there; without them it raises ``ThermoMLError``."""
     inchikey, smiles, how = T.identify(text, lookup)
     have, why = C.available()
-    own = archive and client is None
+    own = archive and client is None and any(not T.PROPERTIES[k].elsewhere for k in keys)
     if own:
         client = T.ThermoMLClient(offline=offline)
     try:
@@ -94,9 +99,37 @@ def look_up(text: str, keys: Sequence[str] = T.DEFAULT_KEYS, *, client: T.Thermo
     finally:
         if own:
             client.close()
-    if not have:
+    if archive and "log_kaw" in keys:
+        _ask_henry(ans, henry, offline or (client is not None and client.offline))
+    if not have and any(not T.PROPERTIES[k].elsewhere for k in keys):
         ans.notes.append(f"no handbook values: {why}")
     return ans
+
+
+def _ask_henry(ans: Answer, client: H.HenryClient | None, offline: bool) -> None:
+    own = client is None
+    if own:
+        client = H.HenryClient(offline=offline)
+    try:
+        ans.henry = client.species(ans.inchikey)
+        if ans.henry is None and (key := _flat(ans.smiles)[0]):
+            ans.henry = client.species(key)
+            if ans.henry is not None:
+                ans.notes.append("log Kaw: nothing for this stereoisomer; the value is for the compound without stereo")
+    except H.HenryError as exc:
+        ans.notes.append(f"no log Kaw: {exc}")
+        return
+    finally:
+        if own:
+            client.close()
+    if ans.henry is None:
+        return
+    if not ans.henry.measured():
+        n = len(ans.henry.predicted())
+        ans.notes.append("log Kaw: nobody measured it" + (f" (the compilation has {n} predictions)" if n else ""))
+    elif (e := H.estimate(ans.henry)) and (e.spread or 0.0) > 0.5:
+        sp = H.spread(ans.henry.measured())
+        ans.notes.append(f"log Kaw: the measured values lie between {sp[0]:.1f} and {sp[1]:.1f}; look at how each was measured")
 
 
 def _ask(text, inchikey, smiles, how, keys, client, max_articles, progress, should_stop, have) -> Answer:
@@ -117,7 +150,7 @@ def rows(ans: Answer, keys: Sequence[str] = T.DEFAULT_KEYS, temperature_K: float
     books = {e.property: e for e in C.estimates(ans.inchikey, keys, temperature_K)} if ans.cas else {}
     out = []
     for k in keys:
-        a = T.estimate(ans.records, k, temperature_K)
+        a = H.estimate(ans.henry, temperature_K) if T.PROPERTIES[k].elsewhere else T.estimate(ans.records, k, temperature_K)
         if a is not None or k in books:
             out.append(Row(k, a, books.get(k)))
     return out
@@ -172,6 +205,7 @@ def table(queries: Iterable, keys: Sequence[str] = T.DEFAULT_KEYS, temperature_K
     error and source, and both sources' own columns. A molecule that fails gets a note, never an exception. ``should_stop``
     ends it before the next molecule; the one being read then is left out."""
     out = []
+    henry = H.HenryClient(offline=client is not None and client.offline) if archive and "log_kaw" in keys else None
     for i, q in enumerate(queries):
         if should_stop is not None and should_stop():
             break
@@ -184,7 +218,8 @@ def table(queries: Iterable, keys: Sequence[str] = T.DEFAULT_KEYS, temperature_K
             row["note"] = "no SMILES, InChIKey, CAS RN or name"
             continue
         try:
-            ans = look_up(text, keys, client=client, archive=archive, max_articles=max_articles, should_stop=should_stop)
+            ans = look_up(text, keys, client=client, archive=archive, max_articles=max_articles, should_stop=should_stop,
+                          henry=henry)
         except (ValueError, T.ThermoMLError) as exc:
             row["note"] = str(exc)
             continue
@@ -196,10 +231,13 @@ def table(queries: Iterable, keys: Sequence[str] = T.DEFAULT_KEYS, temperature_K
             d, best = r.prop.digits + 1, r.best
             row[r.key] = f"{best.value:.{d}f}"
             row[f"{r.key}_error"] = "" if best.error is None else f"{best.error:.{d}f}"
-            row[f"{r.key}_source"] = ("articles, derived" if best.derived else "articles") if best is r.articles else "handbooks"
+            row[f"{r.key}_source"] = "compilation" if r.prop.elsewhere else (
+                "articles, derived" if best.derived else "articles") if best is r.articles else "handbooks"
             for name, e in (("articles", r.articles), ("handbooks", r.handbooks)):
                 if e is not None:
                     row[f"{r.key}_{name}"], row[f"{r.key}_n_{name}"] = f"{e.value:.{d}f}", str(len(e.sources))
+    if henry is not None:
+        henry.close()
     return out, table_columns(keys)
 
 

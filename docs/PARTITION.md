@@ -9,6 +9,7 @@
 ```
 quantabench-cli partition "6:2 FTOH=OCCC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F"
 quantabench-cli partition SMILES --like "SMILES_OF_A_RELATIVE=-1.57"      # and its measured log Kaw
+quantabench-cli partition SMILES --measured                               # beside the measured log Kaw values, with sources
 quantabench-cli partition SMILES --pka 6.2 --ph 7.4                       # an acid: log D and the apparent log Kaw
 quantabench-cli partition --list molecules.csv --out partition.csv --jobs 4
 ```
@@ -102,6 +103,16 @@ measured(relative) + computed(molecule) − computed(relative). Close relatives 
 Among the 21 PFAS it helps little for log Kaw (0.53 from one relative of the same class, against 0.42 computed), because
 there the computed value already is as good as one relative can make it. For log Kow, and for every group with a large
 mean error above, use it. Several relatives (`--like` again) give the mean and half their range.
+
+**A relative without its value** (`--like SMILES`, or **Look up** in the window) gets the median of its measured log Kaw values from
+Sander's compilation of Henry's law constants ([MEASURED_DATA.md](MEASURED_DATA.md)), printed with every source. Look at the spread first: for
+the fluorotelomer alcohols the measured values lie up to two log units apart, and a relative is only as good as its measurement.
+
+## Beside the measured values
+
+`--measured` (in the window: **Compare with measured log Kaw**) lists what that compilation has for the molecule itself, with the source, the
+kind of measurement and the notes, and says where the computed value lies. With `--list` the CSV gets the median, the lowest, the highest
+and the number of measured values. Predictions in the compilation are left out.
 
 ## What it does not do
 

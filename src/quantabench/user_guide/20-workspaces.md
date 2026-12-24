@@ -296,7 +296,10 @@ water (log Kaw, with Henry's law constant), octanol and water (log Kow), octanol
 one, another solvent. It needs the xtb program and takes seconds to a minute; **Stop** ends it.
 
 - **Measured relative:** a close relative's SMILES and its measured value. The method's error is much the same for close
-  relatives, so the column **From the relative** is the better answer when there is one.
+  relatives, so the column **From the relative** is the better answer when there is one. **Look up** finds its log Kaw in Sander's
+  compilation of Henry's law constants.
+- **Compare with measured log Kaw** asks the same compilation (henrys-law.org) for the molecule itself. The **Measured** column shows
+  the median and the range; point at it for every source.
 - **Ionizes, pKa:** the value at a pH, where only the neutral form leaves the water. Changing the pKa, the pH or the
   measured value needs no new run.
 - **Uncorrected** is the value before the constants that aliphatic OH groups and iodine get.

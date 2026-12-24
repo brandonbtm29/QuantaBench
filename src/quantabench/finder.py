@@ -60,8 +60,9 @@ def _build(gives: str, good: str, *columns: str, how: str = "Comes with every bu
     return Route(kind, how, good, time, gives, f'quantabench-cli build "{{smiles}}"{options}', action, columns)
 
 
-def _measured(name: str, good: str = "Each article's value and the spread between them; not every compound has one.") -> Route:
-    return Route(MEASURED, "Journal articles (NIST ThermoML) and handbooks", good, "a minute, needs the internet",
+def _measured(name: str, good: str = "Each article's value and the spread between them; not every compound has one.",
+              how: str = "Journal articles (NIST ThermoML) and handbooks") -> Route:
+    return Route(MEASURED, how, good, "a minute, needs the internet",
                  "Tools > Measured properties...", f'quantabench-cli measured "{{smiles}}" --property {name}', "dialog:measured")
 
 
@@ -143,7 +144,8 @@ PROPERTIES: tuple[Property, ...] = (
                     'quantabench-cli build "{smiles}"', "dock:surfaces")),
              "esp mep sigma hole surface potential charge distribution"),
     Property("kaw", "Air/water partitioning (log Kaw)", "Henry's constant: how readily a molecule leaves water for air.", "log units",
-             "between-air-water-and-octanol", (_PARTITION,), "henry volatility air water henrys law kaw"),
+             "between-air-water-and-octanol", (_measured("log_kaw", "Every value with its source and how it was made. Values for one PFAS can lie two powers of ten apart.",
+                                                       "Sander's compilation of Henry's law constants (10,173 species)"), _PARTITION), "henry volatility air water henrys law kaw"),
     Property("kow", "Octanol/water partitioning (log Kow)", "log P: how a molecule splits between octanol and water; with "
              "a pKa also at a pH (log D).", "log units", "between-air-water-and-octanol",
              (_PARTITION, _build("logp_crippen", "Unreliable for PFAS.", "logp_crippen", how="A sum over groups (Crippen)",

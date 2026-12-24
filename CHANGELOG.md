@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### Measured Henry's law constants (HENRY-1, 2026-12-24)
+- **`quantabench-cli measured COMPOUND --property henry`** and Tools > Measured properties... find the measured air/water partition
+  coefficients (log Kaw) of a compound in Rolf Sander's compilation of Henry's law constants (10,173 species, PFAS among them), with
+  every source, its kind and its notes. Predictions in it never count as measured.
+- **`partition --measured`** and **Compare with measured log Kaw** in Tools > Partition coefficients... put them beside the computed
+  value. A relative no longer needs its value typed: `--like SMILES`, or **Look up**, finds it.
+
 ### Surface tension against concentration (ISO-1, 2026-12-24)
 - **Tools > Surface tension isotherm...** and **`quantabench-cli isotherm FILE.csv`** turn surface tensions measured at several
   concentrations into the maximum surface excess, the area per molecule and the critical micelle concentration, with errors, by
