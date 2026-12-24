@@ -116,6 +116,10 @@ class LammpsModel:
     coeffs: dict[str, dict[int, list[float]]] = field(default_factory=dict)       # bond/angle/dihedral/improper
     step: int | None = None               # "timestep = N" of a write_data file
     title: str = ""
+    # rigid parts (``rigid_model``; md.water_slab): distances held fixed, and massless sites placed by their molecule
+    constraints: list[tuple[int, int, float]] = field(default_factory=list)         # (i, j, Å)
+    sites: list[tuple[int, int, int, int, float, float]] = field(default_factory=list)  # (site, O, H, H, w_O, w_H)
+    rigid_types: dict[str, set[int]] = field(default_factory=dict)          # bond / angle types without an energy
 
     def molecules(self) -> list[np.ndarray]:
         """Atom indices per molecule, in molecule-id order."""
@@ -248,6 +252,54 @@ def load_model(data: str | Path, params: str | Path | None = None) -> LammpsMode
                        pair=pair, pair_ij=pair_ij, coeffs=coeffs, step=int(m.group(1)) if m else None, title=title)
 
 
+def rigid_model(model: LammpsModel, rigid: Mapping | None) -> LammpsModel:
+    """``model`` with its rigid parts, from the ``"rigid"`` record of a ``liquid_setup.json`` (``md.water_slab``):
+
+    * ``bonds``: bond types whose length is held at its r0 (rigid water; X-H bonds);
+    * ``angles``: angle types held by the distance between their ends (rigid water);
+    * ``site``: ``{"bond": the O-M bond type, "w_O": .., "w_H": ..}``, the massless charge site of a four-site water, at
+      w_O O + w_H (H1 + H2).
+
+    The terms of these types have no energy. The bonds stay in the topology, so the nonbonded exclusions follow them."""
+    if not rigid:
+        return model
+    bonds = {int(t) for t in rigid.get("bonds") or ()}
+    angles = {int(t) for t in rigid.get("angles") or ()}
+    site = rigid.get("site") or {}
+    out: list[tuple[int, int, float]] = []
+    r0 = {t: float(model.coeffs["bond"][t][1]) for t in bonds}
+    ends: dict[tuple[int, int], float] = {}
+    for i, j, t in model.bonds:
+        if t in bonds:
+            out.append((int(i), int(j), r0[t]))
+            ends[(int(i), int(j))] = ends[(int(j), int(i))] = r0[t]
+    for i, j, k, t in model.angles:
+        if t in angles:
+            a, b = ends.get((int(i), int(j))), ends.get((int(j), int(k)))
+            if a is None or b is None:
+                raise OpenMMModelError(f"angle type {t} is rigid, but not both of its bonds")
+            th = math.radians(float(model.coeffs["angle"][t][1]))
+            out.append((int(i), int(k), math.sqrt(a * a + b * b - 2.0 * a * b * math.cos(th))))
+    sites = []
+    if site:
+        mb = int(site["bond"])
+        hydrogens: dict[int, list[int]] = {}
+        for i, j, t in model.bonds:
+            if t in bonds and t != mb:
+                hydrogens.setdefault(int(i), []).append(int(j))
+                hydrogens.setdefault(int(j), []).append(int(i))
+        for i, j, t in model.bonds:
+            if t == mb:
+                o, m = (int(i), int(j)) if model.masses[int(j)] == 0 else (int(j), int(i))
+                h = hydrogens.get(o, [])
+                if len(h) != 2 or model.masses[m] != 0:
+                    raise OpenMMModelError("a charge site needs a massless atom bonded to an O with two rigid O-H bonds")
+                sites.append((m, o, h[0], h[1], float(site["w_O"]), float(site["w_H"])))
+        bonds = bonds | {mb}
+    model.constraints, model.sites, model.rigid_types = out, sites, {"bond": bonds, "angle": angles}
+    return model
+
+
 # ------------------------------------------------------------------------------------------- the physics
 @dataclass
 class Physics:
@@ -366,17 +418,26 @@ def build_system(model: LammpsModel, phys: Physics, *, box_A: Sequence[float] | 
     for m in model.masses:
         s.addParticle(float(m))
     s.setDefaultPeriodicBoxVectors(mm.Vec3(box[0] / 10, 0, 0), mm.Vec3(0, box[1] / 10, 0), mm.Vec3(0, 0, box[2] / 10))
-    if model.bonds:
+    for m, o, h1, h2, wo, wh in model.sites:
+        s.setVirtualSite(m, mm.ThreeParticleAverageSite(o, h1, h2, wo, wh, wh))
+    for i, j, d in model.constraints:
+        s.addConstraint(i, j, d / 10.0)
+    stiff = {k: model.rigid_types.get(k, set()) for k in ("bond", "angle")}
+    if any(t not in stiff["bond"] for *_ij, t in model.bonds):
         f = mm.HarmonicBondForce()
         for i, j, t in model.bonds:
+            if t in stiff["bond"]:
+                continue
             k, r0 = model.coeffs["bond"][t][:2]
             f.addBond(int(i), int(j), r0 / 10.0, 2.0 * k * KCAL * 100.0)
         f.setForceGroup(GROUPS["bond"])
         f.setUsesPeriodicBoundaryConditions(True)
         s.addForce(f)
-    if model.angles:
+    if any(t not in stiff["angle"] for *_ijk, t in model.angles):
         f = mm.HarmonicAngleForce()
         for i, j, k_, t in model.angles:
+            if t in stiff["angle"]:
+                continue
             k, th0 = model.coeffs["angle"][t][:2]
             f.addAngle(int(i), int(j), int(k_), math.radians(th0), 2.0 * k * KCAL)
         f.setForceGroup(GROUPS["angle"])

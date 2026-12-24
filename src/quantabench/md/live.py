@@ -146,6 +146,7 @@ class Reader:
         self.setup: Mapping = sim.read_json(self.folder / "liquid_setup.json") or {}
         self._sigma = Table(self.folder / "sigma_kb.txt", 2)
         self._tensor = Table(self.folder / "pressure_tensor.txt", 4)
+        self._area = Table(self.folder / "test_area.txt", 4)
         self._density = Table(self.folder / "bulk_density.txt", 2)
         self._flow = Table(self.folder / "flow.txt", 2)
         self._pull = Table(self.folder / "pull_force.txt", 5)
@@ -171,8 +172,8 @@ class Reader:
         return float(v) if v else None
 
     def sigma(self) -> Live | None:
-        """Blocks of ``BLOCK_NS`` of the run's own σ samples (OpenMM) or its pressure tensor (LAMMPS), and the running
-        mean from the end of the settling time on."""
+        """Blocks of ``BLOCK_NS`` of the run's own σ samples (OpenMM), its pressure tensor (LAMMPS) or its test-area samples (a
+        water slab: their central difference), and the running mean from the end of the settling time on."""
         from . import surface_tension as ST
 
         box_file = self.folder / "slab_box.txt"
@@ -182,6 +183,14 @@ class Reader:
         rows = self._sigma.read()
         if len(rows):
             steps, sigma = rows[:, 0], rows[:, 1]
+        elif self.setup.get("kind") == "water-slab":
+            from .openmm_run import KCAL_MOL_A2_TO_MN_M
+
+            rows = self._area.read()
+            if not len(rows):
+                return None
+            strain = self._config("ta_strain", 2e-4)                       # dA of both surfaces: 2 A strain, up and down
+            steps, sigma = rows[:, 0], (rows[:, 1] - rows[:, 2]) / (4.0 * strain * rows[:, 3]) * KCAL_MOL_A2_TO_MN_M
         else:
             rows = self._tensor.read()
             if not len(rows):

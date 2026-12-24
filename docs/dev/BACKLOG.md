@@ -294,13 +294,18 @@ command, so it can reuse these typings only if the same variable is set there.
   a half-written one never syncs; skip `*.sync-conflict-*` files when two computers type the same molecule at once.
 - Questions for Brandon: the folder's name and place, and whether it gets a field in Settings.
 
-## MD-WATER-1: A water model and ions in the MD code, for PFAS in water · planned
-The MD code has no water model: the liquid slabs are pure liquids and the steered pull runs in vacuum. OPLS-AA/PF
-types Li⁺, Na⁺, K⁺ (Åqvist) and the sulfonate and trifluoroacetate heads, and the pull has Joung-Cheatham ions, but
-nothing sets up a solvated box. NAGL charges exist only in the design (SIMULATE_DESIGN.md §9), not in the code. Next:
-a water model matched to each force field (OPLS-AA's ions were fitted with TIP3P/SPC-type water; the Methods guide's
-`md-water-ions` gives the plan; SIMULATE_DESIGN.md §9's builder has the water and ion-set nodes), a solvated box with Packmol, counter-ions, and the Methods guide's `md-water-ions`
-entry updated.
+## MD-WATER-1: Water models and ions in the MD code, for PFAS in water · in-PR 2026-12-24 (branch `feat/water-slab`)
+- **Films on water (in-PR, on `feat/ff-reweight`):** `md.water` (TIP4P/2005, OPC, SPC/E, TIP3P, rigid), `md.water_slab`,
+  `md.water_slab_analysis`, rigid water and virtual sites in the OpenMM engine, `md water-slab` / `md water-slab-properties`,
+  the panel's kind "Film on water", its template, the live σ, the write-up. Tests: `tests/test_md_water_slab.py`.
+- **Left, in this order:**
+  1. Validation on a GPU: clean TIP4P/2005 and SPC/E against their published surface tensions; PFBS, PFHxS and 6:2 FTOH at
+     four or five areas against Lemay and Bourg 2025 (Environ. Sci. Technol. 59, 2201) and a measured isotherm.
+  2. The perfluorocarboxylate head (PFOA): OPLS-AA/PF refuses it, because its alpha-CF2 has no published type.
+  3. Ions fitted with the water in use (Joung-Cheatham for SPC/E, Madrid for TIP4P/2005) beside Åqvist's; added salt; NH4⁺ and Ca²⁺.
+  4. Cationic and zwitterionic molecules (OPLS-AA/PF has no ammonium heads); two components in one film.
+  5. The solvation box (one molecule in water, NPT) with Packmol; SIMULATE_DESIGN.md §9 and §15.1.
+  6. The same on LAMMPS (`fix rigid/small` or SHAKE, `pppm/disp/tip4p`).
 
 ## GUARD-2: LAMMPS' blow-up guard checks the energy's size, not its jumps · done 2026-12-02 (PR #97, with OPENMM-2's blow-up bullet)
 SLAB-START-1 (#77) bounds LAMMPS' potential energy in size (|PE| within `guard_pe_kt` kT per atom), because a LAMMPS
@@ -1269,7 +1274,7 @@ Brandon (2026-11-23): "For the MD, I would like to eventually have some default 
   stages in a cube and a gas part of copies that do not interact, on both engines), `md.bulk_analysis` (density, ΔHvap,
   cohesive energy density, solubility parameter, αP, κT), `md bulk-liquid` / `md bulk-properties`, the panel's third
   kind and the template. Tests: `tests/test_md_bulk.py`. Its validation runs (hexane, C6F14 against FF-2's gate) wait for the GPU.
-  - **Left:** those validation runs; ΔHvap's corrections as an option; the solvation box (MD-WATER-1), the polymer melt (a polymer builder), the liquid-liquid
+  - **Left:** those validation runs; ΔHvap's corrections as an option; the solvation box (MD-WATER-1, item 5), the polymer melt (a polymer builder), the liquid-liquid
     interface (mixtures, a z-only barostat); the smoke runs under `md run` per template; SIM-3's checks for those
     geometries (counter-ions, water models with their ion sets, the z-only barostat).
 

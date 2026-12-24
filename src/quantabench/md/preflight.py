@@ -864,7 +864,7 @@ def _timestep(ctx: _Ctx) -> list[Finding]:
             return [Finding(fid, "ok", f"rigid bodies (no bond vibrations to resolve) at {dt:g} fs",
                             values={"timestep_fs": dt})]
         return []
-    constrained = _constrained(ctx.inputs)
+    constrained = _constrained(ctx.inputs) or bool(ctx.setup.get("rigid"))          # md.water_slab: X-H bonds, OpenMM
     best = _fastest_bond(ctx, constrained)
     if best is None:
         return []
@@ -939,6 +939,8 @@ def _fastest_bond(ctx: _Ctx, constrained: bool):
             t = btypes.get(label) or {}
             if t.get("style", "harmonic") != "harmonic" or not t.get("coeffs"):
                 continue
+            if any(float((lj.get(types[a]) or {}).get("mass") or 0.0) == 0.0 for a in (i, j)):
+                continue                                        # a massless charge site is placed, not integrated
             try:
                 p = bond_period_fs(float(t["coeffs"][0]), float(lj[types[i]]["mass"]), float(lj[types[j]]["mass"]))
             except (KeyError, IndexError, TypeError, ValueError, ZeroDivisionError):

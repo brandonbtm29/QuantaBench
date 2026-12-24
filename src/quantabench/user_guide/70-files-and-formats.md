@@ -221,6 +221,11 @@ amplitude in Å/fs and the temperature without the flow, every 100 steps) and `m
 across the flow, every 2 ps). `md transport-properties DIR` writes `transport_properties.json` and
 `transport_properties.md`.
 
+A **water-slab** folder (`md water-slab --out DIR`) has `slab_start.data` (water, film and ions), `ff.params`,
+`liquid_setup.json` and `run.json`. Its run writes `log.slab`, `slab.dcd` and `test_area.txt` (the energy when the surface grows
+and shrinks by 0.02 %, every 200 fs). `md water-slab-properties DIR...` writes `water_slab.json`, `water_slab.md` and
+`water_slab_profile.csv` (the densities against the distance from the middle of the water).
+
 `quantabench-cli md write-up DIR...` reads those files of any number of folders and writes a methods paragraph with its
 references, a results table and a checklist ([Writing it up](35-molecular-dynamics.md#writing-it-up)); it changes nothing
 in the folders.

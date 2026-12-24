@@ -1595,6 +1595,10 @@ def set_engine(folder: str | Path, engine: str, **openmm_settings) -> sim.Run:
         raise sim.RunError(f"{folder}: the run has started on {run.engine}; its engine can only change before the "
                            "first segment (write a new folder)")
     meta = read_setup(folder)
+    if meta.get("kind") == "water-slab":
+        if engine == "openmm":
+            return sim.Run.load(folder)
+        raise sim.RunError(f"{folder}: a water slab runs on OpenMM only (rigid water, the test area)")
     if meta.get("kind") in ("bulk-liquid", "liquid-transport"):
         cmd = "transport" if meta["kind"] == "liquid-transport" else "bulk-liquid"
         raise sim.RunError(f"{folder}: the long-range treatment of this kind of folder follows its engine: write it again "

@@ -2,6 +2,16 @@
 
 ## Unreleased (after 0.3.0)
 
+### Films on water: surface tension and surface pressure (MD-WATER-1, 2026-12-24)
+- **`quantabench-cli md water-slab`** puts a PFAS or another surfactant on both surfaces of a layer of water at a chosen area
+  per molecule, with Li⁺, Na⁺ or K⁺ for an anion, or writes clean water. **`md water-slab-properties`** gives the surface
+  tension, the surface pressure against the clean water, how many molecules stayed at the surface and how upright they stand,
+  and the density profiles; several films make the isotherm (`--csv`).
+- **Simulate > Set up > Film on water** does the same in the window, with the surface tension so far in the Runs step's plot;
+  the `water-slab` template for `md setup`; `md write-up` describes the runs.
+- Rigid water in the OpenMM engine: TIP4P/2005 (the default), OPC, SPC/E and TIP3P, with the X-H bonds of the film rigid too,
+  at 2 fs. The energies agree with LAMMPS' for the same coordinates.
+
 ### Which force field parameter to change, from one run (FF-3, 2026-12-24)
 - **`quantabench-cli md bulk-liquid --frames-ps 5`** saves frames of the liquid and the gas (OpenMM), and three commands read
   them: **`md ff-gradients`** lists how fast the density and the heat of vaporization change with every ε, σ, charge and

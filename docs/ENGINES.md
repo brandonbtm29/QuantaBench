@@ -1944,6 +1944,98 @@ Hummer's 2.8373 in a cube); at Lz/Lx = 2.793 it is zero along y (Vögele and Hum
 - LAMMPS and OpenMM folders ran end to end, and a LAMMPS flow paused and resumed without a gap.
 - **Not yet:** a real liquid against its measured viscosity on a GPU (BACKLOG SIM-5).
 
+### A film on water (`md water-slab`, `md water-slab-properties`; MD-WATER-1)
+
+```
+quantabench-cli md water-slab -o clean                                     # clean TIP4P/2005 water
+quantabench-cli md water-slab --smiles '[O-]S(=O)(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F' --name PFBS --area 60 -o pfbs-60 \
+    [--water spce] [--cation K] [--lateral 40] [--thickness 50]
+quantabench-cli md run pfbs-60                          # or Simulate > Set up > Film on water
+quantabench-cli md water-slab-properties clean pfbs-60 [--csv isotherm.csv] [--json]
+```
+
+**The system** (`md.water_slab`). A layer of rigid water with vacuum above and below; the same number of molecules on each
+surface, heads in, tails out, on a lattice with random turns about their axes; for an anion, counter-ions in the water near the
+heads. The number of molecules is the lateral area over `--area`, rounded. `md.water` has the models: TIP4P/2005 (default),
+OPC, SPC/E and TIP3P. A film at equilibrium needs a water model whose own surface tension is right (Tempra, Ollila and
+Javanainen 2022, J. Chem. Theory Comput. 18, 1862), which rules out TIP3P and SPC/E for more than a comparison.
+
+**The engine.** OpenMM only. The four-site models' charge sits on a massless virtual site; the waters' and the film's X-H bonds are
+constraints, so 2 fs. Dispersion is LJ-PME, always. NVT: minimize, warm up, `--settle-ns` 2, `--production-ns` 8.
+
+**The surface tension** comes from the test area alone (every 200 fs, strain ±2e-4, in double precision where the GPU has
+it), with molecules moved as wholes and their virtual sites placed again. The pressure-tensor sampler of the pure liquids
+scales atoms, which is wrong for a rigid molecule: it would leave out what the constraints carry.
+
+**The analysis** (`md.water_slab_analysis`): σ with its block error and halves; Π = σ(clean) − σ(film), the clean slab being
+found among the folders by water model and temperature; from the frames, the Gibbs dividing surface of the water, the density
+profiles, the molecules whose head is less than 6 Å below that surface, the area of each and the surface excess, the tilt of
+the chains and the order parameter.
+
+**Checked** (2026-12-24):
+
+- OpenMM against LAMMPS, the energy of the same coordinates (PFBS, Na⁺ and water, both with full long-range dispersion):
+  −8206.78 against −8207.10 kcal/mol with SPC/E and −8056.28 against −8056.63 with TIP4P/2005. The bonded terms are identical and the
+  rest is within the Ewald tolerance.
+- The models' dipoles are the published ones (2.305, 2.48, 2.351 and 2.347 D) and the M sites those of OpenMM's own files.
+- Synthetic runs with a known σ, a known Π, a known coverage and molecules moved into the water come back as they went in.
+- A small PFBS film ran end to end on a CPU, with the temperature at its target.
+- **Not yet:** clean water against each model's published surface tension, and a film against a measured isotherm, on a GPU
+  (BACKLOG MD-WATER-1).
+
+### Gradients, reweighting and fit steps from saved frames (`md ff-gradients`, `md ff-reweight`, `md ff-step`; FF-3)
+
+```
+quantabench-cli md bulk-liquid --smiles CCF --name etf -o etf --engine openmm --frames-ps 5 --temperature 235.5 \
+    --density-ref 0.8175 --dhvap-ref 20.10
+quantabench-cli md run etf
+quantabench-cli md ff-gradients etf [--params 'epsilon:*' 'charge:*'] [--best 10] [--json]
+quantabench-cli md ff-reweight etf --set epsilon:opls_956=+1% charge:opls_956/opls_957=-0.01
+quantabench-cli md ff-step etf butane-f pentane-f --params 'epsilon:opls_956' 'sigma:opls_956' -o step1
+quantabench-cli md bulk-liquid --smiles CCF ... --overrides step1/etf.overrides.json
+```
+
+**The frames.** `--frames-ps` saves the liquid's production in `bulk.dcd` and the gas's in `gas.dcd` (12 bytes per atom and
+frame: 5 ns of 6,000 atoms every 5 ps are 72 MB). A frame falls on a row of the log, so its energy can be checked.
+
+**The sums** (`md.basis_sums`, kept in `basis_sums.npz`). Everything a refit changes enters the energy through a few sums per
+frame: Σr⁻¹² and Σr⁻⁶ for each pair of atom types, the Ewald sum with unit charges for each pair of charge classes, Σcos(nφ)
+for each torsion. Any ε, σ, charge or torsion coefficient then takes a few products. Lennard-Jones counts within the run's
+cutoff and the rest as the homogeneous tail; an LJ-PME run differs from that by a constant, which drops out. The energies
+with the run's own parameters are compared with the log's before anything else: they must follow it to within 5 % of its
+fluctuation.
+
+**Parameters**: `epsilon:TYPE`, `sigma:TYPE`, `V1:LABEL` to `V4:LABEL` (`K1` to `K6` for Fourier torsions), and `charge:A/B`,
+which moves charge from every B atom to every A atom bonded to it: the molecule stays neutral, and so does each CF3 or CH2F
+group.
+
+**The statistics** (`md.reweight`). d⟨A⟩/dλ = ⟨∂A/∂λ⟩ − β cov(A, ∂U/∂λ) in the NPT ensemble, for the density and for the
+energies of ΔHvap; for finite changes the weights exp(−βΔU), with Kish's effective number of frames. The properties at the
+run's parameters come from all of its samples and only the change from the frames. Errors are jackknifes over 20 blocks of
+time. `ff-step` minimizes Σ((y + JΔ − measured)/s)² + Σ(Δ/prior)², s² = tolerance² + error² (0.5 % of the density and 0.5
+kJ/mol by default), and tightens the priors together when a parameter would move by more than `--max-move` of its width.
+"Decided by the data" is one less the ratio of the parameter's variance after and before.
+
+**Checked** (2026-12-24):
+
+- The energies from the sums against OpenMM's, for a box of fluoroethane and its gas copies, with the force field as it is and
+  with an ε, a σ, a charge and two torsion coefficients changed: within 0.05 kcal/mol for the box, 0.001 for the gas.
+- Ensembles whose answer is known exactly (Gaussian sums, a torsion by quadrature): gradients, reweighting and the step come
+  back within their errors.
+- Liquid argon (500 atoms, 87 K, 1 atm, 2.6 ns per run, LAMMPS): the gradients of two runs at one force field against four
+  more runs with ε ± 2 % and σ ± 0.5 %:
+
+| | From the frames of 2 runs | From 4 more runs |
+|---|---|---|
+| dρ/dε (g/cm³ per kcal/mol) | 1.58 ± 0.03 | 1.60 ± 0.02 |
+| dρ/dσ (g/cm³ per Å) | −1.36 ± 0.04 | −1.409 ± 0.005 |
+| dΔHvap/dε (kJ/mol per kcal/mol) | 39.4 ± 0.2 | 39.4 ± 0.1 |
+| dΔHvap/dσ (kJ/mol per Å) | 0.09 ± 0.13 | −0.03 ± 0.03 |
+
+  Reweighted to ε + 2 % (1,410 of 2,601 frames effective) one run gives 1.6067 ± 0.0003 g/cm³, and the run there gave
+  1.6061 ± 0.0001; to σ + 0.5 % only 31 frames are left, and the report says to read the straight line.
+- **Not yet:** a real liquid on a GPU with frames, and a step tested by the runs it proposes (BACKLOG FF-3).
+
 ### Pre-flight checks (`md check`; SIM-3)
 
 Before an MD setup runs, `md.preflight` checks it for the usual reasons a run fails or gives wrong numbers
@@ -2425,56 +2517,3 @@ recommended). On a GPU whose σ samples go to the double-precision context (the 
 - NMR shieldings (Psi4 has none; planned through PySCF).
 - Orbital isosurfaces (cubes of selected MOs) and local ionization potential maps.
 - CREST on native Windows without WSL.
-
-### Gradients, reweighting and fit steps from saved frames (`md ff-gradients`, `md ff-reweight`, `md ff-step`; FF-3)
-
-```
-quantabench-cli md bulk-liquid --smiles CCF --name etf -o etf --engine openmm --frames-ps 5 --temperature 235.5 \
-    --density-ref 0.8175 --dhvap-ref 20.10
-quantabench-cli md run etf
-quantabench-cli md ff-gradients etf [--params 'epsilon:*' 'charge:*'] [--best 10] [--json]
-quantabench-cli md ff-reweight etf --set epsilon:opls_956=+1% charge:opls_956/opls_957=-0.01
-quantabench-cli md ff-step etf butane-f pentane-f --params 'epsilon:opls_956' 'sigma:opls_956' -o step1
-quantabench-cli md bulk-liquid --smiles CCF ... --overrides step1/etf.overrides.json
-```
-
-**The frames.** `--frames-ps` saves the liquid's production in `bulk.dcd` and the gas's in `gas.dcd` (12 bytes per atom and
-frame: 5 ns of 6,000 atoms every 5 ps are 72 MB). A frame falls on a row of the log, so its energy can be checked.
-
-**The sums** (`md.basis_sums`, kept in `basis_sums.npz`). Everything a refit changes enters the energy through a few sums per
-frame: Σr⁻¹² and Σr⁻⁶ for each pair of atom types, the Ewald sum with unit charges for each pair of charge classes, Σcos(nφ)
-for each torsion. Any ε, σ, charge or torsion coefficient then takes a few products. Lennard-Jones counts within the run's
-cutoff and the rest as the homogeneous tail; an LJ-PME run differs from that by a constant, which drops out. The energies
-with the run's own parameters are compared with the log's before anything else: they must follow it to within 5 % of its
-fluctuation.
-
-**Parameters**: `epsilon:TYPE`, `sigma:TYPE`, `V1:LABEL` to `V4:LABEL` (`K1` to `K6` for Fourier torsions), and `charge:A/B`,
-which moves charge from every B atom to every A atom bonded to it: the molecule stays neutral, and so does each CF3 or CH2F
-group.
-
-**The statistics** (`md.reweight`). d⟨A⟩/dλ = ⟨∂A/∂λ⟩ − β cov(A, ∂U/∂λ) in the NPT ensemble, for the density and for the
-energies of ΔHvap; for finite changes the weights exp(−βΔU), with Kish's effective number of frames. The properties at the
-run's parameters come from all of its samples and only the change from the frames. Errors are jackknifes over 20 blocks of
-time. `ff-step` minimizes Σ((y + JΔ − measured)/s)² + Σ(Δ/prior)², s² = tolerance² + error² (0.5 % of the density and 0.5
-kJ/mol by default), and tightens the priors together when a parameter would move by more than `--max-move` of its width.
-"Decided by the data" is one less the ratio of the parameter's variance after and before.
-
-**Checked** (2026-12-24):
-
-- The energies from the sums against OpenMM's, for a box of fluoroethane and its gas copies, with the force field as it is and
-  with an ε, a σ, a charge and two torsion coefficients changed: within 0.05 kcal/mol for the box, 0.001 for the gas.
-- Ensembles whose answer is known exactly (Gaussian sums, a torsion by quadrature): gradients, reweighting and the step come
-  back within their errors.
-- Liquid argon (500 atoms, 87 K, 1 atm, 2.6 ns per run, LAMMPS): the gradients of two runs at one force field against four
-  more runs with ε ± 2 % and σ ± 0.5 %:
-
-| | From the frames of 2 runs | From 4 more runs |
-|---|---|---|
-| dρ/dε (g/cm³ per kcal/mol) | 1.58 ± 0.03 | 1.60 ± 0.02 |
-| dρ/dσ (g/cm³ per Å) | −1.36 ± 0.04 | −1.409 ± 0.005 |
-| dΔHvap/dε (kJ/mol per kcal/mol) | 39.4 ± 0.2 | 39.4 ± 0.1 |
-| dΔHvap/dσ (kJ/mol per Å) | 0.09 ± 0.13 | −0.03 ± 0.03 |
-
-  Reweighted to ε + 2 % (1,410 of 2,601 frames effective) one run gives 1.6067 ± 0.0003 g/cm³, and the run there gave
-  1.6061 ± 0.0001; to σ + 0.5 % only 31 frames are left, and the report says to read the straight line.
-- **Not yet:** a real liquid on a GPU with frames, and a step tested by the runs it proposes (BACKLOG FF-3).

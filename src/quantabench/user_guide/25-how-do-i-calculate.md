@@ -1,7 +1,7 @@
 ---
 title: How do I calculate ...?
 order: 25
-keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, adsorption, qsar, descriptors, measured value
+keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, adsorption, qsar, descriptors, measured value
 ---
 
 Find the property, follow its recipe. Each one says where the button is, the same thing as a command, the column or
@@ -21,6 +21,7 @@ put your own SMILES, name or file in its place.
 | solvation, Henry's constant, log Kow, log D | [Between air, water and octanol](#between-air-water-and-octanol) | `dG_solv_kcal`, `log_kaw`, `log_kow` |
 | the density, the heat of vaporization, the solubility parameter | [Density and heat of vaporization](#density-and-heat-of-vaporization) | `density_*`, `bulk_properties.md` |
 | the surface tension of a liquid | [Surface tension](#surface-tension) | `surface_tension.md` |
+| the surface pressure of a PFAS film on water, how a surfactant stands there | [A film on water](#a-film-on-water) | `water_slab.md` |
 | how strongly a molecule holds on to graphite, how much fits on a sorbent | [On a surface](#on-a-surface) | `md parse`, the Monolayer calculator |
 | a measured value to compare with | [Measured values](#measured-values) | the Measured properties window |
 | all of it for a list of molecules | [A table for many molecules](#a-table-for-many-molecules) | `descriptors.csv` |
@@ -194,7 +195,35 @@ It takes about as long as the bulk liquid. Run that one first: a density that is
 
 Run the bulk liquid first, and read
 [the chapter on MD](35-molecular-dynamics.md#reading-the-report) before you report the number. This is the pure liquid's
-surface tension; QuantaBench cannot yet give that of a surfactant in water.
+surface tension; for a surfactant at the surface of water take the next recipe.
+
+## A film on water
+
+How much a PFAS (or another surfactant) lowers the surface tension of water at a given coverage. The same number of
+molecules stands on both surfaces of a layer of water, and a layer of clean water is what it is compared with:
+
+```
+quantabench-cli md water-slab -o clean
+quantabench-cli md water-slab --smiles "[O-]S(=O)(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name PFBS --area 60 -o pfbs-60
+quantabench-cli md run clean
+quantabench-cli md run pfbs-60
+quantabench-cli md water-slab-properties clean pfbs-60 --csv isotherm.csv
+```
+
+or **Film on water** in the Simulate dock, with a button of the same name in its Runs step. The report gives the surface tension,
+the surface pressure (clean water less film), how many molecules are still at the surface, the area each has there, how upright
+they stand, and the density of water, heads, tails and ions through the layer. More folders at other areas make the isotherm.
+
+Three things to know:
+
+- **You choose the coverage.** The run does not say which concentration in the water would make it.
+- **One clean layer serves every film** with the same water model, temperature and box. It takes as long as a film: a liquid
+  slab's time, so a few hours on a GPU. It needs OpenMM.
+- **What can be typed:** sulfonates such as PFBS and PFOS, fluorotelomer alcohols and other neutral molecules of OPLS-AA/PF.
+  PFOA and the other perfluorocarboxylates have no published head group there and are refused.
+
+A fluorocarbon chain standing upright covers about 28 Å², which is the densest film to try. How it works:
+[the Methods guide](methods:md-water-film).
 
 ## On a surface
 

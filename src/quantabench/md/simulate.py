@@ -38,6 +38,7 @@ from pathlib import Path
 KINDS = {"liquid-slab": "Liquid slab (surface tension)",
          "bulk-liquid": "Bulk liquid (density, heat of vaporization)",
          "liquid-transport": "Bulk liquid (viscosity, self-diffusion)",
+         "water-slab": "Film on water (surface tension, surface pressure)",
          "surface": "Molecule on a surface (rigid pull, Surface builder)"}
 #: the force-field choices (``md.forcefield.BACKENDS``); "" is the default (``md liquid-slab`` without --ff)
 FF_LABELS = {"": "Default: OPLS-AA (OPLS-AA/PF where OPLS-AA refuses the molecule)",
@@ -99,7 +100,7 @@ class SlabChoices:
     ref_note: str = ""
     template: str = ""                      # the setup template these choices came from (SIM-2), "" = none
     # a bulk liquid (md.bulk): bulk_ns is the NPT's equilibration, production_ns its production; no slab
-    kind: str = "liquid-slab"               # liquid-slab | bulk-liquid | liquid-transport
+    kind: str = "liquid-slab"               # liquid-slab | bulk-liquid | liquid-transport | water-slab
     gas: bool = True                        # the gas-phase part, for the heat of vaporization
     gas_ns: float = 1.0                     # ns per gas-phase copy
     dhvap_ref: float | None = None          # kJ/mol, for the report
@@ -108,6 +109,11 @@ class SlabChoices:
     accelerations: str = "0.01, 0.015, 0.02"
     viscosity_ref: float | None = None      # mPa·s, for the report
     diffusion_ref: float | None = None      # 1e-9 m²/s, for the report
+    # water with a film of the molecule on both surfaces (md.water_slab): thickness is the water's
+    film: bool = True                       # off: clean water, for the surface pressure
+    film_area: float = 60.0                 # Å² per molecule
+    water: str = "tip4p2005"                # md.water.MODELS
+    cation: str = "Na"                      # an anion's counter-ion
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -142,6 +148,15 @@ class SlabChoices:
         return self.kind == "liquid-transport"
 
     @property
+    def on_water(self) -> bool:
+        return self.kind == "water-slab"
+
+    @property
+    def needs_molecule(self) -> bool:
+        """Clean water needs none."""
+        return not self.on_water or self.film
+
+    @property
     def uniform(self) -> bool:
         """A liquid without a surface: no vacuum, no slab."""
         return self.bulk or self.transport
@@ -154,6 +169,8 @@ class SlabChoices:
 
     @property
     def total_ns(self) -> float:
+        if self.on_water:
+            return float(self.settle_ns) + float(self.production_ns)
         if self.transport:
             return (float(self.bulk_ns) + float(self.settle_ns)
                     + len(self.acceleration_values()) * (float(self.production_ns) + 0.1))
@@ -181,9 +198,19 @@ def type_choices(ch: SlabChoices) -> Typed:
     reason when the force field refuses it). Slow for OpenFF and GAFF2: run it on a worker thread."""
     from . import forcefield as F
 
+    if not ch.needs_molecule:
+        from . import water as W
+        from .water_slab import WATER_DENSITY
+
+        return Typed(W.model(ch.water).typed(), None, WATER_DENSITY, "water at 25 °C")
     if not ch.smiles.strip():
         raise F.ForceFieldError("no molecule: select one in the Molecules dock")
     mol = F.prepare_molecule(ch.smiles, seed=int(ch.seed))
+    if ch.on_water:
+        from .water_slab import WATER_DENSITY, type_film
+
+        tm = type_film(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs")
+        return Typed(tm, mol, WATER_DENSITY, "water at 25 °C")
     rho, how = F.estimate_density(mol)
     tm = F.type_molecule(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs")
     return Typed(tm, mol, float(rho), how)
@@ -280,6 +307,17 @@ def transport_config(ch: SlabChoices, engine: str):
                               reference_density=ch.density_ref, reference_note=ch.ref_note)
 
 
+def water_config(ch: SlabChoices):
+    """The ``md.water_slab.WaterSlabConfig`` of the choices."""
+    from . import water_slab as WS
+
+    return WS.WaterSlabConfig(temperature=float(ch.temperature), water=ch.water, area=float(ch.film_area) if ch.film else None,
+                              lateral=float(ch.lateral or (50.0 if ch.size == "full" else 40.0)),
+                              thickness=float(ch.thickness or 50.0), vacuum=float(ch.vacuum), cation=ch.cation,
+                              timestep=float(ch.timestep), cutoff=float(ch.cutoff or 12.0), settle_ns=float(ch.settle_ns),
+                              production_ns=float(ch.production_ns), seed=int(ch.seed))
+
+
 @dataclass
 class Review:
     """What a folder written from the choices would be, and what the pre-flight checks say about it."""
@@ -319,9 +357,22 @@ class Review:
 
     @property
     def slab_box(self) -> tuple[float, float, float]:
-        if self.choices.uniform:
+        if self.choices.uniform or self.choices.on_water:
             return self.box
         return (self.box[0], self.box[1], self.box[2] + 2.0 * float(self.config.vacuum))
+
+    def _water_lines(self) -> list[str]:
+        from . import water as W
+
+        ch, cfg = self.choices, self.config
+        m = W.model(ch.water)
+        per = water_config(ch).count() if ch.film else 0
+        film = [f"{self.typed.tm.name}: {self.typed.tm.label}",
+                f"{per} molecules on each surface, {float(cfg.lateral) ** 2 / per:.1f} Å² each"] if per else ["Clean water"]
+        return [*film, f"{m.label} water, a layer of {float(cfg.slab_thickness):g} Å; its own surface tension is {m.surface}",
+                f"about {self.n_atoms:,} atoms in {' x '.join(f'{v:.1f}' for v in self.box)} Å",
+                f"engine OpenMM (the only one for this kind); time step {float(cfg.timestep):g} fs with rigid water and X-H bonds",
+                self.long_range["recommendation"]["summary"]]
 
     def _bulk_lines(self) -> list[str]:
         ch, cfg, tm = self.choices, self.config, self.typed.tm
@@ -346,6 +397,8 @@ class Review:
         """The review in plain lines (the panel's text and its tests)."""
         if self.choices.uniform:
             return self._bulk_lines()
+        if self.choices.on_water:
+            return self._water_lines()
         cfg, tm = self.config, self.typed.tm
         out = [f"{tm.name}: {tm.label}",
                f"{self.n_molecules} molecules ({self.n_atoms:,} atoms) packed at {self.density:.3f} g/cm³ "
@@ -376,9 +429,15 @@ def stage_rows(cfg, packing: str = "lattice") -> list[dict]:
 
 
 def bulk_stage_rows(ch: SlabChoices, engine: str = "lammps", packing: str = "lattice") -> list[dict]:
-    """``stage_rows`` of the choices for a liquid without a surface, before the molecule is typed."""
+    """``stage_rows`` of the choices for the other kinds than a liquid slab, before the molecule is typed."""
     from . import bulk as B
 
+    if ch.on_water:
+        from . import water_slab as WS
+
+        wc = water_config(ch)
+        wc.check()
+        return _protocol_rows(WS.protocol_for(WS.slab_config(wc)))
     if ch.transport:
         from . import transport as TR
 
@@ -422,6 +481,8 @@ def review(ch: SlabChoices, typed: Typed | None = None, *, folder: str | Path | 
     typed = typed or type_choices(ch)
     if ch.uniform:
         return _review_bulk(ch, typed, folder=folder, engine=engine, estimate=estimate)
+    if ch.on_water:
+        return _review_water(ch, typed, folder=folder, estimate=estimate)
     cfg, record, (eng, why) = build_config(ch, typed, engine)
     cfg = cfg.resolved()
     rho = float(ch.density or typed.density)
@@ -432,6 +493,24 @@ def review(ch: SlabChoices, typed: Typed | None = None, *, folder: str | Path | 
     packing = _packing_used(cfg)
     rv = Review(ch, typed, cfg, record, eng, why, n, n * typed.tm.n_atoms, tuple(target), rho,
                 "given" if ch.density else typed.density_source, stage_rows(cfg, packing), findings)
+    if estimate:
+        rv.estimate = estimate_lines(rv)
+    return rv
+
+
+def _review_water(ch: SlabChoices, typed: Typed, *, folder=None, estimate: bool = True) -> Review:
+    """``review`` for a film on water: the start is built, as the writer builds it, and checked."""
+    from . import preflight as PF
+    from . import water_slab as WS
+
+    p = WS.plan(typed.tm if ch.film else None, water_config(ch))
+    n = sum(c.count for c in p.components)
+    record = {"chosen_by": "recommendation", "differences": [], "warnings": [], "notes": [], "recommendation": {
+        "summary": f"Long range: full long-range dispersion, cutoff {float(p.config.cutoff):g} Å"}}
+    rv = Review(ch, typed, p.config, record, "openmm", "the only one for this kind", n, len(p.positions),
+                tuple(float(x) for x in p.box), WS.WATER_DENSITY, "water at 25 °C", _protocol_rows(p.run.protocol),
+                PF.check(p.run.system, p.run.parameterization, p.run.protocol, molecules=[c.tm for c in p.components],
+                         config=asdict(p.config), setup=p.meta, engine="openmm", folder=folder, template=WS.KIND))
     if estimate:
         rv.estimate = estimate_lines(rv)
     return rv
@@ -480,6 +559,8 @@ def estimate_lines(rv: Review) -> list[str]:
         ns, geometry = rv.choices.total_ns, "bulk"
     elif rv.choices.bulk:                     # the gas part is minutes
         ns, geometry = float(cfg.bulk_ns), "bulk"
+    elif rv.choices.on_water:                 # the benchmark's time step is 1 fs
+        ns, geometry = rv.choices.total_ns / float(cfg.timestep), "slab"
     else:
         ns = float(cfg.bulk_ns) + float(cfg.anneal_ns) + float(cfg.settle_ns) + float(cfg.production_ns)
         geometry = "slab"
@@ -496,6 +577,10 @@ def write(ch: SlabChoices, out_dir: str | Path, typed: Typed | None = None, *, f
     from . import liquid as L
 
     typed = typed or type_choices(ch)
+    if ch.on_water:
+        from . import water_slab as WS
+
+        return WS.write_water_slab(typed.tm if ch.film else None, out_dir, water_config(ch), force=force)
     if ch.transport:
         from . import transport as TR
 
@@ -513,7 +598,10 @@ def write(ch: SlabChoices, out_dir: str | Path, typed: Typed | None = None, *, f
 
 def folder_name(ch: SlabChoices, when: datetime | None = None) -> str:
     """A run folder's name from the choices: ``md-<name>-<YYYY-MM-DD_HHMM>``, in file-name-safe characters."""
-    base = re.sub(r"[^A-Za-z0-9._-]+", "_", (ch.name or ch.smiles or "liquid").strip())[:40].strip("._") or "liquid"
+    name = (ch.name or ch.smiles or "liquid") if ch.needs_molecule else ch.water
+    if ch.on_water:
+        name = f"{name}_{ch.film_area:g}A2" if ch.film else f"{name}_clean"
+    base = re.sub(r"[^A-Za-z0-9._-]+", "_", name.strip())[:40].strip("._") or "liquid"
     return f"md-{base}-{(when or datetime.now()).strftime('%Y-%m-%d_%H%M')}"
 
 
@@ -731,7 +819,8 @@ def has_bulk_outputs(folder: str | Path) -> bool:
 
 
 def folder_kind(folder: str | Path) -> str:
-    """What a liquid folder is (``KINDS``): "liquid-slab", "bulk-liquid" or "liquid-transport"; "" for another one."""
+    """What a liquid folder is (``KINDS``): "liquid-slab", "bulk-liquid", "liquid-transport" or "water-slab"; "" for
+    another one."""
     from . import sim
 
     meta = sim.read_json(Path(folder) / "liquid_setup.json")
@@ -761,6 +850,46 @@ def transport_line(result: Mapping) -> str:
     out = f"viscosity {_pm(e.get('eta_mPa_s'), e.get('eta_se'), 3)} mPa·s"
     if d:
         out += f"; self-diffusion {_pm(d['D_1e9_m2_s'], d['D_se'], 3)} x 10⁻⁹ m²/s"
+    return out
+
+
+def has_water_outputs(folder: str | Path) -> bool:
+    """Whether a water slab has surface-tension samples yet (``md.water_slab_analysis``)."""
+    return (Path(folder) / "test_area.txt").is_file()
+
+
+def analyze_water(folder: str | Path) -> dict:
+    """``md water-slab-properties`` on the folder and its report written: water_slab.json / .md. A clean slab of the same water
+    beside it, in the same folder of runs, gives the surface pressure too."""
+    from . import sim
+    from . import water_slab_analysis as A
+
+    folder = Path(folder)
+    result = A.analyze(folder)
+    if result["per_side"]:
+        for other in sorted(folder.parent.iterdir()) if folder.parent.is_dir() else []:
+            if other == folder or folder_kind(other) != "water-slab":
+                continue
+            if (sim.read_json(other / "liquid_setup.json") or {}).get("per_side"):
+                continue                                                   # another film
+            with contextlib.suppress(A.WaterSlabAnalysisError, OSError, ValueError, KeyError):
+                A.add_pressure([A.analyze(other), result])
+                if "pressure_mN_m" in result:
+                    break
+    A.write_report(folder, result)
+    return result
+
+
+def water_line(result: Mapping) -> str:
+    """The surface tension and, with a clean slab, the surface pressure in one line."""
+    from .bulk_analysis import _pm
+
+    out = f"σ {_pm(result.get('sigma_mN_m'), result.get('sigma_se'), 2)} mN/m"
+    if result.get("pressure_mN_m") is not None:
+        out += f"; surface pressure {_pm(result['pressure_mN_m'], result.get('pressure_se'), 2)} mN/m"
+    f = (result.get("structure") or {}).get("film")
+    if f and f.get("area_per_molecule_A2"):
+        out += f" at {f['area_per_molecule_A2']:.1f} Å² per molecule"
     return out
 
 
@@ -822,4 +951,8 @@ ANALYSES = {
                                  "The viscosity and the self-diffusion coefficient from what the flow part has written so far "
                                  "(quantabench-cli md transport-properties; writes transport_properties.json and .md in the "
                                  "folder)"),
+    "water-slab": Analysis("Film on water", "water_slab", analyze_water, water_line, has_water_outputs,
+                           "The surface tension, the area per molecule and how the molecules stand; with a clean slab of the "
+                           "same water beside this folder, the surface pressure (quantabench-cli md water-slab-properties; "
+                           "writes water_slab.json and .md in the folder)"),
 }

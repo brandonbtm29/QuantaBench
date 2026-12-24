@@ -1,7 +1,7 @@
 ---
 title: Molecular dynamics, from a molecule to a number
 order: 35
-keywords: molecular dynamics, md, force field fitting, refit, gradients, reweighting, viscosity, self-diffusion, diffusion coefficient, methods section, references, bibtex, checklist, publish, supporting information, surface tension, liquid slab, bulk liquid, density, heat of vaporization, solubility parameter, thermal expansion, compressibility, force field, oplsaa, opls-aa/pf, lammps, openmm, box size, replica, error bar, campaign, overrides, pull, graphite, desorption, simulate, how long
+keywords: molecular dynamics, md, film on water, surface pressure, water model, force field fitting, refit, gradients, reweighting, viscosity, self-diffusion, diffusion coefficient, methods section, references, bibtex, checklist, publish, supporting information, surface tension, liquid slab, bulk liquid, density, heat of vaporization, solubility parameter, thermal expansion, compressibility, force field, oplsaa, opls-aa/pf, lammps, openmm, box size, replica, error bar, campaign, overrides, pull, graphite, desorption, simulate, how long
 ---
 
 This chapter takes one liquid from a SMILES to a surface tension you can put in a table: which kind of run answers
@@ -18,11 +18,13 @@ to do before trusting the number. The panel's buttons are in
 | the density, the heat of vaporization, the solubility parameter, the thermal expansion, the compressibility | a **bulk liquid** (`md bulk-liquid`) | `md bulk-properties` | an hour on a GPU |
 | the viscosity and the self-diffusion coefficient | a **bulk liquid that flows** (`md transport`) | `md transport-properties` | an hour or two on a GPU |
 | the surface tension of the pure liquid | a **liquid slab** (`md liquid-slab`) | `md surface-tension` | 5 to 8 hours on a GPU, days on a CPU |
+| the surface pressure of a surfactant on water, and how it stands there | a **film on water** and clean water (`md water-slab`) | `md water-slab-properties` | a few hours each on a GPU |
 | the force and work to pull a molecule off graphite | a **molecule on a surface** (Build > Surface builder..., `md smd`) | `md parse` | minutes |
 
-What QuantaBench does not set up yet: a solute in water, a mixture, two liquids in contact, a polymer melt, or a
-surfactant at the water surface. The templates list them as planned (`quantabench-cli md templates`). The surface
-tension here is a pure liquid's against its own vapour, not that of a PFAS solution in water.
+What QuantaBench does not set up yet: a solute in a box of water, a mixture, two liquids in contact, or a polymer melt.
+The templates list them as planned (`quantabench-cli md templates`). A liquid slab's surface tension is a pure liquid's
+against its own vapour, not that of a PFAS solution in water; for that, take a film on water
+([the recipe](25-how-do-i-calculate.md#a-film-on-water)).
 
 "About how long" is for a gaming-class GPU. Your own numbers come from the MD benchmark
 ([MD: ns per day](40-your-computers.md#md-ns-per-day)): `quantabench-cli md estimate DIR` then says how long a folder

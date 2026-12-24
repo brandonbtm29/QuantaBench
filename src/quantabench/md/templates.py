@@ -158,12 +158,26 @@ TEMPLATES: tuple[SetupTemplate, ...] = (
          "accelerations": "0.01, 0.015, 0.02", "molecules": None, "long_range": "auto", "cutoff": None, "timestep": 1.0,
          "engine": ""}),
     SetupTemplate(
+        "water-slab", "Film on water: surface tension and surface pressure", "water",
+        "A layer of water with the same number of molecules standing on each of its two surfaces, or clean water",
+        "the surface tension at a chosen area per molecule, and with a clean slab of the same water the surface pressure; the "
+        "profiles of water, heads, tails and ions; how many molecules left the surface, and how upright they stand",
+        "For a PFAS or another surfactant at the surface of water. Rigid TIP4P/2005 water by default, because its surface tension "
+        "is close to the measured one; a model with too low a surface tension opens holes in a film (Tempra 2022). Anions get "
+        "Li⁺, Na⁺ or K⁺. A 40 x 40 Å surface and 50 Å of water, about 10,000 atoms, 2 ns to settle and 8 ns of production at 2 "
+        "fs. The number of molecules on the surface is your choice, not a result: run several areas, and one clean slab, and "
+        "md water-slab-properties makes the isotherm. A fluorocarbon chain standing upright covers about 28 Å². The surface "
+        "tension comes from the test area, so a GPU with FP64 is the place to run it. OpenMM only.",
+        {"kind": "water-slab", "settle_ns": 2.0, "production_ns": 8.0, "vacuum": 40.0, "thickness": 50.0, "timestep": 2.0,
+         "cutoff": None, "film": True, "film_area": 60.0, "water": "tip4p2005", "cation": "Na", "size": "pilot",
+         "lateral": None, "molecules": None}),
+    SetupTemplate(
         "solvation-box", "Solvation box: a solute in water (planned)", "solvation",
         "A solute (any charge) in a box of water or another solvent, with counter-ions",
         "solute-solvent RDFs and coordination numbers, the first-shell water count, the solute's conformers",
         "12 Å of solvent around the solute; TIP3P water with Joung-Cheatham ions, counter-ions to neutralize, "
-        "optional salt; minimize with the solute restrained, NVT, NPT 1 ns, 10 ns of production. It waits for a "
-        "water model and ions in the MD code (MD-WATER-1).", status="planned"),
+        "optional salt; minimize with the solute restrained, NVT, NPT 1 ns, 10 ns of production. The water models and "
+        "ions are there (md water-slab); the box around a solute is not.", status="planned"),
     SetupTemplate(
         "polymer-melt", "Polymer melt (planned)", "polymer",
         "Chains of a repeat unit packed at a low density, compressed and annealed",
@@ -216,14 +230,14 @@ def apply(template: SetupTemplate | str, choices: SlabChoices | None = None) -> 
     t = get(template) if isinstance(template, str) else template
     if not t.ready:
         raise ValueError(f"{t.title}: not built yet")
-    if t.kind not in ("liquid-slab", "bulk"):
+    if t.kind not in ("liquid-slab", "bulk", "water"):
         raise ValueError(f"{t.title}: set up with the Surface builder, not as a liquid slab")
     ch = choices or SlabChoices()
     kind = t.values.get("kind", "liquid-slab")
     if ch.kind != kind:                      # a slab's stage lengths mean nothing for a bulk liquid, and the reverse
         d = SlabChoices()
         ch = replace(ch, kind=kind, bulk_ns=d.bulk_ns, settle_ns=d.settle_ns, production_ns=d.production_ns,
-                     molecules=None, thickness=None)
+                     molecules=None, thickness=None, vacuum=d.vacuum, timestep=d.timestep)
     return replace(ch, template=t.key, **dict(t.values))
 
 

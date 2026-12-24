@@ -399,6 +399,12 @@ R_FORCEBALANCE = _ref("Wang, Martinez, Pande", "Building force fields: an automa
                       "J. Phys. Chem. Lett.", 2014, "5", "1885-1891", "10.1021/jz500737m")
 R_ZWANZIG = _ref("Zwanzig", "High-temperature equation of state by a perturbation method. I. Nonpolar gases",
                  "J. Chem. Phys.", 1954, "22", "1420-1426", "10.1063/1.1740409")
+R_VEGA_SURFACE = _ref("Vega, de Miguel", "Surface tension of the most popular models of water by using the test-area simulation "
+                      "method", "J. Chem. Phys.", 2007, "126", "154707", "10.1063/1.2715577")
+R_TEMPRA = _ref("Tempra, Ollila, Javanainen", "Accurate simulations of lipid monolayers require a water model with correct "
+                "surface tension", "J. Chem. Theory Comput.", 2022, "18", "1862-1869", "10.1021/acs.jctc.1c00951")
+R_LEMAY = _ref("Lemay, Bourg", "Interactions between per- and polyfluoroalkyl substances (PFAS) at the water-air interface",
+               "Environ. Sci. Technol.", 2025, "59", "2201-2210", "10.1021/acs.est.4c08285")
 R_YEH_HUMMER = _ref("Yeh, Hummer", "System-size dependence of diffusion coefficients and viscosities from molecular dynamics "
                     "simulations with periodic boundary conditions", "J. Phys. Chem. B", 2004, "108", "15873-15879",
                     "10.1021/jp0477147")
@@ -1848,7 +1854,7 @@ _ENTRIES: tuple[Entry, ...] = (
         "Li⁺, Na⁺ and K⁺. It covers the perfluoroalkanes (exactly `oplsaa`'s model: a test compares them term by "
         "term), semifluorinated chains, benzene rings carrying H, F, CF3, CH3, CH2R or Br, monoalkyl fluorides, "
         "alcohols, TFE and the n:1 fluorotelomer alcohols, and open-chain perfluoroethers; the ions are typed for "
-        "later aqueous work (the liquid slab takes neutral molecules). Charges are never redistributed: each atom "
+        "films on water ([[md-water-film]]; the liquid slab takes neutral molecules). Charges are never redistributed: each atom "
         "carries its type's published charge, and they must add up to the molecule's formal charge, with one value "
         "derived by Silva et al.'s published rule. Each molecule is labelled with its tier: `published` (it follows a "
         "published recipe), `composed` (published groups that no paper combined) or `transferred` (one labelled "
@@ -1885,8 +1891,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "fourier` (their torsions have phase angles), which both engines read.",
         "As [[oplsaa]]: Lennard-Jones 12-6, geometric mixing; a slab needs full long-range dispersion "
         "([[st-long-range]]).",
-        "Li⁺, Na⁺, K⁺ (OPLS-AA's, from Åqvist) and the sulfonate and trifluoroacetate anions are typed, but no water "
-        "model is set up yet ([[md-water-ions]]).",
+        "Li⁺, Na⁺, K⁺ (OPLS-AA's, from Åqvist) and the sulfonate and trifluoroacetate anions, for films on explicit "
+        "water ([[md-water-film]], [[md-water-ions]]).",
         (R_PADUA, R_SILVA2016, R_BLACK2017),
         aliases=("opls-aa/pf", "oplsaa/pf", "opls-pf", "ff-1", "fccf-torsion", "F-C-C-F torsion", "pfas force field"),
         see_also=("oplsaa", "mdff-overview", "openff-sage", "st-vs-experiment"),
@@ -1997,29 +2003,25 @@ _ENTRIES: tuple[Entry, ...] = (
     ),
     Entry(
         "md-water-ions", "Water and ion models", _FAMILY_MDFF,
-        "No water model yet (pure liquids; pulls in vacuum). Ions: Joung-Cheatham in the pull, OPLS-AA's in OPLS-AA/PF.",
-        "QuantaBench's MD has no water yet: the liquid slabs are pure liquids against their own vapour, and the "
-        "steered pull runs in vacuum. Ions appear in two places. The pull's counter-ions (monatomic ions on a surface) "
-        "take Joung and Cheatham's Lennard-Jones parameters for TIP3P water, because UFF's neutral-atom terms are far "
-        "too soft: a bare Na⁺ collapses onto a carboxylate oxygen and the run fails. [[oplsaa-pf]] types Li⁺, Na⁺ and "
-        "K⁺ with OPLS-AA's own (Åqvist's, opls_406-408), and the perfluoroalkanesulfonate and trifluoroacetate anions "
-        "with CL&P's, for later aqueous work; the liquid slab refuses ions.",
-        "Knowing what exists. Aqueous PFAS (a molecule at the air-water interface or in a water box) need a water "
-        "model and ion parameters chosen together: the next step of the force-field work (FF-1's follow-ups).",
-        "Ion parameters are fitted against one water model, and Joung and Cheatham published separate sets for "
-        "TIP3P, SPC/E and TIP4P-Ew: an ion set used with another water changes its hydration and its pairing. The "
-        "plan is a water model matched to the ions and head groups (the SPC/E or TIP4P/2005 class; CL&P's and "
-        "OPLS-AA's ions were fitted with TIP3P/SPC-type water), and the Simulate workspace's design lists each water "
-        "model and ion set with the force fields it was fitted with, with a warning for any other pairing.",
-        "Water multiplies the atoms: 3,000 water molecules are 9,000 atoms in a three-site model (TIP3P, SPC/E) and "
-        "12,000 in TIP4P/2005, with its fourth, massless site.",
-        "Ion and water Lennard-Jones terms mix with the solute's by one rule, which should be the rule they were "
-        "fitted with ([[mdff-overview]]).",
+        "Rigid TIP4P/2005 (default), OPC, SPC/E and TIP3P, with OPLS-AA's Li⁺, Na⁺ and K⁺, for films on water.",
+        "Four published rigid water models: TIP4P/2005 and OPC, which put the negative charge on a massless site inside the "
+        "H-O-H angle, and SPC/E and TIP3P, which put it on the oxygen. Only the oxygen has a Lennard-Jones term. The counter-ions "
+        "of a film are OPLS-AA's Li⁺, Na⁺ and K⁺ (Åqvist's, opls_406-408, typed by [[oplsaa-pf]]). The steered pull runs in vacuum "
+        "and takes Joung and Cheatham's Lennard-Jones terms for its counter-ions, because UFF's neutral-atom terms are far too "
+        "soft for a bare ion.",
+        "[[md-water-film|Films on water]] (`md water-slab --water`). TIP4P/2005 is the default because its surface tension is close "
+        "to the measured one, and OPC's is slightly above it.",
+        "TIP3P's surface tension is about 20 mN/m too low and SPC/E's about 10, so a film on them is out of balance: holes open "
+        "where a real film is whole. Ion parameters are fitted against one water model, and Åqvist's come from the time of TIP3P "
+        "and SPC: with another water the ions' hydration and pairing shift. Compare two waters when the ions matter.",
+        "Water multiplies the atoms: 2,700 molecules, a 50 Å layer of 40 x 40 Å, are 8,000 atoms in a three-site model and 10,700 "
+        "with the fourth site.",
+        "Ion and water Lennard-Jones terms mix with the solute's by the solute's force field's rule ([[mdff-overview]]).",
         "This entry. Implicit solvent in the conformer pipeline: [[solvation]].",
-        (R_JOUNG_CHEATHAM, R_AQVIST_IONS, R_TIP4P2005),
-        aliases=("water model", "water models", "ion model", "ion parameters", "tip3p", "tip4p/2005", "spc/e",
+        (R_TIP4P2005, R_TEMPRA, R_AQVIST_IONS),
+        aliases=("water model", "water models", "ion model", "ion parameters", "tip3p", "tip4p/2005", "spc/e", "opc",
                  "joung-cheatham", "counter-ions"),
-        see_also=("md-rigid-uff", "oplsaa-pf", "mdff-overview"),
+        see_also=("md-water-film", "md-rigid-uff", "oplsaa-pf", "mdff-overview"),
     ),
     # ------------------------------------------------------------------ MD basics (DOCS-MD-1)
     Entry(
@@ -2115,7 +2117,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "whole C8F18 run was 1.19 times faster at 2 fs on a Radeon RX 9060 XT with both, and 1.62 times on an Apple "
         "M3 Max without either.",
         "Not applicable.",
-        "Rigid water models (SPC/E, TIP4P/2005) are constrained by design; none is used yet ([[md-water-ions]]).",
+        "Rigid water models (TIP4P/2005, SPC/E) are constrained by design, and films on water run at 2 fs with their X-H bonds "
+        "rigid too ([[md-water-film]]).",
         (R_SWOPE, R_SHAKE, R_LANGEVIN_MIDDLE),
         aliases=("timestep", "time step", "shake", "rattle", "constraints", "bond constraints",
                  "hydrogen mass repartitioning", "velocity verlet"),
@@ -2214,6 +2217,28 @@ _ENTRIES: tuple[Entry, ...] = (
         aliases=("viscosity", "shear viscosity", "self-diffusion", "diffusion coefficient", "transport", "nemd",
                  "cosine acceleration", "periodic perturbation"),
         see_also=("md-thermostats", "md-ensembles", "md-block-averaging"),
+    ),
+    Entry(
+        "md-water-film", "A film on water: surface tension and surface pressure", _FAMILY_MDB,
+        "Molecules standing on both surfaces of a layer of water: the surface tension at a chosen area per molecule.",
+        "The same number of molecules is put on each of the two surfaces of a water layer, heads in, tails out, with counter-ions "
+        "for an anion. The surface tension σ comes from the test area, with rigid molecules moved as wholes "
+        "([[st-other-routes]]). A clean layer of the same water gives σ(clean), and Π = σ(clean) − σ is the surface pressure of "
+        "the film. Runs at several areas per molecule make the Π-A isotherm.",
+        "PFAS and other surfactants at the surface of water: how far a given coverage lowers the surface tension, how many "
+        "molecules fit, how they stand and where the ions sit. `md water-slab`, or Simulate > Set up > Film on water.",
+        "The coverage is set, not found: the run says what the film is like at that coverage, not which concentration in the water "
+        "makes it. To compare with a measured surface tension against concentration, turn that into a coverage with Gibbs' or "
+        "Langmuir's equation, as Lemay and Bourg did for PFOA, PFBS and PFHxS. The water model's own surface tension is part of "
+        "the error ([[md-water-ions]]): give Π beside σ. Short chains partly dissolve; the report counts the molecules still in "
+        "the film. A film takes nanoseconds to settle, and a dense one longer.",
+        "About 10,000 atoms, 2 + 8 ns at 2 fs: as long as a liquid slab. One clean slab serves every film on the same water.",
+        "Full long-range dispersion always, as for every surface ([[st-long-range]]).",
+        "Explicit rigid water: TIP4P/2005 by default.",
+        (R_VEGA_SURFACE, R_LEMAY, R_TEMPRA),
+        aliases=("surface pressure", "film on water", "water slab", "langmuir film", "surfactant", "pressure-area isotherm",
+                 "air-water interface"),
+        see_also=("md-water-ions", "st-other-routes", "oplsaa-pf"),
     ),
     Entry(
         "md-precision", "Arithmetic precision on GPUs: single, mixed, double (FP64)", _FAMILY_MDB,
@@ -2534,7 +2559,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "rerun of the saved frames on the CPU. A free energy from pulls: tens of pulls, or "
         "tens of umbrella windows, for one molecule.",
         "Each route needs the same long-range treatment as the slab ([[st-long-range]]).",
-        "A molecule pulled out of water needs an explicit water box; QuantaBench's slabs today are pure liquids.",
+        "A molecule pulled out of water needs an explicit water box, which the pull does not have; films on water: "
+        "[[md-water-film]].",
         (R_GLOOR, R_JARZYNSKI),
         aliases=("test-area", "test area", "test-area method", "md test-area", "steered md", "steered pull", "jarzynski",
                  "umbrella sampling", "sigma-ta", "pulling"),

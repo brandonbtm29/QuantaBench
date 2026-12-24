@@ -243,7 +243,7 @@ class Engine:
         self.system = OE.build_system(model, phys, box_A=box_A)
         self.shift_group = OE.add_cutoff_shift(self.system, model, phys) if shift else None
         self.n = model.n_atoms
-        self.dof = 3 * self.n - 3
+        self.dof = 3 * int(np.count_nonzero(np.asarray(model.masses) > 0)) - len(model.constraints) - 3
         # multiple time stepping (MTS-1; the slab's NVT only): the slow forces every mts_every steps of the run's
         # time step, which stays the step that every count of steps (stages, samples, checkpoints) is in
         self.mts_every = mts_steps(cfg) if mts else 1
@@ -845,12 +845,22 @@ class Runner:
         self.log.line(f"QB_BULK done: bulk_final.data written (box {box[0]:.6f} {box[1]:.6f} {box[2]:.6f})")
         return 0
 
+    def minimize_and_heat(self, eng: Engine) -> None:
+        """A packed start: minimized, then velocities at the run's temperature."""
+        st = eng.state(energy=True)
+        self.log.line(f"QB_MIN start: PE {st.getPotentialEnergy()._value / OE.KCAL:.4f} kcal/mol")
+        eng.mm.LocalEnergyMinimizer.minimize(eng.context, 10.0, 2000)
+        st = eng.state(energy=True)
+        self.log.line(f"QB_MIN end: PE {st.getPotentialEnergy()._value / OE.KCAL:.4f} kcal/mol")
+        eng.context.setVelocitiesToTemperature(float(self.cfg.get("temperature", 298.15)), int(self.cfg.get("seed", 1)))
+
     # ------------------------------------------------------------------ slab
     def run_slab(self) -> int:
         folder, cfg = self.folder, self.cfg
         start = self.start_state()
         vac = float(cfg.get("vacuum", 50.0))
-        if start is None:
+        water = self.meta.get("kind") == "water-slab"      # md.water_slab: it starts as a slab, with no bulk before it
+        if start is None and not water:
             model = OE.load_model(folder / "bulk_final.data", folder / "ff.params")
             mols = model.molecules()
             box_bulk = model.box_len.copy()
@@ -861,7 +871,7 @@ class Runner:
             box[2] += 2.0 * vac
             write_data_like(folder / "bulk_final.data", folder / "slab_start.data", x, model.velocities, box, 0,
                             model, "slab: the bulk box opened along z")
-        model = OE.load_model(folder / "slab_start.data", folder / "ff.params")
+        model = OE.rigid_model(OE.load_model(folder / "slab_start.data", folder / "ff.params"), self.meta.get("rigid"))
         self.model_atoms = model.n_atoms
         box = model.box_len
         mols = model.molecules()
@@ -875,10 +885,12 @@ class Runner:
             self.log.line(f"QB_MTS {mts_text(cfg)}")
         settle = settle_steps(cfg)
         if start is None:
-            OE.set_state(eng.context, model, velocities=True)
+            OE.set_state(eng.context, model, velocities=not water)
+            if water:
+                self.minimize_and_heat(eng)
             eng.forces_changed()
             step = 0
-            bulk_lz = box[2] - 2.0 * vac
+            bulk_lz = float(cfg.get("slab_thickness") or 0.0) if water else box[2] - 2.0 * vac
             st_ = self.part.stages[-1]
             pe = int(cfg.get("kb_every") or 0) or int(cfg.get("frame_every") or 0) or int(cfg.get("pressure_every") or 10)
             (folder / "slab_box.txt").write_text(
@@ -915,7 +927,8 @@ class Runner:
                 continue
             self.log.line(f"QB_STAGE slab {stage.name} steps {max(step, stage.start)}-{stage.end} "
                           f"dt {stage.timestep_fs:g} fs")
-            step, paused = self.run_stage(eng, stage, max(step, stage.start), outputs, slab=True)
+            step, paused = self.run_stage(eng, stage, max(step, stage.start), outputs if stage.name != "warmup" else [],
+                                          slab=True)
             if paused:
                 return 0
         st = eng.state(positions=True, velocities=True)

@@ -34,7 +34,7 @@ from pathlib import Path
 
 from . import sim
 
-SLAB, BULK, FLOW = "liquid-slab", "bulk-liquid", "liquid-transport"
+SLAB, BULK, FLOW, FILM = "liquid-slab", "bulk-liquid", "liquid-transport", "water-slab"
 CITE_STYLES = ("number", "author-year", "latex")
 CHECKLIST_URL = "https://doi.org/10.1038/s42003-023-04653-0"
 MIN_REPLICAS = 3
@@ -42,8 +42,10 @@ MIN_PRODUCTION_NS = 7.0                    # md surface-tension's own limit (Tsi
 #: what a reader needs to run a folder again
 INPUTS = {SLAB: ("system.data", "ff.params", "in.bulk", "in.slab", "liquid_setup.json", "run.json"),
           BULK: ("system.data", "ff.params", "in.bulk", "liquid_setup.json", "run.json"),
-          FLOW: ("system.data", "ff.params", "in.bulk", "in.flow", "liquid_setup.json", "run.json")}
-RESULTS = {SLAB: "surface_tension.json", BULK: "bulk_properties.json", FLOW: "transport_properties.json"}
+          FLOW: ("system.data", "ff.params", "in.bulk", "in.flow", "liquid_setup.json", "run.json"),
+          FILM: ("slab_start.data", "ff.params", "liquid_setup.json", "run.json")}
+RESULTS = {SLAB: "surface_tension.json", BULK: "bulk_properties.json", FLOW: "transport_properties.json",
+           FILM: "water_slab.json"}
 
 
 class WriteUpError(ValueError):
@@ -94,6 +96,8 @@ class Facts:
     def liquid(self) -> tuple:
         """What replicas share: the molecule, the force field with its changes, the temperature and the box."""
         lat = self.cfg.get("lateral") if self.kind == SLAB else None
+        if self.kind == FILM:                      # a film: the water model and the molecules on a surface too
+            lat = (self.cfg.get("lateral"), (self.meta.get("water") or {}).get("key"), self.meta.get("per_side"))
         return (self.kind, self.smiles or self.name, self.molecule.get("label") or "",
                 float(self.cfg.get("temperature") or 0.0), lat)
 
@@ -114,15 +118,18 @@ def read(folder: str | Path) -> Facts:
     folder = Path(folder)
     meta = sim.read_json(folder / "liquid_setup.json")
     if not meta:
-        raise WriteUpError(f"{folder}: no liquid_setup.json (a folder of md liquid-slab, bulk-liquid or transport)")
+        raise WriteUpError(f"{folder}: no liquid_setup.json (a folder of md liquid-slab, bulk-liquid, transport or water-slab)")
     kind = meta.get("kind") or SLAB
     if kind not in RESULTS:
-        raise WriteUpError(f"{folder}: a {kind} run; the write-up covers liquid slabs, bulk liquids and transport runs")
+        raise WriteUpError(f"{folder}: a {kind} run; the write-up covers liquid slabs, bulk liquids, transport "
+                           "runs and films on water")
     try:
         run = sim.Run.load(folder)
     except (sim.RunError, OSError, KeyError, TypeError) as exc:
         raise WriteUpError(f"{folder}: run.json cannot be read ({exc})") from exc
     mol = meta.get("molecule") or {}
+    if kind == FILM and not meta.get("per_side"):
+        mol = {**mol, "name": f"clean {(meta.get('water') or {}).get('label', '')} water"}
     return Facts(folder, kind, mol.get("name") or folder.name, mol.get("smiles") or "", run.engine or "lammps",
                  meta.get("config") or {}, meta, run, sim.read_json(folder / RESULTS[kind]))
 
@@ -370,6 +377,8 @@ def _group_key(f: Facts) -> tuple:
 
 
 def _timestep(runs: Sequence[Facts]) -> str:
+    if runs[0].kind == FILM:
+        return _span([f.cfg.get("timestep") for f in runs], "fs")
     dts = {f.has_hydrogen: set() for f in runs}
     for f in runs:
         dts[f.has_hydrogen].add(float(f.cfg.get("timestep") or 1.0))
@@ -521,14 +530,79 @@ def _edges(runs: Sequence[Facts]) -> str:
     return f"cross sections of {sq[0]} or {sq[1]} Å" if len(v) == 2 else f"cross sections from {sq[0]} to {sq[-1]} Å"
 
 
+def _film_model(runs: Sequence[Facts], G, known) -> str:
+    """The molecules of the films, the water and the ions with their force fields."""
+    films = {f.smiles: f for f in runs if f.meta.get("per_side")}
+    parts = {c["role"]: {} for f in runs for c in f.meta.get("components") or []}
+    for f in runs:
+        for c in f.meta.get("components") or []:
+            parts[c["role"]].setdefault(c["molecule"].get("label") or c["name"], c)
+
+    def cite(c: dict) -> str:
+        return _cite(*[recorded_reference(r, known) for r in c["molecule"].get("references") or []])
+
+    s = ""
+    if films:
+        s += (f"{_list([f.name for f in films.values()])} {'was' if len(films) == 1 else 'were'} described with the all-atom force "
+              "field " + _list([label.split(":")[0] + cite(c) for label, c in parts["film"].items()]) + ". ")
+    s += "The water was " + _list(["rigid " + label.removesuffix(", rigid") + cite(c) for label, c in parts["water"].items()], "or")
+    if parts.get("ion"):
+        ions = _distinct(c["name"] for c in parts["ion"].values())
+        s += f", with {_list(ions)} as the counter-ion{'s' if len(ions) > 1 else ''}" + cite(next(iter(parts["ion"].values())))
+    mixing = _distinct(f.molecule.get("mixing") for f in runs if f.meta.get("per_side"))
+    if mixing == ["geometric"]:
+        s += (". The Lennard-Jones parameters of unlike atoms, the water's oxygen included, are the geometric means of the atoms' "
+              "own")
+    elif mixing == ["arithmetic"]:
+        s += ". The Lennard-Jones parameters of unlike atoms, the water's oxygen included, follow the Lorentz-Berthelot rules"
+    s += ". The water molecules and the X-H bonds of the others were rigid."
+    changed = _distinct(_overrides(f) for f in runs if f.molecule.get("overrides"))
+    if changed:
+        s += f" Parameters that differ from the published force field: {'; or '.join(changed)}."
+    return s
+
+
+def _film_start(runs: Sequence[Facts], G) -> str:
+    films = [f for f in runs if f.meta.get("per_side")]
+    s = (f"A layer of water {_span([f.cfg.get('slab_thickness') for f in runs], 'Å')} thick with a cross section of "
+         f"{_list([f'{_g(x)} x {_g(x)}' for x in sorted(_distinct(f.cfg.get('lateral') for f in runs))], 'or')} Å stood between two "
+         f"vacuum gaps of at least {_span([f.cfg.get('vacuum') for f in runs], 'Å')}")
+    if films:
+        areas = _span([round(float(f.meta["area_per_molecule_A2"]), 1) for f in films], "Å^2")
+        s += (f". {_span([f.meta['per_side'] for f in films])} molecules were placed on each of its two surfaces, the heads in the "
+              f"water and the tails out, which gives {areas} per molecule")
+        if len(films) < len(runs):
+            s += "; the clean water was simulated in the same way"
+    t = _span([f.cfg.get("temperature") for f in runs], "K")
+    return s + (f". After an energy minimization the system was held at {t} and constant volume for "
+                f"{_span([f.cfg.get('settle_ns') for f in runs], 'ns')} to settle and "
+                f"{_span([f.cfg.get('production_ns') for f in runs], 'ns')} of production.")
+
+
+def _film_analysis(runs: Sequence[Facts], G) -> str:
+    done = [f.result for f in runs if f.result]
+    s = "The surface tension was calculated with the test-area method" + _cite(G.R_GLOOR, G.R_VEGA_SURFACE)
+    eps = _span([(r.get("sigma") or {}).get("strain") for r in done])
+    if eps:
+        s += f", with area changes of ±{eps} every {_span([f.cfg.get('ta_every', 0) * float(f.cfg.get('timestep') or 1.0) for f in runs], 'fs')}"
+    s += ", the molecules moved as wholes. Its standard error comes from block averages. "
+    if any(r.get("pressure_mN_m") is not None for r in done):
+        s += "The surface pressure is the difference from the clean water of the same model. "
+    if any((r.get("structure") or {}).get("film") for r in done):
+        s += ("The surface of the water is its Gibbs dividing surface; a molecule counts to the film when its head lies less than 6 "
+              "Å below it, and the area per molecule is that of the film.")
+    return s.strip()
+
+
 def _dynamics(runs: Sequence[Facts], G) -> str:
     f0 = runs[0]
     openmm = f0.engine == "openmm"
     s = f"The simulations ran in {_software(runs, G)} with a time step of {_timestep(runs)}. "
     if openmm:
         s += ("The temperature was kept by Langevin dynamics (the middle scheme" + _cite(G.R_LANGEVIN_MIDDLE) + ", friction "
-              f"{_span([f.cfg.get('friction') for f in runs])} per ps) and the pressure by a Monte Carlo barostat"
-              + _cite(G.R_MC_BAROSTAT) + f" every {_span([f.cfg.get('barostat_every') for f in runs])} steps. ")
+              f"{_span([f.cfg.get('friction') for f in runs])} per ps)" + (". " if f0.kind == FILM else
+              " and the pressure by a Monte Carlo barostat"
+              + _cite(G.R_MC_BAROSTAT) + f" every {_span([f.cfg.get('barostat_every') for f in runs])} steps. "))
     else:
         s += ("Nosé-Hoover chains" + _cite(G.R_NOSE, G.R_HOOVER, G.R_MTK) + " kept the temperature and the pressure, with "
               f"damping times of {_span([f.cfg.get('tdamp') for f in runs], 'fs')} and "
@@ -665,6 +739,10 @@ def paragraphs(runs: Sequence[Facts], known: dict[str, Ref] | None = None) -> li
     from ..chem import method_guide as G
 
     known = _guide_by_doi() if known is None else known
+    if runs[0].kind == FILM:
+        rep = _replicas(runs)
+        return [_film_model(runs, G, known), _film_start(runs, G), _dynamics(runs, G), _film_analysis(runs, G) + (f" {rep}" if rep
+                                                                                                             else "")]
     last = {SLAB: _sigma_analysis, BULK: _bulk_analysis, FLOW: _flow_analysis}[runs[0].kind](runs, G)
     rep = _replicas(runs)
     return [_model(runs, G, known), _start(runs, G), _dynamics(runs, G), last + (f" {rep}" if rep else "")]
@@ -692,6 +770,16 @@ def results(runs: Sequence[Facts]) -> list[dict]:
                               [(r.get("bulk") or {}).get("sem_g_cm3") for r in done]))
             row["sigma_measured"] = next((x.cfg["reference_sigma"] for x in fs if x.cfg.get("reference_sigma")), None)
             row["density_measured"] = next((x.cfg["reference_density"] for x in fs if x.cfg.get("reference_density")), None)
+        elif f.kind == FILM:
+            row["water"] = (f.meta.get("water") or {}).get("label")
+            row["area"] = f.meta.get("area_per_molecule_A2")
+            got = [((r.get("structure") or {}).get("film") or {}).get("area_per_molecule_A2") for r in done]
+            row.update(_plain("film_area", got, [None] * len(got)))
+            row.pop("film_area_se", None)
+            for out, key, se in (("sigma", "sigma_mN_m", "sigma_se"), ("pressure", "pressure_mN_m", "pressure_se")):
+                p = pool((r.get(key), r.get(se)) for r in done if r.get(key) is not None)
+                if p:
+                    row.update({out: p["mean"], f"{out}_se": p["se"]})
         elif f.kind == FLOW:
             for out, part, key, se in (("density", None, "density_g_cm3", "density_se"),
                                        ("viscosity", "viscosity", "eta_mPa_s", "eta_se"),
@@ -752,6 +840,9 @@ _COLUMNS = {
            ("Molecules", "molecules", None), ("Density (g/cm³)", "density", 4), ("Measured", "density_measured", None),
            ("Viscosity (mPa·s)", "viscosity", 3), ("Measured", "viscosity_measured", None),
            ("D (10⁻⁹ m²/s)", "diffusion", 2), ("Measured", "diffusion_measured", None)),
+    FILM: (("Film", "liquid", None), ("Water", "water", None), ("T (K)", "temperature_K", None), ("Runs", "runs", None),
+           ("Area set (Å²)", "area", 1), ("Area in the film (Å²)", "film_area", 1), ("σ (mN/m)", "sigma", 2),
+           ("Π (mN/m)", "pressure", 2)),
 }
 
 
@@ -833,7 +924,8 @@ def checklist(runs: Sequence[Facts]) -> list[Item]:
         add("fix", "Finished", f"not finished: {names(unfinished)}")
     else:
         add("ok", "Finished", f"{all_} reached the last step")
-    for kind, cmd in ((SLAB, "md surface-tension"), (BULK, "md bulk-properties"), (FLOW, "md transport-properties")):
+    for kind, cmd in ((SLAB, "md surface-tension"), (BULK, "md bulk-properties"), (FLOW, "md transport-properties"),
+                      (FILM, "md water-slab-properties")):
         miss = [f for f in runs if f.kind == kind and not f.result]
         if miss:
             add("fix", "Analysed", f"no {RESULTS[kind]} in {names(miss)}: run quantabench-cli {cmd} on "
@@ -841,6 +933,7 @@ def checklist(runs: Sequence[Facts]) -> list[Item]:
     _check_replicas(runs, add)
     _check_length(runs, add, names)
     _check_flow(runs, add, names)
+    _check_films(runs, add, names)
     _check_failed(runs, add, names)
     _check_physics(runs, add, names)
     _check_force_field(runs, add, names)
@@ -910,6 +1003,25 @@ def _check_flow(runs, add, names) -> None:
                            "gives the same")
 
 
+def _check_films(runs, add, names) -> None:
+    films = [f for f in runs if f.kind == FILM and f.meta.get("per_side")]
+    if not films:
+        return
+    done = [f for f in films if f.result]
+    alone = [f for f in done if f.result.get("pressure_mN_m") is None]
+    if alone:
+        add("fix", "Clean water", f"no clean slab of the same water, so no surface pressure: {names(alone)}. Run one (md water-slab "
+                                  "without --smiles) and give both folders to md water-slab-properties")
+    moving = [f for f in done if any("still changes" in n or "has not settled" in n for n in f.result.get("notes") or [])]
+    if moving:
+        add("fix", "Settled", f"the film or its surface tension still changes: {names(moving)}")
+    lost = [f for f in done if ((f.result.get("structure") or {}).get("film") or {}).get("share_in_film", 1.0) < 0.98]
+    if lost:
+        add("say", "Film", f"some molecules went into the water; give the area per molecule in the film, not the one set: {names(lost)}")
+    add("say", "Film", "the coverage was set, not found from a concentration in the water: say so")
+    add("say", "Water model", "the clean water's surface tension is the model's own: state it beside the measured one")
+
+
 def _check_failed(runs, add, names) -> None:
     failed: dict[str, list[Facts]] = {}
     for f in runs:
@@ -947,7 +1059,7 @@ def _check_physics(runs, add, names) -> None:
             add("fix", "Precision", f"σ was sampled below double precision and not checked by a rerun: {names(prec)}")
         elif any(f.result for f in slabs):
             add("ok", "Precision", "σ sampled or checked in double precision")
-    hot = [f for f in runs if f.has_hydrogen and float(f.cfg.get("timestep") or 1.0) > 1.0]
+    hot = [f for f in runs if f.kind != FILM and f.has_hydrogen and float(f.cfg.get("timestep") or 1.0) > 1.0]
     if hot:
         add("fix", "Time step", f"more than 1 fs with free C-H bonds: {names(hot)}")
 
@@ -978,6 +1090,7 @@ def _check_measured(runs, add, names) -> None:
         return bool(f.cfg.get("reference_sigma") or f.cfg.get("reference_density")
                     or any(v for k, v in r.items() if k != "note"))
 
+    runs = [f for f in runs if f.kind != FILM]                   # an isotherm is compared as a whole
     without = _distinct(f.name for f in runs if not has(f))
     if without:
         add("say", "Measured values", f"none beside {_short(without)}: look them up (quantabench-cli measured) or say that none "
@@ -1082,7 +1195,8 @@ class WriteUp:
 
 def _heading(runs: Sequence[Facts]) -> str:
     f = runs[0]
-    s = {SLAB: "Liquid films", BULK: "Bulk liquids", FLOW: "Viscosity and self-diffusion"}[f.kind]
+    s = {SLAB: "Liquid films", BULK: "Bulk liquids", FLOW: "Viscosity and self-diffusion",
+         FILM: "Films on water"}[f.kind]
     s += " in " + ("OpenMM" if f.engine == "openmm" else "LAMMPS")
     s += "" if f.ewald else " with a Lennard-Jones cutoff"
     return s + (", multiple time steps" if f.mts > 1 else "")

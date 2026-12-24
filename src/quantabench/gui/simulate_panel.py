@@ -58,6 +58,7 @@ from PySide6.QtWidgets import (
 from ..md import live as LIVE
 from ..md import simulate as SIM
 from ..md import templates as TPL
+from ..md import water as W
 from . import workers
 from .collapsible import Accordion, InfoButton, InfoLabel, Section, with_info
 from .elided_label import ElidedLabel
@@ -68,11 +69,12 @@ SIZES = (("pilot", "40 x 40 Å (pilot)"), ("full", "50 x 50 Å (full)"), ("custo
 COULOMB = ((None, "Default (1e-6)"), (1e-5, "1e-5"), (1e-6, "1e-6"), (1e-7, "1e-7"))
 ACCELERATORS = (("auto", "Automatic: the GPU where the setup has GPU styles"), ("gpu", "GPU"), ("cpu", "CPU only"))
 REFRESH_MS = 5000
-#: the setup kinds of a liquid without a surface, with the template each one starts from
-KIND_TEMPLATES = {"liquid-slab": TPL.DEFAULT, "bulk-liquid": "bulk-liquid", "liquid-transport": "liquid-transport"}
+#: the setup kinds with the template each one starts from
+KIND_TEMPLATES = {"liquid-slab": TPL.DEFAULT, "bulk-liquid": "bulk-liquid", "liquid-transport": "liquid-transport",
+                  "water-slab": "water-slab"}
 INTRO = ("<b>Molecular dynamics.</b> Set up a liquid slab for its surface tension, or a bulk liquid for its density "
-         "and heat of vaporization or for its viscosity, step by step below, or a molecule on a surface with the Surface "
-         "builder. Every setup is a folder that runs on its own "
+         "and heat of vaporization or for its viscosity, or a film of a PFAS on water for the surface pressure, step by step "
+         "below, or a molecule on a surface with the Surface builder. Every setup is a folder that runs on its own "
          "(<code>quantabench-cli md run</code>); runs go to the Jobs dock, with pause and resume.<br>"
          "Methods guide: <a href=\"guide:st-overview\">surface tension from MD</a> · "
          "<a href=\"guide:mdff-overview\">MD force fields and basics</a>.")
@@ -273,13 +275,29 @@ class SimulatePanel(QWidget):
         form.addRow("Liquid", self.thick_row)
         self.vacuum = _spin(0.0, 500.0, 50.0, 5.0, 1, " Å per side", "simulate_vacuum")
         form.addRow("Vacuum", self.vacuum)
+        self.film_on = QCheckBox("On both surfaces,")
+        self.film_on.setObjectName("simulate_film_on")
+        self.film_on.setChecked(True)
+        self.film_on.setToolTip("Off: clean water. One clean slab gives the surface pressure of every film on the same water")
+        self.film_area = _spin(15.0, 2000.0, 60.0, 5.0, 1, " Å² per molecule", "simulate_film_area")
+        self.film_area.setToolTip("How much surface each molecule has. A fluorocarbon chain standing upright covers about 28 Å²")
+        self.film_row = QHBoxLayout()
+        self.film_row.addWidget(self.film_on)
+        self.film_row.addWidget(self.film_area, 1)
+        form.addRow("Film", self.film_row)
+        self.water_box = _combo([(k, f"{m.label} (its surface tension: {m.surface})") for k, m in W.MODELS.items()], "simulate_water")
+        form.addRow("Water model", self.water_box)
+        self.cation_box = _combo([(k, f"{k}⁺") for k in W.CATIONS], "simulate_cation")
+        _select(self.cation_box, "Na")
+        self.cation_box.setToolTip("The counter-ion of an anion, such as a perfluoroalkanesulfonate. A neutral molecule gets none")
+        form.addRow("Counter-ion", self.cation_box)
         self.temperature = _spin(1.0, 2000.0, 298.15, 1.0, 2, " K", "simulate_temperature")
         form.addRow("Temperature", self.temperature)
         self.density_on = QCheckBox("Pack at")
         self.density_on.setObjectName("simulate_density_on")
         self.density_on.setToolTip("Off: QuantaBench's density estimate. On: a measured density")
         self.density = _spin(0.1, 5.0, 1.0, 0.01, 3, " g/cm³", "simulate_density")
-        drow = QHBoxLayout()
+        drow = self.density_row = QHBoxLayout()
         drow.addWidget(self.density_on)
         drow.addWidget(self.density, 1)
         form.addRow("Density", drow)
@@ -291,7 +309,10 @@ class SimulatePanel(QWidget):
         form.addRow("Start", self.orientation)
         for wdg in (self.size_box, self.thick_mode, self.packing, self.orientation):
             wdg.currentIndexChanged.connect(self._changed)
-        for wdg in (self.lateral, self.thickness, self.vacuum, self.temperature, self.density):
+        for wdg in (self.water_box, self.cation_box):
+            wdg.currentIndexChanged.connect(self._changed)
+        self.film_on.toggled.connect(self._changed)
+        for wdg in (self.lateral, self.thickness, self.vacuum, self.temperature, self.density, self.film_area):
             wdg.valueChanged.connect(self._changed)
         self.n_molecules.valueChanged.connect(self._changed)
         self.density_on.toggled.connect(self._changed)
@@ -626,9 +647,20 @@ class SimulatePanel(QWidget):
     def _show_kind(self, kind: str) -> None:
         """The rows a liquid without a surface has no use for are hidden, and the stage lengths named for what they are."""
         slab, bulk, flow = kind == "liquid-slab", kind == "bulk-liquid", kind == "liquid-transport"
-        for row in (self.size_row, self.vacuum, self.orientation):
-            self.system_form.setRowVisible(row, slab)
+        water = kind == "water-slab"
+        for row in (self.size_row, self.vacuum):
+            self.system_form.setRowVisible(row, slab or water)
+        self.system_form.setRowVisible(self.orientation, slab)
+        for row in (self.density_row, self.packing):
+            self.system_form.setRowVisible(row, not water)
+        for row in (self.film_row, self.water_box, self.cation_box):
+            self.system_form.setRowVisible(row, water)
+        self.system_form.labelForField(self.thick_row).setText("Water" if water else "Liquid")
+        self.physics_form.setRowVisible(self.lr_box, not water)
+        self.engine_box.setEnabled(not water)                      # rigid water and the test area: OpenMM
+        self.protocol_form.setRowVisible(self.bulk_ns, not water)
         self.system_form.setRowVisible(self.thick_row, not flow)
+        self.thick_mode.setVisible(not flow and not water)
         for row in (self.purpose, self.coulomb):
             self.physics_form.setRowVisible(row, slab)
         self.protocol_form.setRowVisible(self.settle_ns, not bulk)
@@ -637,7 +669,8 @@ class SimulatePanel(QWidget):
         for field, names in ((self.bulk_ns, ("Bulk NPT", "Equilibration", "Equilibration")),
                              (self.settle_ns, ("Slab: settle", "", "Mean volume")),
                              (self.production_ns, ("Slab: production", "Production", "Flow, each force"))):
-            self.protocol_form.labelForField(field).setText(names[0 if slab else 1 if bulk else 2])
+            self.protocol_form.labelForField(field).setText({"settle_ns": "Settle", "production_ns": "Production"}.get(
+                field.objectName().removeprefix("simulate_"), "") if water else names[0 if slab else 1 if bulk else 2])
         self.thick_mode.setItemText(self.thick_mode.findData("thickness"), "Automatic (at least 300 molecules)" if bulk
                                     else "Slab thickness")
 
@@ -675,11 +708,13 @@ class SimulatePanel(QWidget):
             self.choices,
             kind=self.choices.kind if kind == "surface" else kind,
             gas=self.gas_on.isChecked(), gas_ns=float(self.gas_ns.value()), accelerations=self.accelerations.text().strip(),
+            film=self.film_on.isChecked(), film_area=float(self.film_area.value()), water=self.water_box.currentData(),
+            cation=self.cation_box.currentData(),
             size="pilot" if size == "custom" else size,
             lateral=float(self.lateral.value()) if size == "custom" else None,
-            thickness=None if by_molecules or abs(self.thickness.value() - 100.0) < 1e-9 else float(
-                self.thickness.value()),
-            molecules=int(self.n_molecules.value()) if by_molecules else None,
+            thickness=float(self.thickness.value()) if kind == "water-slab" else
+            None if by_molecules or abs(self.thickness.value() - 100.0) < 1e-9 else float(self.thickness.value()),
+            molecules=int(self.n_molecules.value()) if by_molecules and kind != "water-slab" else None,
             vacuum=float(self.vacuum.value()), temperature=float(self.temperature.value()),
             density=float(self.density.value()) if self.density_on.isChecked() else None,
             packing=self.packing.currentData(), orientation=self.orientation.currentData(),
@@ -699,6 +734,10 @@ class SimulatePanel(QWidget):
             self.gas_on.setChecked(bool(ch.gas))
             self.gas_ns.setValue(float(ch.gas_ns))
             self.accelerations.setText(ch.accelerations)
+            self.film_on.setChecked(bool(ch.film))
+            self.film_area.setValue(float(ch.film_area))
+            _select(self.water_box, ch.water)
+            _select(self.cation_box, ch.cation)
             if ch.lateral:
                 _select(self.size_box, "custom")
                 self.lateral.setValue(float(ch.lateral))
@@ -785,13 +824,15 @@ class SimulatePanel(QWidget):
         custom = self.size_box.currentData() == "custom"
         self.lateral.setEnabled(custom)
         by_mol = self.thick_mode.currentData() == "molecules"
-        self.thickness.setVisible(not by_mol and not ch.uniform)
+        self.thickness.setVisible(ch.on_water or (not by_mol and not ch.uniform))
+        self.film_area.setEnabled(ch.film)
+        self.cation_box.setEnabled(ch.film)
         self.gas_ns.setEnabled(self.gas_on.isChecked())
-        self.n_molecules.setVisible(by_mol)
+        self.n_molecules.setVisible(by_mol and not ch.on_water)
         self.density.setEnabled(self.density_on.isChecked())
         self.cutoff.setEnabled(self.cutoff_on.isChecked())
         self.fccf_box.setEnabled(ch.ff in ("", "oplsaa", "oplsaa-pf"))
-        key = (ch.smiles, ch.ff, ch.fccf_torsion, ch.seed)
+        key = self._key(ch)
         if key != self._typed_key:
             self.typed, self._typed_key = None, None
             self.type_status.setText("")
@@ -799,7 +840,7 @@ class SimulatePanel(QWidget):
         self.review = None
         self.review_status.setText("Changed since the last check." if self.findings.topLevelItemCount() else
                                    "Not checked yet.")
-        if float(ch.timestep) > 1.0 and ch.smiles and TPL.has_hydrogen(ch.smiles):
+        if float(ch.timestep) > 1.0 and not ch.on_water and ch.smiles and TPL.has_hydrogen(ch.smiles):
             self.template_help.setText(f"<span style='color:{SEVERITY_COLORS['warning']}'>⚠ "
                                        + html.escape(f"{ch.timestep:g} fs with hydrogen in the molecule: the "
                                                      "pre-flight check refuses it (1 fs, or a molecule without "
@@ -813,22 +854,28 @@ class SimulatePanel(QWidget):
         lat = f"{ch.lateral:g} Å" if ch.lateral else ("40 Å" if ch.size == "pilot" else "50 Å")
         liquid = f"{ch.molecules} molecules" if ch.molecules else ("box size automatic" if ch.uniform else
                                                                    f"{ch.thickness or 100:g} Å slab")
-        self.sec_system.set_summary(f"{ch.name or ch.smiles or 'no molecule'} · "
+        if ch.on_water:
+            liquid = f"{ch.thickness or 50:g} Å of water"
+        who = (ch.name or ch.smiles or "no molecule") + (f", {ch.film_area:g} Å² each" if ch.on_water else "") if \
+            ch.needs_molecule else "clean water"
+        self.sec_system.set_summary(f"{who} · "
                                     + ("bulk · " if ch.uniform else f"{lat} lateral · ") + liquid
                                     + ("" if ch.uniform else f" · {ch.vacuum:g} Å vacuum") + f" · {ch.temperature:g} K")
-        self.sec_system.set_status("✓" if ch.smiles else "⚠")
-        ff = ch.ff or "default (OPLS-AA)"
+        self.sec_system.set_status("✓" if ch.smiles or not ch.needs_molecule else "⚠")
+        ff = ch.ff or ("OPLS-AA/PF" if ch.on_water else "default (OPLS-AA)")
         lr = {"auto": "recommended long range", "ewald": "full long-range dispersion",
-              "cutoff": "LJ cutoff + tail"}[ch.long_range]
+              "cutoff": "LJ cutoff + tail"}["ewald" if ch.on_water else ch.long_range]
         self.sec_ff.set_summary(f"{ff} · {lr}" + (f" · {ch.cutoff:g} Å" if ch.cutoff else ""))
         self.sec_ff.set_status("✓" if self.typed is not None else "")
         times = (f"{ch.bulk_ns:g} + {ch.production_ns:g} ns" + (f" + gas {ch.gas_ns:g} ns" if ch.gas else ", no gas")
                  if ch.bulk else f"bulk {ch.bulk_ns:g} + {ch.settle_ns:g} + {ch.production_ns:g} ns")
         if ch.transport:
             times = f"{ch.bulk_ns:g} + {ch.settle_ns:g} ns + {ch.production_ns:g} ns at {ch.accelerations} nm/ps²"
-        title = "Bulk liquid" if ch.bulk else "Viscosity" if ch.transport else TPL.get(self._template_key).title.split(" (")[0]
+        if ch.on_water:
+            times = f"{ch.settle_ns:g} + {ch.production_ns:g} ns"
+        title = "Film on water" if ch.on_water else "Bulk liquid" if ch.bulk else "Viscosity" if ch.transport else TPL.get(self._template_key).title.split(" (")[0]
         self.sec_protocol.set_summary(f"{title} · {times} · {ch.timestep:g} fs")
-        eng = SIM.ENGINE_LABELS.get(ch.engine, ch.engine).split(" (")[0]
+        eng = "OpenMM" if ch.on_water else SIM.ENGINE_LABELS.get(ch.engine, ch.engine).split(" (")[0]
         self.sec_engine.set_summary(f"{eng} · {self.accel_box.currentText().split(':')[0]} · this computer")
         if self.review is None:
             self.sec_review.set_summary("not checked")
@@ -841,7 +888,7 @@ class SimulatePanel(QWidget):
             from ..md import liquid as L
 
             packing = "lattice" if self.choices.packing == "lattice" or not L.find_packmol() else "packmol"
-            if self.choices.uniform:
+            if self.choices.uniform or self.choices.on_water:
                 rows = SIM.bulk_stage_rows(self.choices, packing=packing)
             else:
                 rows = SIM.stage_rows(SIM.base_config(self.choices, "lammps"), packing)
@@ -855,7 +902,7 @@ class SimulatePanel(QWidget):
 
     def _update_buttons(self) -> None:
         idle = not self.busy
-        has_mol = bool(self.choices.smiles)
+        has_mol = bool(self.choices.smiles) or not self.choices.needs_molecule
         for b in (self.check_btn, self.type_btn):
             b.setEnabled(idle and has_mol)
         blocked = self.review is not None and bool(self.review.errors)
@@ -920,12 +967,12 @@ class SimulatePanel(QWidget):
             self.win.log(f"Simulate: {what} failed: {msg}")
 
     def _key(self, ch: SIM.SlabChoices) -> tuple:
-        return (ch.smiles, ch.ff, ch.fccf_torsion, ch.seed)
+        return (ch.smiles, ch.ff, ch.fccf_torsion, ch.seed, (ch.film, ch.water) if ch.on_water else ())
 
     def check_typing(self) -> None:
         """Type the molecule with the chosen force field on a worker thread (Force field step)."""
         ch = self.read_form()
-        if not ch.smiles:
+        if ch.needs_molecule and not ch.smiles:
             return
         self.type_status.setText("Typing...")
 
@@ -951,7 +998,7 @@ class SimulatePanel(QWidget):
     def run_review(self, then=None) -> None:
         """Check: type (if needed), configure and run the pre-flight checks on a worker thread."""
         ch = self.read_form()
-        if not ch.smiles:
+        if ch.needs_molecule and not ch.smiles:
             QMessageBox.information(self, "Simulate", "Select a molecule in the Molecules dock first.")
             return
         typed = self.typed if self._typed_key == self._key(ch) else None
@@ -1053,7 +1100,7 @@ class SimulatePanel(QWidget):
         """Write the folder on a worker thread (the pre-flight checks run again; an error refuses it), then add it
         to the Runs list and, with ``run``, submit it as an MD job."""
         ch = self.read_form()
-        if not ch.smiles:
+        if ch.needs_molecule and not ch.smiles:
             QMessageBox.information(self, "Simulate", "Select a molecule in the Molecules dock first.")
             return
         folder = self._folder(ch)

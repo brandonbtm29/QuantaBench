@@ -651,12 +651,13 @@ def _refusal_reason(exc: Exception) -> str:
 
 def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Chem.Mol | None = None, seed: int = 42,
                   offxml: str = DEFAULT_OPENFF, overrides: dict | None = None,
-                  fccf_torsion: str = O.FCCF_DEFAULT) -> TypedMolecule:
+                  fccf_torsion: str = O.FCCF_DEFAULT, ions: bool = False) -> TypedMolecule:
     """Type ``smiles`` (or ``mol``: explicit H and one conformer, atom order kept) with force field ``ff``.
 
     ``ff=None`` is the default, ``oplsaa``, and switches to ``oplsaa-pf`` when ``oplsaa`` refuses a molecule
     ``oplsaa-pf`` types (with a note; ``TypedMolecule.ff_choice`` records it). An explicit ``ff="oplsaa"`` refuses.
-    ``fccf_torsion``: the F-C-C-F torsion of the OPLS backends, ``gromacs`` (default) or ``wj2001``."""
+    ``fccf_torsion``: the F-C-C-F torsion of the OPLS backends, ``gromacs`` (default) or ``wj2001``. ``ions``: a charged
+    molecule may pass (``md.water_slab``, which adds the counter-ions); a pure liquid of ions is refused."""
     if ff is not None and ff not in BACKENDS:
         raise ForceFieldError(f"unknown force field {ff!r} (choose from {', '.join(BACKENDS)})")
     if fccf_torsion not in FCCF_TORSIONS:
@@ -668,7 +669,7 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
         mol = prepare_molecule(smiles, seed=seed)
     elif mol.GetNumConformers() == 0:
         raise ForceFieldError("the molecule needs a 3D conformer")
-    if Chem.GetFormalCharge(mol) != 0:
+    if Chem.GetFormalCharge(mol) != 0 and not ions:
         raise ForceFieldError("a pure liquid of ions is not set up here (net charge must be 0)")
     smiles = smiles or Chem.MolToSmiles(Chem.RemoveHs(mol))
     name = name or smiles

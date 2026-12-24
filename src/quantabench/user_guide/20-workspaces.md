@@ -184,8 +184,8 @@ Build > Resume run folder continues the unfinished molecules of a run folder wit
 right; Results and Jobs at the bottom.
 
 The **Simulate** dock is a stepper: choose what to set up (a **liquid slab** for its surface tension, a **bulk liquid**
-for its density and heat of vaporization, or a **molecule on a surface**, which opens the Surface builder), then go
-through six steps. Each step folds away to one
+for its density and heat of vaporization or for its viscosity, a **film on water** for its surface pressure, or a
+**molecule on a surface**, which opens the Surface builder), then go through six steps. Each step folds away to one
 line that says what it holds, with ✓ when it is done and ⚠ or ✗ when something needs a look.
 
 1. **System:** the molecule selected in the Molecules dock (**Use selected** takes another), the box's lateral edge
@@ -225,9 +225,15 @@ field suits a liquid before a slab run.
 time for the mean volume, the strengths of the force and the time at each. The Runs step plots the viscosity so far, and its
 last button is **Viscosity**.
 
+**Film on water (surface tension, surface pressure)** puts the selected molecule on both surfaces of a layer of water: you
+choose the area per molecule, the water model and, for an anion, the counter-ion. Untick **On both surfaces** for clean water,
+which needs no molecule and which every film is compared with. The Runs step plots the surface tension so far, and its last
+button is **Film on water**: with a finished run of clean water in the same folder of runs, the report has the surface
+pressure too.
+
 Below the steps: **Surface builder...** (also Build > Surface builder...: the selected molecule on a graphite slab,
 moved with the mouse, written out as a LAMMPS steered-MD set-up), **Run MD folder...** (runs any folder written by the
-panel, the Surface builder or `quantabench-cli md liquid-slab` / `md bulk-liquid` / `md transport` / `md smd` as a job) and **Open in OVITO viewport**
+panel, the Surface builder or `quantabench-cli md liquid-slab` / `md bulk-liquid` / `md transport` / `md water-slab` / `md smd` as a job) and **Open in OVITO viewport**
 (with the `ovito` package installed). The text at the top links the Methods guide's chapters on
 [surface tension from MD](methods:st-overview) and [MD force fields](methods:mdff-overview).
 
