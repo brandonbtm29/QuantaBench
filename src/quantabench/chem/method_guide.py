@@ -389,6 +389,15 @@ R_RESPA = _ref("Tuckerman, Berne, Martyna", "Reversible multiple time scale mole
 R_LAGARDERE = _ref("Lagardère, Aviat, Piquemal", "Pushing the limits of multiple-time-step strategies for polarizable "
                    "point dipole molecular dynamics", "J. Phys. Chem. Lett.", 2019, "10", "2593-2599",
                    "10.1021/acs.jpclett.9b00901")
+R_BUSSI = _ref("Bussi, Donadio, Parrinello", "Canonical sampling through velocity rescaling", "J. Chem. Phys.", 2007,
+               "126", "014101", "10.1063/1.2408420")
+R_HESS_VISCOSITY = _ref("Hess", "Determining the shear viscosity of model liquids from molecular dynamics simulations",
+                        "J. Chem. Phys.", 2002, "116", "209-217", "10.1063/1.1421362")
+R_GOSLING = _ref("Gosling, McDonald, Singer", "On the calculation by molecular dynamics of the shear viscosity of a simple "
+                 "fluid", "Mol. Phys.", 1973, "26", "1475-1484", "10.1080/00268977300102631")
+R_YEH_HUMMER = _ref("Yeh, Hummer", "System-size dependence of diffusion coefficients and viscosities from molecular dynamics "
+                    "simulations with periodic boundary conditions", "J. Phys. Chem. B", 2004, "108", "15873-15879",
+                    "10.1021/jp0477147")
 R_BLOKHUIS = _ref("Blokhuis, Bedeaux, Holcomb, Zollweg", "Tail corrections to the surface tension of a Lennard-Jones "
                   "liquid-vapour interface", "Mol. Phys.", 1995, "85", "665-669", "10.1080/00268979500101371")
 R_SHAKE = _ref("Ryckaert, Ciccotti, Berendsen", "Numerical integration of the cartesian equations of motion of a system "
@@ -2154,6 +2163,30 @@ _ENTRIES: tuple[Entry, ...] = (
         aliases=("long-range interactions", "pme", "particle mesh ewald", "pppm", "ewald", "ewald sum", "coulomb",
                  "kspace", "slab correction", "yeh-berkowitz", "cutoff", "lj cutoff", "screening length"),
         see_also=("st-long-range", "dispersion", "md-precision"),
+    ),
+    Entry(
+        "md-transport", "Viscosity and self-diffusion from a driven flow", _FAMILY_MDB,
+        "How a liquid flows under a weak wave-shaped force gives its viscosity; how its molecules wander, the diffusion.",
+        "Every atom gets the acceleration A cos(2πz/Lz) along x. The liquid flows with the same shape, u = V cos(2πz/Lz), "
+        "and in the steady state the force balances the friction between the layers: η = Aρ / (V k²), k = 2π/Lz. The "
+        "molecules' centres of mass are followed along y and z, where the flow does not carry them; their mean square "
+        "displacement grows as 2Dt in each direction. Periodic images slow the diffusion down by an amount that hydrodynamics "
+        "gives from the viscosity and the box, and that is added back.",
+        "Liquids of 0.1 to about 5 mPa·s, a few ns each: whether a force field moves as the real liquid does, which its "
+        "density and heat of vaporization do not tell. `md transport`, or Simulate > Set up > Bulk liquid (viscosity, "
+        "self-diffusion).",
+        "Too strong a force thins the liquid, so three strengths run one after the other: when the viscosity changes with "
+        "them, the report takes the straight line against A² to none. The value belongs to a wave as long as the box; a "
+        "longer box shows whether that matters. A viscosity changes by about 10 % for 1 % in the density, so a force field "
+        "with the wrong density has the wrong viscosity. A liquid far more viscous than water needs tens of ns, and its "
+        "molecules may not leave their cages: the report says so.",
+        "0.5 + 1 ns of NPT and 3 x 2.1 ns of flow for 5,000 to 7,000 atoms: as much as a bulk liquid.",
+        "As the bulk liquid's: LJ-PME on OpenMM, a cutoff with its tail on LAMMPS ([[md-long-range]]).",
+        "Pure liquids only.",
+        (R_HESS_VISCOSITY, R_GOSLING, R_YEH_HUMMER),
+        aliases=("viscosity", "shear viscosity", "self-diffusion", "diffusion coefficient", "transport", "nemd",
+                 "cosine acceleration", "periodic perturbation"),
+        see_also=("md-thermostats", "md-ensembles", "md-block-averaging"),
     ),
     Entry(
         "md-precision", "Arithmetic precision on GPUs: single, mixed, double (FP64)", _FAMILY_MDB,

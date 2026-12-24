@@ -1,16 +1,16 @@
 """What an MD run has measured so far, for the plots of the Simulate dock's Runs step (SIM-4): the surface tension of a slab,
-the density of its bulk part or of a bulk liquid, and the force of a steered pull, each read from the run's own output files
+the density of its bulk part or of a bulk liquid, the viscosity of a driven one, and the force of a steered pull, each read from the run's own output files
 while it is still writing them.
 
     r = Reader(folder)
-    r.read() -> {"sigma": Live, "density": Live, "pull": Live}      # the ones the folder has something for
+    r.read() -> {"sigma": Live, "density": Live, "viscosity": Live, "pull": Live}     # what the folder has something for
 
 ``Reader`` keeps what it has read and takes only the new lines the next time (a slab's ``sigma_kb.txt`` grows to half a
 million rows), and leaves a half-written last line for later. A file that got shorter (a resumed run cuts its outputs back
 to the checkpoint) is read again from its start.
 
 These are quick looks: blocks and a running mean with its standard error. The numbers to report come from ``md
-surface-tension``, ``md bulk-properties`` and ``md parse``, which also check them.
+surface-tension``, ``md bulk-properties``, ``md transport-properties`` and ``md parse``, which also check them.
 """
 
 from __future__ import annotations
@@ -29,13 +29,15 @@ from . import sim
 
 #: σ's block length, ns: a block is one point of the plot
 BLOCK_NS = 0.25
+FLOW_BLOCK_NS = 0.1                  # a viscosity's
 MIN_BLOCKS = 4                       # no error bar on fewer blocks
 MAX_POINTS = 600                     # a pull's raw samples are averaged down to this many points
 
 LABELS = {"sigma": "Surface tension so far (mN/m)", "density": "Bulk density so far (g/cm³)",
-          "pull": "Pull force (kcal/mol/Å)"}
-X_LABELS = {"sigma": "slab time (ns)", "density": "bulk NPT time (ns)", "pull": "distance pulled (Å)"}
-DIGITS = {"sigma": 2, "density": 4, "pull": 2}
+          "viscosity": "Viscosity so far (mPa·s)", "pull": "Pull force (kcal/mol/Å)"}
+X_LABELS = {"sigma": "slab time (ns)", "density": "bulk NPT time (ns)", "viscosity": "flow time (ns)",
+            "pull": "distance pulled (Å)"}
+DIGITS = {"sigma": 2, "density": 4, "viscosity": 3, "pull": 2}
 
 
 @dataclass
@@ -145,11 +147,13 @@ class Reader:
         self._sigma = Table(self.folder / "sigma_kb.txt", 2)
         self._tensor = Table(self.folder / "pressure_tensor.txt", 4)
         self._density = Table(self.folder / "bulk_density.txt", 2)
+        self._flow = Table(self.folder / "flow.txt", 2)
         self._pull = Table(self.folder / "pull_force.txt", 5)
 
     def read(self) -> dict[str, Live]:
         out = {}
-        for key, fn in (("sigma", self.sigma), ("density", self.density), ("pull", self.pull)):
+        for key, fn in (("sigma", self.sigma), ("viscosity", self.viscosity), ("density", self.density),
+                        ("pull", self.pull)):
             with contextlib.suppress(OSError, ValueError, KeyError, IndexError):
                 r = fn()
                 if r is not None:
@@ -163,7 +167,7 @@ class Reader:
 
     def _reference(self, key: str) -> float | None:
         refs = self.setup.get("references") or {}
-        v = refs.get({"density": "density_g_cm3"}.get(key, key)) or self._config(f"reference_{key}", 0.0)
+        v = refs.get({"density": "density_g_cm3", "viscosity": "viscosity_mPa_s"}.get(key, key)) or self._config(f"reference_{key}", 0.0)
         return float(v) if v else None
 
     def sigma(self) -> Live | None:
@@ -228,6 +232,35 @@ class Reader:
             n = -(-len(t) // MAX_POINTS)
             m = len(t) // n * n
             live.x, live.y = t[:m].reshape(-1, n).mean(axis=1), rho[:m].reshape(-1, n).mean(axis=1)
+        return live
+
+    # ------------------------------------------------------------------ a driven flow
+    def viscosity(self) -> Live | None:
+        """Blocks of ``FLOW_BLOCK_NS`` of the viscosity from the flow's amplitude at each acceleration, the settling times
+        left out, and the running mean over all of them."""
+        from . import transport as TR
+        from .transport_analysis import viscosity
+
+        box = sim.read_json(self.folder / TR.BOX_JSON)
+        rows = self._flow.read()
+        if not box or not len(rows):
+            return None
+        dt = self._config("timestep", 1.0) * 1e-6
+        xs, ys = [], []
+        for s in self.setup["flow"]["stages"]:
+            r = rows[(rows[:, 0] > s["settled"]) & (rows[:, 0] <= s["end"])]
+            if len(r):
+                x, v = _blocks((r[:, 0] - s["settled"]) * dt, r[:, 1], FLOW_BLOCK_NS)
+                ok = v > 0
+                xs.append(x[ok] + s["settled"] * dt)
+                ys.append(np.array([viscosity(s["acceleration_nm_ps2"], u, box["density_g_cm3"], box["box_A"][2])
+                                    for u in v[ok]]))
+        x, y = (np.concatenate(v) if xs else np.empty(0) for v in (xs, ys))
+        if not len(x):
+            return None
+        live = Live("viscosity", x, y, reference=self._reference("viscosity"))
+        live.mean_x, live.mean, live.error = running(x, y)
+        live.text = f"viscosity so far {_pm('viscosity', live.mean[-1], live.error[-1])} mPa·s"
         return live
 
     # ------------------------------------------------------------------ a pull

@@ -1595,9 +1595,10 @@ def set_engine(folder: str | Path, engine: str, **openmm_settings) -> sim.Run:
         raise sim.RunError(f"{folder}: the run has started on {run.engine}; its engine can only change before the "
                            "first segment (write a new folder)")
     meta = read_setup(folder)
-    if meta.get("kind") == "bulk-liquid":
-        raise sim.RunError(f"{folder}: a bulk-liquid folder's long-range treatment follows its engine: write it again "
-                           f"with md bulk-liquid --engine {engine}")
+    if meta.get("kind") in ("bulk-liquid", "liquid-transport"):
+        cmd = "transport" if meta["kind"] == "liquid-transport" else "bulk-liquid"
+        raise sim.RunError(f"{folder}: the long-range treatment of this kind of folder follows its engine: write it again "
+                           f"with md {cmd} --engine {engine}")
     from dataclasses import fields as dc_fields
 
     known = {f.name for f in dc_fields(LiquidSlabConfig)}
@@ -1642,6 +1643,10 @@ def load_folder(folder: str | Path) -> tuple[TypedMolecule, LiquidSlabConfig, di
 def write_segment_input(folder: str | Path, part: str, checkpoint: sim.Checkpoint, seg: int) -> str:
     """Write ``in.<part>.seg<seg>`` in a liquid-slab folder (``resume_input``); returns its name."""
     folder = Path(folder)
+    if part == "flow":                      # md.transport's own part
+        from . import transport
+
+        return transport.write_segment_input(folder, checkpoint, seg)
     tm, cfg, meta = load_folder(folder)
     compress_to = meta.get("box_target_A") if meta.get("packing") == "lattice" else None
     text = resume_input(tm, cfg, part, checkpoint.file, kind=checkpoint.kind, step=checkpoint.step, seg=seg,

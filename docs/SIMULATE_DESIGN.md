@@ -976,7 +976,8 @@ runs, pauses and resumes the same way.
 the liquid slab as three ready variants (the CLI's defaults, the validated OPLS-AA/PF + OpenMM LJ-PME recipe, the same
 at 2 fs for molecules without hydrogen) plus a LAMMPS reference and the rigid pull; the other four geometries are
 listed as planned. **SIM-2 PR 2 (2026-12-24):** the bulk liquid with its gas phase (`md bulk-liquid`, `md
-bulk-properties`, the panel's third kind).
+bulk-properties`, the panel's third kind). **SIM-5 (2026-12-24):** the bulk liquid under a wave-shaped force, for its
+viscosity and self-diffusion (`md transport`, the panel's fourth kind).
 
 Rules for every template:
 - **The same folder.** `run.json` with its parts and stages, inputs with the STOP lines, a README with every

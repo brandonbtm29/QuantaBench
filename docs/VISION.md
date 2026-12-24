@@ -104,7 +104,7 @@ page does not mention may still exist; Materials Studio was not checked again.
 | Consumer GPU (incl. AMD on Windows) | no | no | rendering only | limited | no | **yes, via PyTorch and OpenMM** |
 | Batch thousands headless | awkward | not listed | scripting (Pro) | scripting | workflows | **CLI and same pipeline** |
 | Charges and slabs for MD | no | AM1-BCC, ABCG2, slabs | analysis only | yes | yes | **force-field typing and run folders** |
-| Liquid properties from MD | no | not listed | no | yes | viscosity, diffusion and more | **density, ΔHvap, surface tension, with errors** |
+| Liquid properties from MD | no | not listed | no | yes | viscosity, diffusion and more | **density, ΔHvap, surface tension, viscosity, self-diffusion, with errors** |
 | Measured values beside the computed | not listed | not listed | no | not listed | not listed | **NIST ThermoML, handbooks, PubChem** |
 
 What follows from it: building and viewing molecules is well served elsewhere. QuantaBench's own ground is the way from

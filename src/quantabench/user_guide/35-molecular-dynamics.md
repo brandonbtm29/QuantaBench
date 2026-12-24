@@ -1,7 +1,7 @@
 ---
 title: Molecular dynamics, from a molecule to a number
 order: 35
-keywords: molecular dynamics, md, methods section, references, bibtex, checklist, publish, supporting information, surface tension, liquid slab, bulk liquid, density, heat of vaporization, solubility parameter, thermal expansion, compressibility, force field, oplsaa, opls-aa/pf, lammps, openmm, box size, replica, error bar, campaign, overrides, pull, graphite, desorption, simulate, how long
+keywords: molecular dynamics, md, viscosity, self-diffusion, diffusion coefficient, methods section, references, bibtex, checklist, publish, supporting information, surface tension, liquid slab, bulk liquid, density, heat of vaporization, solubility parameter, thermal expansion, compressibility, force field, oplsaa, opls-aa/pf, lammps, openmm, box size, replica, error bar, campaign, overrides, pull, graphite, desorption, simulate, how long
 ---
 
 This chapter takes one liquid from a SMILES to a surface tension you can put in a table: which kind of run answers
@@ -16,6 +16,7 @@ to do before trusting the number. The panel's buttons are in
 | You want | Set up | Report | About how long |
 |---|---|---|---|
 | the density, the heat of vaporization, the solubility parameter, the thermal expansion, the compressibility | a **bulk liquid** (`md bulk-liquid`) | `md bulk-properties` | an hour on a GPU |
+| the viscosity and the self-diffusion coefficient | a **bulk liquid that flows** (`md transport`) | `md transport-properties` | an hour or two on a GPU |
 | the surface tension of the pure liquid | a **liquid slab** (`md liquid-slab`) | `md surface-tension` | 5 to 8 hours on a GPU, days on a CPU |
 | the force and work to pull a molecule off graphite | a **molecule on a surface** (Build > Surface builder..., `md smd`) | `md parse` | minutes |
 
@@ -58,6 +59,10 @@ Two things to know about the heat of vaporization. The gas and the liquid must c
 which is why one folder runs both: at 1 fs the potential energy of the C-H bonds is about 2 kJ/mol high in either phase,
 and it cancels only in the difference. And the number leaves out small corrections (polarization, quantum vibrations,
 the vapour's non-ideality), together a kJ/mol or so.
+
+**Does it also move like the real liquid?** The density and the heat of vaporization do not tell. The
+[viscosity](25-how-do-i-calculate.md#viscosity-and-self-diffusion) does, and it is a hard test: it feels the density ten
+times over.
 
 ## Choosing a force field
 

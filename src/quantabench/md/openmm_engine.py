@@ -1296,3 +1296,98 @@ def _main(argv: Sequence[str] | None = None) -> int:
 if __name__ == "__main__":
     os.environ.setdefault("OPENMM_CPU_THREADS", "2")
     sys.exit(_main())
+
+
+# ------------------------------------------------------------------------------------------- a driven flow (md.transport)
+_FLOW_CLASS = None
+FLOW_EVERY = 10                                      # steps between the velocity rescalings and flow samples
+
+
+def flow_integrator(temperature: float, tau_ps: float, dt_ps: float, box_z_nm: float, dof: int, total_mass: float):
+    """Molecular dynamics under a cosine-shaped acceleration, for the viscosity (Hess 2002; ``md.transport``).
+
+    Every atom feels a_x = A cos(2πz/Lz) on top of its forces (``setAcceleration``, nm/ps²). The liquid answers with a
+    flow of the same shape, u_x = V cos(2πz/Lz), whose amplitude V the integrator measures every ``FLOW_EVERY`` steps:
+    V = 2 Σ m v_x cos(2πz/Lz) / Σ m. The thermostat acts on what is left when the flow is taken away: a stochastic
+    velocity rescaling (Bussi, Donadio, Parrinello 2007) with the time constant ``tau_ps``, one factor for all atoms, so
+    it neither brakes the flow (a Langevin thermostat's friction would) nor slows the molecules' diffusion.
+
+    ``take()`` gives (V, temperature without the flow), averaged since the last call. ``dof``: degrees of freedom."""
+    global _FLOW_CLASS
+    if _FLOW_CLASS is None:
+        _FLOW_CLASS = _flow_class()
+    return _FLOW_CLASS(temperature, tau_ps, dt_ps, box_z_nm, dof, total_mass)
+
+
+def _flow_class():
+    import openmm as mm
+
+    boltz = 0.00831446261815324                      # kJ/mol/K
+
+    class CosineFlowIntegrator(mm.CustomIntegrator):
+        def __init__(self, temperature, tau_ps, dt_ps, box_z_nm, dof, total_mass):
+            super().__init__(float(dt_ps))
+            self._dt, self._T, self._tau, self.dof = float(dt_ps), float(temperature), float(tau_ps), int(dof)
+            self._A = 0.0
+            for name, v in (("A", 0.0), ("kz", 2.0 * math.pi / float(box_z_nm)), ("M", float(total_mass)), ("V", 0.0),
+                            ("ke", 0.0), ("count", 0.0), ("scale", 1.0), ("r1", 0.0), ("r2", 0.0), ("c", 0.0),
+                            ("kt2", 0.0), ("Nf", float(dof)), ("sumV", 0.0), ("sumK", 0.0), ("nsum", 0.0)):
+                self.addGlobalVariable(name, v)
+            flow = "vector(V*cos(kz*_z(x)), 0, 0)"
+            self.addUpdateContextState()
+            self.addComputePerDof("v", "v + dt*(f/m + vector(A*cos(kz*_z(x)), 0, 0))")
+            self.addConstrainVelocities()
+            self.addComputePerDof("x", "x + 0.5*dt*v")
+            self.addComputeGlobal("count", "count+1")
+            self.beginIfBlock(f"count >= {FLOW_EVERY}")
+            self.addComputeGlobal("count", "0")
+            self.addComputeSum("V", "2*m*vector(_x(v)*cos(kz*_z(x)), 0, 0)/M")
+            self.addComputeSum("ke", f"0.5*m*(v-{flow})^2")
+            self.addComputeGlobal("r1", "gaussian")
+            self.addComputeGlobal("r2", "gaussian")
+            # Bussi et al., eq. A7; the sum of Nf-1 squared normal deviates by its normal limit (thousands of them)
+            self.addComputeGlobal("scale", "sqrt(max(0, c + (1-c)*kt2/ke*(r1*r1 + Nf-1 + sqrt(2*(Nf-1))*r2) + "
+                                           "2*r1*sqrt(c*(1-c)*kt2/ke)))")
+            self.addComputePerDof("v", f"{flow} + scale*(v-{flow})")
+            self.addComputeGlobal("sumV", "sumV+V")
+            self.addComputeGlobal("sumK", "sumK+ke")
+            self.addComputeGlobal("nsum", "nsum+1")
+            self.endBlock()
+            self.addComputePerDof("x", "x + 0.5*dt*v")
+            self._coefficients()
+
+        def _coefficients(self):
+            self.setGlobalVariableByName("c", math.exp(-FLOW_EVERY * self._dt / self._tau))
+            self.setGlobalVariableByName("kt2", 0.5 * boltz * self._T)
+
+        def setAcceleration(self, a):  # noqa: N802 - OpenMM's names
+            """The amplitude of the acceleration, nm/ps²."""
+            self._A = float(a)
+            self.setGlobalVariableByName("A", self._A)
+
+        def take(self) -> tuple[float, float]:
+            """(the flow's amplitude in nm/ps, the temperature without the flow in K), averaged since the last call."""
+            n = self.getGlobalVariableByName("nsum")
+            if n < 1:
+                return math.nan, math.nan
+            v, k = self.getGlobalVariableByName("sumV") / n, self.getGlobalVariableByName("sumK") / n
+            for name in ("sumV", "sumK", "nsum"):
+                self.setGlobalVariableByName(name, 0.0)
+            return v, 2.0 * k / (self.dof * boltz)
+
+        def setStepSize(self, dt):  # noqa: N802
+            self._dt = float(getattr(dt, "_value", dt))
+            mm.CustomIntegrator.setStepSize(self, self._dt)
+            self._coefficients()
+
+        def setTemperature(self, t):  # noqa: N802
+            self._T = float(getattr(t, "_value", t))
+            self._coefficients()
+
+        def getTemperature(self):  # noqa: N802
+            return self._T
+
+        def setFriction(self, g):  # noqa: N802 - the stage loop sets one; this thermostat has none
+            pass
+
+    return CosineFlowIntegrator

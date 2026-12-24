@@ -221,9 +221,13 @@ step is **Bulk properties**: the density, the heat of vaporization, the solubili
 the compressibility, each with its error, and a report in the folder. It is the quickest way to see whether a force
 field suits a liquid before a slab run.
 
+**Bulk liquid (viscosity, self-diffusion)** keeps the liquid flowing with a weak force: you choose the equilibration, the
+time for the mean volume, the strengths of the force and the time at each. The Runs step plots the viscosity so far, and its
+last button is **Viscosity**.
+
 Below the steps: **Surface builder...** (also Build > Surface builder...: the selected molecule on a graphite slab,
 moved with the mouse, written out as a LAMMPS steered-MD set-up), **Run MD folder...** (runs any folder written by the
-panel, the Surface builder or `quantabench-cli md liquid-slab` / `md bulk-liquid` / `md smd` as a job) and **Open in OVITO viewport**
+panel, the Surface builder or `quantabench-cli md liquid-slab` / `md bulk-liquid` / `md transport` / `md smd` as a job) and **Open in OVITO viewport**
 (with the `ovito` package installed). The text at the top links the Methods guide's chapters on
 [surface tension from MD](methods:st-overview) and [MD force fields](methods:mdff-overview).
 

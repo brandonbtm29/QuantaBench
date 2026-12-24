@@ -2,8 +2,18 @@
 
 ## Unreleased (after 0.3.0)
 
+### Viscosity and self-diffusion of a liquid (SIM-5, 2026-12-24)
+- **`quantabench-cli md transport`** writes a run folder that keeps a bulk liquid flowing with a weak wave-shaped force, on
+  LAMMPS or OpenMM, and **`md transport-properties`** gives the shear viscosity and the self-diffusion coefficient with their
+  errors. Three strengths of the force show whether the flow was weak enough; if not, the report extrapolates to none. The
+  self-diffusion coefficient is corrected for the size of the box.
+- **Simulate > Set up > Bulk liquid (viscosity, self-diffusion)** does the same in the window, with the viscosity so far in
+  the Runs step's plot; the `liquid-transport` template for `md setup`.
+- Checked on the Lennard-Jones liquid at its triple point: 3.19 ± 0.04 (OpenMM) and 3.22 ± 0.03 (LAMMPS) in reduced units,
+  against 3.24 ± 0.04 from Green-Kubo.
+
 ### Writing up MD runs (WRITE-UP-1, 2026-12-24)
-- **Simulate > Runs > Write up...** and **`quantabench-cli md write-up DIR...`** turn finished liquid slabs and bulk liquids
+- **Simulate > Runs > Write up...** and **`quantabench-cli md write-up DIR...`** turn finished liquid runs
   into a methods section: paragraphs with every recorded setting (a range where the runs differ), the references behind
   them, a results table with the replicas pooled beside the measured values, and a checklist of what to fix or to say
   before the numbers are published. Citations as numbers, as author and year, or as `\cite{...}` with BibTeX; the table

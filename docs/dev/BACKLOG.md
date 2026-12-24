@@ -1280,6 +1280,16 @@ Brandon (2026-11-23): "For the MD, I would like to eventually have some default 
   what the run is for. Checked on a finished 12-ns slab: the running mean ends at `md surface-tension`'s σ to 0.01 mN/m.
 - Left for later: the same numbers in the Jobs dock's row and in the campaigns' table; frames on the playback bar.
 
+## SIM-5: Viscosity and self-diffusion of a liquid · in-PR 2026-12-24 (branch `feat/liquid-transport`)
+Brandon (2026-12-23): "more computational recipes to calculate different properties"; build 1 of the review of 2026-12-24.
+`md.transport`, `md.transport_analysis`, `openmm_engine.flow_integrator`, `md transport` / `md transport-properties`, the
+panel's fourth kind and the `liquid-transport` template, the live plot, the write-up, the Methods guide's `md-transport`;
+`tests/test_md_transport.py`. Checked on the Lennard-Jones liquid at its triple point against Green-Kubo, on both engines
+(docs/ENGINES.md).
+- **Left:** hexane and perfluorohexane on a GPU against their measured viscosities and self-diffusion coefficients; the
+  dependence on the box's length (one run at twice the length); campaigns of such runs; temperatures other than one per
+  folder (an Arrhenius line).
+
 ## WRITE-UP-1: Methods paragraph, references, table and checklist from run folders · in-PR 2026-12-24 (branch `feat/methods-write-up`)
 From the review of 2026-12-24 (build 5): every tool records settings, none writes them up. `md.write_up`,
 `quantabench-cli md write-up`, `gui.write_up_dialog` (Simulate > Runs > Write up...), `tests/test_md_write_up.py`. Tried

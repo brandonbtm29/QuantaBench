@@ -1,7 +1,8 @@
 """The methods paragraph, the references, the results table and a checklist from finished MD runs (WRITE-UP-1).
 
-``read(folder)`` takes what a liquid-slab or bulk-liquid folder recorded about itself (``liquid_setup.json``,
-``run.json`` and, when the analysis has been made, ``surface_tension.json`` or ``bulk_properties.json``);
+``read(folder)`` takes what a liquid-slab, bulk-liquid or transport folder recorded about itself (``liquid_setup.json``,
+``run.json`` and, when the analysis has been made, ``surface_tension.json``, ``bulk_properties.json`` or
+``transport_properties.json``);
 ``write_up(folders)`` turns any number of them into
 
 * **paragraphs** in plain journal English: the model, the boxes, the protocol, the engine and the analysis, each
@@ -33,15 +34,16 @@ from pathlib import Path
 
 from . import sim
 
-SLAB, BULK = "liquid-slab", "bulk-liquid"
+SLAB, BULK, FLOW = "liquid-slab", "bulk-liquid", "liquid-transport"
 CITE_STYLES = ("number", "author-year", "latex")
 CHECKLIST_URL = "https://doi.org/10.1038/s42003-023-04653-0"
 MIN_REPLICAS = 3
 MIN_PRODUCTION_NS = 7.0                    # md surface-tension's own limit (Tsige & Grest 2008)
 #: what a reader needs to run a folder again
 INPUTS = {SLAB: ("system.data", "ff.params", "in.bulk", "in.slab", "liquid_setup.json", "run.json"),
-          BULK: ("system.data", "ff.params", "in.bulk", "liquid_setup.json", "run.json")}
-RESULTS = {SLAB: "surface_tension.json", BULK: "bulk_properties.json"}
+          BULK: ("system.data", "ff.params", "in.bulk", "liquid_setup.json", "run.json"),
+          FLOW: ("system.data", "ff.params", "in.bulk", "in.flow", "liquid_setup.json", "run.json")}
+RESULTS = {SLAB: "surface_tension.json", BULK: "bulk_properties.json", FLOW: "transport_properties.json"}
 
 
 class WriteUpError(ValueError):
@@ -112,10 +114,10 @@ def read(folder: str | Path) -> Facts:
     folder = Path(folder)
     meta = sim.read_json(folder / "liquid_setup.json")
     if not meta:
-        raise WriteUpError(f"{folder}: no liquid_setup.json (a folder of md liquid-slab or md bulk-liquid)")
+        raise WriteUpError(f"{folder}: no liquid_setup.json (a folder of md liquid-slab, bulk-liquid or transport)")
     kind = meta.get("kind") or SLAB
     if kind not in RESULTS:
-        raise WriteUpError(f"{folder}: a {kind} run; the write-up covers liquid slabs and bulk liquids")
+        raise WriteUpError(f"{folder}: a {kind} run; the write-up covers liquid slabs, bulk liquids and transport runs")
     try:
         run = sim.Run.load(folder)
     except (sim.RunError, OSError, KeyError, TypeError) as exc:
@@ -256,7 +258,9 @@ class _Citer:
         return [_POOL[k] for k in self.order]
 
 
-_LATEX = (("%", "\\%"), ("_", "\\_"), ("σ = (Lz/2)<Pzz - (Pxx + Pyy)/2>",
+_LATEX = (("%", "\\%"), ("_", "\\_"),
+          ("η = Aρ/(Vk^2) with k = 2π/Lz", "$\\eta = A\\rho/(Vk^2)$ with $k = 2\\pi/L_z$"),
+          ("A cos(2πz/Lz)", "$A\\cos(2\\pi z/L_z)$"), ("nm/ps^2", "nm/ps$^2$"), ("A^2", "$A^2$"), ("σ = (Lz/2)<Pzz - (Pxx + Pyy)/2>",
           "$\\sigma = (L_z/2)\\langle P_{zz} - (P_{xx} + P_{yy})/2\\rangle$"),
           ("ΔHvap = <U>gas - <U>liquid/N + RT", "$\\Delta H_\\mathrm{vap} = \\langle U\\rangle_\\mathrm{gas} - "
            "\\langle U\\rangle_\\mathrm{liquid}/N + RT$"), ("ΔHvap", "$\\Delta H_\\mathrm{vap}$"),
@@ -482,6 +486,17 @@ def _start(runs: Sequence[Facts], G) -> str:
               f"surfaces and {_edges(runs)}. The film was held at {t} and constant volume for "
               f"{_span([f.cfg.get('settle_ns') for f in runs], 'ns')} to settle and "
               f"{_span([f.cfg.get('production_ns') for f in runs], 'ns')} of production.")
+    elif runs[0].kind == FLOW:
+        ch = [f.meta.get("choices") or {} for f in runs]
+        flow = [f.meta.get("flow") or {} for f in runs]
+        acc = _distinct(x["acceleration_nm_ps2"] for w in flow for x in w.get("stages") or [])
+        length = _span([round(float((f.result or {}).get("box_A", [0, 0, f.cfg.get("slab_thickness") or 0])[2]), 1)
+                        for f in runs], "Å")
+        s += (f", the liquid ran at {t} and {p} with isotropic volume changes, {_span([c.get('equil_ns') for c in ch], 'ns')} "
+              f"to equilibrate and {_span([c.get('volume_ns') for c in ch], 'ns')} for its mean volume, which the box then kept. "
+              f"In this box, {length} long, every atom got the acceleration A cos(2πz/Lz) along x, with A = "
+              f"{_list([_g(a) for a in sorted(acc)])} nm/ps^2 one after the other, {_span([w.get('settle_ps') for w in flow], 'ps')} "
+              f"to settle and {_span([w.get('ns') for w in flow], 'ns')} of production each.")
     else:
         eq = [f.meta.get("equil_ns") for f in runs]
         npt = [f.stage("bulk", "npt") for f in runs]
@@ -518,6 +533,12 @@ def _dynamics(runs: Sequence[Facts], G) -> str:
         s += ("Nosé-Hoover chains" + _cite(G.R_NOSE, G.R_HOOVER, G.R_MTK) + " kept the temperature and the pressure, with "
               f"damping times of {_span([f.cfg.get('tdamp') for f in runs], 'fs')} and "
               f"{_span([f.cfg.get('pdamp') for f in runs], 'fs')}. ")
+    if f0.kind == FLOW and openmm:
+        s += ("Under the acceleration a stochastic velocity rescaling" + _cite(G.R_BUSSI) + " with a time constant of "
+              f"{_span([(f.meta.get('flow') or {}).get('thermostat_ps') for f in runs], 'ps')} kept the temperature of the "
+              "velocities without the flow. ")
+    elif f0.kind == FLOW:
+        s += "Under the acceleration the thermostat saw the velocities without the flow. "
     rc = _span([f.cfg.get("cutoff") for f in runs], "Å")
     acc = _distinct(f.cfg.get("kspace_accuracy") for f in runs)
     if f0.ewald:
@@ -527,7 +548,7 @@ def _dynamics(runs: Sequence[Facts], G) -> str:
               + f" with a real-space range of {rc}")
     else:
         s += f"The Lennard-Jones interactions were cut off at {rc}"
-        s += (", with the homogeneous tail correction to the energy and the pressure of the bulk liquid" if f0.kind == BULK else
+        s += (", with the homogeneous tail correction to the energy and the pressure of the bulk liquid" if f0.kind != SLAB else
               ", with the homogeneous tail correction during the bulk stage and none in the film")
     s += (", and the Coulomb interactions " + ("by particle mesh Ewald" + _cite(G.R_SPME) if openmm else
           "by the particle-particle particle-mesh method" + (f" at a relative accuracy of {_accuracy(acc)}" if acc else "")) + ".")
@@ -602,6 +623,22 @@ def _bulk_analysis(runs: Sequence[Facts], G) -> str:
     return s + (" Standard errors are the larger of the one from ten blocks and the one from the correlation time.")
 
 
+def _flow_analysis(runs: Sequence[Facts], G) -> str:
+    s = ("The viscosity follows from the amplitude V of the flow, η = Aρ/(Vk^2) with k = 2π/Lz" + _cite(G.R_GOSLING, G.R_HESS_VISCOSITY)
+         + ". ")
+    how = _distinct((f.result.get("viscosity") or {}).get("how") for f in runs if f.result)
+    if "extrapolated" in how:
+        s += ("Where it changed with A, it was extrapolated to A = 0 along a straight line in A^2, and otherwise averaged over "
+              "the accelerations. " if len(how) > 1 else "It was extrapolated to A = 0 along a straight line in A^2. ")
+    elif "mean" in how:
+        s += "It did not change with A within its errors, so the mean over the accelerations is given. "
+    if any((f.result or {}).get("diffusion") for f in runs):
+        s += ("The self-diffusion coefficient is the slope of the mean square displacement of the molecules' centres of mass "
+              "along y and z, across the flow, from the lag at which they had moved by their own diameter, corrected for the "
+              "periodic images" + _cite(G.R_YEH_HUMMER) + " with the viscosity of the same run. ")
+    return s + "The density is that of the constant-pressure stage."
+
+
 def _replicas(runs: Sequence[Facts]) -> str:
     by = _by_liquid(runs)
     if len(runs) == 1:
@@ -628,7 +665,7 @@ def paragraphs(runs: Sequence[Facts], known: dict[str, Ref] | None = None) -> li
     from ..chem import method_guide as G
 
     known = _guide_by_doi() if known is None else known
-    last = _sigma_analysis(runs, G) if runs[0].kind == SLAB else _bulk_analysis(runs, G)
+    last = {SLAB: _sigma_analysis, BULK: _bulk_analysis, FLOW: _flow_analysis}[runs[0].kind](runs, G)
     rep = _replicas(runs)
     return [_model(runs, G, known), _start(runs, G), _dynamics(runs, G), last + (f" {rep}" if rep else "")]
 
@@ -655,6 +692,18 @@ def results(runs: Sequence[Facts]) -> list[dict]:
                               [(r.get("bulk") or {}).get("sem_g_cm3") for r in done]))
             row["sigma_measured"] = next((x.cfg["reference_sigma"] for x in fs if x.cfg.get("reference_sigma")), None)
             row["density_measured"] = next((x.cfg["reference_density"] for x in fs if x.cfg.get("reference_density")), None)
+        elif f.kind == FLOW:
+            for out, part, key, se in (("density", None, "density_g_cm3", "density_se"),
+                                       ("viscosity", "viscosity", "eta_mPa_s", "eta_se"),
+                                       ("diffusion", "diffusion", "D_1e9_m2_s", "D_se")):
+                got = [r if part is None else (r.get(part) or {}) for r in done]
+                p = pool((g.get(key), g.get(se)) for g in got)
+                if p:
+                    row.update({out: p["mean"], f"{out}_se": p["se"]})
+            refs = [x.meta.get("references") or {} for x in fs]
+            for out, key in (("density", "density_g_cm3"), ("viscosity", "viscosity_mPa_s"),
+                             ("diffusion", "diffusion_1e9_m2_s")):
+                row[f"{out}_measured"] = next((r[key] for r in refs if r.get(key)), None)
         else:
             for out, key, se in (("density", "density_g_cm3", "density_se"), ("dHvap", "dHvap_kJ_mol", "dHvap_se"),
                                  ("solubility", "solubility_parameter_MPa05", "solubility_parameter_se")):
@@ -699,6 +748,10 @@ _COLUMNS = {
     BULK: (("Liquid", "liquid", None), ("T (K)", "temperature_K", None), ("Runs", "runs", None),
            ("Molecules", "molecules", None), ("Density (g/cm³)", "density", 4), ("Measured", "density_measured", None),
            ("ΔHvap (kJ/mol)", "dHvap", 2), ("Measured", "dHvap_measured", None), ("δ (MPa^0.5)", "solubility", 2)),
+    FLOW: (("Liquid", "liquid", None), ("T (K)", "temperature_K", None), ("Runs", "runs", None),
+           ("Molecules", "molecules", None), ("Density (g/cm³)", "density", 4), ("Measured", "density_measured", None),
+           ("Viscosity (mPa·s)", "viscosity", 3), ("Measured", "viscosity_measured", None),
+           ("D (10⁻⁹ m²/s)", "diffusion", 2), ("Measured", "diffusion_measured", None)),
 }
 
 
@@ -732,7 +785,9 @@ def differences(rows: Sequence[dict]) -> list[str]:
     """How far the results are from the measured values, one line per property with at least two of them."""
     out = []
     for key, ref, name, unit in (("sigma", "sigma_measured", "σ", "mN/m"), ("density", "density_measured", "The density", "%"),
-                                 ("dHvap", "dHvap_measured", "ΔHvap", "kJ/mol")):
+                                 ("dHvap", "dHvap_measured", "ΔHvap", "kJ/mol"),
+                                 ("viscosity", "viscosity_measured", "The viscosity", "%"),
+                                 ("diffusion", "diffusion_measured", "The self-diffusion coefficient", "%")):
         pairs = [(float(r[key]), float(r[ref])) for r in rows if r.get(key) is not None and r.get(ref)]
         if len(pairs) < 2:
             continue
@@ -778,13 +833,14 @@ def checklist(runs: Sequence[Facts]) -> list[Item]:
         add("fix", "Finished", f"not finished: {names(unfinished)}")
     else:
         add("ok", "Finished", f"{all_} reached the last step")
-    for kind, cmd in ((SLAB, "md surface-tension"), (BULK, "md bulk-properties")):
+    for kind, cmd in ((SLAB, "md surface-tension"), (BULK, "md bulk-properties"), (FLOW, "md transport-properties")):
         miss = [f for f in runs if f.kind == kind and not f.result]
         if miss:
             add("fix", "Analysed", f"no {RESULTS[kind]} in {names(miss)}: run quantabench-cli {cmd} on "
                                    f"{'it' if len(miss) == 1 else 'them'}")
     _check_replicas(runs, add)
     _check_length(runs, add, names)
+    _check_flow(runs, add, names)
     _check_failed(runs, add, names)
     _check_physics(runs, add, names)
     _check_force_field(runs, add, names)
@@ -841,6 +897,17 @@ def _check_length(runs, add, names) -> None:
     if late:
         add("say", "Settled", f"more than the planned equilibration was left out, as the density or the energy settled "
                               f"later: {names(late)}")
+
+
+def _check_flow(runs, add, names) -> None:
+    flows = [f for f in runs if f.kind == FLOW and f.result]
+    if not flows:
+        return
+    odd = [f for f in flows if any("own diameter" in n or "heated" in n for n in f.result.get("notes") or [])]
+    if odd:
+        add("fix", "Flow", f"the report has a note about the molecules' motion or the temperature: {names(odd)}")
+    add("say", "Box size", "the viscosity belongs to a wave as long as the box: state its length, or show that a longer box "
+                           "gives the same")
 
 
 def _check_failed(runs, add, names) -> None:
@@ -908,8 +975,8 @@ def _check_force_field(runs, add, names) -> None:
 def _check_measured(runs, add, names) -> None:
     def has(f: Facts) -> bool:
         r = f.meta.get("references") or {}
-        return bool(f.cfg.get("reference_sigma") or r.get("density_g_cm3") or r.get("dHvap_kJ_mol")
-                    or f.cfg.get("reference_density"))
+        return bool(f.cfg.get("reference_sigma") or f.cfg.get("reference_density")
+                    or any(v for k, v in r.items() if k != "note"))
 
     without = _distinct(f.name for f in runs if not has(f))
     if without:
@@ -1015,7 +1082,7 @@ class WriteUp:
 
 def _heading(runs: Sequence[Facts]) -> str:
     f = runs[0]
-    s = "Liquid films" if f.kind == SLAB else "Bulk liquids"
+    s = {SLAB: "Liquid films", BULK: "Bulk liquids", FLOW: "Viscosity and self-diffusion"}[f.kind]
     s += " in " + ("OpenMM" if f.engine == "openmm" else "LAMMPS")
     s += "" if f.ewald else " with a Lennard-Jones cutoff"
     return s + (", multiple time steps" if f.mts > 1 else "")

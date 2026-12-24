@@ -11,7 +11,7 @@ def register(msub) -> None:
     from .md.write_up import CITE_STYLES
 
     p = msub.add_parser("write-up", help="a methods paragraph with references, a results table and a checklist for "
-                                         "publication, from finished liquid-slab and bulk-liquid folders")
+                                         "publication, from finished liquid-slab, bulk-liquid and transport folders")
     p.add_argument("dirs", nargs="+", metavar="DIR", help="run folders, or folders that hold them (a campaign's runs)")
     p.add_argument("--cite", choices=list(CITE_STYLES), default="number",
                    help="citations as [1, 2] (default), as [1, Tsige 2008; 2, ...] (author-year), or as \\cite{...} with "
@@ -32,7 +32,7 @@ def _write_up(args) -> int:
         path = Path(d).expanduser()
         found = W.find_runs(path)
         if not found:
-            print(f"{path}: no liquid-slab or bulk-liquid folder here", file=sys.stderr)
+            print(f"{path}: no liquid-slab, bulk-liquid or transport folder here", file=sys.stderr)
         folders += [f for f in found if f not in folders]
     if args.finished:
         folders = [f for f in folders if W.finished(f)]

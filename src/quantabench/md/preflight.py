@@ -147,6 +147,7 @@ STYLE_PACKAGES = (
     (re.compile(r"^\s*improper_style\s+cvff", re.M), "MOLECULE"),
     (re.compile(r"^\s*dihedral_style\s+fourier", re.M), "EXTRA-MOLECULE"),
     (re.compile(r"^\s*fix\s+\S+\s+\S+\s+rigid/small", re.M), "RIGID"),
+    (re.compile(r"^\s*(?:fix\s+\S+\s+\S+\s+accelerate/cos|compute\s+\S+\s+\S+\s+viscosity/cos)", re.M), "MISC"),
     (re.compile(r"^\s*package\s+gpu", re.M), "GPU"),
 )
 
@@ -702,6 +703,7 @@ def _cutoff_box(ctx: _Ctx) -> list[Finding]:
     if ctx.liquid:
         box = ctx.target_box
         wider = ("more molecules (--molecules)" if ctx.template == "bulk-liquid" else
+                 "a wider box (--width)" if ctx.template == "liquid-transport" else
                  "a thicker slab (--thickness, --molecules) or a wider box")
         lat = float(ctx.c("lateral", (box or [0])[0] or 0.0))
         if box is None:

@@ -1897,6 +1897,53 @@ It is the same in the gas and in the liquid, so ΔHvap does not see it, but a LA
 hexanes), and with the sum over the pairs. The gas's mean energy at 1 fs is 84.45 ± 0.11 kJ/mol on LAMMPS and 82.56 ± 0.27 on
 OpenMM; LAMMPS at 0.5 fs gives 82.93 ± 0.07, which leaves a quarter of the 1 fs error, as the formula says. Propane at 231 K (160 molecules, 60 ps, LAMMPS, 9 Å) ran end to end.
 
+### Viscosity and self-diffusion (`md transport`, `md transport-properties`; SIM-5)
+
+```
+quantabench-cli md transport --smiles CCCCCC --name hexane -o hexane_flow \
+    [--accelerations 0.01,0.015,0.02] [--flow-ns 2] [--width 30] [--length 84] \
+    [--viscosity-ref ... --diffusion-ref ... --ref-note "where they are from"]
+quantabench-cli md run hexane_flow                      # or Simulate > Set up > Bulk liquid (viscosity, self-diffusion)
+quantabench-cli md transport-properties hexane_flow [more folders for a table] [--json]
+```
+
+**The method** (`md.transport`; Gosling, McDonald and Singer 1973; Hess 2002): the acceleration a_x = A cos(2πz/Lz) keeps
+the liquid flowing with u_x = V cos(2πz/Lz), and η = Aρ/(Vk²), k = 2π/Lz. It needs no pressure tensor, so both engines run
+the same method, and a few ns are enough.
+
+- `bulk`: the slab's own bulk stages in a box 2.79 times longer than wide. Its last `--volume-ns` give the mean volume.
+- Between the parts the supervisor writes `flow_start.data` (`transport.write_flow_start`): the bulk's last configuration
+  at that volume. The last frame's own volume is off by half a percent or so, and the viscosity by ten times that.
+- `flow`: NVT at each acceleration in turn, 0.1 ns to settle and `--flow-ns` of production. `flow.txt` has V and the
+  temperature without the flow every 100 steps, `molecule_yz.txt` the molecules' unwrapped centres along y and z every 2 ps.
+
+| | LAMMPS | OpenMM |
+|---|---|---|
+| The force | `fix accelerate/cos` | in the integrator (`openmm_engine.flow_integrator`) |
+| V and the temperature | `compute viscosity/cos` | sums inside the integrator, every 10 steps |
+| Thermostat | Nosé-Hoover, on the velocities without the flow (`fix_modify temp`) | velocity rescaling without the flow (Bussi, Donadio and Parrinello 2007), 0.2 ps |
+| Needs | the MISC package (conda-forge's build has it; the engine review says when it is missing) | nothing more |
+
+A Langevin thermostat would brake the flow and slow the molecules, so OpenMM's flow part does not use one.
+
+**The analysis** (`md.transport_analysis`). The viscosities at the three accelerations are averaged when they agree;
+when they change with A by more than two standard errors, a straight line against A² gives the value at A = 0. The
+self-diffusion coefficient is the slope of the mean square displacement along y and z from the lag where the molecules have
+moved by their own diameter, and its error comes from the spread between the molecules. The periodic images' effect is
+added back with the viscosity just found (`transport.image_correction`: the Ewald sum of the Oseen tensor, Yeh and
+Hummer's 2.8373 in a cube); at Lz/Lx = 2.793 it is zero along y (Vögele and Hummer 2016).
+
+**Checked** (2026-12-24):
+
+- The Lennard-Jones liquid at its triple point (ρ* = 0.8442, T* = 0.722, 2016 atoms, cut at 2.5 σ), 2 ns at 0.004 nm/ps²
+  in argon's units: η* = 3.19 ± 0.04 with OpenMM's integrator and 3.22 ± 0.03 with LAMMPS. Green-Kubo gives 3.24 ± 0.04
+  (Phys. Rev. A 1991, 44, 6936).
+- Five times the force thins it to 2.31 ± 0.01 (OpenMM) and 2.30 ± 0.01 (LAMMPS): the engines agree there too, and that is
+  what the extrapolation is for.
+- The box correction: 2.837297/L in a cube, and zero at the ratio 2.7933596.
+- LAMMPS and OpenMM folders ran end to end, and a LAMMPS flow paused and resumed without a gap.
+- **Not yet:** a real liquid against its measured viscosity on a GPU (BACKLOG SIM-5).
+
 ### Pre-flight checks (`md check`; SIM-3)
 
 Before an MD setup runs, `md.preflight` checks it for the usual reasons a run fails or gives wrong numbers

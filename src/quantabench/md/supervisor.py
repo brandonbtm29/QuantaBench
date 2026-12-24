@@ -64,7 +64,7 @@ from . import sim
 from . import telemetry as T
 
 #: the templates whose folder is a liquid (``liquid_setup.json``): the slab (md.liquid) and the bulk (md.bulk)
-LIQUIDS = ("liquid-slab", "bulk-liquid")
+LIQUIDS = ("liquid-slab", "bulk-liquid", "liquid-transport")
 GRACE_S = 30.0                  # "Stop now": the STOP file's chance to end the run cleanly before LAMMPS is stopped
 PROGRESS_EVERY_S = 2.0
 STALE_S = 300.0                 # a heartbeat this old from another machine: that supervisor is gone
@@ -713,6 +713,7 @@ class Supervisor:
                         self._progress(run, None, None, state="done", message="done")
                         self.log("Done.")
                         return run
+                    self._prepare(run, part)
                     missing = [n for n in part.needs if not (folder / n).is_file()]
                     if missing:
                         run.state = "failed"
@@ -741,6 +742,21 @@ class Supervisor:
                         self._progress(run, None, None, state="stopped", message=stop_why)
                         self.log(stop_why)
                         return run
+
+    def _prepare(self, run: sim.Run, part: sim.Part) -> None:
+        """What a part needs made from the one before it (``md.transport.prepare``: the box at the mean volume)."""
+        if run.template != "liquid-transport":
+            return
+        from . import transport as TR
+
+        try:
+            line = TR.prepare(self.folder, part.name)
+        except (TR.TransportError, ValueError, OSError, KeyError) as exc:
+            run.state = "failed"
+            run.save(self.folder)
+            raise sim.RunError(f"part {part.name}: {exc}") from exc
+        if line:
+            self.log(line)
 
     # ------------------------------------------------------------------ pre-flight checks (SIM-3)
     def _preflight(self, run: sim.Run) -> None:

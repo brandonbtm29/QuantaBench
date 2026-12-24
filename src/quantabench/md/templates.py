@@ -143,6 +143,21 @@ TEMPLATES: tuple[SetupTemplate, ...] = (
         {"kind": "bulk-liquid", "bulk_ns": 0.5, "production_ns": 5.0, "gas": True, "gas_ns": 1.0, "molecules": None,
          "long_range": "auto", "cutoff": None, "timestep": 1.0, "engine": ""}),
     SetupTemplate(
+        "liquid-transport", "Bulk liquid: viscosity and self-diffusion", "bulk",
+        "One liquid in a long periodic box, kept flowing by a weak wave-shaped force",
+        "the shear viscosity and the self-diffusion coefficient, each ± its standard error, and the density",
+        "NPT at 298.15 K and 1 atm, 0.5 ns to equilibrate and 1 ns for the mean volume; then NVT at that volume with "
+        "the acceleration A cos(2πz/Lz) along x, 0.1 ns to settle and 2 ns at each of three strengths. The amplitude of "
+        "the flow gives the viscosity (Hess 2002), and the molecules' paths across the flow the self-diffusion "
+        "coefficient, corrected for the size of the box. The three strengths check that the flow is weak enough: if the "
+        "viscosity changes with them, the report extrapolates to none. The box is 30 x 30 x 84 Å for a 12 Å cutoff, 5,000 "
+        "to 7,000 atoms, so the run costs about as much as a bulk liquid. For a liquid as viscous as water or more, take "
+        "5 ns per strength. LAMMPS runs it with its MISC package (in conda-forge's build). The report is md "
+        "transport-properties.",
+        {"kind": "liquid-transport", "bulk_ns": 0.5, "settle_ns": 1.0, "production_ns": 2.0,
+         "accelerations": "0.01, 0.015, 0.02", "molecules": None, "long_range": "auto", "cutoff": None, "timestep": 1.0,
+         "engine": ""}),
+    SetupTemplate(
         "solvation-box", "Solvation box: a solute in water (planned)", "solvation",
         "A solute (any charge) in a box of water or another solvent, with counter-ions",
         "solute-solvent RDFs and coordination numbers, the first-shell water count, the solute's conformers",

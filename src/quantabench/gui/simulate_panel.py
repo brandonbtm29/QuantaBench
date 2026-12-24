@@ -68,12 +68,11 @@ SIZES = (("pilot", "40 x 40 Å (pilot)"), ("full", "50 x 50 Å (full)"), ("custo
 COULOMB = ((None, "Default (1e-6)"), (1e-5, "1e-5"), (1e-6, "1e-6"), (1e-7, "1e-7"))
 ACCELERATORS = (("auto", "Automatic: the GPU where the setup has GPU styles"), ("gpu", "GPU"), ("cpu", "CPU only"))
 REFRESH_MS = 5000
-SIGMA_TIP = ("σ ± error, densities and checks of the slab (quantabench-cli md surface-tension; writes surface_tension.json "
-             "and .md in the folder)")
-BULK_TIP = ("The density, the heat of vaporization, the solubility parameter, the thermal expansion and the "
-            "compressibility (quantabench-cli md bulk-properties; writes bulk_properties.json and .md in the folder)")
+#: the setup kinds of a liquid without a surface, with the template each one starts from
+KIND_TEMPLATES = {"liquid-slab": TPL.DEFAULT, "bulk-liquid": "bulk-liquid", "liquid-transport": "liquid-transport"}
 INTRO = ("<b>Molecular dynamics.</b> Set up a liquid slab for its surface tension, or a bulk liquid for its density "
-         "and heat of vaporization, step by step below, or a molecule on a surface with the Surface builder. Every setup is a folder that runs on its own "
+         "and heat of vaporization or for its viscosity, step by step below, or a molecule on a surface with the Surface "
+         "builder. Every setup is a folder that runs on its own "
          "(<code>quantabench-cli md run</code>); runs go to the Jobs dock, with pause and resume.<br>"
          "Methods guide: <a href=\"guide:st-overview\">surface tension from MD</a> · "
          "<a href=\"guide:mdff-overview\">MD force fields and basics</a>.")
@@ -267,11 +266,11 @@ class SimulatePanel(QWidget):
         self.n_molecules.setObjectName("simulate_molecules")
         self.n_molecules.setRange(10, 100000)
         self.n_molecules.setValue(500)
-        thick_row = QHBoxLayout()
-        thick_row.addWidget(self.thick_mode, 1)
-        thick_row.addWidget(self.thickness)
-        thick_row.addWidget(self.n_molecules)
-        form.addRow("Liquid", thick_row)
+        self.thick_row = QHBoxLayout()
+        self.thick_row.addWidget(self.thick_mode, 1)
+        self.thick_row.addWidget(self.thickness)
+        self.thick_row.addWidget(self.n_molecules)
+        form.addRow("Liquid", self.thick_row)
         self.vacuum = _spin(0.0, 500.0, 50.0, 5.0, 1, " Å per side", "simulate_vacuum")
         form.addRow("Vacuum", self.vacuum)
         self.temperature = _spin(1.0, 2000.0, 298.15, 1.0, 2, " K", "simulate_temperature")
@@ -384,6 +383,13 @@ class SimulatePanel(QWidget):
         self.gas_row.addWidget(self.gas_on)
         self.gas_row.addWidget(self.gas_ns, 1)
         form.addRow("Gas phase", self.gas_row)
+        self.accelerations = QLineEdit()
+        self.accelerations.setObjectName("simulate_accelerations")
+        self.accelerations.setText(self.choices.accelerations)
+        self.accelerations.setToolTip("The strengths of the wave-shaped force that keeps the liquid flowing, one after the "
+                                      "other. Several show whether the flow is weak enough: the viscosity then does not "
+                                      "depend on them")
+        form.addRow("Accelerations (nm/ps²)", self.accelerations)
         self.timestep_box = _combo(((1.0, "1 fs"), (2.0, "2 fs (molecules without hydrogen)")), "simulate_timestep")
         self.timestep_box.setToolTip(TPL.TIMESTEP_HELP)
         form.addRow("Time step", self.timestep_box)
@@ -402,6 +408,7 @@ class SimulatePanel(QWidget):
         for wdg in (self.bulk_ns, self.settle_ns, self.production_ns, self.gas_ns):
             wdg.valueChanged.connect(self._changed)
         self.gas_on.toggled.connect(self._changed)
+        self.accelerations.editingFinished.connect(self._changed)
         self.seed.valueChanged.connect(self._changed)
         self.template_box.currentIndexChanged.connect(lambda _i: self.choose_template(self.template_box.currentData()))
         self.timestep_box.currentIndexChanged.connect(self._changed)
@@ -587,7 +594,7 @@ class SimulatePanel(QWidget):
         srow = QHBoxLayout()
         self.sigma_btn = QPushButton("Surface tension")
         self.sigma_btn.setObjectName("simulate_sigma_btn")
-        self.sigma_btn.setToolTip(SIGMA_TIP)
+        self.sigma_btn.setToolTip(SIM.ANALYSES["liquid-slab"].tip)
         self.sigma_btn.clicked.connect(lambda _c=False: self.compute_sigma())
         self.sigma_label = _label("", "simulate_sigma")
         self.write_up_btn = QPushButton("Write up...")
@@ -612,20 +619,25 @@ class SimulatePanel(QWidget):
         if surface:
             self.steps.open("runs")
             return
-        self._show_kind(kind == "bulk-liquid")
+        self._show_kind(kind)
         if not self._filling and self.choices.kind != kind:
-            self.choose_template("bulk-liquid" if kind == "bulk-liquid" else TPL.DEFAULT)
+            self.choose_template(KIND_TEMPLATES[kind])
 
-    def _show_kind(self, bulk: bool) -> None:
-        """The rows a bulk liquid has no use for are hidden, and the stage lengths named for what they are."""
+    def _show_kind(self, kind: str) -> None:
+        """The rows a liquid without a surface has no use for are hidden, and the stage lengths named for what they are."""
+        slab, bulk, flow = kind == "liquid-slab", kind == "bulk-liquid", kind == "liquid-transport"
         for row in (self.size_row, self.vacuum, self.orientation):
-            self.system_form.setRowVisible(row, not bulk)
+            self.system_form.setRowVisible(row, slab)
+        self.system_form.setRowVisible(self.thick_row, not flow)
         for row in (self.purpose, self.coulomb):
-            self.physics_form.setRowVisible(row, not bulk)
+            self.physics_form.setRowVisible(row, slab)
         self.protocol_form.setRowVisible(self.settle_ns, not bulk)
         self.protocol_form.setRowVisible(self.gas_row, bulk)
-        self.protocol_form.labelForField(self.bulk_ns).setText("Equilibration" if bulk else "Bulk NPT")
-        self.protocol_form.labelForField(self.production_ns).setText("Production" if bulk else "Slab: production")
+        self.protocol_form.setRowVisible(self.accelerations, flow)
+        for field, names in ((self.bulk_ns, ("Bulk NPT", "Equilibration", "Equilibration")),
+                             (self.settle_ns, ("Slab: settle", "", "Mean volume")),
+                             (self.production_ns, ("Slab: production", "Production", "Flow, each force"))):
+            self.protocol_form.labelForField(field).setText(names[0 if slab else 1 if bulk else 2])
         self.thick_mode.setItemText(self.thick_mode.findData("thickness"), "Automatic (at least 300 molecules)" if bulk
                                     else "Slab thickness")
 
@@ -662,7 +674,7 @@ class SimulatePanel(QWidget):
         return replace(
             self.choices,
             kind=self.choices.kind if kind == "surface" else kind,
-            gas=self.gas_on.isChecked(), gas_ns=float(self.gas_ns.value()),
+            gas=self.gas_on.isChecked(), gas_ns=float(self.gas_ns.value()), accelerations=self.accelerations.text().strip(),
             size="pilot" if size == "custom" else size,
             lateral=float(self.lateral.value()) if size == "custom" else None,
             thickness=None if by_molecules or abs(self.thickness.value() - 100.0) < 1e-9 else float(
@@ -686,6 +698,7 @@ class SimulatePanel(QWidget):
                 _select(self.kind, ch.kind)
             self.gas_on.setChecked(bool(ch.gas))
             self.gas_ns.setValue(float(ch.gas_ns))
+            self.accelerations.setText(ch.accelerations)
             if ch.lateral:
                 _select(self.size_box, "custom")
                 self.lateral.setValue(float(ch.lateral))
@@ -772,7 +785,7 @@ class SimulatePanel(QWidget):
         custom = self.size_box.currentData() == "custom"
         self.lateral.setEnabled(custom)
         by_mol = self.thick_mode.currentData() == "molecules"
-        self.thickness.setVisible(not by_mol and not ch.bulk)
+        self.thickness.setVisible(not by_mol and not ch.uniform)
         self.gas_ns.setEnabled(self.gas_on.isChecked())
         self.n_molecules.setVisible(by_mol)
         self.density.setEnabled(self.density_on.isChecked())
@@ -798,11 +811,11 @@ class SimulatePanel(QWidget):
     def _update_summaries(self) -> None:
         ch = self.choices
         lat = f"{ch.lateral:g} Å" if ch.lateral else ("40 Å" if ch.size == "pilot" else "50 Å")
-        liquid = f"{ch.molecules} molecules" if ch.molecules else ("box size automatic" if ch.bulk else
+        liquid = f"{ch.molecules} molecules" if ch.molecules else ("box size automatic" if ch.uniform else
                                                                    f"{ch.thickness or 100:g} Å slab")
         self.sec_system.set_summary(f"{ch.name or ch.smiles or 'no molecule'} · "
-                                    + ("bulk · " if ch.bulk else f"{lat} lateral · ") + liquid
-                                    + ("" if ch.bulk else f" · {ch.vacuum:g} Å vacuum") + f" · {ch.temperature:g} K")
+                                    + ("bulk · " if ch.uniform else f"{lat} lateral · ") + liquid
+                                    + ("" if ch.uniform else f" · {ch.vacuum:g} Å vacuum") + f" · {ch.temperature:g} K")
         self.sec_system.set_status("✓" if ch.smiles else "⚠")
         ff = ch.ff or "default (OPLS-AA)"
         lr = {"auto": "recommended long range", "ewald": "full long-range dispersion",
@@ -811,7 +824,9 @@ class SimulatePanel(QWidget):
         self.sec_ff.set_status("✓" if self.typed is not None else "")
         times = (f"{ch.bulk_ns:g} + {ch.production_ns:g} ns" + (f" + gas {ch.gas_ns:g} ns" if ch.gas else ", no gas")
                  if ch.bulk else f"bulk {ch.bulk_ns:g} + {ch.settle_ns:g} + {ch.production_ns:g} ns")
-        title = "Bulk liquid" if ch.bulk else TPL.get(self._template_key).title.split(" (")[0]
+        if ch.transport:
+            times = f"{ch.bulk_ns:g} + {ch.settle_ns:g} ns + {ch.production_ns:g} ns at {ch.accelerations} nm/ps²"
+        title = "Bulk liquid" if ch.bulk else "Viscosity" if ch.transport else TPL.get(self._template_key).title.split(" (")[0]
         self.sec_protocol.set_summary(f"{title} · {times} · {ch.timestep:g} fs")
         eng = SIM.ENGINE_LABELS.get(ch.engine, ch.engine).split(" (")[0]
         self.sec_engine.set_summary(f"{eng} · {self.accel_box.currentText().split(':')[0]} · this computer")
@@ -826,7 +841,7 @@ class SimulatePanel(QWidget):
             from ..md import liquid as L
 
             packing = "lattice" if self.choices.packing == "lattice" or not L.find_packmol() else "packmol"
-            if self.choices.bulk:
+            if self.choices.uniform:
                 rows = SIM.bulk_stage_rows(self.choices, packing=packing)
             else:
                 rows = SIM.stage_rows(SIM.base_config(self.choices, "lammps"), packing)
@@ -1137,15 +1152,14 @@ class SimulatePanel(QWidget):
         self.refresh_run()
         folder = self.selected_run()
         if folder:
-            bulk = SIM.is_bulk_folder(folder)
-            js = Path(folder) / ("bulk_properties.json" if bulk else "surface_tension.json")
-            if js.is_file():
+            how = SIM.ANALYSES.get(SIM.folder_kind(folder))
+            js = Path(folder) / f"{how.file}.json" if how else None
+            if js is not None and js.is_file():
                 try:
                     import json
 
                     self.sigma = json.loads(js.read_text(encoding="utf-8"))
-                    line = SIM.bulk_line(self.sigma) if bulk else SIM.sigma_line(self.sigma)
-                    self.sigma_label.setText(html.escape(line) + f" (from {js.name})")
+                    self.sigma_label.setText(html.escape(how.line(self.sigma)) + f" (from {js.name})")
                 except (OSError, ValueError, KeyError, TypeError):
                     pass
         if self.sec_runs.is_open() and self.isVisible():
@@ -1286,12 +1300,12 @@ class SimulatePanel(QWidget):
         self.pause_btn.setEnabled(bool(folder) and (alive or job is not None) and state in ("running",))
         self.stop_btn.setEnabled(bool(folder) and (alive or job is not None))
         self.open_btn.setEnabled(bool(folder))
-        bulk = bool(folder) and SIM.is_bulk_folder(folder)
+        how = SIM.ANALYSES.get(SIM.folder_kind(folder)) if folder else None
         self.write_up_btn.setEnabled(bool(folder) and SIM.is_liquid_folder(folder))
-        self.sigma_btn.setText("Bulk properties" if bulk else "Surface tension")
-        self.sigma_btn.setToolTip(BULK_TIP if bulk else SIGMA_TIP)
-        self.sigma_btn.setEnabled(bool(folder) and not self.busy
-                                  and (SIM.has_bulk_outputs(folder) if bulk else SIM.has_sigma_outputs(folder)))
+        shown = how or SIM.ANALYSES["liquid-slab"]
+        self.sigma_btn.setText(shown.button)
+        self.sigma_btn.setToolTip(shown.tip)
+        self.sigma_btn.setEnabled(bool(how) and not self.busy and how.has_outputs(folder))
 
     def submit(self, folder) -> object | None:
         """Run (or resume) ``folder`` as an MD job on this computer: the same path as Run MD folder... (the engine
@@ -1351,20 +1365,22 @@ class SimulatePanel(QWidget):
         return bool(folder) and QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def compute_sigma(self) -> None:
-        """md surface-tension on the selected run (md bulk-properties for a bulk liquid), on a worker thread: the
-        result in the panel, the report in the folder."""
+        """The selected run's analysis (``SIM.ANALYSES``: md surface-tension for a slab) on a worker thread: the result
+        in the panel, the report in the folder."""
         folder = self.selected_run()
         if not folder:
             return
-        bulk = SIM.is_bulk_folder(folder)
-        self.sigma_label.setText("Computing the bulk properties..." if bulk else "Computing σ...")
+        how = SIM.ANALYSES.get(SIM.folder_kind(folder))
+        if how is None:
+            return
+        self.sigma_label.setText("Computing σ..." if how.file == "surface_tension" else
+                                 f"Computing the {how.button.lower()}...")
 
         def done(result: dict) -> None:
             self.sigma = result
-            text = SIM.bulk_line(result) if bulk else SIM.sigma_line(result)
-            self.sigma_label.setText(html.escape(text) + f" (report: {'bulk_properties' if bulk else 'surface_tension'}.md)")
+            self.sigma_label.setText(html.escape(how.line(result)) + f" (report: {how.file}.md)")
 
-        self._start("sigma", SIM.analyze_bulk if bulk else SIM.analyze_sigma, done, folder)
+        self._start("sigma", how.analyze, done, folder)
 
     def write_up(self):
         """The write-up window on the listed runs, the selected one and its replicas ticked."""

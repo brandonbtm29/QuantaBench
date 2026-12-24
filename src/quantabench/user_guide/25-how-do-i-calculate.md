@@ -162,6 +162,24 @@ for PFAS take the partition recipe.
 
 [Molecular dynamics, from a molecule to a number](35-molecular-dynamics.md#start-with-the-bulk-liquid) goes through it.
 
+## Viscosity and self-diffusion
+
+How easily the liquid flows, and how fast its molecules wander in it, from one run:
+
+```
+quantabench-cli md transport --smiles CCCCCC --name hexane -o hexane-flow
+quantabench-cli md run hexane-flow
+quantabench-cli md transport-properties hexane-flow
+```
+
+or **Bulk liquid (viscosity, self-diffusion)** in the Simulate dock, with **Viscosity** in its Runs step. A weak force keeps
+the liquid flowing at three strengths; the report compares them and says when the flow was too strong or the run too short.
+It takes about as long as the bulk liquid. Run that one first: a density that is 1 % off puts the viscosity off by about
+10 %. For a liquid as viscous as water or more, add `--flow-ns 5`. How it works:
+[the Methods guide](methods:md-transport).
+
+`quantabench-cli measured SMILES` lists measured viscosities to compare with (`--viscosity-ref`).
+
 ## Surface tension
 
 - **An estimate:** `parachor_sugden` with a density gives σ ≈ (P ρ / M)⁴ ([Sugden's parachor](methods:parachor-sugden)):

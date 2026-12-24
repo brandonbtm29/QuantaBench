@@ -52,8 +52,8 @@ Edit the data there, not this file (a test checks that the two agree).
 - **MD basics:** [Ensembles: NVE, NVT, NPT](#md-ensembles), [Thermostats and barostats: Nosé-Hoover, Langevin,
   Monte Carlo](#md-thermostats), [Time step and constraints](#md-timestep), [Equilibration: what it is and how
   long](#md-equilibration), [Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range),
-  [Arithmetic precision on GPUs: single, mixed, double (FP64)](#md-precision), [Block averaging and
-  statistical inefficiency](#md-block-averaging)
+  [Viscosity and self-diffusion from a driven flow](#md-transport), [Arithmetic precision on GPUs: single,
+  mixed, double (FP64)](#md-precision), [Block averaging and statistical inefficiency](#md-block-averaging)
 - **Surface tension from MD:** [Surface tension from MD: overview](#st-overview), [Building the
   slab](#st-slab-build), [Slab size and shape](#st-slab-size), [σ from the pressure tensor
   (Kirkwood-Buff)](#st-pressure-tensor), [Long-range dispersion and σ](#st-long-range), [Why a slab and not a
@@ -2536,6 +2536,45 @@ Ewald's method too: LJ-PME in OpenMM, `lj/long/coul/long` with `pppm/disp` in LA
     [doi:10.1063/1.479595](https://doi.org/10.1063/1.479595)
 - **Also found as:** `long-range interactions`, `pme`, `particle mesh ewald`, `pppm`, `ewald`, `ewald sum`,
   `coulomb`, `kspace`, `slab correction`, `yeh-berkowitz`, `cutoff`, `lj cutoff`, `screening length`
+
+<a id="md-transport"></a>
+
+### Viscosity and self-diffusion from a driven flow
+
+> How a liquid flows under a weak wave-shaped force gives its viscosity; how its molecules wander, the
+> diffusion.
+
+Every atom gets the acceleration A cos(2πz/Lz) along x. The liquid flows with the same shape, u = V
+cos(2πz/Lz), and in the steady state the force balances the friction between the layers: η = Aρ / (V k²), k =
+2π/Lz. The molecules' centres of mass are followed along y and z, where the flow does not carry them; their
+mean square displacement grows as 2Dt in each direction. Periodic images slow the diffusion down by an amount
+that hydrodynamics gives from the viscosity and the box, and that is added back.
+
+- **Good for:** Liquids of 0.1 to about 5 mPa·s, a few ns each: whether a force field moves as the real liquid
+  does, which its density and heat of vaporization do not tell. `md transport`, or Simulate \> Set up \> Bulk
+  liquid (viscosity, self-diffusion).
+- **Watch out:** Too strong a force thins the liquid, so three strengths run one after the other: when the
+  viscosity changes with them, the report takes the straight line against A² to none. The value belongs to a
+  wave as long as the box; a longer box shows whether that matters. A viscosity changes by about 10 % for 1 %
+  in the density, so a force field with the wrong density has the wrong viscosity. A liquid far more viscous
+  than water needs tens of ns, and its molecules may not leave their cages: the report says so.
+- **Cost:** 0.5 + 1 ns of NPT and 3 x 2.1 ns of flow for 5,000 to 7,000 atoms: as much as a bulk liquid.
+- **Dispersion:** As the bulk liquid's: LJ-PME on OpenMM, a cutoff with its tail on LAMMPS ([Long-range
+  interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range)).
+- **Solvation:** Pure liquids only.
+- **See also:** [Thermostats and barostats: Nosé-Hoover, Langevin, Monte Carlo](#md-thermostats), [Ensembles:
+  NVE, NVT, NPT](#md-ensembles), [Block averaging and statistical inefficiency](#md-block-averaging)
+- **References:**
+  - Hess. Determining the shear viscosity of model liquids from molecular dynamics simulations. J. Chem. Phys.
+    116, 209-217 (2002). [doi:10.1063/1.1421362](https://doi.org/10.1063/1.1421362)
+  - Gosling, McDonald, Singer. On the calculation by molecular dynamics of the shear viscosity of a simple
+    fluid. Mol. Phys. 26, 1475-1484 (1973).
+    [doi:10.1080/00268977300102631](https://doi.org/10.1080/00268977300102631)
+  - Yeh, Hummer. System-size dependence of diffusion coefficients and viscosities from molecular dynamics
+    simulations with periodic boundary conditions. J. Phys. Chem. B 108, 15873-15879 (2004).
+    [doi:10.1021/jp0477147](https://doi.org/10.1021/jp0477147)
+- **Also found as:** `viscosity`, `shear viscosity`, `self-diffusion`, `diffusion coefficient`, `transport`,
+  `nemd`, `cosine acceleration`, `periodic perturbation`
 
 <a id="md-precision"></a>
 
