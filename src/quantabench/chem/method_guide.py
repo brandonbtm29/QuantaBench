@@ -407,6 +407,10 @@ R_FORCEBALANCE = _ref("Wang, Martinez, Pande", "Building force fields: an automa
                       "J. Phys. Chem. Lett.", 2014, "5", "1885-1891", "10.1021/jz500737m")
 R_ZWANZIG = _ref("Zwanzig", "High-temperature equation of state by a perturbation method. I. Nonpolar gases",
                  "J. Chem. Phys.", 1954, "22", "1420-1426", "10.1063/1.1740409")
+R_BEFORT = _ref("Befort, DeFever, Tow, Dowling, Maginn", "Machine learning directed optimization of classical molecular modeling force fields",
+                "J. Chem. Inf. Model.", 2021, "61", "4400-4414", "10.1021/acs.jcim.1c00448")
+R_CARLOZO = _ref("Carlozo, Wang, Dowling, Maginn", "Development of accurate transferable hydrofluorocarbon refrigerant force fields using a "
+                 "machine learning and optimization approach", "Digital Discovery", 2026, "5", "1650-1674", "10.1039/d5dd00537j")
 R_VEGA_SURFACE = _ref("Vega, de Miguel", "Surface tension of the most popular models of water by using the test-area simulation "
                       "method", "J. Chem. Phys.", 2007, "126", "154707", "10.1063/1.2715577")
 R_TEMPRA = _ref("Tempra, Ollila, Javanainen", "Accurate simulations of lipid monolayers require a water model with correct "
@@ -1905,7 +1909,7 @@ _ENTRIES: tuple[Entry, ...] = (
         "installed). The default is `oplsaa`, which switches to `oplsaa-pf` for a molecule `oplsaa` refuses. The "
         "steered pull uses [[md-rigid-uff|rigid UFF]]; water and ions: [[md-water-ions]]. Every parameter goes into "
         "the run folder with its source (`ff.params`, README.txt, `liquid_setup.json`), so the run needs only the MD "
-        "program, and anyone can check what it ran. Which parameter to change when a liquid comes out wrong: [[md-ff-fit]].",
+        "program, and anyone can check what it ran. Which parameter to change when a liquid comes out wrong: [[md-ff-fit]] and [[md-ff-surrogate]].",
         "Choosing a force field, and the rules QuantaBench follows for every system (docs/SIMULATE_DESIGN.md §9). "
         "Coverage before writing: a molecule the force field cannot type is refused, with the atom and the reason, "
         "before anything is written, and the message names the force fields that might type it; nothing is typed by "
@@ -2103,7 +2107,29 @@ _ENTRIES: tuple[Entry, ...] = (
         "slab's own long-range forces.",
         (R_FORCEBALANCE, R_ZWANZIG),
         aliases=("force field fitting", "reweighting", "sensitivity", "gradients", "refit"),
-        see_also=("oplsaa-pf", "md-ensembles", "md-block-averaging"),
+        see_also=("md-ff-surrogate", "oplsaa-pf", "md-ensembles", "md-block-averaging"),
+    ),
+    Entry(
+        "md-ff-surrogate", "The force field all the runs point to: a surrogate of the simulations", _FAMILY_MDFF,
+        "Learns density and heat of vaporization as functions of the parameters from every run, then fits them.",
+        "After a few rounds of a refit there are runs at many points of the parameters' space. A Gaussian process for each liquid and property "
+        "takes them all: a straight line plus a smooth deviation, with an error that grows away from the runs. The runs' gradients "
+        "([[md-ff-fit]]) go in beside their values, so that a run with saved frames counts for as many as there are parameters. In this cheap copy "
+        "of the simulations the search for the best parameters takes seconds: the smallest expected misfit to the measured values, over all the "
+        "liquids at once, held to the force field by the same prior widths as `ff-step`.",
+        "From the second round of a refit on, and for a scan of arms that has been run already: `md ff-surrogate` with every folder, whatever its "
+        "overrides, those that missed included. It finds the parameters that differ among them by itself, writes the overrides of the best set and "
+        "with `--next 3` of two more that could still turn out better.",
+        "Every run is predicted from the others first. When they come back further off than twice the fit's tolerance, the report says not to use "
+        "the result. Between the runs and a little beyond the surrogate is good; the best set is a prediction until it has been run, and until a "
+        "liquid that was left out has been tried. With as many parameters as measured values the prior decides part of the answer, which shows in the "
+        "± of each parameter.",
+        "Seconds, once the frames' sums are there ([[md-ff-fit]]).",
+        "As [[md-ff-fit]]: Lennard-Jones ε and σ, charges moved along bonds, torsions; density and heat of vaporization.",
+        "Bulk liquids of one molecule. All the runs should share the cutoff and the long-range treatment; the report says when they do not.",
+        (R_BEFORT, R_CARLOZO, R_FORCEBALANCE),
+        aliases=("surrogate", "gaussian process", "force field optimization", "ff-surrogate"),
+        see_also=("md-ff-fit", "oplsaa-pf"),
     ),
     Entry(
         "md-rigid-uff", "UFF, rigid (the steered pull)", _FAMILY_MDFF,

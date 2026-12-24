@@ -52,8 +52,9 @@ Edit the data there, not this file (a test checks that the two agree).
   Frumkin](#surface-isotherm)
 - **MD force fields:** [MD force fields: which one, and the rules](#mdff-overview), [OPLS-AA
   (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [OpenFF Sage (openff)](#openff-sage), [GAFF2
-  (gaff2)](#gaff2), [Which parameter, and which way: gradients and reweighting](#md-ff-fit), [UFF, rigid (the
-  steered pull)](#md-rigid-uff), [Water and ion models](#md-water-ions)
+  (gaff2)](#gaff2), [Which parameter, and which way: gradients and reweighting](#md-ff-fit), [The force field
+  all the runs point to: a surrogate of the simulations](#md-ff-surrogate), [UFF, rigid (the steered
+  pull)](#md-rigid-uff), [Water and ion models](#md-water-ions)
 - **MD basics:** [Ensembles: NVE, NVT, NPT](#md-ensembles), [Thermostats and barostats: Nosé-Hoover, Langevin,
   Monte Carlo](#md-thermostats), [Time step and constraints](#md-timestep), [Equilibration: what it is and how
   long](#md-equilibration), [Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range),
@@ -2112,7 +2113,8 @@ chooses one: [OPLS-AA (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), 
 [Water and ion models](#md-water-ions). Every parameter goes into the run folder with its source (`ff.params`,
 README.txt, `liquid_setup.json`), so the run needs only the MD program, and anyone can check what it ran.
 Which parameter to change when a liquid comes out wrong: [Which parameter, and which way: gradients and
-reweighting](#md-ff-fit).
+reweighting](#md-ff-fit) and [The force field all the runs point to: a surrogate of the
+simulations](#md-ff-surrogate).
 
 - **Good for:** Choosing a force field, and the rules QuantaBench follows for every system
   (docs/SIMULATE\_DESIGN.md §9). Coverage before writing: a molecule the force field cannot type is refused,
@@ -2402,14 +2404,57 @@ frame is weighted by exp(−ΔU/kT).
   heat of vaporization only.
 - **Solvation:** Bulk liquids of one molecule, run on OpenMM. Not the surface tension yet: its change with the
   parameters takes the slab's own long-range forces.
-- **See also:** [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [Ensembles: NVE, NVT, NPT](#md-ensembles), [Block
-  averaging and statistical inefficiency](#md-block-averaging)
+- **See also:** [The force field all the runs point to: a surrogate of the simulations](#md-ff-surrogate),
+  [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [Ensembles: NVE, NVT, NPT](#md-ensembles), [Block averaging and
+  statistical inefficiency](#md-block-averaging)
 - **References:**
   - Wang, Martinez, Pande. Building force fields: an automatic, systematic, and reproducible approach. J.
     Phys. Chem. Lett. 5, 1885-1891 (2014). [doi:10.1021/jz500737m](https://doi.org/10.1021/jz500737m)
   - Zwanzig. High-temperature equation of state by a perturbation method. I. Nonpolar gases. J. Chem. Phys.
     22, 1420-1426 (1954). [doi:10.1063/1.1740409](https://doi.org/10.1063/1.1740409)
 - **Also found as:** `force field fitting`, `reweighting`, `sensitivity`, `gradients`, `refit`
+
+<a id="md-ff-surrogate"></a>
+
+### The force field all the runs point to: a surrogate of the simulations
+
+> Learns density and heat of vaporization as functions of the parameters from every run, then fits them.
+
+After a few rounds of a refit there are runs at many points of the parameters' space. A Gaussian process for
+each liquid and property takes them all: a straight line plus a smooth deviation, with an error that grows
+away from the runs. The runs' gradients ([Which parameter, and which way: gradients and
+reweighting](#md-ff-fit)) go in beside their values, so that a run with saved frames counts for as many as
+there are parameters. In this cheap copy of the simulations the search for the best parameters takes seconds:
+the smallest expected misfit to the measured values, over all the liquids at once, held to the force field by
+the same prior widths as `ff-step`.
+
+- **Good for:** From the second round of a refit on, and for a scan of arms that has been run already: `md
+  ff-surrogate` with every folder, whatever its overrides, those that missed included. It finds the parameters
+  that differ among them by itself, writes the overrides of the best set and with `--next 3` of two more that
+  could still turn out better.
+- **Watch out:** Every run is predicted from the others first. When they come back further off than twice the
+  fit's tolerance, the report says not to use the result. Between the runs and a little beyond the surrogate
+  is good; the best set is a prediction until it has been run, and until a liquid that was left out has been
+  tried. With as many parameters as measured values the prior decides part of the answer, which shows in the ±
+  of each parameter.
+- **Cost:** Seconds, once the frames' sums are there ([Which parameter, and which way: gradients and
+  reweighting](#md-ff-fit)).
+- **Dispersion:** As [Which parameter, and which way: gradients and reweighting](#md-ff-fit): Lennard-Jones ε
+  and σ, charges moved along bonds, torsions; density and heat of vaporization.
+- **Solvation:** Bulk liquids of one molecule. All the runs should share the cutoff and the long-range
+  treatment; the report says when they do not.
+- **See also:** [Which parameter, and which way: gradients and reweighting](#md-ff-fit), [OPLS-AA/PF
+  (oplsaa-pf)](#oplsaa-pf)
+- **References:**
+  - Befort, DeFever, Tow, Dowling, Maginn. Machine learning directed optimization of classical molecular
+    modeling force fields. J. Chem. Inf. Model. 61, 4400-4414 (2021).
+    [doi:10.1021/acs.jcim.1c00448](https://doi.org/10.1021/acs.jcim.1c00448)
+  - Carlozo, Wang, Dowling, Maginn. Development of accurate transferable hydrofluorocarbon refrigerant force
+    fields using a machine learning and optimization approach. Digital Discovery 5, 1650-1674 (2026).
+    [doi:10.1039/d5dd00537j](https://doi.org/10.1039/d5dd00537j)
+  - Wang, Martinez, Pande. Building force fields: an automatic, systematic, and reproducible approach. J.
+    Phys. Chem. Lett. 5, 1885-1891 (2014). [doi:10.1021/jz500737m](https://doi.org/10.1021/jz500737m)
+- **Also found as:** `surrogate`, `gaussian process`, `force field optimization`, `ff-surrogate`
 
 <a id="md-rigid-uff"></a>
 

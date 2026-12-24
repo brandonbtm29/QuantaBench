@@ -1,5 +1,5 @@
-"""``quantabench-cli md ff-gradients``, ``md ff-reweight`` and ``md ff-step``: what bulk-liquid runs with saved frames say
-about their force field (``md.reweight``; FF-3)."""
+"""``quantabench-cli md ff-gradients``, ``md ff-reweight``, ``md ff-step`` and ``md ff-surrogate``: what bulk-liquid runs say
+about their force field (``md.reweight``, ``md.ff_surrogate``; FF-3)."""
 
 from __future__ import annotations
 
@@ -52,11 +52,32 @@ def register(msub) -> None:
     s.add_argument("-o", "--out", metavar="FOLDER", help="write the report and one overrides file per run here, for "
                                                          "md bulk-liquid --overrides")
     s.set_defaults(func=_step)
+    m = msub.add_parser("ff-surrogate", help="the force field that all the runs of a refit point to: learns how the density and the "
+                                             "heat of vaporization depend on the parameters, checks itself, and names the runs to do next")
+    m.add_argument("dirs", nargs="+", metavar="DIR", help="every bulk-liquid folder of the refit, whatever its overrides; folders with "
+                                                          "frames (--frames-ps) count for more")
+    m.add_argument("--params", nargs="+", default=[], metavar="NAME",
+                   help=f"the parameters to learn (default: those in which the runs differ). {NAMES}")
+    m.add_argument("--prior", nargs="+", default=[], metavar="KIND=WIDTH", help="as for ff-step")
+    m.add_argument("--tolerance", nargs="+", default=[], metavar="KIND=VALUE", help="as for ff-step")
+    m.add_argument("--max-move", type=float, help="search at most this many prior widths from the force field (default: 3, or as far as "
+                                                   "a run has been)")
+    m.add_argument("--next", type=int, default=1, metavar="N", help="name N sets to run next, the best one first (default 1)")
+    m.add_argument("--at", nargs="+", default=[], metavar="NAME=VALUE", help="also say what to expect with these values (the other "
+                                                                             "parameters as in the force field)")
+    m.add_argument("--jobs", type=int, help="processes for the frames' sums (default: the cores less two)")
+    m.add_argument("--stride", type=int, default=1, help="use every Nth frame (default 1)")
+    m.add_argument("--force", action="store_true", help="go on when a run's frames do not match its own energies")
+    m.add_argument("--json", action="store_true")
+    m.add_argument("-o", "--out", metavar="FOLDER", help="write the report and an overrides file per set and liquid here, for "
+                                                         "md bulk-liquid --overrides")
+    m.set_defaults(func=_surrogate)
 
 
-def _load(dirs, args) -> list:
+def _load(dirs, args, read=None) -> list:
     from .md import reweight as R
 
+    read = read or R.load
     jobs = args.jobs or max(1, (os.cpu_count() or 2) - 2)
     out = []
     for d in dirs:
@@ -68,7 +89,7 @@ def _load(dirs, args) -> list:
                 shown[0] = 10 * done // total
                 print(f"{folder.name}: {done} of {total} frames", file=sys.stderr, flush=True)
 
-        out.append(R.load(folder, jobs=jobs, stride=max(1, args.stride), progress=progress, force=args.force))
+        out.append(read(folder, jobs=jobs, stride=max(1, args.stride), progress=progress, force=args.force))
     return out
 
 
@@ -176,4 +197,47 @@ def _step(args) -> int:
                 (out / name).write_text(json.dumps(o, indent=1) + "\n", encoding="utf-8")
                 names.append(name)
         print(f"Wrote {', '.join(names)} to {out}", file=sys.stderr)
+    return 0
+
+
+@_guard
+def _surrogate(args) -> int:
+    from .md import ff_surrogate as S
+    from .md import reweight as R
+
+    if args.next < 1:
+        raise ValueError("--next: 1 or more")
+    runs = _load(args.dirs, args, S.read)
+    s = S.build(runs, args.params, priors=_pairs(args.prior, R.PRIOR, "--prior"),
+                tolerance=_pairs(args.tolerance, R.TOLERANCE, "--tolerance"))
+    rows = S.left_out(s)
+    fit = any(k in q.processes for q in s.liquids for k in q.measured)
+    best = S.best(s, args.max_move) if fit else None
+    sets = S.proposals(s, best, args.next, args.max_move) if fit else []
+    files: dict[str, dict] = {}
+    for i, x in enumerate(sets, 1):
+        what = ", ".join(f"{p.name}={v:.5g}" for p, v in s.space.values(x).items())
+        for q in s.liquids:
+            slug = re.sub(r"[^A-Za-z0-9._-]+", "-", q.name).strip("-")
+            files[f"set{i}-{slug}.overrides.json"] = S.overrides(q, s, x, f"md ff-surrogate from {len(runs)} run(s), set {i}: {what}")
+    text = S.report(s, rows, best, sets, list(files) if args.out else ())
+    if args.at:
+        changes = {}
+        for q in s.liquids:
+            changes.update(parse_changes(q.base, [t for t in args.at if R.select(s.space.parameters, [t.rpartition("=")[0].strip()])
+                                                  and any(p in R.parameters(q.base) for p in R.select(s.space.parameters, [t.rpartition("=")[0].strip()]))]))
+        x = s.space.x(changes)
+        text += "\nAt " + ", ".join(f"`{p.name}` = {v:.5g}" for p, v in changes.items()) + ":\n\n"
+        for q in s.liquids:
+            text += f"- {q.name}: " + ", ".join(f"{'density' if k == 'density' else 'heat of vaporization'} {y:.{4 if k == 'density' else 2}f} ± "
+                                                f"{e:.{4 if k == 'density' else 2}f} {R.UNITS[k]}" for k, (y, e) in q.at(x).items()) + "\n"
+    print(S.to_json(s, rows, best, sets) if args.json else text)
+    if args.out:
+        out = Path(args.out).expanduser()
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "ff_surrogate.md").write_text(text, encoding="utf-8")
+        (out / "ff_surrogate.json").write_text(S.to_json(s, rows, best, sets) + "\n", encoding="utf-8")
+        for name, o in files.items():
+            (out / name).write_text(json.dumps(o, indent=1) + "\n", encoding="utf-8")
+        print(f"Wrote {', '.join(['ff_surrogate.md', 'ff_surrogate.json', *files])} to {out}", file=sys.stderr)
     return 0

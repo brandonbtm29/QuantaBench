@@ -2087,18 +2087,49 @@ kJ/mol by default), and tightens the priors together when a parameter would move
 - Ensembles whose answer is known exactly (Gaussian sums, a torsion by quadrature): gradients, reweighting and the step come
   back within their errors.
 - Liquid argon (500 atoms, 87 K, 1 atm, 2.6 ns per run, LAMMPS): the gradients of two runs at one force field against four
-  more runs with ε ± 2 % and σ ± 0.5 %:
+  more runs with ε ± 2 % and σ ± 0.5 %. (A first version of this table came from a crystal that had never melted; these runs were melted at 300 K first, and the atoms diffuse.)
 
 | | From the frames of 2 runs | From 4 more runs |
 |---|---|---|
-| dρ/dε (g/cm³ per kcal/mol) | 1.58 ± 0.03 | 1.60 ± 0.02 |
-| dρ/dσ (g/cm³ per Å) | −1.36 ± 0.04 | −1.409 ± 0.005 |
-| dΔHvap/dε (kJ/mol per kcal/mol) | 39.4 ± 0.2 | 39.4 ± 0.1 |
-| dΔHvap/dσ (kJ/mol per Å) | 0.09 ± 0.13 | −0.03 ± 0.03 |
+| dρ/dε (g/cm³ per kcal/mol) | 2.17 ± 0.04 | 2.19 ± 0.06 |
+| dρ/dσ (g/cm³ per Å) | −1.21 ± 0.03 | −1.232 ± 0.012 |
+| dΔHvap/dε (kJ/mol per kcal/mol) | 36.6 ± 0.2 | 36.8 ± 0.3 |
+| dΔHvap/dσ (kJ/mol per Å) | −0.02 ± 0.14 | 0.07 ± 0.06 |
 
   Reweighted to ε + 2 % (1,410 of 2,601 frames effective) one run gives 1.6067 ± 0.0003 g/cm³, and the run there gave
   1.6061 ± 0.0001; to σ + 0.5 % only 31 frames are left, and the report says to read the straight line.
 - **Not yet:** a real liquid on a GPU with frames, and a step tested by the runs it proposes (BACKLOG FF-3).
+
+### All the runs of a refit together (`md ff-surrogate`; FF-3)
+
+```
+quantabench-cli md ff-surrogate RUN RUN ... [--params 'epsilon:*' ...] [--next 3] [-o round3] [--at epsilon:opls_956=0.09] [--json]
+```
+
+`md.ff_surrogate` reads every bulk-liquid folder of a refit, with or without frames, and finds by itself in which parameters they differ from the
+force field: ε, σ and torsion coefficients by their values, charges as a move along up to three kinds of bond. What all runs share is kept and not searched.
+
+**The surrogate.** For each liquid (molecule and temperature) and each property a Gaussian process over the parameters, counted in prior widths from the
+force field: k(x, x') = 30² + 10² x·x' + a² exp(−|x − x'|²/2ℓ²) in units of 1 % of the density and 1 kJ/mol. Values and gradients are observations alike, each with its
+error (at least 0.05 % and 0.05 kJ/mol, because the blocks of a short run see too little of it). a and ℓ maximize the evidence times log-normal priors around 1 unit and 4 widths.
+
+**The cross-check.** Each run is predicted from the others of its liquid. Beyond twice the fit's tolerance (root mean square) the report starts with "Not to be used yet".
+
+**The search.** The smallest Σ[(μ − measured)² + s²]/tolerance² + Σx² over all liquids, μ ± s being the surrogate's prediction, by L-BFGS-B from the force field, every run and
+twelve random points; at most three prior widths away, or as far as a run has been. The ± of a parameter is from the curvature there. `--next N` adds sets with the smallest
+Σ max(0, |μ − measured| − 1.5 s)²/tolerance², each after adding the one before with its expected values, and at least 0.4 widths from every run.
+
+**Checked** (2026-12-24): two made-up liquids, curved in an ε and a moved charge, four noisy runs each: the parameters behind the "measured" values come back within their
+errors, and the left-out runs within theirs (tests). And real simulations: liquid argon (500 atoms, 87 K, 2.6 ns a run, LAMMPS) at four sets of ε and σ up to 10 % and 1.5 % apart, and
+the surrogate's predictions for four other sets, one of them 15 % away in ε:
+
+| | with the slopes of the four runs | from their values alone |
+|---|---|---|
+| density, mean and largest miss (g/cm³) | 0.0009, 0.0019 | 0.0038, 0.0059 |
+| heat of vaporization, mean and largest miss (kJ/mol) | 0.001, 0.003 | 0.004, 0.011 |
+
+So the slopes are worth about a factor of four. Without them the density's own ± was too small too (0.0005 to 0.0015): four runs do not show how curved a density is. The best set for argon's
+measured density and heat of vaporization (1.395 g/cm³, 6.43 kJ/mol) is −2 ± 4 % in ε and −0.1 ± 0.6 % in σ from the usual ones (0.238 kcal/mol, 3.405 Å).
 
 ### Pre-flight checks (`md check`; SIM-3)
 

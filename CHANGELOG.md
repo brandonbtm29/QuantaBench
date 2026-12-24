@@ -2,6 +2,12 @@
 
 ## Unreleased (after 0.3.0)
 
+### The force field that all the runs of a refit point to (FF-3, 2026-12-24)
+- **`quantabench-cli md ff-surrogate RUN RUN ...`** learns from every bulk-liquid run of a refit, the ones that missed included, how density and heat of
+  vaporization depend on the parameters, and finds the set that should fit all the measured values best. It checks itself first by predicting each run from the
+  others, and says so when it should not be used. On liquid argon four runs predict the density of four others within 0.002 g/cm³. `--next 3 -o FOLDER` writes the overrides of the runs to do next; `--at NAME=VALUE` says what to expect anywhere.
+  Runs with saved frames (`--frames-ps`) count for several, because their gradients go in as well.
+
 ### Hydrofluoroethers in the force field (FF-1f, 2026-12-24)
 - **`oplsaa-pf`** types HFE-7000, -7100, -7200, -7300, -7500 and the other open-chain ethers with an alkyl group on one side of the O and a perfluoroalkyl group
   on the other, and dialkyl ethers up to the glymes. Every charge is a published one: OPLS-AA's ethers and Black et al.'s perfluoroethers give the O the same,

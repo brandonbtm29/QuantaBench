@@ -1714,6 +1714,9 @@ Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked
   liquid gives the gradients of its density and ΔHvap by every parameter, instead of one run per parameter.
   **Left:** the same for σ (the strained slab's energy taken apart, with the long-range dispersion of the slab); frames
   from LAMMPS runs; temperatures other than one per folder; the loop itself (runs, step, runs) as a campaign.
+- **The surrogate · in-PR 2026-12-24 (branch `feat/ff-surrogate`):** `md.ff_surrogate`, `md ff-surrogate`, `tests/test_md_ff_surrogate.py`: a Gaussian process per
+  liquid and property from every run of the refit, values and gradients, cross-checked by leaving runs out; the best set and the runs to do next with their
+  overrides. **Left:** σ as a third property once its gradients are there; first use on the C-F charge and ring runs of Dec 24.
 
 ## FF-PIPE: Force-field development as a feature: a pipeline in the app, in its own Force Fields workspace · planned 2026-11-28
 Brandon (2026-11-28): "As part of the development plan for QuantaBench, I think developing custom force fields

@@ -130,6 +130,17 @@ quantabench-cli md ff-step etf butf pentf --params 'epsilon:opls_956' 'sigma:opl
 `step1` gets a report and one overrides file per liquid for the next runs. Those runs are the test, and so is a liquid that
 you left out of the fit. How it works: [the Methods guide](methods:md-ff-fit).
 
+After a round or two you have runs at several sets of parameters. Give them all to one command, the ones that missed as well:
+
+```
+quantabench-cli md ff-surrogate etf etf-2 etf-3 butf butf-2 pentf --next 3 -o round3
+```
+
+It learns how each liquid's density and heat of vaporization depend on the parameters that differ among the runs, and finds the set that
+should fit all the measured values best. Read the end of the report first: there every run is predicted from the others, and if
+that fails, so does the rest. `round3` gets the overrides of the best set and of two more that could still turn out better.
+`--at epsilon:opls_956=0.09` says what to expect anywhere else. How it works: [the Methods guide](methods:md-ff-surrogate).
+
 ## Setting up a slab
 
 ![The Simulate workspace with a liquid slab of perfluorohexane](img/simulate.png)
