@@ -15,8 +15,8 @@ carboxylate heads [9-11], all with OPLS-AA's
 own transferable charges and geometric mixing. This is the route our own pilots validated (C6F14: σ 12.46 ± 0.40 mN/m
 over four runs against Freire's 12.23 ± 0.14, +1.9 %) and the one the fluorinated-liquid literature validates for density, ΔHvap
 and σ (below). It is built as the `oplsaa-pf` force field (`md.oplsaa_pf`). It covers the perfluorinated and the
-simpler partly fluorinated molecules, and the open-chain perfluoroethers (Black et al.'s groups [12]); it does not
-cover most functional PFAS (esters, other ethers such as hydrofluoroethers and ring ethers, amides, sulfonamides,
+simpler partly fluorinated molecules, the open-chain perfluoroethers (Black et al.'s groups [12]) and, since 2026-12-24, the
+hydrofluoroethers R-O-CFn; it does not cover most functional PFAS (esters, ring ethers, amides, sulfonamides,
 ketones, acids, CHF2 groups), because no published OPLS-AA group parameters exist for the CF2 next to those groups.
 For those the next step is a per-molecule charge route inside OPLS-AA (LigParGen's 1.14·CM1A-LBCC [17, 18] or
 1.2·CM5 [19]) with OPLS-AA Lennard-Jones and bonded terms, validated on the σ set's liquid densities before any σ
@@ -98,7 +98,8 @@ fields/`, has the wider evidence; this table adds [12, 14, 16, 25, 26, 29, 30] r
 **Scope, most common first in the project's sets.** Perfluoroalkanes (linear, branched, cyclic; exactly `oplsaa`'s
 types and terms); semifluorinated chains (a perfluoroalkyl block on an alkyl chain, as in fluorotelomer
 backbones); benzene rings with H, F, CF3, CH3, CH2R and Br; monoalkyl fluorides; alcohols, 2,2,2-trifluoroethanol and
-the 1H,1H-perfluoroalcohols; open-chain perfluoroethers and perfluoropolyethers (with -CF2CH2OH ends);
+the 1H,1H-perfluoroalcohols; open-chain perfluoroethers and perfluoropolyethers (with -CF2CH2OH ends); dialkyl ethers and
+hydrofluoroethers (HFE-7000 to HFE-7500, since FF-1f);
 perfluoroalkanesulfonate anions (triflate, PFBS ... PFOS) and trifluoroacetate; Li+, Na+ and K+. The liquid slab takes
 neutral molecules only; the anions and cations are for films on water (`md water-slab`, docs/ENGINES.md).
 
@@ -116,6 +117,7 @@ showed it catches them):
 | fluorocarbon/hydrocarbon junction torsions | Pádua 2002 [8], as CL&P's il.ff (commit 898c19d5a4, MIT) lines 455-461 carry them |
 | perfluoroether groups: ether O, CF3-O, O-CF2-O, CF2(O)C, CF(O)C2, the Zdol -CF2CH2OH end, their bonded terms | Black et al. 2017 [12], as the authors' foyer file PFE.xml (mosdef-hub/forcefield_perfluoroethers, commit f8fa0aff6c; no license file, numbers cited, not copied as a file) |
 | sulfonate (triflate) and perfluoroalkanesulfonyl head; trifluoroacetate | CL&P il.ff [9-11] |
+| dialkyl ethers (opls_180, 181, 182, 185) and their bonded terms, since FF-1f | OPLS-AA [1] as the parameter file in the supplement of Soft Matter 2014, doi:10.1039/c4sm02275k writes it |
 | Li+, Na+, K+ | GROMACS oplsaa.ff opls_406-408 (Åqvist [32]) |
 
 **Rules** (in `md/oplsaa_pf.py`):
@@ -198,11 +200,56 @@ both refuse is refused with both reasons.
    for PFSAs in water (per the 2026-11-22 literature review; their own files not checked); longer perfluoroalkanoates
    (PFOA-) are refused because CL&P has trifluoroacetate only and the α-CF2 has no published type.
 
+## Hydrofluoroethers (FF-1f, 2026-12-24)
+
+HFE-7000, -7100, -7200, -7300 and -7500 are R-O-CFn: a methyl or ethyl group on one side of the O and a perfluoroalkyl group on
+the other. No published OPLS-AA set covers them, and of the two force fields made for some of them [25, 26] only the abstracts were read,
+so neither was taken over. But two published halves meet at the O:
+
+| | O | carbon beside it, with its H or F | O's σ and ε | C-O-C |
+|---|---|---|---|---|
+| OPLS-AA, dialkyl ethers [1] | -0.40 e | CH3 or CH2: +0.20 e | 2.90 Å, 0.140 kcal/mol | 109.5° |
+| Black et al., perfluoroethers [12] | -0.40 e | CF3, CF2 or CF: +0.20 e | 2.79 Å, 0.152 kcal/mol | 121.4° |
+| **hydrofluoroether, here** | -0.40 e | one of each | the mean: 2.845 Å, 0.146 kcal/mol | 112.0° (fitted) |
+
+So a molecule with one side of each is neutral with every charge as published, and FF-1's rule, that no charge is redistributed,
+holds. The alkyl side keeps OPLS-AA's bonded terms, the perfluoroalkyl side Black et al.'s and W&J's. Two things had to be decided:
+
+- **The O's size.** Black et al. fitted theirs with the Lennard-Jones potential cut and shifted at 12 Å; with the long-range part, which all runs
+  here have, it binds too strongly (BACKLOG, FF-1d), while OPLS-AA's own binds too weakly for a perfluoroether. The mean is a choice, not a fit.
+- **The C-O-C angle and the torsions about the O's two bonds** were fitted to quantum chemistry: relaxed scans at ωB97X-D3(BJ)/def2-TZVPP on
+  r2SCAN-D3(BJ)/def2-SVP geometries. The angle's 112.0° at rest gives the scans' geometries within 1° (root mean square; the liquid's mean is wider, because the two groups push
+  each other apart). The torsions are OPLS V1 to V4 in kJ/mol:
+
+| Torsion | V1 | V2 | V3 | V4 | Fitted to | Off by, rms (largest), kcal/mol |
+|---|---|---|---|---|---|---|
+| CT-OS-CF-CF, O on a CF2 | −2.078 | 3.907 | 2.354 | −0.634 | CH3OCF2CF3, 10 points | 0.07 (0.13) |
+| CT-OS-CF-F, O on a CF2 or CF3 | | | 2.354 | | the same | |
+| CT-OS-CF-CF, O on a branched CF | 0.086 | 8.964 | 2.583 | 0.749 | CH3OCF(CF3)2, 7 points | 0.13 (0.24) |
+| CT-OS-CF-F, O on a branched CF | | | 2.583 | | the same | |
+| CT-CT-OS-CF | −7.416 | 0.569 | 0.649 | | C2H5OCF2CF3, 7 points | 0.07 (0.13) |
+| HC-CT-OS-CF | | | 1.080 | | the methyl group of CH3OCF3, 3 points | 0.02 (0.03) |
+
+  Within one scan a threefold term on the C and one on the F cannot be told apart, so it is shared out equally. OPLS-AA's own ether torsions about the C-O bond, tried first, were far too stiff
+  here: up to 3.9 kcal/mol too high along the ethyl group's scan, and 2.6 kcal/mol instead of 1.1 for turning the methyl group. Not fitted, and so a check: CH3OCF3 about its
+  O-CF bond, 4 points, rms 0.07, the barrier 2.70 kcal/mol in the scan and 2.63 here.
+
+**HFE-7000's density comes out right:** 1.402 ± 0.005 g/cm³ at 25 °C and 1 atm against 1.4043 measured (Rausch et al. 2015, 10.1021/acs.jced.5b00691), and no liquid went into the fit.
+It is one short run on a CPU: 110 molecules, 0.4 ns after 0.1 ns, 9 Å cutoff with the tail correction, PPPM, rigid C-H bonds, 2 fs. The heat of vaporization, the surface
+tension and the branched ethers (HFE-7300, -7500) have not been compared yet.
+
+Every such molecule is labelled `transferred` and says why in its notes. Refused, because one of the two halves is missing: an O next to a CHF or
+CHF2 group, a CH2 that carries a fluorinated carbon (CH3OCH2CF3), an O in a ring, on a benzene ring, or beside a C=O. Dialkyl ethers with CH3 and CH2
+groups at the O (diethyl ether, the glymes) are typed too, as `published`.
+
+HFE-7100 and -7200 are sold as mixtures of the n- and the isobutyl isomer, so a run needs both or a comparison with one isomer's data.
+
 ## Coverage (2026-11-28, NOVA; `Runs/ff-1-2026-11-27/coverage_summary.md`, per-molecule CSVs there)
 
 | set | molecules | `oplsaa` | `oplsaa-pf` | published / composed / transferred |
 |---|---|---|---|---|
 | fluorinated σ liquids in the SIGMA-4 pool | 93 | 19 | 29 | 29 / 0 / 0 |
+| the same, with FF-1f's hydrofluoroethers (2026-12-24) | 93 | 19 | 32 | 29 / 0 / 3 |
 | fluorinated σ rows that boil below 25 °C or are solid | 21 | 3 | 5 | 5 / 0 / 0 |
 | PFAS QSAR set, fluorinated (qsar-2026-11-19, anions at pH 7) | 3,857 | 75 | 384 | 298 / 66 / 20 |
 
@@ -275,7 +322,8 @@ What this shows:
 1. σ slabs for the covered liquids that have measured σ, as Brandon's decision (proposal in the FF-1 report).
 2. A charge route for the groups with no published charges (LigParGen-style 1.14·CM1A-LBCC, or 1.2·CM5 from Psi4),
    OPLS-AA LJ and bonded terms by bond type, gated by the bulk density of the σ set's esters and ethers.
-3. CHF2 / HFC / HFE groups from the class-specific force fields above, if their functional forms fit OPLS-AA.
+3. CHF2 and HFC groups: the same way as the hydrofluoroethers, or from the class-specific force fields above. The
+   hydrofluoroethers still need density, ΔHvap and σ of HFE-7000, -7300 and -7500 from full-length runs.
 4. The H-F cross term (pair-specific `pair_coeff i j`) for semifluorinated molecules.
 5. Aqueous PFAS: films on water are in (`md water-slab`, MD-WATER-1). Left: PFCA heads, and ions fitted with the water used.
 

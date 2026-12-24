@@ -2,6 +2,12 @@
 
 ## Unreleased (after 0.3.0)
 
+### Hydrofluoroethers in the force field (FF-1f, 2026-12-24)
+- **`oplsaa-pf`** types HFE-7000, -7100, -7200, -7300, -7500 and the other open-chain ethers with an alkyl group on one side of the O and a perfluoroalkyl group
+  on the other, and dialkyl ethers up to the glymes. Every charge is a published one: OPLS-AA's ethers and Black et al.'s perfluoroethers give the O the same,
+  so half of each makes a neutral molecule. The C-O-C angle and the torsions about the O's two bonds are fitted to quantum chemistry. Such a molecule is labelled
+  `transferred`; compare its density with a measured one before a slab (HFE-7000's agrees: 1.402 ± 0.005 against 1.404 g/cm³). Why, and what is refused: docs/FORCEFIELDS.md.
+
 ### Adsorption to the surface of water from a simulation (MD-PMF-1, 2026-12-24)
 - **`quantabench-cli md water-surface`** and Simulate > Set up > One molecule through the surface of water hold a molecule at every depth in turn, from the
   vapour down into the water, and **`md surface-energy`** gives the free energy at each, K_ia with its error, and for a neutral molecule log Kaw. A second copy goes

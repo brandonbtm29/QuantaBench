@@ -107,6 +107,13 @@ CASES = {
                                                                     "opls_961"}, 0, "published"),
     "FC(F)(F)OC(F)(F)C(F)(F)OC(F)(F)C(F)(F)OC(F)(F)F": ({"pfpe_180", "pfpe_181", "pfpe_139"}, 0, "published"),
     "OCC(F)(F)OC(F)(F)C(F)(F)OC(F)(F)OC(F)(F)CO": ({"pfpe_161", "pfpe_189", "opls_160", "opls_164"}, 0, "published"),
+    "CCOCC": ({"opls_180", "opls_182", "opls_185", "opls_135"}, 0, "published"),
+    "COCCOC": ({"opls_180", "opls_181", "opls_182", "opls_185"}, 0, "published"),
+    # hydrofluoroethers: HFE-7000, one of HFE-7200's two isomers, HFE-7300, HFE-7500
+    "COC(F)(F)C(F)(F)C(F)(F)F": ({PF.HFE_O, "opls_181", "opls_185", "pfpe_139", "pfpe_965"}, 0, "transferred"),
+    "CCOC(F)(F)C(F)(C(F)(F)F)C(F)(F)F": ({PF.HFE_O, "opls_182", "opls_135", "pfpe_139", "opls_963"}, 0, "transferred"),
+    "COC(F)(C(F)(F)C(F)(F)F)C(F)(C(F)(F)F)C(F)(F)F": ({PF.HFE_O, "opls_181", "pfpe_141"}, 0, "transferred"),
+    "CCOC(F)(C(F)(F)C(F)(F)C(F)(F)F)C(F)(C(F)(F)F)C(F)(F)F": ({PF.HFE_O, "opls_182", "pfpe_141"}, 0, "transferred"),
 }
 
 
@@ -118,6 +125,25 @@ def test_types_charges_and_tier(smiles):
     assert tm.net_charge == pytest.approx(q, abs=1e-9)        # no redistribution: the published charges add up
     assert tm.tier == tier, tm.notes
     tm.check()
+
+
+def test_a_hydrofluoroether_is_two_published_halves():
+    """Each side of the O carries half of its charge: OPLS-AA's CH3 or CH2 with its H, Black et al.'s CFn with its F."""
+    for carbon, h in (("opls_181", 3), ("opls_182", 2)):
+        assert PF.TYPES[carbon].charge + h * PF.TYPES["opls_185"].charge == pytest.approx(0.20)
+    for carbon, f in (("pfpe_181", 3), ("pfpe_139", 2), ("pfpe_141", 1)):
+        assert PF.TYPES[carbon].charge + f * PF.TYPES["pfpe_965"].charge == pytest.approx(0.20)
+    own, a, b = (PF.TYPES[t] for t in (PF.HFE_O, "opls_180", "pfpe_180"))
+    assert own.charge == a.charge == b.charge == -0.40
+    assert own.sigma_A == pytest.approx((a.sigma_A + b.sigma_A) / 2) and own.epsilon_kj == pytest.approx((a.epsilon_kj + b.epsilon_kj) / 2, abs=1e-4)
+    tm = typed("COC(F)(F)C(F)(F)C(F)(F)F")
+    assert 109.5 < tm.angle_types["hfe CT-OS-CF"].coeffs[1] < math.degrees(PF.PFE_ANGLES[("CF", "OS", "CF")][0])
+    assert any("no published OPLS-AA parameters of its own" in n for n in tm.notes)
+    ends = {t for t in tm.dihedral_types if "OS" in t}
+    assert ends == {"hfe HC-CT-OS-CF", "hfe CT-OS-CF2-CF", "hfe CT-OS-CF2-F", "pfe OS-CF-CF-CF", "pfe OS-CF-CF-F"}
+    assert {t for t in typed("COC(F)(C(F)(F)F)C(F)(F)F").dihedral_types if t.startswith("hfe")} == {"hfe HC-CT-OS-CF", "hfe CT-OS-CF1-CF", "hfe CT-OS-CF1-F"}
+    assert {t for t in typed("COC(F)(F)F").dihedral_types if t.startswith("hfe")} == {"hfe HC-CT-OS-CF", "hfe CT-OS-CF3-F"}
+    assert "hfe CT-CT-OS-CF" in typed("CCOC(F)(F)C(F)(F)F").dihedral_types and "CT-CT-OS-CT" in typed("CCOCC").dihedral_types
 
 
 def test_silva_charge_is_derived_by_the_published_rule():
@@ -144,7 +170,11 @@ def test_semifluorinated_junction_uses_padua_torsions():
 
 @pytest.mark.parametrize("smiles, why", [
     ("OCC(F)(F)C(F)F", "CHF2"),
-    ("COC(F)(F)C(F)(F)C(F)(F)F", "O outside"),
+    ("COC(F)C(F)(F)F", "partly fluorinated"),
+    ("COCC(F)(F)F", "O outside"),
+    ("COC(F)(F)CC", "O outside"),
+    ("C1CCOC1", "O outside"),
+    ("COc1ccccc1", "O outside"),
     ("CCCCOC(=O)C(F)(F)C(F)(F)C(F)(F)F", "O outside"),
     ("FC(F)(Cl)C(F)(Cl)Cl", "not C, H, F, O, S or Br"),
     ("[O-]C(=O)C(F)(F)C(F)(F)C(F)(F)F", "carboxylate not on a CF3"),
@@ -169,28 +199,28 @@ def test_liquid_slab_refuses_ions_but_typing_allows_them():
 
 
 # -------------------------------------------------------------------------------------------- provenance
+ETHERS = "c4sm02275k"                                              # the parameter file with OPLS-AA's ethers
 PROVENANCE = ["FC(F)(F)C(F)(F)C(F)(F)C(F)(F)OC(F)(F)C(F)(F)C(F)(F)C(F)(F)F", "OCC(F)(F)OC(F)(F)C(F)(F)OC(F)(F)OC(F)(F)CO",
               "CCCCF", "Cc1ccc(F)cc1", "FC(F)(F)c1ccccc1", "Fc1ccc(Br)cc1", "Fc1c(F)c(F)c(F)c(F)c1F",
               "CCCCC(F)(F)C(F)(F)C(F)(F)C(F)(F)F", "OCC(F)(F)C(F)(F)C(F)(F)F", "OCCC(F)(F)C(F)(F)C(F)(F)F",
-              "[O-]S(=O)(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F", "[O-]C(=O)C(F)(F)F", C6F14]
+              "[O-]S(=O)(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F", "[O-]C(=O)C(F)(F)F", "CCCCOC", "CCOC(F)(F)C(F)(F)C(F)(F)C(F)(F)F", C6F14]
 
 
 @pytest.mark.parametrize("smiles", PROVENANCE)
 def test_every_term_names_its_source_line(smiles):
     tm = typed(smiles)
     for t in tm.lj_types.values():
-        assert "line" in t.source and "[" in t.source, t.source
+        assert ("line" in t.source or ETHERS in t.source) and "[" in t.source, t.source
     for table in (tm.bond_types, tm.angle_types, tm.dihedral_types, tm.improper_types):
         for k, t in table.items():
-            assert ("ffbonded.itp line" in t.source or "il.ff line" in t.source or "PFE.xml line" in t.source), \
-                (k, t.source)
+            assert any(x in t.source for x in ("ffbonded.itp line", "il.ff line", "PFE.xml line", ETHERS, "fitted to relaxed scans")), (k, t.source)
     assert tm.references and all(r for r in tm.references)
     assert tm.recipe and tm.tier in ("published", "composed", "transferred")
 
 
 def test_every_table_entry_has_a_source():
     for t in PF.TYPES.values():
-        assert "line" in t.source and t.reference in PF.REFERENCES, t.name
+        assert ("line" in t.source or ETHERS in t.source) and t.reference in PF.REFERENCES, t.name
         assert t.charge is not None or t.name == PF.SILVA_CF2
     for table in (PF.GMX_BONDS, PF.GMX_ANGLES, PF.GMX_DIHEDRALS, PF.CLP_BONDS, PF.CLP_ANGLES, PF.CLP_DIHEDRALS,
                   PF.CLP_IMPROPERS, PF.PFE_BONDS, PF.PFE_ANGLES, PF.PFE_DIHEDRALS):

@@ -20,11 +20,13 @@ What it covers (the design note, docs/FORCEFIELDS.md, has the reasons and the va
 * perfluoroethers (perfluoropolyethers, CF2-O-CF2, with -CF2CH2OH ends) from Black et al. 2017's OPLS-AA-based
   PFPE parameters (``PFE_*``; torsions with phase angles, so such a molecule is written with ``dihedral_style
   fourier``, every OPLS torsion converted exactly);
+* dialkyl ethers (OPLS-AA), and hydrofluoroethers R-O-CFn (HFE-7000 to HFE-7500): OPLS-AA's ether on one side of the O, Black et al.'s
+  perfluoroether on the other, with the terms across the O fitted to quantum chemistry (``HFE_RULE``, ``HFE_DIHEDRALS``);
 * perfluoroalkanesulfonate anions (CF3SO3-, CnF2n+1SO3-) and trifluoroacetate from CL&P (Canongia Lopes & Pádua),
   and the OPLS-AA (Åqvist) cations Li+, Na+, K+ as counter-ions. Liquid slabs are for neutral molecules only.
 
 Everything else is refused with the atom and the reason (``PFTypingError``), never typed by guess: CHF2 and other
-partly fluorinated carbons, gem-difluorides, CF2 bonded to C=O, ether O, N or S(=O)2N, chlorine, ... (the coverage
+partly fluorinated carbons, gem-difluorides, CF2 bonded to C=O, an ester's O, N or S(=O)2N, chlorine, ... (the coverage
 report lists them).
 
 Where every number comes from
@@ -36,9 +38,10 @@ Every table entry keeps the values as its source writes them, in its units, with
 * ``clp``: CL&P's ``il.ff`` at ``CLP_COMMIT`` (Å, kJ/mol; bond and angle constants are k/2 as in GROMACS, so
   K_LAMMPS = k / 2 / 4.184; torsions are OPLS V1..V4 in kJ/mol);
 * ``pfe``: Black et al.'s ``PFE.xml`` at ``PFE_COMMIT`` (OpenMM/foyer units: nm, kJ/mol, radians; bonds and angles
-  ½k(x - x0)²; torsions k [1 + cos(nφ - phase)]).
+  ½k(x - x0)²; torsions k [1 + cos(nφ - phase)]);
+* ``ethers_si``: OPLS-AA's ether types and terms as a paper's supplementary parameter file writes them (``ETHERS_SI``, GROMACS units).
 
-``scripts/check_oplsaa_pf_params.py`` re-reads the three files and checks every entry, value and line number.
+``scripts/check_oplsaa_pf_params.py`` re-reads the first three and checks every entry, value and line number.
 
 Conventions: no charge is redistributed. A molecule's charges are the sum of its atom types' published charges
 (OPLS-AA's transferable neutral groups), with one derived value (``SILVA_RULE``), and must add up to the formal
@@ -90,6 +93,11 @@ REFERENCES = {
                  f"{PFE_COMMIT[:10]}; the paper's SI tables were not compared)",
 }
 
+ETHERS_SI = "https://www.rsc.org/suppdata/sm/c4/c4sm02275k/c4sm02275k2.pdf"
+REFERENCES["ethers_si"] = ("OPLS-AA's ether parameters (Jorgensen, Maxwell, Tirado-Rives, J. Am. Chem. Soc. 1996, 118, 11225; opls_180-185) as a "
+                           "published simulation input writes them: the supplementary file of Soft Matter 2014, doi:10.1039/c4sm02275k, "
+                           f"{ETHERS_SI}")
+
 MIXING = O.MIXING
 SPECIAL_LJ = O.SPECIAL_LJ
 SPECIAL_COUL = O.SPECIAL_COUL
@@ -139,6 +147,10 @@ def _c(name, el, mass, q, sig_A, eps_kj, clp, fam, desc, line, ref, bt="") -> PF
 def _p(name, el, mass, q, sig_nm, eps_kj, bt, cls, desc, line) -> PFType:
     return PFType(name, el, mass, q, sig_nm * 10.0, eps_kj, bt, "CF" if cls == "CF" else ("F" if cls == "F" else ""),
                   "pfpe", desc, f"PFE.xml line {line}", "black2017", pfe=cls)
+
+
+def _e(name, el, mass, q, sig_nm, eps_kj, bt, clp, desc) -> PFType:
+    return PFType(name, el, mass, q, sig_nm * 10.0, eps_kj, bt, clp, "ether", desc, f"{name} in the parameter file {ETHERS_SI}", "ethers_si")
 
 
 TYPES: dict[str, PFType] = {t.name: t for t in (
@@ -225,7 +237,23 @@ TYPES: dict[str, PFType] = {t.name: t for t in (
     _p("pfpe_141", "C", 12.011, 0.320, 0.350, 0.276144, "CT", "CF", "CF bonded to one ether O and two C", 27),
     _p("pfpe_965", "F", 18.9984, -0.120, 0.295, 0.221752, "F", "F", "F on a carbon bonded to ether O", 28),
     _p("pfpe_161", "C", 12.011, 0.526, 0.325, 0.259408, "CT", "CF", "CF2 between ether O and CH2OH (Zdol end)", 30),
+    # ethers, OPLS-AA
+    _e("opls_180", "O", 15.9994, -0.400, 0.290, 0.585760, "OS", "", "O of a dialkyl ether"),
+    _e("opls_181", "C", 12.011, 0.110, 0.350, 0.276144, "CT", "CT", "CH3 on an ether O"),
+    _e("opls_182", "C", 12.011, 0.140, 0.350, 0.276144, "CT", "CT", "CH2 on an ether O"),
+    _e("opls_185", "H", 1.008, 0.030, 0.250, 0.125520, "HC", "HC", "H on a carbon next to an ether O"),
 )}
+
+#: Hydrofluoroethers (HFE-7000 to HFE-7500), R-O-CFn: no OPLS-AA set covers them, and two published halves meet at the O. In OPLS-AA's
+#: ethers the O has -0.40 e and the CH3 or CH2 beside it +0.20 with its hydrogens; Black et al.'s
+#: perfluoroethers have the same -0.40 on the O, and +0.20 on the CFn beside it with its fluorines. So a molecule with one side of each is neutral as it is, and
+#: every charge is a published one. The O's Lennard-Jones parameters are the mean of the two sets'. The C-O-C
+#: angle and the torsions about the O's two bonds were fitted to quantum chemistry (``HFE_ANGLE``, ``HFE_DIHEDRALS``, docs/FORCEFIELDS.md).
+HFE_RULE = ("the O between an alkyl and a perfluoroalkyl group: charge -0.40 e, the same in OPLS-AA's ethers and in Black et al.'s perfluoroethers; "
+            "Lennard-Jones parameters the mean of the two (2.90 and 2.79 Å, 0.140 and 0.152 kcal/mol)")
+HFE_O = "hfe_180"
+TYPES[HFE_O] = PFType(HFE_O, "O", 15.9994, -0.400, 2.845, 0.610864, "OS", "", "hfe", "O of a hydrofluoroether",
+                      "PFE.xml line 21 and " + TYPES["opls_180"].source + ": " + HFE_RULE, "black2017", pfe="OS")
 
 #: Silva et al. 2016, Sec. 2.4: "the -CF2CH2OH segment was modeled with the parameters developed by Duffy for
 #: trifluoroethanol, adjusting the partial charge of the fluorinated carbon to maintain the neutrality of the
@@ -386,6 +414,40 @@ CLP_IMPROPERS: dict[tuple[str, str, str, str], tuple[tuple[float, float, float, 
     ("CF", "O2", "CO", "O2"): ((0.0, 87.8640, 0.0, 0.0), 572),
 }
 
+#: OPLS-AA's ethers (``ETHERS_SI``): bonds (nm, kJ mol-1 nm-2), angles (degrees, kJ mol-1 rad-2), torsions (Ryckaert-Bellemans, kJ/mol)
+ETHER_BONDS: dict[tuple[str, str], tuple[float, float]] = {("CT", "OS"): (0.14100, 267776.0)}
+ETHER_ANGLES: dict[tuple[str, str, str], tuple[float, float]] = {
+    ("CT", "CT", "OS"): (109.5, 418.4),
+    ("HC", "CT", "OS"): (109.5, 292.88),
+    ("CT", "OS", "CT"): (109.5, 502.08),
+}
+ETHER_DIHEDRALS: dict[tuple[str, str, str, str], tuple[float, ...]] = {
+    ("CT", "CT", "OS", "CT"): (1.71544, 2.84512, 1.04600, -5.60656, 0.0, 0.0),
+    ("HC", "CT", "OS", "CT"): (1.58992, 4.76976, 0.0, -6.35968, 0.0, 0.0),
+    ("OS", "CT", "CT", "OS"): (-1.15060, 1.15060, 0.0, 0.0, 0.0, 0.0),
+    ("HC", "CT", "CT", "OS"): (0.97905, 2.93716, 0.0, -3.91622, 0.0, 0.0),
+}
+
+#: A hydrofluoroether's own terms (``HFE_RULE``). The angle, degrees and kJ mol-1 rad-2: OPLS-AA's C-O-C (109.5) and Black et al.'s
+#: (121.4) have the same constant, kept here; the angle at rest is the one that gives ``HFE_QM``'s geometries. The torsions, OPLS V1..V4 in
+#: kJ/mol, by the number of F on the carbon and what the torsion ends in: fitted to ``HFE_QM`` across the O-CF bond, CF2 to the first
+#: scan and CF to the second, with the threefold term in equal parts on the carbon's three other bonds; CF3 takes CF2's threefold term.
+#: Across the C-O bond: H to the turning of CH3OCF3's methyl group, C to the third scan. OPLS-AA's own for dialkyl ethers are about twice too stiff here.
+HFE_ANGLE = (112.0, 502.08)
+HFE_DIHEDRALS: dict[tuple[int, str], tuple[float, float, float, float]] = {
+    (2, "CF"): (-2.078, 3.907, 2.354, -0.634),
+    (2, "F"): (0.0, 0.0, 2.354, 0.0),
+    (1, "CF"): (0.086, 8.964, 2.583, 0.749),
+    (1, "F"): (0.0, 0.0, 2.583, 0.0),
+    (3, "F"): (0.0, 0.0, 2.354, 0.0),
+}
+HFE_ALKYL_DIHEDRALS: dict[str, tuple[float, float, float, float]] = {"CT": (-7.416, 0.569, 0.649, 0.0), "HC": (0.0, 0.0, 1.08, 0.0)}
+HFE_CARBONS = {"pfpe_181": 3, "pfpe_139": 2, "pfpe_141": 1}
+HFE_WHY = ("a hydrofluoroether has no published OPLS-AA parameters of its own: OPLS-AA's ether on one side of the O and Black et al.'s perfluoroether "
+           "on the other, which share the O's charge; the O's size is the mean of the two, and the C-O-C angle and the torsions about the O's two bonds "
+           "were fitted to quantum chemistry")
+HFE_QM = "relaxed scans of CH3OCF2CF3, CH3OCF(CF3)2, C2H5OCF2CF3 and CH3OCF3 at wB97X-D3(BJ)/def2-TZVPP//r2SCAN-D3(BJ)/def2-SVP"
+
 #: Black et al. 2017, PFE.xml <HarmonicBondForce>: (length nm, k kJ mol-1 nm-2, line); V = ½ k (r - r0)²
 PFE_BONDS: dict[tuple[str, str], tuple[float, float, int]] = {
     ("CF", "OS"): (0.13600, 267776.0, 38),
@@ -508,6 +570,15 @@ def _perfluoro_c(a: Chem.Atom) -> bool:
         n.GetSymbol() in ("C", "F", "S", "O") for n in a.GetNeighbors()) and _n(a, "O") == 0
 
 
+def _ether_alkyl(c: Chem.Atom) -> bool:
+    """CH3 or CH2 on an ether O whose next carbon, if any, is an alkyl one without fluorine or O, or a glyme's -CH2-O-."""
+    nxt = [x for x in c.GetNeighbors() if x.GetSymbol() == "C"]
+    if _n(c, "O") != 1 or _n(c, "H") + len(nxt) != 3 or _n(c, "H") not in (2, 3):
+        return False
+    return all(_is_sp3_c(x) and _n(x, "F") == 0 and all(y.GetSymbol() in ("C", "H", "O") for y in x.GetNeighbors())
+               and all(o.GetDegree() == 2 and _n(o, "C") == 2 for o in x.GetNeighbors() if o.GetSymbol() == "O") for x in nxt)
+
+
 def _hydro_c(a: Chem.Atom) -> bool:
     return _is_sp3_c(a) and _n(a, "F") == 0 and all(n.GetSymbol() in ("C", "H", "O") for n in a.GetNeighbors())
 
@@ -610,10 +681,25 @@ def assign(mol: Chem.Mol) -> PFAssignment:
             raise _refuse(a, "is a ring ether O between fluorinated carbons (Black et al.'s parameters are for "
                              "open-chain perfluoroethers; epoxides and cyclic ethers are not covered)")
         types[a.GetIdx()] = "pfpe_180"
+    for a in mol.GetAtoms():                              # ethers with one or two alkyl sides
+        if a.GetSymbol() != "O" or types[a.GetIdx()] or a.GetDegree() != 2 or a.GetFormalCharge() or a.IsInRing():
+            continue
+        cs = [x for x in a.GetNeighbors() if _is_sp3_c(x)]
+        alkyl = [x for x in cs if _ether_alkyl(x)]
+        fluoro = [x for x in cs if _n(x, "H") == 0 and _n(x, "F") >= 1 and _n(x, "O") == 1
+                  and all(y.GetSymbol() in ("F", "O") or _perfluoro_c(y) for y in x.GetNeighbors())]
+        if len(alkyl) + len(fluoro) != 2 or not alkyl:
+            continue
+        types[a.GetIdx()] = HFE_O if fluoro else "opls_180"
+        for c in alkyl:
+            types[c.GetIdx()] = {3: "opls_181", 2: "opls_182"}[_n(c, "H")]
+            for h in c.GetNeighbors():
+                if h.GetSymbol() == "H":
+                    types[h.GetIdx()] = "opls_185"
     for a in mol.GetAtoms():
         if a.GetSymbol() != "C" or types[a.GetIdx()]:
             continue
-        ether = [x for x in a.GetNeighbors() if types[x.GetIdx()] == "pfpe_180"]
+        ether = [x for x in a.GetNeighbors() if types[x.GetIdx()] in ("pfpe_180", HFE_O)]
         if not ether:
             continue
         nf, no = _n(a, "F"), len(ether)
@@ -642,8 +728,9 @@ def assign(mol: Chem.Mol) -> PFAssignment:
         if a.GetSymbol() != "O" or types[a.GetIdx()]:
             continue
         if a.GetFormalCharge() != 0 or a.GetDegree() != 2 or _n(a, "H") != 1 or _n(a, "C") != 1:
-            raise _refuse(a, "is O outside an alcohol, sulfonate or carboxylate (ethers, esters, carbonyls and "
-                             "acids with fluorinated neighbours have no published OPLS-AA parameters here)")
+            raise _refuse(a, "is O outside an alcohol, an open-chain ether R-O-R or R-O-CFn, a sulfonate or a carboxylate (esters, carbonyls and "
+                             "acids with fluorinated neighbours, ring and aryl ethers, and ethers with a CHF or CH2CF3 group at the O have no published "
+                             "OPLS-AA parameters here)")
         c = next(x for x in a.GetNeighbors() if x.GetSymbol() == "C")
         h = next(x for x in a.GetNeighbors() if x.GetSymbol() == "H")
         if not _is_sp3_c(c) or _n(c, "F") or _n(c, "O") != 1:
@@ -866,6 +953,8 @@ RECIPES: list[tuple[frozenset[str], bool | None, str, tuple[str, ...]]] = [
      ("black2017",)),
     (frozenset({"pfpe", "tfe", "perfluoroalkane"}), False, "perfluoropolyether alcohol (Zdol end group) with W&J "
      "chains: Black et al. 2017", ("black2017", "watkins2001")),
+    (frozenset({"ether"}), False, "OPLS-AA ethers (Jorgensen et al. 1996)", ("ethers_si",)),
+    (frozenset({"ether", "alkane"}), False, "OPLS-AA ethers (Jorgensen et al. 1996)", ("ethers_si",)),
     (frozenset({"sulfonate"}), False, "CL&P triflate anion (Canongia Lopes & Pádua 2004)", ("clp2004",)),
     (frozenset({"sulfonate", "perfluoroalkane"}), False, "perfluoroalkanesulfonate anion: W&J chain + CL&P's "
      "perfluoroalkanesulfonyl head (the combination Damião et al. 2023 describe; their own files not checked)",
@@ -881,6 +970,9 @@ def recipe_of(asg: PFAssignment) -> tuple[str, str]:
     for fams, junction, label, _refs in RECIPES:
         if asg.families == set(fams) and (junction is None or junction == asg.junction):
             return "published", label
+    if "hfe" in asg.families and asg.families <= {"hfe", "ether", "pfpe", "perfluoroalkane", "alkane"}:
+        return "transferred", ("hydrofluoroether: OPLS-AA's ether and alkyl groups on one side of the O, Black et al. 2017's perfluoroether and W&J's "
+                               "perfluoroalkyl chain on the other")
     return "composed", ("combines " + ", ".join(sorted(asg.families)) + " groups (every type and term from a "
                         "published table, the combination not validated as such)")
 
@@ -962,6 +1054,10 @@ def _junction_term(types: tuple[str, ...]) -> bool:
     return fl and hy
 
 
+def _ether_line(key: tuple[str, ...]) -> str:
+    return f"OPLS-AA's ethers, {'-'.join(key)} in the parameter file {ETHERS_SI}"
+
+
 def bond_parameters(a: str, b: str) -> Term:
     if _touches_pfe((a, b)):
         k = _lookup(PFE_BONDS, _pfe_key((a, b)))
@@ -979,10 +1075,18 @@ def bond_parameters(a: str, b: str) -> Term:
         b0, kb, line, c = GMX_BONDS[k]
         return Term("harmonic", (kb / 2.0 / KJ_PER_KCAL / 100.0, b0 * 10.0), "-".join(k),
                     f"GROMACS oplsaa.ff/ffbonded.itp line {line} ({c})")
+    k = _lookup(ETHER_BONDS, (_gmx_bt(a), _gmx_bt(b)))
+    if k:
+        b0, kb = ETHER_BONDS[k]
+        return Term("harmonic", (kb / 2.0 / KJ_PER_KCAL / 100.0, b0 * 10.0), "-".join(k), _ether_line(k))
     raise PFTypingError(f"no published bond parameters for {a}-{b}")
 
 
 def angle_parameters(a: str, b: str, c: str) -> Term:
+    if b == HFE_O:
+        th, kk = HFE_ANGLE
+        return Term("harmonic", (kk / 2.0 / KJ_PER_KCAL, th), "hfe CT-OS-CF", f"fitted to {HFE_QM}; the constant as PFE.xml line 47 and {_ether_line(('CT', 'OS', 'CT'))}",
+                    transfer=HFE_WHY)
     if _touches_pfe((a, b, c)):
         k = _lookup(PFE_ANGLES, _pfe_key((a, b, c)))
         if k:
@@ -1005,6 +1109,10 @@ def angle_parameters(a: str, b: str, c: str) -> Term:
             th, kk, line = CLP_ANGLES[k]
             return Term("harmonic", (kk / 2.0 / KJ_PER_KCAL, th), "clp " + "-".join(k),
                         f"CL&P il.ff line {line} (fluoroalkyl junction, W&J 2001 / Pádua 2002)")
+    k = _lookup(ETHER_ANGLES, (_gmx_bt(a), _gmx_bt(b), _gmx_bt(c)))
+    if k:
+        th, kk = ETHER_ANGLES[k]
+        return Term("harmonic", (kk / 2.0 / KJ_PER_KCAL, th), "-".join(k), _ether_line(k))
     raise PFTypingError(f"no published angle parameters for {a}-{b}-{c}")
 
 
@@ -1026,6 +1134,15 @@ def dihedral_parameters(a: str, b: str, c: str, d: str, fccf: str = O.FCCF_DEFAU
     5. GROMACS by bond type (exact, then X wildcards), as GROMACS itself looks it up.
     """
     tt = (a, b, c, d)
+    if HFE_O in (b, c):                                    # across the O of a hydrofluoroether
+        c2, end, alkyl = (c, d, a) if b == HFE_O else (b, a, d)
+        nf = HFE_CARBONS.get(c2)
+        if nf and (nf, pfe_class(end) or _gmx_bt(end)) in HFE_DIHEDRALS and _gmx_bt(alkyl) == "CT":
+            to = pfe_class(end) or _gmx_bt(end)
+            return Term("opls", _opls(HFE_DIHEDRALS[nf, to]), f"hfe CT-OS-CF{nf}-{to}", f"fitted to {HFE_QM} (docs/FORCEFIELDS.md)",
+                        transfer=HFE_WHY)
+        if end not in HFE_CARBONS and alkyl in HFE_CARBONS and _gmx_bt(c2) == "CT" and (to := _gmx_bt(end)) in HFE_ALKYL_DIHEDRALS:
+            return Term("opls", _opls(HFE_ALKYL_DIHEDRALS[to]), f"hfe {to}-CT-OS-CF", f"fitted to {HFE_QM} (docs/FORCEFIELDS.md)", transfer=HFE_WHY)
     if _touches_pfe(tt):
         k = _lookup(PFE_DIHEDRALS, _pfe_key(tt))
         if k:
@@ -1058,6 +1175,12 @@ def dihedral_parameters(a: str, b: str, c: str, d: str, fccf: str = O.FCCF_DEFAU
     if k:
         rb, line, cm = GMX_DIHEDRALS[k]
         return Term("opls", O.rb_to_opls(rb), "-".join(k), f"GROMACS oplsaa.ff/ffbonded.itp line {line} ({cm})")
+    k = _lookup(ETHER_DIHEDRALS, bts)
+    if k:
+        return Term("opls", O.rb_to_opls(ETHER_DIHEDRALS[k]), "-".join(k), _ether_line(k))
+    if bts in (("CT", "CT", "CT", "OS"), ("OS", "CT", "CT", "CT")):      # GROMACS gives the alcohols' line for "alcohols, ethers AA"
+        rb, line, cm = GMX_DIHEDRALS[("CT", "CT", "CT", "OH")]
+        return Term("opls", O.rb_to_opls(rb), "CT-CT-CT-OS", f"GROMACS oplsaa.ff/ffbonded.itp line {line} ({cm})")
     if "CT_4" in bts:
         plain = tuple("CT" if x == "CT_4" else x for x in bts)
         k = _lookup(GMX_DIHEDRALS, plain, wildcards=True)

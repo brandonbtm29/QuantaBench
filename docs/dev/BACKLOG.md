@@ -268,7 +268,29 @@ densities ask for (set 2a: doubling the fluorine's epsilon closes only half the 
   bond and angle overrides if a refit needs them.
 
 
-## FF-1d: FF-1's perfluorodiglyme reads 5 % dense and 18 % over-bound · ready (found 2026-12-06, the FF-2 gate)
+## FF-1f: Hydrofluoroethers and dialkyl ethers · in-PR 2026-12-24 (branch `feat/hfe-ethers`)
+- **Done:** `oplsaa-pf` types HFE-7000, -7100, -7200, -7300, -7500 and every other open-chain R-O-CFn ether with an alkyl CH3 or CH2 on one side, and
+  dialkyl ethers up to glymes. A hydrofluoroether is OPLS-AA's ether on one side of the O and Black et al.'s perfluoroether on the other: both give the O
+  -0.40 e and each side +0.20, so no charge is made up. The torsions about its two bonds are fitted to quantum chemistry (docs/FORCEFIELDS.md).
+- **Checked:** HFE-7000's density, 1.402 ± 0.005 against 1.4043 g/cm³ (a short CPU run).
+- **Left:** on a GPU, density, heat of vaporization and surface tension of HFE-7000, -7300 and -7500 against Rausch et al. 2015
+  (10.1021/acs.jced.5b00691), which would add a class to the surface tension test set; HFE-7100 and -7200 are sold as mixtures of two isomers.
+- **Next groups of the same kind:** CHF2 (18 of the 64 fluorinated surface tension liquids that nothing types yet) and the ester O next to a CF2 (23 with the
+  ketone and the acid).
+
+## FF-1d: FF-1's perfluorodiglyme reads 5 % dense and 18 % over-bound · explained 2026-12-24; a test run and a decision are left
+**The cause: a protocol, not a typing error (2026-12-24, from the paper's methods).** Black et al. fitted the ether O's Lennard-Jones parameters with
+"a truncated/shifted form of the Lennard-Jones potential" at 12 Å (their eq 4) and name no tail correction. Our runs add the long-range part, as
+OPLS-AA and W&J do. For perfluorodiglyme at its measured density that part is worth −1.5 kJ/mol per molecule beyond 12 Å and another −1.5 for the shift, and it
+pulls with 13 MPa, which is about 3 % in density for a perfluorinated liquid. With the closer packing, about 5 of the 6 kJ/mol and most of the 5 % are explained.
+Their own table says the same from the other side: OPLS-AA's ether O (2.90 Å, 0.140 kcal/mol; model #2) gives 25.2 ± 3.8 kJ/mol in their protocol, against
+34.6 measured, and their O (2.79 Å, 0.152; model #3) 34.6. With the long-range part, the first would come out near 31 and the second is our 40.7. So the O that
+fits runs with a tail lies between the two. Hydrofluoroethers take the mean (FF-1f).
+- **Left:** (1) one bulk run of perfluorodiglyme with the potential cut and shifted at 12 Å and no tail, which should give 1.61-1.64 g/cm³; (2) two with the tail, with
+  OPLS-AA's O and with the mean of the two; (3) Brandon's decision whether `oplsaa-pf` keeps Black et al.'s O as published. In perfluorodibutyl ether, with
+  one O among 27 atoms, the effect is small.
+
+**What was found on 2026-12-06:**
 FF-1 (`oplsaa-pf`, Black et al. 2017's perfluoroether groups) gave perfluorodiglyme (CF3O(CF2CF2O)2CF3) a density of
 1.6869 ± 0.0068 g/cm³ and a ΔHvap of 40.73 ± 0.21 kJ/mol in the FF-2 gate (298.15 K, ~2,000 atoms, 0.5 ns NPT,
 12 Å + tail). Measured: 1.60878 g/cm³ (Black et al. 2017, Table 3, 298.146 K) and 34.60 kJ/mol (8.27 kcal/mol,
@@ -277,9 +299,7 @@ Table 7), so +4.9 % and +6.12 kJ/mol (+17.7 %). Black et al.'s own MD with the s
 LigParGen's charges on FF-1's LJ and bonded terms and changed nothing (1.6804 g/cm³, 40.57 kJ/mol), so the miss is
 probably in the LJ or bonded terms of the ether groups, in the typing, or in the protocol. Data:
 `Runs\ff-2-2026-12-06\gate\` (`gate_report.md`, `pfdiglyme_ff1\`) and `diag-2026-12-08\`.
-Next: compare FF-1's `ff.params` for the molecule with PFE.xml term by term (types, charges, LJ, the CF2-O torsions
-after the conversion to `dihedral_style fourier`, 1-4 scaling); check the run against Black et al.'s protocol
-(cutoff, long-range LJ, run length); then rerun with any fix and with a molecule Black et al. report.
+The comparison with PFE.xml term by term (`scripts/check_oplsaa_pf_params.py`) finds no mismatch.
 
 ## FF-2c: One LigParGen cache in SyncThing for both computers · planned (after FF-2, PR #108)
 On PR #108's branch, `md.ligpargen.cache_root()` is `QUANTABENCH_LIGPARGEN_CACHE` or else `ligpargen/` in each
