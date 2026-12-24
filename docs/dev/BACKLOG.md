@@ -1653,6 +1653,11 @@ Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked
 - Output: a new, versioned force field with its training data, objective history and validation table, next to
   `oplsaa-pf` (never replacing it silently).
 - Depends on FF-1b; FF-2 for the classes beyond the 29; SCHED-3 PR 2 for many runs across machines.
+- **The sensitivity matrix and the step · in-PR 2026-12-24 (branch `feat/ff-reweight`):** `md bulk-liquid --frames-ps`,
+  `md.basis_sums`, `md.reweight`, `md ff-gradients` / `ff-reweight` / `ff-step`, `tests/test_md_reweight.py`. One run per
+  liquid gives the gradients of its density and ΔHvap by every parameter, instead of one run per parameter.
+  **Left:** the same for σ (the strained slab's energy taken apart, with the long-range dispersion of the slab); frames
+  from LAMMPS runs; temperatures other than one per folder; the loop itself (runs, step, runs) as a campaign.
 
 ## FF-PIPE: Force-field development as a feature: a pipeline in the app, in its own Force Fields workspace · planned 2026-11-28
 Brandon (2026-11-28): "As part of the development plan for QuantaBench, I think developing custom force fields

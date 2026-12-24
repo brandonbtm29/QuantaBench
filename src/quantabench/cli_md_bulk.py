@@ -35,6 +35,9 @@ def register(msub) -> None:
     b.add_argument("--no-gas", action="store_true", help="the liquid only: no heat of vaporization")
     b.add_argument("--gas-copies", type=int, default=64, help="gas-phase copies of the molecule (default 64)")
     b.add_argument("--gas-ns", type=float, default=1.0, help="ns per gas-phase copy (default 1)")
+    b.add_argument("--frames-ps", type=float, default=0.0, metavar="PS",
+                   help="OpenMM: save frames of the liquid and the gas every PS ps (5 is a good start), for md ff-gradients, "
+                        "md ff-reweight and md ff-step; about 12 bytes per atom and frame (default 0: none)")
     b.add_argument("--engine", choices=["auto", "lammps", "openmm"], default="auto",
                    help="auto (default): this computer's setting, as md liquid-slab")
     b.add_argument("--seed", type=int, default=20261120)
@@ -69,7 +72,7 @@ def _bulk_liquid(args) -> int:
         temperature=args.temperature, pressure_atm=args.pressure, molecules=args.molecules, equil_ns=args.equil_ns,
         production_ns=args.production_ns, timestep=args.timestep, engine=engine, long_range=args.long_range,
         cutoff=args.cutoff, density=args.density, packing=args.packing, seed=args.seed, gas=not args.no_gas,
-        gas_copies=args.gas_copies, gas_ns=args.gas_ns, reference_density=args.density_ref,
+        gas_copies=args.gas_copies, gas_ns=args.gas_ns, frames_ps=args.frames_ps, reference_density=args.density_ref,
         reference_dhvap=args.dhvap_ref, reference_note=args.ref_note)
     try:
         mol = F.prepare_molecule(args.smiles, seed=args.seed)
@@ -103,6 +106,8 @@ def setup_lines(tm, s, engine_why: str = "") -> list[str]:
     out += [f"  note: {n}" for n in [*tm.notes, *s.notes] if not n.startswith("force field: ")]
     out += [f"  Run: quantabench-cli md run {s.out_dir} [--detach]   (or Simulate > Run MD folder...)",
             f"  Then: quantabench-cli md bulk-properties {s.out_dir}"]
+    if s.choices.frames_ps:
+        out.append(f"        quantabench-cli md ff-gradients {s.out_dir}")
     return out
 
 

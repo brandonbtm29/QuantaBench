@@ -306,7 +306,8 @@ def test_entry_figures_render_everywhere():
 
 
 # ------------------------------------------------------------------ MD force fields and MD basics (DOCS-MD-1)
-MDFF_KEYS = ("mdff-overview", "oplsaa", "oplsaa-pf", "openff-sage", "gaff2", "md-rigid-uff", "md-water-ions")
+MDFF_KEYS = ("mdff-overview", "oplsaa", "oplsaa-pf", "openff-sage", "gaff2", "md-ff-fit", "md-rigid-uff",
+             "md-water-ions")
 MDB_KEYS = ("md-ensembles", "md-thermostats", "md-timestep", "md-equilibration", "md-long-range", "md-transport", "md-precision",
             "md-block-averaging")
 

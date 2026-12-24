@@ -395,6 +395,10 @@ R_HESS_VISCOSITY = _ref("Hess", "Determining the shear viscosity of model liquid
                         "J. Chem. Phys.", 2002, "116", "209-217", "10.1063/1.1421362")
 R_GOSLING = _ref("Gosling, McDonald, Singer", "On the calculation by molecular dynamics of the shear viscosity of a simple "
                  "fluid", "Mol. Phys.", 1973, "26", "1475-1484", "10.1080/00268977300102631")
+R_FORCEBALANCE = _ref("Wang, Martinez, Pande", "Building force fields: an automatic, systematic, and reproducible approach",
+                      "J. Phys. Chem. Lett.", 2014, "5", "1885-1891", "10.1021/jz500737m")
+R_ZWANZIG = _ref("Zwanzig", "High-temperature equation of state by a perturbation method. I. Nonpolar gases",
+                 "J. Chem. Phys.", 1954, "22", "1420-1426", "10.1063/1.1740409")
 R_YEH_HUMMER = _ref("Yeh, Hummer", "System-size dependence of diffusion coefficients and viscosities from molecular dynamics "
                     "simulations with periodic boundary conditions", "J. Phys. Chem. B", 2004, "108", "15873-15879",
                     "10.1021/jp0477147")
@@ -1765,7 +1769,7 @@ _ENTRIES: tuple[Entry, ...] = (
         "installed). The default is `oplsaa`, which switches to `oplsaa-pf` for a molecule `oplsaa` refuses. The "
         "steered pull uses [[md-rigid-uff|rigid UFF]]; water and ions: [[md-water-ions]]. Every parameter goes into "
         "the run folder with its source (`ff.params`, README.txt, `liquid_setup.json`), so the run needs only the MD "
-        "program, and anyone can check what it ran.",
+        "program, and anyone can check what it ran. Which parameter to change when a liquid comes out wrong: [[md-ff-fit]].",
         "Choosing a force field, and the rules QuantaBench follows for every system (docs/SIMULATE_DESIGN.md §9). "
         "Coverage before writing: a molecule the force field cannot type is refused, with the atom and the reason, "
         "before anything is written, and the message names the force fields that might type it; nothing is typed by "
@@ -1940,6 +1944,29 @@ _ENTRIES: tuple[Entry, ...] = (
         (R_GAFF, R_AM1BCC, R_TRAG_ZAHN),
         aliases=("gaff", "general amber force field", "antechamber", "trag-zahn"),
         see_also=("openff-sage", "mdff-overview", "oplsaa"),
+    ),
+    Entry(
+        "md-ff-fit", "Which parameter, and which way: gradients and reweighting", _FAMILY_MDFF,
+        "One liquid run with saved frames tells how its density and heat of vaporization change with each parameter.",
+        "The frames of a run at one set of parameters also say what a slightly different set would give. The energy of each "
+        "frame is a sum of simple terms in the parameters (4εσ¹²/r¹² − 4εσ⁶/r⁶, products of charges, the torsions' cosines), so "
+        "QuantaBench keeps those sums once and has the energy at any parameters from then on. The change of an average with "
+        "a parameter λ is d⟨A⟩/dλ = ⟨∂A/∂λ⟩ − (⟨A ∂U/∂λ⟩ − ⟨A⟩⟨∂U/∂λ⟩)/kT. For a finite change each frame is weighted by "
+        "exp(−ΔU/kT).",
+        "When a force field misses a liquid's density or heat of vaporization: which parameter moves which property, and how "
+        "far it would have to go. `md bulk-liquid --frames-ps 5`, then `md ff-gradients`, `md ff-reweight` and `md ff-step`, "
+        "which proposes one change shared by several liquids and writes the overrides of the next runs.",
+        "The gradients are straight lines at the run's own parameters. Reweighting is exact in principle, but the weights "
+        "gather on a few frames once the change is more than a percent or two; the report counts the effective frames and says "
+        "when they are too few. Two properties cannot settle ten parameters: `ff-step` holds each one back by a prior width "
+        "and shows how much of its value the data decided. Fit to several liquids, keep some out, and check with new runs.",
+        "The frames' sums take about a second per frame and core, once; every question after that takes seconds.",
+        "Lennard-Jones ε and σ, charges moved along bonds, OPLS and Fourier torsions; density and heat of vaporization only.",
+        "Bulk liquids of one molecule, run on OpenMM. Not the surface tension yet: its change with the parameters takes the "
+        "slab's own long-range forces.",
+        (R_FORCEBALANCE, R_ZWANZIG),
+        aliases=("force field fitting", "reweighting", "sensitivity", "gradients", "refit"),
+        see_also=("oplsaa-pf", "md-ensembles", "md-block-averaging"),
     ),
     Entry(
         "md-rigid-uff", "UFF, rigid (the steered pull)", _FAMILY_MDFF,

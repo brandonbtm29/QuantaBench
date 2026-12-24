@@ -48,7 +48,8 @@ Edit the data there, not this file (a test checks that the two agree).
   [Dimensionless liquid-state groups](#liquid-groups), [Projected area and monolayer packing](#projected-area)
 - **MD force fields:** [MD force fields: which one, and the rules](#mdff-overview), [OPLS-AA
   (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [OpenFF Sage (openff)](#openff-sage), [GAFF2
-  (gaff2)](#gaff2), [UFF, rigid (the steered pull)](#md-rigid-uff), [Water and ion models](#md-water-ions)
+  (gaff2)](#gaff2), [Which parameter, and which way: gradients and reweighting](#md-ff-fit), [UFF, rigid (the
+  steered pull)](#md-rigid-uff), [Water and ion models](#md-water-ions)
 - **MD basics:** [Ensembles: NVE, NVT, NPT](#md-ensembles), [Thermostats and barostats: Nosé-Hoover, Langevin,
   Monte Carlo](#md-thermostats), [Time step and constraints](#md-timestep), [Equilibration: what it is and how
   long](#md-equilibration), [Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range),
@@ -1963,6 +1964,8 @@ chooses one: [OPLS-AA (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), 
 `oplsaa-pf` for a molecule `oplsaa` refuses. The steered pull uses [rigid UFF](#md-rigid-uff); water and ions:
 [Water and ion models](#md-water-ions). Every parameter goes into the run folder with its source (`ff.params`,
 README.txt, `liquid_setup.json`), so the run needs only the MD program, and anyone can check what it ran.
+Which parameter to change when a liquid comes out wrong: [Which parameter, and which way: gradients and
+reweighting](#md-ff-fit).
 
 - **Good for:** Choosing a force field, and the rules QuantaBench follows for every system
   (docs/SIMULATE\_DESIGN.md §9). Coverage before writing: a molecule the force field cannot type is refused,
@@ -2220,6 +2223,42 @@ tleap, reads the result with ParmEd and writes QuantaBench's own inputs. Lorentz
   - Träg, Zahn. Improved GAFF2 parameters for fluorinated alkanes and mixed hydro- and fluorocarbons. J. Mol.
     Model. 25, 39 (2019). [doi:10.1007/s00894-018-3911-5](https://doi.org/10.1007/s00894-018-3911-5)
 - **Also found as:** `gaff`, `general amber force field`, `antechamber`, `trag-zahn`
+
+<a id="md-ff-fit"></a>
+
+### Which parameter, and which way: gradients and reweighting
+
+> One liquid run with saved frames tells how its density and heat of vaporization change with each parameter.
+
+The frames of a run at one set of parameters also say what a slightly different set would give. The energy of
+each frame is a sum of simple terms in the parameters (4εσ¹²/r¹² − 4εσ⁶/r⁶, products of charges, the torsions'
+cosines), so QuantaBench keeps those sums once and has the energy at any parameters from then on. The change
+of an average with a parameter λ is d⟨A⟩/dλ = ⟨∂A/∂λ⟩ − (⟨A ∂U/∂λ⟩ − ⟨A⟩⟨∂U/∂λ⟩)/kT. For a finite change each
+frame is weighted by exp(−ΔU/kT).
+
+- **Good for:** When a force field misses a liquid's density or heat of vaporization: which parameter moves
+  which property, and how far it would have to go. `md bulk-liquid --frames-ps 5`, then `md ff-gradients`, `md
+  ff-reweight` and `md ff-step`, which proposes one change shared by several liquids and writes the overrides
+  of the next runs.
+- **Watch out:** The gradients are straight lines at the run's own parameters. Reweighting is exact in
+  principle, but the weights gather on a few frames once the change is more than a percent or two; the report
+  counts the effective frames and says when they are too few. Two properties cannot settle ten parameters:
+  `ff-step` holds each one back by a prior width and shows how much of its value the data decided. Fit to
+  several liquids, keep some out, and check with new runs.
+- **Cost:** The frames' sums take about a second per frame and core, once; every question after that takes
+  seconds.
+- **Dispersion:** Lennard-Jones ε and σ, charges moved along bonds, OPLS and Fourier torsions; density and
+  heat of vaporization only.
+- **Solvation:** Bulk liquids of one molecule, run on OpenMM. Not the surface tension yet: its change with the
+  parameters takes the slab's own long-range forces.
+- **See also:** [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [Ensembles: NVE, NVT, NPT](#md-ensembles), [Block
+  averaging and statistical inefficiency](#md-block-averaging)
+- **References:**
+  - Wang, Martinez, Pande. Building force fields: an automatic, systematic, and reproducible approach. J.
+    Phys. Chem. Lett. 5, 1885-1891 (2014). [doi:10.1021/jz500737m](https://doi.org/10.1021/jz500737m)
+  - Zwanzig. High-temperature equation of state by a perturbation method. I. Nonpolar gases. J. Chem. Phys.
+    22, 1420-1426 (1954). [doi:10.1063/1.1740409](https://doi.org/10.1063/1.1740409)
+- **Also found as:** `force field fitting`, `reweighting`, `sensitivity`, `gradients`, `refit`
 
 <a id="md-rigid-uff"></a>
 

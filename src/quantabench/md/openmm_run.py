@@ -712,6 +712,11 @@ class Runner:
         eng.save_xml(self.folder / pause_file(self.part.name), step)
         self.log.line(f"QB_PAUSED {self.part.name} step {step}")
 
+    @property
+    def reweight_frames(self) -> int:
+        """Steps between the frames of a bulk liquid and its gas (``md bulk-liquid --frames-ps``; ``md.reweight``); 0: none."""
+        return int(self.cfg.get("frame_every") or 0) if self.meta.get("kind") == "bulk-liquid" else 0
+
     def start_state(self) -> int | None:
         """The checkpoint's step (None: from the part's start)."""
         if not self.checkpoint:
@@ -807,6 +812,10 @@ class Runner:
                 eng.barostat.setFrequency(int(cfg.get("barostat_every") or 25))
                 eng.context.reinitialize(preserveState=True)
             outputs: list = [density_out] if stage.kind == "npt" else []
+            if stage.kind == "npt" and self.reweight_frames:
+                equil = int(round(float(self.meta.get("equil_ns") or 0.0) * 1e6 / float(stage.timestep_fs)))
+                outputs.append(Frames(folder / "bulk.dcd", model, model.molecules(), self.reweight_frames,
+                                      float(stage.timestep_fs), first=stage.start + equil, what="bulk"))
             if stage.name == "compress":
                 outputs.append(Compress(eng, model, np.array(self.meta.get("box_target_A") or box0, dtype=float),
                                         stage))
@@ -941,8 +950,11 @@ class Runner:
                 continue
             self.log.line(f"QB_STAGE gas {stage.name} steps {max(step, stage.start)}-{stage.end} "
                           f"dt {stage.timestep_fs:g} fs")
-            step, paused = self.run_stage(eng, stage, max(step, stage.start), [energy] if stage.name == "gas" else [],
-                                          slab=True)
+            outputs: list = [energy] if stage.name == "gas" else []
+            if stage.name == "gas" and self.reweight_frames:
+                outputs.append(Frames(folder / "gas.dcd", model, model.molecules(), self.reweight_frames,
+                                      float(stage.timestep_fs), first=stage.start + 1, what="gas"))
+            step, paused = self.run_stage(eng, stage, max(step, stage.start), outputs, slab=True)
             if paused:
                 return 0
         eng.save_xml(folder / FINAL_XML.format(part="gas"), step)
@@ -1228,11 +1240,12 @@ def first_frame_step(cfg: dict) -> int:
 
 class Frames(Output):
     """Frames for OVITO and the σ rerun: ``slab.dcd`` every ``every`` steps (molecules whole, centres in the box), from
-    step ``first`` on (``first_frame_step``)."""
+    step ``first`` on (``first_frame_step``). ``bulk.dcd`` and ``gas.dcd`` are the same for ``md.reweight``."""
 
-    def __init__(self, path: Path, model: OE.LammpsModel, mols, every: int, dt_fs: float, first: int = 0):
+    def __init__(self, path: Path, model: OE.LammpsModel, mols, every: int, dt_fs: float, first: int = 0,
+                 what: str = "slab"):
         self.writer = dcd.DCDWriter(path, model.n_atoms, every, dt_fs * every / 1000.0,
-                                    title=f"QuantaBench OpenMM engine: slab frames every {every} steps")
+                                    title=f"QuantaBench OpenMM engine: {what} frames every {every} steps")
         self.model, self.mols, self.every, self.first = model, mols, every, int(first)
 
     def _write(self, eng: Engine, step: int) -> None:

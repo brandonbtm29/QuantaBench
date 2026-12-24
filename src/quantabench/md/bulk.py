@@ -38,6 +38,7 @@ from . import sim
 from .forcefield import TypedMolecule, choice_lines, molar_volume_A3
 
 KIND = "bulk-liquid"
+LIQUID_FRAMES, GAS_FRAMES = "bulk.dcd", "gas.dcd"      # with ``frames_ps`` (md.basis_sums reads them)
 LONG_RANGE = ("auto", "ewald", "cutoff")
 #: the box's edge is at least this much longer than twice the cutoff (Å), so the NPT may shrink it
 BOX_MARGIN_A = 6.0
@@ -67,6 +68,8 @@ class BulkLiquidConfig:
     gas_copies: int = 64
     gas_equil_ps: float = 100.0
     gas_ns: float = 1.0                      # per copy: 64 copies x 1 ns
+    # frames for md.reweight (OpenMM): ps between the frames of the liquid's production and of the gas; 0 = none
+    frames_ps: float = 0.0
     # measured values the report compares with (optional)
     reference_density: float | None = None   # g/cm³
     reference_dhvap: float | None = None     # kJ/mol
@@ -80,6 +83,10 @@ class BulkLiquidConfig:
         for name in ("equil_ns", "production_ns", "temperature", "timestep", "cutoff"):
             if not float(getattr(self, name)) > 0:
                 raise ValueError(f"{name} must be more than 0")
+        if float(self.frames_ps) < 0:
+            raise ValueError("frames_ps: 0 (no frames) or a time in ps")
+        if self.frames_ps and self.engine != "openmm":
+            raise ValueError("frames (for the force field's gradients) are saved by the OpenMM engine only")
         if self.gas and (int(self.gas_copies) < 1 or float(self.gas_ns) <= 0 or float(self.gas_equil_ps) < 0):
             raise ValueError("the gas phase needs at least one copy and a run time above 0")
 
@@ -120,7 +127,23 @@ def liquid_config(tm: TypedMolecule, density: float, cfg: BulkLiquidConfig) -> L
                              reference_note=cfg.reference_note)
     if float(cfg.timestep) != float(out.timestep):
         out = L.at_timestep(out, float(cfg.timestep))
+    if cfg.frames_ps:
+        out = replace(out, frame_every=frame_steps(out, float(cfg.frames_ps)))
     return out
+
+
+def frame_steps(cfg: L.LiquidSlabConfig, ps: float) -> int:
+    """``ps`` between frames in steps. A frame falls on a row of the log, so that its energy can be checked
+    (``md.basis_sums.check``), and a restart file on a frame."""
+    dt = float(cfg.timestep)
+    fits = [k * int(cfg.thermo_every) for k in range(1, int(cfg.restart_every) // int(cfg.thermo_every) + 1)
+            if int(cfg.restart_every) % math.lcm(k * int(cfg.thermo_every), int(cfg.profile_freq)) == 0]
+    steps = ps * 1000.0 / dt
+    for f in fits:
+        if abs(f - steps) < 0.5:
+            return f
+    raise ValueError(f"frames every {ps:g} ps do not fit the run's restart files: "
+                     f"{', '.join(f'{f * dt / 1000:g}' for f in fits)} ps do")
 
 
 # ------------------------------------------------------------------------------------------------ the gas phase
@@ -229,6 +252,8 @@ def protocol_for(cfg: L.LiquidSlabConfig, compress: bool, gas: Mapping | None, e
         if s.name == "npt":
             s.description = (f"NPT at {cfg.temperature:g} K, {cfg.pressure_atm:g} atm: {equil_ns:g} ns to equilibrate, "
                              f"{cfg.bulk_ns - equil_ns:g} ns of production")
+    if cfg.frame_every:
+        bulk.outputs.append(sim.OutputFile(LIQUID_FRAMES, "dcd", int(cfg.frame_every), rewrites_start=True))
     parts = [bulk]
     if gas:
         w, e, end = gas_steps(cfg, gas)
@@ -240,7 +265,9 @@ def protocol_for(cfg: L.LiquidSlabConfig, compress: bool, gas: Mapping | None, e
                 sim.Stage("warmup", "nvt", 0, w, dt / 2, f"Langevin {gas['warmup_ps']:g} ps at {dt / 2:g} fs"),
                 sim.Stage("equil", "nvt", w, e, dt, f"Langevin {gas['equil_ps']:g} ps"),
                 sim.Stage("gas", "production", e, end, dt, f"Langevin {gas['ns']:g} ns x {gas['copies']} copies")],
-            outputs=[sim.OutputFile("gas_energy.txt", "ave/time", 1000, rewrites_start=False)],
+            outputs=[sim.OutputFile("gas_energy.txt", "ave/time", 1000, rewrites_start=False),
+                     *([sim.OutputFile(GAS_FRAMES, "dcd", int(cfg.frame_every), rewrites_start=True)]
+                       if cfg.frame_every else [])],
             restart_files=["gas.state.a.xml", "gas.state.b.xml"] if openmm else [],
             resume="restart" if openmm else "rerun",      # LAMMPS: minutes, so a paused gas part starts again
             done_tag="QB_GAS done", product="gas_energy.txt", needs=["gas.data", "ff.params"]))
@@ -302,6 +329,9 @@ def _readme(tm: TypedMolecule, s: BulkSetup) -> str:
         out += [f"  Gas: {g['copies']} copies of the molecule that do not see each other, Langevin at {c.temperature:g} K, "
                 f"{g['equil_ps']:g} ps + {g['ns']:g} ns.", "  No long-range method: every pair inside the molecule counts in "
                 "full, none between molecules."]
+    if s.choices.frames_ps:
+        out += [f"  Frames every {s.choices.frames_ps:g} ps: {LIQUID_FRAMES}" + (f", {GAS_FRAMES}" if g else "")
+                + " (md ff-gradients: how the results change with each parameter)."]
     out += ["", "WHAT IT GIVES (quantabench-cli md bulk-properties .)",
             "  The density; the heat of vaporization <U>gas - <U>liquid/N + RT; the cohesive energy density and the",
             "  Hildebrand solubility parameter; the thermal expansion and the isothermal compressibility from the NPT",

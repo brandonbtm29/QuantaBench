@@ -1,7 +1,7 @@
 ---
 title: Molecular dynamics, from a molecule to a number
 order: 35
-keywords: molecular dynamics, md, viscosity, self-diffusion, diffusion coefficient, methods section, references, bibtex, checklist, publish, supporting information, surface tension, liquid slab, bulk liquid, density, heat of vaporization, solubility parameter, thermal expansion, compressibility, force field, oplsaa, opls-aa/pf, lammps, openmm, box size, replica, error bar, campaign, overrides, pull, graphite, desorption, simulate, how long
+keywords: molecular dynamics, md, force field fitting, refit, gradients, reweighting, viscosity, self-diffusion, diffusion coefficient, methods section, references, bibtex, checklist, publish, supporting information, surface tension, liquid slab, bulk liquid, density, heat of vaporization, solubility parameter, thermal expansion, compressibility, force field, oplsaa, opls-aa/pf, lammps, openmm, box size, replica, error bar, campaign, overrides, pull, graphite, desorption, simulate, how long
 ---
 
 This chapter takes one liquid from a SMILES to a surface tension you can put in a table: which kind of run answers
@@ -94,6 +94,35 @@ field:
 The balance type keeps the molecule neutral. Every replaced value is recorded with the old one, and the report's force
 field line says that it was overridden, so a trial never passes for the real thing. Test a change on the bulk liquid
 first.
+
+### Which parameter to change
+
+One run can answer that for all of them at once, if it saves frames (`--frames-ps 5`, on OpenMM):
+
+```
+quantabench-cli md bulk-liquid --smiles CCF --name etf -o etf --engine openmm --frames-ps 5 \
+    --density-ref 0.8175 --dhvap-ref 20.10 --temperature 235.5
+quantabench-cli md run etf
+quantabench-cli md ff-gradients etf
+```
+
+The table lists every parameter, the strongest first, with what 1 % of it, or 0.01 e, does to the density and the heat of
+vaporization. A parameter that moves both the way you need is a candidate; one that moves neither is not worth a run.
+Then ask what the run would have given with another value:
+
+```
+quantabench-cli md ff-reweight etf --set epsilon:opls_956=+1%
+```
+
+This is good for a percent or two. Beyond that too few frames carry the answer, which the report says, and the straight
+line beside it is only a direction. To let several liquids decide together:
+
+```
+quantabench-cli md ff-step etf butf pentf --params 'epsilon:opls_956' 'sigma:opls_956' -o step1
+```
+
+`step1` gets a report and one overrides file per liquid for the next runs. Those runs are the test, and so is a liquid that
+you left out of the fit. How it works: [the Methods guide](methods:md-ff-fit).
 
 ## Setting up a slab
 

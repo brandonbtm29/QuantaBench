@@ -2,6 +2,15 @@
 
 ## Unreleased (after 0.3.0)
 
+### Which force field parameter to change, from one run (FF-3, 2026-12-24)
+- **`quantabench-cli md bulk-liquid --frames-ps 5`** saves frames of the liquid and the gas (OpenMM), and three commands read
+  them: **`md ff-gradients`** lists how fast the density and the heat of vaporization change with every ε, σ, charge and
+  torsion, with errors; **`md ff-reweight --set epsilon:TYPE=+1%`** gives what the run would have shown with other values;
+  **`md ff-step`** fits a few parameters shared by several liquids to their measured values, holds them back by priors and
+  writes the overrides for the next runs.
+- The energies rebuilt from the frames are compared with the run's own first, and a mismatch stops the analysis. The gradients
+  of liquid argon from two runs agree with those of four more runs at other values of ε and σ.
+
 ### Viscosity and self-diffusion of a liquid (SIM-5, 2026-12-24)
 - **`quantabench-cli md transport`** writes a run folder that keeps a bulk liquid flowing with a weak wave-shaped force, on
   LAMMPS or OpenMM, and **`md transport-properties`** gives the shear viscosity and the self-diffusion coefficient with their

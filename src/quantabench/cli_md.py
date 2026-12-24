@@ -46,10 +46,11 @@ LR_PURPOSES = ("screen", "reference")
 
 
 def register(msub) -> None:
-    from . import cli_md_bulk, cli_md_transport, cli_md_write_up
+    from . import cli_md_bulk, cli_md_ff, cli_md_transport, cli_md_write_up
 
     cli_md_bulk.register(msub)
     cli_md_transport.register(msub)
+    cli_md_ff.register(msub)
     cli_md_write_up.register(msub)
     ls = msub.add_parser("liquid-slab", help="liquid-vapour slab of a pure liquid (bulk NPT, then NVT slab) for its "
                                              "surface tension, for LAMMPS or OpenMM")

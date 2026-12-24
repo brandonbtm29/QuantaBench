@@ -212,6 +212,9 @@ A **bulk liquid** (`md bulk-liquid --out DIR`) has the same files without the sl
 the gas phase; its run adds `log.gas` and `gas_energy.txt` (1-ps averages of the temperature and the energy of all
 copies), and `md bulk-properties DIR` writes `bulk_properties.json` and `bulk_properties.md`.
 
+With `--frames-ps` it also saves `bulk.dcd` and `gas.dcd`, and the first `md ff-gradients`, `md ff-reweight` or
+`md ff-step` keeps the frames' sums in `basis_sums.npz` (safe to delete: it is made again from the frames).
+
 A **transport** folder (`md transport --out DIR`) has the bulk liquid's files with `in.flow` in place of the gas's. Between
 its two parts the run writes `flow_start.data` and `flow_box.json` (the box at the mean volume), then `flow.txt` (the flow's
 amplitude in Å/fs and the temperature without the flow, every 100 steps) and `molecule_yz.txt` (the molecules' centres
