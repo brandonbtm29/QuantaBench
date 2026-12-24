@@ -86,3 +86,37 @@ def test_many_workers_while_the_gui_thread_lays_out_widgets():
     assert sorted(finished) == list(range(60))
     assert _wait(app, lambda: not win.__dict__.get("_live_workers"), 10)
     win.close()
+
+
+LATE = """
+import gc, time
+from PySide6.QtWidgets import QApplication, QDialog
+from quantabench.gui import workers
+
+app = QApplication([])
+
+class Late(workers.FunctionWorker):
+    def run(self):
+        super().run()
+        time.sleep(0.5)
+
+def look_up():
+    d, got = QDialog(), []
+    workers.start(Late(lambda: 1), d, got.append)
+    while not got:
+        app.processEvents()
+        time.sleep(0.005)
+
+look_up()
+gc.collect()
+print("alive")
+"""
+
+
+def test_a_dialog_may_go_while_its_thread_is_ending():
+    """The result is there and the thread has not ended yet: Qt aborts the process when a running QThread is destroyed with its owner."""
+    import subprocess
+    import sys
+
+    r = subprocess.run([sys.executable, "-c", LATE], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0 and "alive" in r.stdout, r.stderr[-2000:]

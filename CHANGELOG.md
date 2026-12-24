@@ -2,6 +2,12 @@
 
 ## Unreleased (after 0.3.0)
 
+### A dialog closed at the wrong moment, and how good binding energies are (FIX-13, BIND-1, 2026-12-24)
+- Fixed: a dialog that was closed in the moment its background thread ended could take the whole program down ("QThread: Destroyed while thread is still
+  running"). It now waits for the thread first. Seen as a rare crash of the tests on macOS.
+- docs/BINDING.md has the benchmark now: with GFN2-xTB and CPCM-X nine PFAS on a resin's site come out in the right order for the most part (rank correlation 0.72), and
+  quaternary ammoniums of different size do not (−0.55).
+
 ### The force field that all the runs of a refit point to (FF-3, 2026-12-24)
 - **`quantabench-cli md ff-surrogate RUN RUN ...`** learns from every bulk-liquid run of a refit, the ones that missed included, how density and heat of
   vaporization depend on the parameters, and finds the set that should fit all the measured values best. It checks itself first by predicting each run from the

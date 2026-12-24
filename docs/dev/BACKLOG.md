@@ -206,6 +206,11 @@ file; optional notifications and per-machine bars.
   folder and the workers' jobs have the live counts); molecules moved to another machine by work sharing still count
   in a batch's ETA until it ends.
 
+## FIX-13: A dialog destroyed while its worker thread is ending · in-PR 2026-12-24 (branch `fix/worker-teardown`)
+macOS CI aborted once in 25 runs, in the garbage collection after `tests/test_gui_measured.py`. A worker reports its result, the dialog is closed and collected, and its
+QThread, a child of the dialog, has not ended yet: Qt aborts the process. `gui.workers` now keeps the running threads of an owner and waits for them (5 s at most) when the
+owner is destroyed. A test does it on purpose with a thread that ends half a second late.
+
 ## FIX-12: Small fixes 2026-12-24 · in-PR (branch `fix/small-ui-2026-12-24`)
 Found while taking the User guide's pictures: ΔE of identical conformers (`units.EnergyDisplay.text`: a relative energy
 below a hundredth of the last decimal is 0), `gui.elided_label.ElidedLabel` (playback bar, Simulate's molecule), the
