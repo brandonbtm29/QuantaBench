@@ -1,0 +1,171 @@
+"""A compound's measured properties from both sources (DATA-1): the articles of NIST's ThermoML Archive
+(``chem.thermoml``, online with a cache) and the handbooks' compiled correlations (``chem.compiled``, offline, optional).
+
+    look_up(text, keys, ...) -> Answer            # SMILES, InChIKey, name or CAS RN
+    rows(answer, keys, temperature_K) -> [Row]    # one per property that either source has
+    table(queries, keys, ...) -> (rows, columns)  # a molecule list (chem.pubchem_enrich.read_queries), one row each
+
+The two are kept apart, never averaged: an article's value is one measurement with its sample and uncertainty, a
+handbook's is a fit whose data may include that article. A structure drawn with stereo that neither source knows is
+asked for again without it, and the answer says so (most measurements name no stereoisomer).
+"""
+
+from __future__ import annotations
+
+import csv
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import compiled as C
+from . import thermoml as T
+
+
+@dataclass
+class Answer:
+    query: str
+    inchikey: str
+    smiles: str = ""
+    how: str = ""                                    # how the compound was recognized
+    result: T.Result = None                          # the archive's answer (empty when it could not be asked)
+    cas: str = ""                                    # what the handbook tables file it under
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def records(self) -> list[T.Measurement]:
+        return self.result.records if self.result is not None else []
+
+    def all_notes(self) -> list[str]:
+        return [*self.notes, *(self.result.notes() if self.result is not None else [])]
+
+
+@dataclass
+class Row:
+    key: str
+    articles: T.Estimate | None
+    handbooks: T.Estimate | None
+
+    @property
+    def prop(self) -> T.Property:
+        return T.PROPERTIES[self.key]
+
+    @property
+    def best(self) -> T.Estimate:
+        """A measured article value first, then a handbook's, then one derived from the articles."""
+        if self.articles is not None and not self.articles.derived:
+            return self.articles
+        return self.handbooks or self.articles
+
+
+def _flat(smiles: str) -> tuple[str, str]:
+    """(InChIKey, SMILES) without stereo; ("", "") when the structure has none."""
+    from rdkit import Chem
+
+    mol = Chem.MolFromSmiles(smiles) if smiles else None
+    if mol is None:
+        return "", ""
+    before = Chem.MolToSmiles(mol)
+    Chem.RemoveStereochemistry(mol)
+    after = Chem.MolToSmiles(mol)
+    return ("", "") if after == before else (Chem.MolToInchiKey(mol), after)
+
+
+def look_up(text: str, keys: Sequence[str] = T.DEFAULT_KEYS, *, client: T.ThermoMLClient | None = None,
+            offline: bool = False, archive: bool = True, max_articles: int = T.MAX_ARTICLES,
+            progress: Callable[[int, int], None] | None = None, should_stop: Callable[[], bool] | None = None,
+            lookup: Callable[[str], dict] | None = None) -> Answer:
+    """Ask both sources (module docstring). ``archive=False`` leaves the articles out. An archive that cannot be
+    reached is a note as long as the handbook tables are there; without them it raises ``ThermoMLError``."""
+    inchikey, smiles, how = T.identify(text, lookup)
+    have, why = C.available()
+    own = archive and client is None
+    if own:
+        client = T.ThermoMLClient(offline=offline)
+    try:
+        ans = _ask(text, inchikey, smiles, how, keys, client if archive else None, max_articles, progress, should_stop, have)
+        if not ans.records and not (ans.cas and C.estimates(inchikey, keys)):
+            key, flat = _flat(smiles)
+            if key and key != inchikey:
+                again = _ask(text, key, flat, how, keys, client if archive else None, max_articles, progress, should_stop, have)
+                if again.records or again.cas:
+                    again.notes.insert(0, "nothing for this stereoisomer; these are for the compound without stereo")
+                    ans = again
+    finally:
+        if own:
+            client.close()
+    if not have:
+        ans.notes.append(f"no handbook values: {why}")
+    return ans
+
+
+def _ask(text, inchikey, smiles, how, keys, client, max_articles, progress, should_stop, have) -> Answer:
+    ans = Answer(text, inchikey, smiles, how, T.Result(inchikey), C.cas_of(inchikey) if have else "")
+    if client is not None:
+        try:
+            ans.result = client.measurements(inchikey, keys, max_articles=max_articles, progress=progress,
+                                             should_stop=should_stop)
+        except T.ThermoMLError as exc:
+            if not have:
+                raise
+            ans.notes.append(f"no articles: {exc}")
+    return ans
+
+
+def rows(ans: Answer, keys: Sequence[str] = T.DEFAULT_KEYS, temperature_K: float = 298.15) -> list[Row]:
+    """The properties either source has at the temperature, in the order asked."""
+    books = {e.property: e for e in C.estimates(ans.inchikey, keys, temperature_K)} if ans.cas else {}
+    out = []
+    for k in keys:
+        a = T.estimate(ans.records, k, temperature_K)
+        if a is not None or k in books:
+            out.append(Row(k, a, books.get(k)))
+    return out
+
+
+# ------------------------------------------------------------------------------------------------ a molecule list
+def table_columns(keys: Sequence[str]) -> list[str]:
+    out = ["id", "name", "cas", "smiles", "inchikey", "temperature_K"]
+    for k in keys:
+        out += [k, f"{k}_error", f"{k}_source", f"{k}_articles", f"{k}_n_articles", f"{k}_handbooks", f"{k}_n_handbooks"]
+    return [*out, "note"]
+
+
+def table(queries: Iterable, keys: Sequence[str] = T.DEFAULT_KEYS, temperature_K: float = 298.15, *,
+          client: T.ThermoMLClient | None = None, archive: bool = True, max_articles: int = T.MAX_ARTICLES,
+          progress: Callable[[int, str], None] | None = None) -> tuple[list[dict], list[str]]:
+    """One row per molecule of a list (``chem.pubchem_enrich.Query``): each property's best value (``Row.best``) with its
+    error and source, and both sources' own columns. A molecule that fails gets a note, never an exception."""
+    out = []
+    for i, q in enumerate(queries):
+        if progress is not None:
+            progress(i, q.id)
+        row = {"id": q.id, "name": q.name, "cas": q.cas, "smiles": q.smiles, "temperature_K": f"{temperature_K:g}"}
+        out.append(row)
+        text = q.smiles or q.inchikey or q.cas or q.name
+        if not text:
+            row["note"] = "no SMILES, InChIKey, CAS RN or name"
+            continue
+        try:
+            ans = look_up(text, keys, client=client, archive=archive, max_articles=max_articles)
+        except (ValueError, T.ThermoMLError) as exc:
+            row["note"] = str(exc)
+            continue
+        row.update(inchikey=ans.inchikey, cas=q.cas or ans.cas, smiles=q.smiles or ans.smiles, note="; ".join(ans.notes))
+        for r in rows(ans, keys, temperature_K):
+            d, best = r.prop.digits + 1, r.best
+            row[r.key] = f"{best.value:.{d}f}"
+            row[f"{r.key}_error"] = "" if best.error is None else f"{best.error:.{d}f}"
+            row[f"{r.key}_source"] = ("articles, derived" if best.derived else "articles") if best is r.articles else "handbooks"
+            for name, e in (("articles", r.articles), ("handbooks", r.handbooks)):
+                if e is not None:
+                    row[f"{r.key}_{name}"], row[f"{r.key}_n_{name}"] = f"{e.value:.{d}f}", str(len(e.sources))
+    return out, table_columns(keys)
+
+
+def write_table(path: str | Path, data: Sequence[dict], columns: Sequence[str]) -> Path:
+    path = Path(path).expanduser()
+    with open(path, "w", newline="", encoding="utf-8-sig") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(columns), extrasaction="ignore")
+        w.writeheader()
+        w.writerows({c: r.get(c, "") for c in columns} for r in data)
+    return path

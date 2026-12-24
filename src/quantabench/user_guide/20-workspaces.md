@@ -99,8 +99,9 @@ default) shrinks the dock to one row for a molecule with a single conformer, so 
   structure, and Clean up the 2D layout or the 3D structure.
 - **View:** Workspace, Show 2D, Hydrogens in 2D, Mouse mode, a toggle per dock, Pop out panel, Dock all panels,
   Reset layout and Reset all workspace layouts ([Arranging the docks](#arranging-the-docks)).
-- **Tools:** Settings... (Ctrl+comma), Keyboard controls..., Hardware report and Monolayer calculator... (the
-  close-packed monolayer of the selected molecule, a SMILES or a typed area: see below).
+- **Tools:** Settings... (Ctrl+comma), Keyboard controls..., Hardware report, Monolayer calculator... (the
+  close-packed monolayer of the selected molecule, a SMILES or a typed area: see below) and Measured properties...
+  (what articles and handbooks have for a compound: see below).
 - **Help:** a search field at the top (on macOS, Help > Search menus and settings...; Ctrl+Shift+P anywhere in the
   window) that finds menu commands, settings, keys and Methods guide entries; Check for updates..., Create app
   shortcuts..., User guide..., Methods guide... (F1) and About QuantaBench.
@@ -261,6 +262,26 @@ an upper bound: charged head groups and water keep real monolayers looser. On th
 `quantabench-cli monolayer "PFOA:OC(=O)C(F)(F)..." --orientation all --surface-m2 1000`, or `--run RUN_DIR` for a run
 folder's molecules, or `--area 30 --molar-mass 414.07` for a typed area. The method and its accuracy are in the
 Methods guide's entry *Projected area and monolayer packing*.
+
+### Measured properties
+
+**Tools > Measured properties...**, or the same entry in the Molecules list's right-click menu, looks up what has been
+measured for a pure compound: density, surface tension, heat of vaporization, vapour pressure and viscosity, or with
+**All properties** also heat capacity, thermal conductivity, refractive index, boiling and critical points and more. Type
+a name, a CAS RN or a SMILES (the selected molecule's is filled in), set the temperature and press **Look up**.
+
+- The table gives each property at that temperature from two kinds of source, side by side: **Articles**, the data of
+  journal articles in NIST's ThermoML Archive, and **Handbooks**, compiled values. **±** is the larger of half the
+  sources' range and the measurement's own uncertainty; **No.** is how many sources there are.
+- Select a property to see its sources, with sample purity and method, and a plot of every measured point against the
+  temperature. The circle is the articles' value, the square the handbooks'. Double-click an article to open it.
+- Change the temperature at any time: the table follows without asking again. Where nothing was measured near it, the
+  note gives the range that was.
+- **Copy table** copies the table; **Export values...** writes every measured value with its article to a CSV.
+
+The articles need the network the first time; the answers are then kept on this computer. The handbook values need one
+extra package, `pip install "quantabench[data]"`. On the command line: `quantabench-cli measured perfluorohexane
+--sources`, and `quantabench-cli measured --list molecules.csv --out measured.csv` for a whole list.
 
 ## Library: run folders
 

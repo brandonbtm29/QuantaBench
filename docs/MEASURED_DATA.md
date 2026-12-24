@@ -1,0 +1,85 @@
+# Measured properties of a compound
+
+`quantabench-cli measured` and Tools > Measured properties... answer one question: what has been measured for this pure
+liquid, at this temperature, and how well do the sources agree? It is where a simulated density, surface tension or
+heat of vaporization finds the number it is compared with. PubChem's experimental strings (`pubchem enrich`,
+docs/SURFACE_TENSION.md) stay the broad source for thousands of molecules; these two are the careful ones.
+
+```
+quantabench-cli measured perfluorohexane --sources
+quantabench-cli measured 306-94-5 --property all --at 293.15 --csv decalin.csv
+quantabench-cli measured --list molecules.csv --out measured.csv [--no-articles]
+```
+
+## The two sources
+
+They are shown side by side and never averaged: an article's value is one measurement with its own sample and
+uncertainty; a handbook's is a fit, whose data may include that article.
+
+**Articles: NIST's ThermoML Archive** (`chem.thermoml`; https://trc.nist.gov/ThermoML/). The numerical data of five
+journals (J. Chem. Eng. Data, J. Chem. Thermodyn., Fluid Phase Equilibria, Thermochimica Acta, Int. J. Thermophys.) from
+2003 to 2019, with an uncertainty for every value. No key is needed. QuantaBench searches it by the compound's standard
+InChIKey and the property's name, reads each article's JSON, and keeps the answers in a cache on this computer, so a
+second look needs no network (`--offline`). At most 3 requests a second.
+
+**Handbooks** (`chem.compiled`; optional, `pip install "quantabench[data]"`). Caleb Bell's `chemicals` and `thermo`
+packages (MIT) carry published tables and correlations: NIST REFPROP's fits, Jasper's surface tensions, Somayajulu, the
+VDI Heat Atlas, Perry's Handbook (DIPPR), the CRC Handbook, Landolt-Börnstein, NIST WebBook, Zábranský, CoolProp's
+equations of state. Offline and instant. Estimates (Joback, Wilson-Jasperson and other group contributions) are left
+out, and so is a correlation outside its temperature range.
+
+Neither has everything. The archive has nothing on 1-fluorobutane; the handbooks have only its vapour pressure. A
+compound without a hit is worth a literature search, not a conclusion that nobody measured it: older data (before
+2003) are only in the handbooks, and newer data (after 2019) in neither.
+
+## How an article becomes a number
+
+- **Only the pure compound.** A data set of one component, in the property's phase (a liquid's density, not its
+  vapour's), given as the value itself. Differences from a reference state and mixtures are left out.
+- **Units.** Density in g/cm³ (also from a specific volume, or from a molar volume or amount density through the molar
+  mass), surface tension in mN/m, heats in kJ/mol, pressures in kPa, viscosity in mPa·s. `chem.thermoml.PROPERTIES`
+  is the list.
+- **Uncertainty.** The archive states expanded uncertainties at 95 %; QuantaBench halves them to one standard
+  uncertainty.
+- **Pressure.** Values near atmospheric pressure (101 ± 25 kPa) or along the saturation line count.
+- **Temperature.** Each article gives one value at the temperature asked for: the mean of what it measured there (within
+  0.2 K), else a straight line through its points within 20 K (for the vapour pressure and the viscosity, the logarithm
+  against 1/T). An article that did not measure within 2 K of the temperature gives none.
+- **Several articles.** The value is their median. The number after ± is the larger of half their range and the median
+  article's own uncertainty. Read the list of sources before trusting it: one outlier widens the range without moving
+  the median.
+- **Two properties are worked out when nobody measured them**, and say so: the heat of vaporization from the slope of the
+  vapour pressures (Clausius-Clapeyron, an ideal vapour, which overstates it by about 1 to 4 % near room temperature
+  for volatile liquids), and the thermal expansion from the slope of the densities.
+- **At most 40 articles per property** (`--max-articles`). A common solvent is in hundreds; the answer says how many of
+  them were read.
+
+A structure drawn with stereo that neither source knows is asked for again without it, with a note: most measurements
+of, say, perfluorodecalin are of the commercial mixture of isomers.
+
+## An example: perfluorohexane at 298.15 K (2026-12-24)
+
+| Property | Articles | Handbooks |
+|---|---|---|
+| Density, g/cm³ | 1.6795 ± 0.0092 (6) | 1.6763 (1) |
+| Surface tension, mN/m | 12.23 ± 0.07 (1) | 11.67 (1) |
+| Heat of vaporization, kJ/mol | 32.33 ± 0.16 (3, derived) | 32.10 ± 0.50 (3) |
+| Vapour pressure, kPa | 29.21 ± 0.16 (3) | 29.31 ± 0.07 (3) |
+
+The six densities span 1.1 %, ten times their stated uncertainties, and the two surface tensions differ by 0.56 mN/m.
+That spread, not the simulation's own error bar, is the limit of what a comparison with them can show.
+
+## A molecule list
+
+`--list` takes what `pubchem enrich` takes (a CSV or Excel table with SMILES, CAS RN or name columns, an SD file, a run
+folder) and writes one row per molecule: for each property the value to use, its error and which source it is
+from, then each source's own value and count. The order of preference is an article's measurement, a handbook's value, a
+value derived from articles. `--no-articles` takes the handbooks only and needs no network when the list has SMILES.
+
+## Citing it
+
+The archive asks to be cited (Riccardi et al., "Towards improved FAIRness of the ThermoML Archive", J. Comput. Chem.
+2022, 43(12), 879, https://doi.org/10.1002/jcc.26842; data https://doi.org/10.18434/mds2-2422), and each measurement
+belongs to its article, whose DOI is in every row of `--csv`. NIST warns that the data were extracted from the articles
+without a guarantee: check the article before a number carries a conclusion. For handbook values cite the source the row
+names and the `chemicals` package.

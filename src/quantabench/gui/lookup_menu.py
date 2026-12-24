@@ -65,7 +65,17 @@ def molecule_menu(win, ident: str) -> QMenu:
     menu = QMenu(win)
     menu.setObjectName("molecule_menu")
     add_lookups(menu, win, ident)
+    smiles = str(molecule_values(win, ident).get("smiles") or "")
+    act = menu.addAction("Measured properties...")        # NIST's ThermoML Archive (gui.measured_dialog, DATA-1)
+    act.setEnabled(bool(smiles))
+    act.triggered.connect(lambda _checked=False: _measured(win, smiles))
     return menu
+
+
+def _measured(win, smiles: str) -> None:
+    from .measured_dialog import show_for
+
+    show_for(win, smiles)
 
 
 def install(win) -> None:

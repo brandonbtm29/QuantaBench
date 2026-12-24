@@ -892,6 +892,9 @@ class MainWindow(QMainWindow):
         t.addAction(act("tools.monolayer", "Monolayer calculator...", self.show_monolayer_calculator,
                         "Area per molecule and maximum surface excess (Γmax) of a close-packed monolayer, from the "
                         "selected molecule's projected areas, a SMILES or a typed area"))
+        t.addAction(act("tools.measured", "Measured properties...", self.show_measured_properties,
+                        "Measured density, surface tension, heat of vaporization, vapour pressure, viscosity and more "
+                        "of the selected molecule, or of a name or CAS RN, from NIST's ThermoML Archive"))
         h = m.addMenu("&Help")
         self.a_user_guide = act("help.user_guide", "User guide...", lambda _checked=False: self.show_user_guide(),
                                 "How to do things in QuantaBench: getting started, the workspaces, running jobs, your "
@@ -1538,6 +1541,14 @@ class MainWindow(QMainWindow):
         dlg.show()
         dlg.raise_()
         dlg.activateWindow()
+
+    def show_measured_properties(self, _checked=False) -> None:
+        """Tools > Measured properties... (``gui.measured_dialog``, DATA-1): asked about the selected molecule."""
+        from . import lookup_menu, measured_dialog
+
+        ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
+        smiles = str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else ""
+        measured_dialog.show_for(self, smiles)
 
     # ================================================================== molecules
     def log(self, msg: str) -> None:

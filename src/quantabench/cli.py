@@ -1503,6 +1503,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_pubchem import register as register_pubchem
 
     register_pubchem(sub)       # pubchem enrich, pubchem lookup (quantabench.cli_pubchem)
+    from .cli_measured import register as register_measured
+
+    register_measured(sub)      # measured: NIST's ThermoML Archive (quantabench.cli_measured)
     from .cli_conformers import register as register_conformers
 
     register_conformers(sub)    # conformers compare (quantabench.chem.conformer_compare)
