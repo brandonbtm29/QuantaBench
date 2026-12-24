@@ -143,7 +143,7 @@ Still open for 0.2:
       descriptors, frequencies).
 - [x] GUI: resume a run folder from the app: File > Open run folder... and Build > Resume run folder
       (SCALE-1, 2026-11-05; the list also holds 14,000 molecules now).
-- [ ] GUI: live pull-force plots. (The IR spectrum plot and normal-mode animation landed with 0.3's
+- [x] GUI: live pull-force plots (SIM-4, 2026-12-24: Simulate > Runs). (The IR spectrum plot and normal-mode animation landed with 0.3's
       Spectra panel.)
 
 Known science limits to keep in mind: GFN1/GFN2-xTB place C=O and carboxylate stretches far too high

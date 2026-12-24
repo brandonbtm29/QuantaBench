@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..md import live as LIVE
 from ..md import simulate as SIM
 from ..md import templates as TPL
 from . import workers
@@ -520,8 +521,14 @@ class SimulatePanel(QWidget):
         lay.addWidget(self.run_status)
         prow = QHBoxLayout()
         prow.addWidget(QLabel("Plot"))
-        self.plot_box = _combo(SIM.PLOT_COLUMNS.items(), "simulate_plot_column")
-        self.plot_box.currentIndexChanged.connect(lambda _i: self._update_plot())
+        self.plot_box = _combo([*LIVE.LABELS.items(), *SIM.PLOT_COLUMNS.items()], "simulate_plot_column")
+        self.plot_box.setToolTip("What the run has measured so far (blocks, the running mean with its standard error, and the "
+                                 "measured value when the folder has one), or a column of the engine's log")
+        self.plot_box.insertSeparator(len(LIVE.LABELS))
+        self.plot_box.setCurrentIndex(self.plot_box.findData("Temp"))
+        self.plot_box.currentIndexChanged.connect(lambda _i: self._choose_plot())
+        self._plot_chosen = False                        # until then a run shows what it is for
+        self._live: LIVE.Reader | None = None
         prow.addWidget(self.plot_box, 1)
         lay.addLayout(prow)
         self.plot = None
@@ -535,10 +542,25 @@ class SimulatePanel(QWidget):
             pi.showGrid(x=True, y=True, alpha=0.15)
             pi.setMenuEnabled(False)
             pi.setLabel("bottom", "simulated time (ns)")
-            self.curve = pi.plot([], [], pen=pg.mkPen("#2471a3", width=1.2))
+            # a live quantity: its blocks, the band of the running mean's error, the mean, the settling time's end and
+            # the measured value; a log column: the curve alone
+            self.blocks = pg.ScatterPlotItem(size=5, pen=None, brush=pg.mkBrush(110, 125, 140, 130))
+            edge = pg.mkPen(None)
+            self.band = (pg.PlotCurveItem(pen=edge), pg.PlotCurveItem(pen=edge))
+            fill = pg.FillBetweenItem(*self.band, brush=pg.mkBrush(36, 113, 163, 60))
+            for item in (self.blocks, *self.band, fill):
+                pi.addItem(item)
+            self.curve = pi.plot([], [], pen=pg.mkPen("#2471a3", width=1.6), connect="finite")
+            self.start_line = pg.InfiniteLine(angle=90, pen=pg.mkPen(130, 130, 130, width=1, style=Qt.PenStyle.DotLine))
+            self.ref_line = pg.InfiniteLine(angle=0, pen=pg.mkPen("#c0392b", width=1.2, style=Qt.PenStyle.DashLine))
+            for line in (self.start_line, self.ref_line):
+                line.hide()
+                pi.addItem(line, ignoreBounds=line is self.start_line)
             lay.addWidget(self.plot)
         except Exception as exc:  # noqa: BLE001 - no plots, the rest works
             lay.addWidget(_label(f"No plots here ({type(exc).__name__}: {exc})", gray=True))
+        self.live_label = _label("", "simulate_live", gray=True)
+        lay.addWidget(self.live_label)
         buttons = QHBoxLayout()
         self.run_btn = QPushButton("Run")
         self.run_btn.setObjectName("simulate_run_btn")
@@ -1135,8 +1157,7 @@ class SimulatePanel(QWidget):
         if not folder:
             self.run_status.setText("No run selected: write one above, or Refresh to list the output folder's runs.")
             self._update_run_buttons()
-            if self.plot is not None:
-                self.curve.setData([], [])
+            self._update_plot()
             return
         from ..md import supervisor as SV
 
@@ -1166,21 +1187,84 @@ class SimulatePanel(QWidget):
         self._update_plot()
         self._update_run_buttons()
 
+    def _plot_colors(self) -> None:
+        """The plot in the window's light or dark colours."""
+        from .plot_panel import _DARK, _LIGHT
+
+        dark = self.palette().color(self.backgroundRole()).lightness() < 128
+        if getattr(self, "_plot_dark", None) == dark:
+            return
+        import pyqtgraph as pg
+
+        self._plot_dark = dark
+        col = _DARK if dark else _LIGHT
+        self._muted = col["muted"]
+        self.plot.setBackground(col["bg"])
+        self.curve.setPen(pg.mkPen("#5aa9e6" if dark else "#2471a3", width=1.8))
+        for side in ("left", "bottom"):
+            ax = self.plot.getPlotItem().getAxis(side)
+            ax.setPen(col["muted"])
+            ax.setTextPen(col["muted"])
+
+    def _choose_plot(self) -> None:
+        self._plot_chosen = True
+        self._update_plot()
+
     def _update_plot(self) -> None:
+        folder = self.selected_run()
+        live = {}
+        if folder:
+            if self._live is None or str(self._live.folder) != str(folder):
+                self._live = LIVE.Reader(folder)
+            live = self._live.read()
+            first = next(iter(live), "Temp")             # what the run is for, until the user picks something
+            if not self._plot_chosen and self.plot_box.currentData() != first:
+                self.plot_box.blockSignals(True)
+                self.plot_box.setCurrentIndex(self.plot_box.findData(first))
+                self.plot_box.blockSignals(False)
+        col = self.plot_box.currentData()
+        self.live_text = "; ".join(r.text + (f" (measured {r.reference:.{LIVE.DIGITS[r.key]}f})" if r.reference else "")
+                                   for r in live.values() if r.text)
+        self.live_label.setText(html.escape(self.live_text))
+        self.live_label.setVisible(bool(self.live_text))
         if self.plot is None:
             return
-        folder = self.selected_run()
-        col = self.plot_box.currentData()
-        series = {}
-        if folder:
-            try:
-                series = SIM.thermo_series(folder)
-            except Exception:  # noqa: BLE001 - a log being written: the next refresh reads it
-                series = {}
-        xs, ys = series.get(col, ([], []))
-        self.curve.setData(xs, ys)
-        self.plot.getPlotItem().setLabel("left", SIM.PLOT_COLUMNS.get(col, col))
-        self.plot_points = len(xs)
+        shown = live.get(col)
+        if shown is None and col in LIVE.LABELS:
+            self._draw([], [], x_label=LIVE.X_LABELS[col], label=LIVE.LABELS[col])
+        elif shown is not None:
+            self._draw(shown.mean_x, shown.mean, shown, shown.x_label, shown.label)
+        else:
+            series = {}
+            if folder:
+                try:
+                    series = SIM.thermo_series(folder)
+                except Exception:  # noqa: BLE001 - a log being written: the next refresh reads it
+                    series = {}
+            self._draw(*series.get(col, ([], [])), label=SIM.PLOT_COLUMNS.get(col, col))
+
+    def _draw(self, xs, ys, live: LIVE.Live | None = None, x_label: str = "simulated time (ns)", label: str = "") -> None:
+        """A curve, and for a live quantity its blocks, error band, start and measured value."""
+        import numpy as np
+
+        self.curve.setData(np.asarray(xs, float), np.asarray(ys, float))
+        self.blocks.setData(*((live.x, live.y) if live is not None else ([], [])))
+        ok = np.isfinite(live.error) if live is not None else np.zeros(0, bool)
+        for sign, edge in zip((-1, 1), self.band):
+            edge.setData(live.mean_x[ok], live.mean[ok] + sign * live.error[ok]) if ok.any() else edge.setData([], [])
+        for line, value in ((self.start_line, live.start if live else None), (self.ref_line, live.reference if live else None)):
+            line.setVisible(value is not None)
+            if value is not None:
+                line.setValue(value)
+        self._plot_colors()
+        pi = self.plot.getPlotItem()
+        pi.setLabel("left", label, color=self._muted)
+        pi.setLabel("bottom", x_label, color=self._muted)
+        pi.enableAutoRange()
+        if live is not None and live.start is not None and len(live.mean):
+            ys = [*live.y[live.x > live.start], *([live.reference] if live.reference is not None else [])]
+            pi.setYRange(min(ys), max(ys), padding=0.12)         # the settling time may start far away: not the scale's
+        self.plot_points = len(live.x) if live is not None else len(xs)
 
     def _update_run_buttons(self) -> None:
         folder = self.selected_run()

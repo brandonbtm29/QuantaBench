@@ -203,9 +203,12 @@ line that says what it holds, with ✓ when it is done and ⚠ or ✗ when somet
 5. **Review and write:** **Check** runs the pre-flight checks without writing anything: errors stop the folder from
    being written, warnings and notes explain. Select a finding and **Apply** where it offers a fix. **Write folder**
    writes the run folder (in the output folder unless you choose one); **Write and run** also starts it as a job.
-6. **Runs:** the MD runs in the output folder: the selected run's state, how far it is, its speed and time left, a plot
-   of its temperature, energy, density or pressure, and **Run** / **Resume**, **Pause**, **Stop now**, **Open folder**
-   and **Surface tension** (σ with its error bar, and a report in the folder).
+6. **Runs:** the MD runs in the output folder: the selected run's state, how far it is, its speed and time left, and a
+   plot of what it has measured so far: a slab's surface tension (each point a block of 0.25 ns, the line the running
+   mean with its error, a dashed line the measured value when the folder has one; the settling time before the dotted
+   line is left out), the bulk density, or a pull's force against the distance. The temperature, energy, density and
+   pressure are in the same list. Then **Run** / **Resume**, **Pause**, **Stop now**, **Open folder** and **Surface
+   tension** (σ with its error bar and checks, and a report in the folder: the number to use).
 
 A **bulk liquid** takes the same steps with fewer choices: no vacuum or slab, a box size that is automatic unless you
 give a number of molecules, and the lengths of the equilibration, the production and the **gas phase** (copies of the

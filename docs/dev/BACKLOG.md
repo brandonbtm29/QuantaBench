@@ -1268,6 +1268,13 @@ Brandon (2026-11-23): "For the MD, I would like to eventually have some default 
     interface (mixtures, a z-only barostat); the smoke runs under `md run` per template; SIM-3's checks for those
     geometries (counter-ions, water models with their ion sets, the z-only barostat).
 
+## SIM-4: What a run has measured so far, live · in-PR 2026-12-24 (branch `feat/live-results`)
+- `md.live.Reader`: σ in 0.25-ns blocks (OpenMM's `sigma_kb.txt` or LAMMPS' `pressure_tensor.txt`), the running mean and
+  its standard error after the settling time, the measured value; the bulk NPT's density; a pull's force and work. New
+  lines only; a file cut back by a resume is read again. `gui.simulate_panel`: the Runs step's plot, which starts with
+  what the run is for. Checked on a finished 12-ns slab: the running mean ends at `md surface-tension`'s σ to 0.01 mN/m.
+- Left for later: the same numbers in the Jobs dock's row and in the campaigns' table; frames on the playback bar.
+
 ## SIM-3: Pre-flight checks for MD setups · PR 1 built 2026-12-02 (PR #98, branch `feat/sim-3-preflight`); the rest waits for SIM-1 PR 2 and SIM-2
 - **Brandon, 2026-12-02 (#98's questions):** a 9-10-step time step is a note; an error after the bulk stops
   the run before the slab (both done, the 2026-12-02 follow-ups). Open: a longer bulk NPT or melt-and-cool by

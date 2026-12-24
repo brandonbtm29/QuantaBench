@@ -2,6 +2,15 @@
 
 ## Unreleased (after 0.3.0)
 
+### What a run has measured so far (SIM-4, 2026-12-24)
+- **Simulate > Runs plots the result while the run goes on:** a slab's surface tension (blocks of 0.25 ns, the running mean
+  with its standard error from the end of the settling time on, and the measured value when the folder has one), the bulk
+  density the same way, and a steered pull's force against the distance. A line under the plot says where it stands ("σ so
+  far 12.4 ± 0.4 mN/m from 3.25 ns"). The plot starts with what the run is for; the temperature, energy, density and
+  pressure of the log are in the same list. Only new lines are read (a finished slab's 9 MB of samples: 0.1 s once, then
+  0.01 s). The number to report still comes from **Surface tension** or **Bulk properties**, which check it.
+- The plot follows the window's light or dark colours.
+
 ### A bulk liquid with its gas phase (SIM-2, 2026-12-24)
 - **`quantabench-cli md bulk-liquid`** writes a run folder for a bulk liquid (NPT) and the same molecule in the gas
   phase, on LAMMPS or OpenMM, with the force fields, overrides, pre-flight checks, pause and resume of the slabs.
