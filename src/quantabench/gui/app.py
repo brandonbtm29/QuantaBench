@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import sys
-import traceback
 
 
 def main() -> int:
@@ -38,12 +37,9 @@ def main() -> int:
     app.setDesktopFileName(launchers.desktop_file_name())   # Linux: the menu entry the window belongs to
     app.setStyle("Fusion")  # follows the system light/dark scheme on Windows 11, Linux and macOS
 
-    def excepthook(exc_type, exc, tb):
-        text = "".join(traceback.format_exception(exc_type, exc, tb))
-        sys.__stderr__.write(text)
-        QMessageBox.critical(None, "QuantaBench error", text[-3000:])
+    from . import error_box
 
-    sys.excepthook = excepthook
+    error_box.install()
     try:
         from .main_window import MainWindow
     except (ImportError, OSError) as exc:  # e.g. a chemistry DLL blocked by Smart App Control

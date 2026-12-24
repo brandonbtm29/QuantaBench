@@ -2,6 +2,11 @@
 
 ## Unreleased (after 0.3.0)
 
+### Errors in the window (2026-12-24)
+- On Windows, started from the Start menu, an unexpected error was never shown: the app has no console there, and the attempt to write to it failed first.
+  Every such error now goes to `errors.log` in the app's log folder and opens a window that says it in a sentence, with the traceback behind Show Details
+  and a Copy button. The same error does not open a window again and again, and a table that cannot be saved because Excel has it open is told as that.
+
 ### Menus in order (2026-12-24)
 - **View** and **Tools** list their entries in groups, in the order one looks for them, instead of the order the panels were built in: under Tools first Find a
   property, the Molecule sheet and Measured properties, then the calculators for one molecule, then those for measurements, then the app's own.
