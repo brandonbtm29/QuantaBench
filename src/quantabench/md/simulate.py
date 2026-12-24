@@ -98,6 +98,7 @@ class SlabChoices:
     sigma_ref: float | None = None
     density_ref: float | None = None
     ref_note: str = ""
+    refs: str = ""                          # "measured": look up the ones not given (chem.measured.references) when writing
     template: str = ""                      # the setup template these choices came from (SIM-2), "" = none
     # a bulk liquid (md.bulk): bulk_ns is the NPT's equilibration, production_ns its production; no slab
     kind: str = "liquid-slab"               # liquid-slab | bulk-liquid | liquid-transport | water-slab
@@ -571,12 +572,28 @@ def estimate_lines(rv: Review) -> list[str]:
     return lines or ["no machine has an MD benchmark yet (quantabench-cli machines --bench md on each)"]
 
 
+def with_references(ch: SlabChoices, **kwargs) -> SlabChoices:
+    """``ch`` with the measured values its report compares with filled in, when ``refs`` asks for them. A value given stays; a source
+    that cannot be reached is a note, not an error."""
+    from ..chem import measured, thermoml
+
+    if ch.refs != "measured":
+        return ch
+    given = [f for f in measured.MD_REFERENCES.get(ch.kind, {}) if getattr(ch, f) is not None]
+    try:
+        values, note = measured.references(ch.smiles, ch.kind, float(ch.temperature), given, **kwargs)
+    except (thermoml.ThermoMLError, ValueError, OSError) as exc:
+        values, note = {}, f"the measured values could not be looked up: {exc}"
+    return replace(ch, **values, ref_note="; ".join(x for x in (ch.ref_note, note) if x))
+
+
 def write(ch: SlabChoices, out_dir: str | Path, typed: Typed | None = None, *, force: bool = False):
     """Write the folder (``md.liquid.write_liquid_slab``, or ``md.bulk.write_bulk_liquid``; a pre-flight error raises ``preflight.PreflightError``
     unless ``force``). Returns the ``LiquidSetup``."""
     from . import liquid as L
 
     typed = typed or type_choices(ch)
+    ch = with_references(ch)
     if ch.on_water:
         from . import water_slab as WS
 

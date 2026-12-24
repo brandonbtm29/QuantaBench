@@ -330,6 +330,28 @@ def test_bulk_liquid_kind_sets_up_checks_writes_and_reports(tmp_path):
         _close(app, w)
 
 
+def test_measured_values_are_looked_up_on_request(tmp_path):
+    """The box in the Protocol step (DATA-1b): in the choices, back into the form, and not for a film on water."""
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        assert p.read_form().refs == "" and not p.refs_on.isChecked()
+        p.refs_on.setChecked(True)
+        ch = p.read_form()
+        assert ch.refs == "measured"
+        p.refs_on.setChecked(False)
+        p.set_form(ch)
+        assert p.refs_on.isChecked()
+        _select(p.kind, "water-slab")
+        app.processEvents()
+        assert not p.protocol_form.isRowVisible(p.refs_on)
+        _select(p.kind, "bulk-liquid")
+        assert p.protocol_form.isRowVisible(p.refs_on)
+    finally:
+        _close(app, w)
+
+
 def test_film_on_water_kind_sets_up_checks_writes_and_reports(tmp_path):
     """MD-WATER-1: Set up > Film on water shows its own rows, takes clean water without a molecule, reviews and writes an
     md.water_slab folder, and the Runs step's button gives the surface tension."""

@@ -198,6 +198,7 @@ def register(msub) -> None:
     ls.add_argument("--sigma-ref", type=float, help="measured σ (mN/m) the report compares against")
     ls.add_argument("--density-ref", type=float, help="measured density (g/cm³) the report compares against")
     ls.add_argument("--ref-note", default="", help="where the reference values come from")
+    add_refs_flag(ls)
     ls.add_argument("--force", action="store_true",
                     help="write the folder even when a pre-flight check finds an error (SIM-3: the errors are "
                          "printed and recorded in run.json as overridden)")
@@ -325,6 +326,7 @@ def register(msub) -> None:
     su.add_argument("--gpu", default=None, metavar="auto|yes|no",
                     help="can the engine use a GPU on the machine that runs the folder (default: the template's)")
     su.add_argument("--seed", type=int, help="random seed (default 20261120)")
+    add_refs_flag(su)
     su.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER",
                     help="openmm, opt-in (MTS-1): multiple time stepping in the slab, INNER the template's time step "
                          "(e.g. 4/2 with liquid-slab-2fs). Default off")
@@ -335,6 +337,30 @@ def register(msub) -> None:
     su.add_argument("--force", action="store_true",
                     help="write the folder even when a pre-flight check finds an error (recorded as overridden)")
     su.set_defaults(func=_md_setup)
+
+
+def add_refs_flag(p) -> None:
+    p.add_argument("--refs", choices=["measured"], default=None,
+                   help="look up the measured values the report compares with (quantabench-cli measured's sources: journal articles in "
+                        "NIST's ThermoML Archive, else handbooks); a value given by hand stays")
+
+
+def fill_refs(args, kind: str) -> None:
+    """--refs measured of the commands with their own flags: fills ``args.sigma_ref`` and the like, and says what was found."""
+    if getattr(args, "refs", None) != "measured":
+        return
+    from dataclasses import replace
+
+    from .chem.measured import MD_REFERENCES
+    from .md import simulate as SIM
+
+    fields = MD_REFERENCES[kind]
+    ch = SIM.with_references(replace(SIM.SlabChoices(smiles=args.smiles, kind=kind, temperature=args.temperature, refs="measured",
+                                                     ref_note=args.ref_note), **{f: getattr(args, f) for f in fields}))
+    for f in fields:
+        setattr(args, f, getattr(ch, f))
+    args.ref_note = ch.ref_note
+    print(f"Measured values to compare with: {ch.ref_note}")
 
 
 def _md_templates(args) -> int:
@@ -383,7 +409,7 @@ def _md_setup(args) -> int:
     over = {k: v for k, v in (("lateral", args.lateral), ("molecules", args.molecules), ("thickness", args.thickness),
                               ("temperature", args.temperature), ("production_ns", args.production_ns),
                               ("engine", args.engine), ("gpu", args.gpu), ("seed", args.seed)) if v is not None}
-    ch = replace(ch, **over, **_mts_kwargs(args, ch.timestep))
+    ch = replace(ch, **over, **_mts_kwargs(args, ch.timestep), refs=args.refs or "")
     out = args.out
     if not out:
         from . import settings as settings_mod
@@ -570,6 +596,7 @@ def _liquid_slab(args) -> int:
                "The choice is recorded in run.json, liquid_setup.json and README.txt.")
         print(msg)
         print(msg, file=sys.stderr)
+    fill_refs(args, "liquid-slab")
     cfg = L.LiquidSlabConfig(temperature=args.temperature, size=args.size,
                              lateral=args.lateral, slab_thickness=args.thickness, n_molecules=args.molecules,
                              vacuum=args.vacuum, density=args.density, packing=args.packing, bulk_ns=args.bulk_ns,

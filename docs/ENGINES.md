@@ -1397,7 +1397,7 @@ A pure liquid's surface tension σ from a liquid-vapour slab in LAMMPS, starting
 quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name c6f14 -o c6f14_ewald \
     [--ff oplsaa|oplsaa-pf|openff|gaff2] [--fccf-torsion gromacs|wj2001] \
     [--long-range auto|ewald|cutoff] [--cutoff RC] [--purpose screen|reference] \
-    [--gpu auto|yes|no] [--size pilot|full] [--molecules N] [--sigma-ref 12.23 --density-ref 1.67 --ref-note "..."]
+    [--gpu auto|yes|no] [--size pilot|full] [--molecules N] [--refs measured] [--sigma-ref 12.23 --density-ref 1.67 --ref-note "..."]
 cd c6f14_ewald && lmp -in in.bulk && lmp -in in.slab          # README.txt: OpenMP, MPI and GPU commands
 quantabench-cli md surface-tension c6f14_ewald                 # sigma +- error, densities, checks (.json, .md)
 quantabench-cli md liquid-slab --list-ff                       # which force fields are installed
@@ -1862,7 +1862,7 @@ most force fields are fitted to.
 ```
 quantabench-cli md bulk-liquid --smiles CCCCCC --name hexane -o hexane_bulk \
     [--equil-ns 0.5] [--production-ns 5] [--gas-ns 1] [--overrides arm.json] \
-    [--density-ref 0.6548 --dhvap-ref 31.56 --ref-note "where they are from"]
+    [--refs measured, or --density-ref 0.6548 --dhvap-ref 31.56 --ref-note "where they are from"]
 quantabench-cli md run hexane_bulk                      # or Simulate > Set up > Bulk liquid
 quantabench-cli md bulk-properties hexane_bulk [more folders for a table] [--skip-ns NS] [--json]
 ```

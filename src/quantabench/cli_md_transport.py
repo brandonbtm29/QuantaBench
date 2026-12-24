@@ -8,6 +8,8 @@ from pathlib import Path
 
 
 def register(msub) -> None:
+    from .cli_md import add_refs_flag
+
     b = msub.add_parser("transport", help="the viscosity and the self-diffusion coefficient of a liquid: NPT for its "
                                           "volume, then NVT under a weak wave-shaped force")
     b.add_argument("--smiles", required=True, help="the molecule (neutral; one fragment)")
@@ -44,6 +46,7 @@ def register(msub) -> None:
     b.add_argument("--diffusion-ref", type=float, help="measured self-diffusion coefficient, 1e-9 m2/s, for the report")
     b.add_argument("--density-ref", type=float, help="measured density, g/cm3, for the report")
     b.add_argument("--ref-note", default="", help="where the measured values come from")
+    add_refs_flag(b)
     b.add_argument("--force", action="store_true",
                    help="write the folder even when a pre-flight check finds an error (recorded as overridden)")
     b.set_defaults(func=_transport)
@@ -58,7 +61,7 @@ def _floats(text: str) -> tuple[float, ...]:
 
 
 def _transport(args) -> int:
-    from .cli_md import _read_overrides, default_engine
+    from .cli_md import _read_overrides, default_engine, fill_refs
     from .md import forcefield as F
     from .md import preflight as PF
     from .md import transport as TR
@@ -70,6 +73,7 @@ def _transport(args) -> int:
         return 2
     engine, why = (args.engine, "as chosen") if args.engine != "auto" else default_engine(with_reason=True)
     more = {"accelerations": args.accelerations} if args.accelerations else {}
+    fill_refs(args, "liquid-transport")
     ch = TR.TransportConfig(
         temperature=args.temperature, pressure_atm=args.pressure, width=args.width, length=args.length,
         equil_ns=args.equil_ns, volume_ns=args.volume_ns, settle_ps=args.settle_ps, flow_ns=args.flow_ns,

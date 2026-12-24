@@ -419,6 +419,12 @@ class SimulatePanel(QWidget):
         self.seed.setRange(1, 2_000_000_000)
         self.seed.setValue(20261120)
         form.addRow("Seed", self.seed)
+        self.refs_on = QCheckBox("Look up measured values to compare with")
+        self.refs_on.setObjectName("simulate_refs_on")
+        self.refs_on.setToolTip("When the folder is written: the measured density, surface tension, heat of vaporization or viscosity, "
+                                "from journal articles (NIST's ThermoML Archive), else from handbooks. The report and the plot of the "
+                                "run then show them. The articles need the internet")
+        form.addRow("Report", self.refs_on)
         lay.addLayout(form)
         self.stage_tree = QTreeWidget()
         self.stage_tree.setObjectName("simulate_stages")
@@ -431,6 +437,7 @@ class SimulatePanel(QWidget):
         self.gas_on.toggled.connect(self._changed)
         self.accelerations.editingFinished.connect(self._changed)
         self.seed.valueChanged.connect(self._changed)
+        self.refs_on.toggled.connect(self._changed)
         self.template_box.currentIndexChanged.connect(lambda _i: self.choose_template(self.template_box.currentData()))
         self.timestep_box.currentIndexChanged.connect(self._changed)
         self._show_template(TPL.get(TPL.DEFAULT))
@@ -666,6 +673,7 @@ class SimulatePanel(QWidget):
         self.protocol_form.setRowVisible(self.settle_ns, not bulk)
         self.protocol_form.setRowVisible(self.gas_row, bulk)
         self.protocol_form.setRowVisible(self.accelerations, flow)
+        self.protocol_form.setRowVisible(self.refs_on, not water)
         for field, names in ((self.bulk_ns, ("Bulk NPT", "Equilibration", "Equilibration")),
                              (self.settle_ns, ("Slab: settle", "", "Mean volume")),
                              (self.production_ns, ("Slab: production", "Production", "Flow, each force"))):
@@ -723,7 +731,7 @@ class SimulatePanel(QWidget):
             coulomb_accuracy=self.coulomb.currentData(), engine=self.engine_box.currentData(),
             bulk_ns=float(self.bulk_ns.value()), settle_ns=float(self.settle_ns.value()),
             production_ns=float(self.production_ns.value()), timestep=float(self.timestep_box.currentData()),
-            seed=int(self.seed.value()))
+            seed=int(self.seed.value()), refs="measured" if self.refs_on.isChecked() else "")
 
     def set_form(self, ch: SIM.SlabChoices) -> None:
         """Put ``ch`` into the form (Apply fix, a template)."""
@@ -770,6 +778,7 @@ class SimulatePanel(QWidget):
             self.production_ns.setValue(float(ch.production_ns))
             _select(self.timestep_box, float(ch.timestep))
             self.seed.setValue(int(ch.seed))
+            self.refs_on.setChecked(ch.refs == "measured")
         finally:
             self._filling = False
         self.choices = ch

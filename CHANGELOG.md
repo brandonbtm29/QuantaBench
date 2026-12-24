@@ -2,6 +2,11 @@
 
 ## Unreleased (after 0.3.0)
 
+### Measured values in an MD report by themselves (DATA-1b, 2026-12-24)
+- **`--refs measured`** on `md setup`, `md liquid-slab`, `md bulk-liquid` and `md transport`, and a box in the Simulate dock's
+  Protocol step, look up the measured density, surface tension, heat of vaporization, viscosity or self-diffusion coefficient at
+  the run's temperature, so its report and its live plot compare with them. The folder keeps the sources.
+
 ### Bond strengths (BDE-1, 2026-12-24)
 - **Tools > Bond strengths...** and **`quantabench-cli bond-strengths`** compute the enthalpy at 25 °C of breaking each
   single bond outside a ring, weakest first, as a table and on a drawing of the molecule (`--image`), for neutral molecules

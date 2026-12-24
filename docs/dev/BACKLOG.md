@@ -3082,8 +3082,9 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
 ### DATA-1: Measured properties from outside databases · in-PR 2026-12-24
 - Done: NIST's ThermoML Archive and the compiled tables of `thermo`/`chemicals`: `quantabench-cli measured`, Tools >
   Measured properties..., `--list` for molecule lists (docs/MEASURED_DATA.md).
-- **DATA-1b, fill the reference fields:** `md bulk-liquid` and `md liquid-slab` take `--density-ref` and `--dhvap-ref` by
-  hand; add `--refs measured` and a "Fill from measured data" button in Simulate > Set up. After the bulk-liquid PR.
+- **DATA-1b, fill the reference fields · in-PR 2026-12-24 (branch `feat/measured-refs`):** `--refs measured` on `md setup`,
+  `md liquid-slab`, `md bulk-liquid` and `md transport`, and the box "Look up measured values to compare with" in the Simulate
+  dock's Protocol step (`chem.measured.references`, `simulate.with_references`).
 - **DATA-1c, into the Analyze table:** the `--list` columns for the open molecules as posted fields, from the table's
   menu, so a QSAR target can come from here.
 - **DATA-1d, more sources:** the whole archive as one download (data.nist.gov, mds2-2422, a .tgz) read locally, for lists

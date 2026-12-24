@@ -8,6 +8,8 @@ from pathlib import Path
 
 
 def register(msub) -> None:
+    from .cli_md import add_refs_flag
+
     b = msub.add_parser("bulk-liquid", help="a bulk liquid (NPT) and the same molecule in the gas phase: density, heat "
                                             "of vaporization, solubility parameter, thermal expansion, compressibility")
     b.add_argument("--smiles", required=True, help="the molecule (neutral; one fragment)")
@@ -44,6 +46,7 @@ def register(msub) -> None:
     b.add_argument("--density-ref", type=float, help="measured density, g/cm3, for the report")
     b.add_argument("--dhvap-ref", type=float, help="measured heat of vaporization, kJ/mol, for the report")
     b.add_argument("--ref-note", default="", help="where the measured values come from")
+    add_refs_flag(b)
     b.add_argument("--force", action="store_true",
                    help="write the folder even when a pre-flight check finds an error (recorded as overridden)")
     b.set_defaults(func=_bulk_liquid)
@@ -57,7 +60,7 @@ def register(msub) -> None:
 
 
 def _bulk_liquid(args) -> int:
-    from .cli_md import _read_overrides, default_engine
+    from .cli_md import _read_overrides, default_engine, fill_refs
     from .md import bulk as B
     from .md import forcefield as F
     from .md import preflight as PF
@@ -68,6 +71,7 @@ def _bulk_liquid(args) -> int:
         print(f"--overrides {args.overrides}: {exc}", file=sys.stderr)
         return 2
     engine, why = (args.engine, "as chosen") if args.engine != "auto" else default_engine(with_reason=True)
+    fill_refs(args, "bulk-liquid")
     ch = B.BulkLiquidConfig(
         temperature=args.temperature, pressure_atm=args.pressure, molecules=args.molecules, equil_ns=args.equil_ns,
         production_ns=args.production_ns, timestep=args.timestep, engine=engine, long_range=args.long_range,

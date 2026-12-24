@@ -46,10 +46,11 @@ the fourth power of the density, so a liquid that is 5 % too thin comes out abou
    spread between them ([Measured properties](../../../docs/MEASURED_DATA.md)).
 2. **Check that the force field can type the molecule.** In the Simulate dock's Force field step, **Check typing**; or
    just write the folder: a molecule it has no published parameters for is refused, with the group that is missing.
-3. **Write and run it**, with the measured values beside, so the report compares:
+3. **Write and run it**, with the measured values beside, so the report compares. `--refs measured` looks them up (in the
+   window, the box in the Protocol step); `--density-ref` and `--dhvap-ref` give your own:
 
    ```
-   quantabench-cli md bulk-liquid --smiles CCCCCF --name fluoropentane --density-ref 0.785 -o fluoropentane-bulk
+   quantabench-cli md bulk-liquid --smiles CCCCCF --name fluoropentane --refs measured -o fluoropentane-bulk
    quantabench-cli md run fluoropentane-bulk
    quantabench-cli md bulk-properties fluoropentane-bulk
    ```

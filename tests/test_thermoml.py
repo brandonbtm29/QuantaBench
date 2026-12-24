@@ -274,3 +274,46 @@ def test_handbooks_without_an_archive(monkeypatch):
     assert "cannot be reached" in ans.notes[0]
     row = M.rows(ans, ["density"])[0]
     assert row.articles is None and row.best is row.handbooks
+
+
+# ============================================================================================ the values an MD report compares with
+def test_references_for_a_run(monkeypatch, tmp_path):
+    from quantabench.md import simulate as SIM
+
+    monkeypatch.setattr(T, "urllib_transport", FakeNist())
+    monkeypatch.setattr(C, "available", lambda: (False, "thermo is not installed"))
+    client = T.ThermoMLClient(tmp_path / "c.sqlite", sleep=lambda s: None)
+    got, note = M.references(SMI, "liquid-slab", 298.15, client=client)
+    assert got["sigma_ref"] == pytest.approx(12.23) and got["density_ref"] == pytest.approx(1.68, abs=0.02)
+    assert "surface tension 12.23 ± 0.07 mN/m (1 article), Freire" in note and "and 1 more" in note
+    got, note = M.references(SMI, "liquid-transport", 298.15, given=["density_ref"], client=client)
+    assert got == {} and "nothing measured was found for viscosity and self-diffusion coefficient" in note
+    assert M.references(SMI, "water-slab") == ({}, "") and M.references("", "liquid-slab") == ({}, "")
+    # the choices: a value given stays, the note keeps the user's, and an archive that is down is a note
+    ch = SIM.SlabChoices(smiles=SMI, refs="measured", density_ref=1.7, ref_note="mine")
+    out = SIM.with_references(ch, client=client)
+    assert out.density_ref == 1.7 and out.sigma_ref == pytest.approx(12.23) and out.ref_note.startswith("mine; looked up: surface tension")
+    assert SIM.with_references(SIM.SlabChoices(smiles=SMI)) == SIM.SlabChoices(smiles=SMI)
+
+    def down(*_a, **_k):
+        raise T.ThermoMLError("the archive cannot be reached")
+
+    monkeypatch.setattr(M, "look_up", down)
+    out = SIM.with_references(ch)
+    assert out.sigma_ref is None and "could not be looked up: the archive cannot be reached" in out.ref_note
+    client.close()
+
+
+def test_the_md_commands_look_them_up(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(M, "references", lambda smiles, kind, t, given=(), **_k: (
+        {"density_ref": 1.68, "dhvap_ref": 32.3, "sigma_ref": 12.2, "viscosity_ref": 0.67} if not given else {}, f"looked up for {kind}"))
+    monkeypatch.setattr(M, "MD_REFERENCES", {k: {f: p for f, p in v.items() if f != "diffusion_ref"} for k, v in M.MD_REFERENCES.items()})
+    small = ["--molecules", "100", "--packing", "lattice", "--engine", "openmm", "--force"]
+    bulk, setup = tmp_path / "bulk", tmp_path / "setup"
+    assert cli.main(["md", "bulk-liquid", "--smiles", SMI, "-o", str(bulk), "--refs", "measured", *small]) == 0
+    assert "Measured values to compare with: looked up for bulk-liquid" in capsys.readouterr().out
+    refs = json.loads((bulk / "liquid_setup.json").read_text(encoding="utf-8"))["references"]
+    assert refs["density_g_cm3"] == 1.68 and refs["dHvap_kJ_mol"] == 32.3 and refs["note"] == "looked up for bulk-liquid"
+    assert cli.main(["md", "setup", "--template", "bulk-liquid", "--smiles", SMI, "-o", str(setup), "--refs", "measured", "--molecules", "100",
+                     "--force"]) == 0
+    assert json.loads((setup / "liquid_setup.json").read_text(encoding="utf-8"))["references"]["density_g_cm3"] == 1.68

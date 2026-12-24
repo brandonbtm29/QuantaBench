@@ -69,6 +69,14 @@ of, say, perfluorodecalin are of the commercial mixture of isomers.
 The six densities span 1.1 %, ten times their stated uncertainties, and the two surface tensions differ by 0.56 mN/m.
 That spread, not the simulation's own error bar, is the limit of what a comparison with them can show.
 
+## For a simulation's report
+
+`--refs measured` on `md setup`, `md liquid-slab`, `md bulk-liquid` and `md transport` looks these values up when the folder is
+written and puts them where the report compares: the density with the surface tension, the heat of vaporization or the
+viscosity and the self-diffusion coefficient, by the kind of run. In the Simulate dock it is **Look up measured values to compare
+with** in the Protocol step. Each is the value `--list` would use, at the run's temperature. The folder keeps a note of the
+sources, a value given by hand stays, and a source that cannot be reached is a note, not an error.
+
 ## A molecule list
 
 `--list` takes what `pubchem enrich` takes (a CSV or Excel table with SMILES, CAS RN or name columns, an SD file, a run

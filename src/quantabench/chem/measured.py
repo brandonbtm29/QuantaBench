@@ -4,6 +4,7 @@
     look_up(text, keys, ...) -> Answer            # SMILES, InChIKey, name or CAS RN
     rows(answer, keys, temperature_K) -> [Row]    # one per property that either source has
     table(queries, keys, ...) -> (rows, columns)  # a molecule list (chem.pubchem_enrich.read_queries), one row each
+    references(smiles, kind, temperature_K)       # the values an MD report compares with (md --refs measured)
 
 The two are kept apart, never averaged: an article's value is one measurement with its sample and uncertainty, a
 handbook's is a fit whose data may include that article. A structure drawn with stereo that neither source knows is
@@ -120,6 +121,38 @@ def rows(ans: Answer, keys: Sequence[str] = T.DEFAULT_KEYS, temperature_K: float
         if a is not None or k in books:
             out.append(Row(k, a, books.get(k)))
     return out
+
+
+# ------------------------------------------------------------------------------------------------ for an MD run's report
+#: kind of MD folder -> what its report compares with: the field of ``md.simulate.SlabChoices`` and the property
+MD_REFERENCES: dict[str, dict[str, str]] = {
+    "liquid-slab": {"sigma_ref": "surface_tension", "density_ref": "density"},
+    "bulk-liquid": {"density_ref": "density", "dhvap_ref": "heat_of_vaporization"},
+    "liquid-transport": {"viscosity_ref": "viscosity", "diffusion_ref": "self_diffusion", "density_ref": "density"},
+}
+
+
+def references(smiles: str, kind: str, temperature_K: float = 298.15, given: Iterable[str] = (), **kwargs) -> tuple[dict, str]:
+    """``({field: value}, note)`` of the measured values for a run of ``kind`` that are not ``given`` already: each property's ``best``
+    at the temperature. The note names every source, and what was not found. ``kwargs`` go to ``look_up``."""
+    want = {f: k for f, k in MD_REFERENCES.get(kind, {}).items() if f not in set(given)}
+    if not want or not smiles:
+        return {}, ""
+    got = {r.key: r.best for r in rows(look_up(smiles, tuple(want.values()), **kwargs), tuple(want.values()), temperature_K)}
+    out, said, missing = {}, [], []
+    for f, k in want.items():
+        e = got.get(k)
+        if e is None:
+            missing.append(T.PROPERTIES[k].words)
+            continue
+        out[f] = float(e.value)
+        first = e.sources[0].source if e.sources else ""
+        said.append(f"{T.PROPERTIES[k].words} {e.text()}" + (f", {first}" if first else "")
+                    + (f" and {len(e.sources) - 1} more" if len(e.sources) > 1 else ""))
+    note = "looked up: " + "; ".join(said) if said else ""
+    if missing:
+        note += ("; " if note else "") + "nothing measured was found for " + " and ".join(missing)
+    return out, note
 
 
 # ------------------------------------------------------------------------------------------------ a molecule list
