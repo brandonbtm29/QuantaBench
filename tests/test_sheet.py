@@ -42,6 +42,7 @@ def recipes(monkeypatch):
         return r
 
     monkeypatch.setattr(P, "compute", pka)
+    monkeypatch.setattr(P, "available", lambda: (True, ""))
     monkeypatch.setattr(X, "available", lambda: (True, ""))
     monkeypatch.setattr(X, "compute", lambda smiles, **k: X.Partition("x", smiles, {"water": -4.0, "octanol": -7.0}))
     monkeypatch.setattr(B, "available", lambda level="": (True, ""))
