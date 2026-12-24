@@ -21,7 +21,7 @@ the tests of every recipe. Nothing in it is limited to them.
 | **Molecules in** | names, CAS numbers, SMILES, InChI, InChIKeys; SDF, MOL2, PDB, XYZ, ChemDraw, CIF, Gaussian and ORCA files; CSV and Excel lists; paste and drag and drop; a sketcher and a 3D builder |
 | **Structure and conformers** | charge state at a pH, salts and hydrates, RDKit or CREST conformers, refinement with AIMNet2, GFN2-xTB, g-xTB ranking, PM7 or a density functional; Boltzmann weights; frequencies, infrared spectra and thermochemistry; electrostatic potential surfaces |
 | **Properties of a molecule** | free energy of solvation, log Kaw, log Kow and log D; pKa of every acid and basic group; the strength of every bond; binding to a functional group or a host molecule |
-| **Properties of a liquid** (molecular dynamics) | density, heat of vaporization, expansion and compressibility; viscosity and self-diffusion; surface tension; the interfacial tension with water; a surfactant film on water and its surface pressure; the liquid's structure; the free energy of a molecule in it |
+| **Properties of a liquid** (molecular dynamics) | density, heat of vaporization, expansion and compressibility; viscosity and self-diffusion; surface tension; the interfacial tension with water; a surfactant film on water and its surface pressure; the adsorption of one molecule to the surface of water; the liquid's structure; the free energy of a molecule in it |
 | **Measured values beside them** | NIST's ThermoML archive, Sander's Henry's law constants, IUPAC's pKa tables (not for commercial use), PubChem's experimental records and handbook values, each with its source |
 | **Tables and models** | descriptors for a whole list, formula columns, plots, cross-validated property models, export to CSV and Excel |
 | **Many jobs, several computers** | a queue, resumable batches, workers on other computers through a synced folder, live progress and results |
@@ -96,7 +96,8 @@ quantabench-cli md bulk-properties c6f14
   model and force field is good and bad at, and what it costs. [docs/CHOOSING_METHODS.md](docs/CHOOSING_METHODS.md): how the app picks for a batch.
 - **How good are the numbers?** Each recipe has a page with its tests: [conformers and energies](docs/VALIDATION.md),
   [partition coefficients](docs/PARTITION.md), [pKa](docs/PKA.md), [bond strengths](docs/BOND_STRENGTHS.md), [binding](docs/BINDING.md),
-  [surface tension](docs/SURFACE_TENSION.md), [force fields](docs/FORCEFIELDS.md), [solvation in a liquid](docs/SOLVATION_MD.md).
+  [surface tension](docs/SURFACE_TENSION.md), [force fields](docs/FORCEFIELDS.md), [solvation in a liquid](docs/SOLVATION_MD.md),
+  [adsorption to the surface of water](docs/WATER_SURFACE.md).
 - **Setup:** [installing](docs/INSTALL.md), [engines](docs/ENGINES.md), [platforms](docs/PLATFORMS.md), [several computers](docs/WORKERS.md),
   [keys and mouse](docs/CONTROLS.md) (with keymaps modelled on Avogadro 2, VMD and Spartan).
 

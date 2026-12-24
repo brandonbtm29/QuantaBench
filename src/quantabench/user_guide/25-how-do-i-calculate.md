@@ -1,7 +1,7 @@
 ---
 title: How do I calculate ...?
 order: 25
-keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, surface excess, cmc, critical micelle concentration, langmuir, frumkin, szyszkowski, adsorption, binding energy, sorbent, functional group, amine, quaternary ammonium, host guest, association constant, qsar, descriptors, measured value, molecule sheet, fact sheet, data sheet, acid, base, acidity, basicity, ionization
+keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, surface excess, cmc, critical micelle concentration, k_ia, interfacial adsorption coefficient, surface activity, viscosity, self-diffusion, langmuir, frumkin, szyszkowski, adsorption, binding energy, sorbent, functional group, amine, quaternary ammonium, host guest, association constant, qsar, descriptors, measured value, molecule sheet, fact sheet, data sheet, acid, base, acidity, basicity, ionization
 ---
 
 Find the property, follow its recipe. Each one says where the button is, the same thing as a command, the column or
@@ -26,15 +26,17 @@ selected molecule, and opens the right place. The same on the command line is `q
 | how strong each bond is, which one breaks first | [Bond strengths](#bond-strengths) | the Bond strengths window, `bond-strengths --out` |
 | where a molecule is positive or negative | [Electrostatic potential](#electrostatic-potential) | the Surfaces dock, `qm_surf_*` |
 | solvation, Henry's constant, log Kow, log D | [Between air, water and octanol](#between-air-water-and-octanol) | `dG_solv_kcal`, `log_kaw`, `log_kow` |
+| solvation from a simulation, a vapour pressure | [A molecule in a liquid, by simulation](#a-molecule-in-a-liquid-by-simulation) | `solvation_energy.md` |
 | the density, the heat of vaporization, the solubility parameter | [Density and heat of vaporization](#density-and-heat-of-vaporization) | `density_*`, `bulk_properties.md` |
+| the viscosity, how fast the molecules move in their liquid | [Viscosity and self-diffusion](#viscosity-and-self-diffusion) | `transport_properties.md` |
 | the surface tension of a liquid | [Surface tension](#surface-tension) | `surface_tension.md` |
 | the neighbours in a liquid, how bent its chains are, what its surface shows | [How a liquid is built](#how-a-liquid-is-built) | `liquid_structure.md` |
 | the surface pressure of a PFAS film on water, how a surfactant stands there | [A film on water](#a-film-on-water) | `water_slab.md` |
 | the surface excess, the area per molecule or the CMC from measured surface tensions | [Surface tension against concentration](#surface-tension-against-concentration) | the Surface tension isotherm window |
+| how strongly a PFAS gathers at the surface of water, from which concentration it lowers the surface tension | [How strongly it gathers](#how-strongly-it-gathers-at-the-surface-of-water) | `surface-activity`, `surface_energy.md` |
 | the interfacial tension between water and an oil or a perfluorinated liquid | [Water and another liquid](#water-and-another-liquid) | `water_slab.md` |
 | which functional group of a sorbent holds a PFAS best | [Binding to a functional group](#binding-to-a-functional-group) | the Binding energy window, `binding --out` |
 | how strongly a molecule holds on to graphite, how much fits on a sorbent | [On a surface](#on-a-surface) | `md parse`, the Monolayer calculator |
-| the same from a simulation, a vapour pressure | [A molecule in a liquid, by simulation](#a-molecule-in-a-liquid-by-simulation) | `solvation_energy.md` |
 | the pKa of an acid or a base, how much of it is charged | [How acidic, how basic](#how-acidic-how-basic) | the pKa window, `pka --out` |
 | a measured value to compare with, the solubility in water | [Measured values](#measured-values) | the Measured properties window |
 | everything about one molecule, to print or to send | [One page about a molecule](#one-page-about-a-molecule) | the Molecule sheet window, `sheet --out` |
@@ -384,6 +386,21 @@ With `--salt` the water has 0.01 mol/L of a salt or more, and eight times as muc
 know at which concentration micelles form. Draw the molecule without its counter-ion. How it is made and tested:
 [docs/SURFACE_ACTIVITY.md](../../../docs/SURFACE_ACTIVITY.md) and [the Methods guide](methods:surface-activity).
 
+**From a simulation.** A run holds the molecule at every depth in turn, from the vapour down into the water, and finds how much lower its free
+energy is at the surface. It knows what the estimate cannot: a branched chain, an unusual head group, another temperature.
+
+```
+quantabench-cli md water-surface --smiles "[O-]S(=O)(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name pfbs --refs measured -o pfbs-surface
+quantabench-cli md run pfbs-surface
+quantabench-cli md surface-energy pfbs-surface
+```
+
+or **One molecule through the surface of water** in the Simulate dock. It takes a few hours on a GPU, less with **Molecules: 4 at each surface**
+(`--per-side 4`): they share the depths among them in a wider box. The report shows the free energy against the
+depth, log K_ia with its error beside the measured and the estimated value, and for a neutral molecule log Kaw. Two copies cross the two surfaces in
+opposite directions; if they disagree, the report says so: then make each window longer (`--window-ns 5`). Draw an acid as the ion it is in
+water. More in [docs/WATER_SURFACE.md](../../../docs/WATER_SURFACE.md) and [the Methods guide](methods:md-water-surface).
+
 ## Water and another liquid
 
 The interfacial tension between water and a liquid that does not mix with it, such as an alkane or a perfluoroalkane. First
@@ -499,8 +516,8 @@ more than your calculation's error, that is worth a sentence in the paper: there
 ## One page about a molecule
 
 **Tools > Molecule sheet...** (also on the right-click menu of the molecule list) runs the recipes of this chapter on one molecule and puts their numbers
-beside the measured ones: the pKa of every group and the charge at your pH, log Kow, log D, log Kaw and Henry's constant, the measured
-density, surface tension, boiling point and more beside what your own finished MD runs of it gave, and if you tick it the strength of every bond. Each number has its error and where it is from.
+beside the measured ones: the pKa of every group and the charge at your pH, log Kow, log D, log Kaw and Henry's constant, log K_ia for the
+surface of water, the measured density, surface tension, boiling point and more beside what your own finished MD runs of it gave, and if you tick it the strength of every bond. Each number has its error and where it is from.
 **Save...** makes a web page in one file, a PDF, Markdown or JSON.
 
 ```

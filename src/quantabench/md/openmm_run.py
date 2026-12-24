@@ -236,7 +236,8 @@ class Engine:
 
     def __init__(self, model: OE.LammpsModel, phys: OE.Physics, cfg: dict, *, platform: str, precision: str,
                  device: str | None, threads: int | None, box_A: Sequence[float], barostat: bool,
-                 shift: bool = False, mts: bool = False, flow: dict | None = None, z_only: bool = False, switched: int = 0):
+                 shift: bool = False, mts: bool = False, flow: dict | None = None, z_only: bool = False, switched: int = 0,
+                 pull: dict | None = None):
         import openmm as mm
 
         self.mm = mm
@@ -249,6 +250,10 @@ class Engine:
         else:
             self.system = OE.build_system(model, phys, box_A=box_A)
         self.shift_group = OE.add_cutoff_shift(self.system, model, phys) if shift else None
+        if pull:                                     # md.water_surface: the springs on the two copies
+            from . import water_surface
+
+            self.springs = water_surface.add_pull(self.system, pull, model.n_atoms)
         self.n = model.n_atoms
         self.dof = 3 * int(np.count_nonzero(np.asarray(model.masses) > 0)) - len(model.constraints) - 3
         # multiple time stepping (MTS-1; the slab's NVT only): the slow forces every mts_every steps of the run's
@@ -611,11 +616,11 @@ class Runner:
 
     def engine(self, model: OE.LammpsModel, stage: str, box: Sequence[float], barostat: bool,
                shift: bool = False, mts: bool = False, flow: dict | None = None, z_only: bool = False,
-               switched: int = 0) -> Engine:
+               switched: int = 0, pull: dict | None = None) -> Engine:
         phys = OE.physics_from_setup(self.meta, stage)
         return Engine(model, phys, self.cfg, platform=self.platform, precision=self.precision, device=self.device,
                       threads=self.threads, box_A=box, barostat=barostat, shift=shift, mts=mts,
-                      flow=flow, z_only=z_only, switched=switched)
+                      flow=flow, z_only=z_only, switched=switched, pull=pull)
 
     def sigma_mode(self) -> str:
         """Where this segment's σ samples are evaluated: "double" (a second double-precision context) or "run" (the
@@ -1066,6 +1071,42 @@ class Runner:
         self.log.line(f"QB_SOLVATION done: {SV.SAMPLES} written")
         return 0
 
+    # ------------------------------------------------------------------ a molecule through the surface of water (md.water_surface)
+    def run_surface(self) -> int:
+        """Two copies of the molecule held by springs, window by window: ``surface.txt`` gets their heights at each sample."""
+        from . import water_surface as WS
+
+        folder, w = self.folder, self.meta["windows"]
+        model = OE.rigid_model(OE.load_model(folder / WS.START_DATA, folder / "ff.params"), self.meta.get("rigid"))
+        self.model_atoms = model.n_atoms
+        start = self.start_state()
+        eng = self.engine(model, "slab", model.box_len, barostat=False, pull=w)
+
+        self.header(eng, f"{self.meta['name']}, {len(w['stages'])} windows, {model.n_atoms} atoms")
+        if start is None:
+            OE.set_state(eng.context, model, velocities=False)
+            self.minimize_and_heat(eng)
+            step = 0
+        else:
+            step = eng.load_xml(folder / self.checkpoint)
+            self.log.line(f"QB_RESUME surface from {self.checkpoint} at step {step}")
+        sampler = HeightSampler(folder / WS.SAMPLES, w, model.masses[:int(w["atoms"])], fresh=start is None)
+        for stage in self.part.stages:
+            if not stage.steps or step >= stage.end:
+                continue
+            k = next((i for i, s in enumerate(w["stages"]) if s["start"] == stage.start), None)
+            here = w["stages"][k or 0]
+            WS.hold(eng.springs, eng.context, here["z"])
+            sampler.window = k
+            self.log.line(f"QB_STAGE surface {stage.name} steps {max(step, stage.start)}-{stage.end} dt {stage.timestep_fs:g} fs"
+                          + (f", held at {' '.join(f'{z:g}' for z in here['z'])} A" if k is not None else ""))
+            step, paused = self.run_stage(eng, stage, max(step, stage.start), [sampler] if k is not None else [], slab=True)
+            if paused:
+                return 0
+        eng.save_xml(folder / FINAL_XML.format(part="surface"), step)
+        self.log.line(f"QB_SURFACE done: {WS.SAMPLES} written")
+        return 0
+
     def go(self) -> int:
         try:
             self.platform, self.precision = self.resolve_platform()
@@ -1079,7 +1120,9 @@ class Runner:
                 return self.run_flow()
             if self.part.name == "solvation":
                 return self.run_solvation()
-            raise RunFailed(f"part {self.part.name!r}: the OpenMM engine runs liquids (bulk, slab, gas, flow, solvation)")
+            if self.part.name == "surface":
+                return self.run_surface()
+            raise RunFailed(f"part {self.part.name!r}: the OpenMM engine runs liquids (bulk, slab, gas, flow, solvation, surface)")
         except Exception as exc:  # noqa: BLE001 - every failure ends as QB_ERROR in the log
             self.log.line(f"QB_ERROR: {type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ''}"[:300])
             import traceback
@@ -1208,6 +1251,33 @@ class SwitchSampler(Output):
         d = np.where(np.isfinite(d), np.clip(d, -AL.WALL, AL.WALL), AL.WALL)
         with open(self.path, "a", encoding="utf-8") as fh:
             fh.write(f"{step} {self.window} {volume:.3f} " + " ".join(f"{x:.6g}" for x in d) + "\n")
+
+
+class HeightSampler(Output):
+    """``surface.txt``: at every sample the window and the heights of the copies over the middle of the water (Å)."""
+
+    def __init__(self, path: Path, windows: dict, weights, fresh: bool):
+        self.path, self.every, self.windows, self.weights = path, int(windows["sample_every"]), windows, weights
+        self.window: int | None = None
+        self.rows: list[str] = []
+        if fresh or not path.is_file():
+            path.write_text("# Heights over the centre of the water (QuantaBench OpenMM engine)\n# TimeStep window, then the height of each copy (A), those of the upper surface first\n", encoding="utf-8")
+
+    def after(self, eng: Engine, step: int) -> None:
+        if step % self.every or self.window is None:
+            return
+        from . import water_surface as WS
+
+        z = WS.heights_of(10.0 * eng.state(positions=True).getPositions(asNumpy=True)._value, self.weights, self.windows)
+        self.rows.append(f"{step} {self.window} {' '.join(f'{x:.4f}' for x in z)}\n")
+        if len(self.rows) >= 50:
+            self.close()
+
+    def close(self) -> None:
+        if self.rows:
+            with open(self.path, "a", encoding="utf-8") as fh:
+                fh.write("".join(self.rows))
+            self.rows = []
 
 
 class MoleculeCentres(Output):
@@ -1514,7 +1584,7 @@ class TestArea(Output):
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m quantabench.md.openmm_run")
     ap.add_argument("folder")
-    ap.add_argument("--part", required=True, choices=["bulk", "slab", "gas", "flow", "solvation"])
+    ap.add_argument("--part", required=True, choices=["bulk", "slab", "gas", "flow", "solvation", "surface"])
     ap.add_argument("--log", required=True)
     ap.add_argument("--checkpoint")
     ap.add_argument("--platform", default="auto")

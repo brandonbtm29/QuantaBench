@@ -2,8 +2,8 @@
 
     find(root, "FC(F)(F)...", 298.15)  -> {"density": Value, "surface_tension": Value, ...}
 
-Only reads ``run.json``, ``liquid_setup.json`` and the reports (``*.json``) that ``md surface-tension``, ``bulk-properties``, ``transport-properties`` and
-``solvation-energy`` wrote; nothing is analyzed here. Several runs of one liquid are averaged; the error is the larger of their mean's scatter and the runs'
+Only reads ``run.json``, ``liquid_setup.json`` and the reports (``*.json``) that ``md surface-tension``, ``bulk-properties``, ``transport-properties``,
+``solvation-energy`` and ``surface-energy`` wrote; nothing is analyzed here. Several runs of one liquid are averaged; the error is the larger of their mean's scatter and the runs'
 own errors. A run that is not finished, or that is more than ``NEAR_K`` from the temperature, does not count.
 """
 
@@ -27,6 +27,7 @@ REPORTS: dict[str, tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...]] = {
     "transport_properties.json": (("viscosity", ("viscosity", "eta_mPa_s"), ("viscosity", "eta_se")),
                                   ("self_diffusion", ("diffusion", "D_1e9_m2_s"), ("diffusion", "D_se"))),
     "solvation_energy.json": (("log_kaw", ("log_kaw",), ("error",)),),
+    "surface_energy.json": (("log_kia", ("log_kia",), ("log_kia_error",)),),
 }
 
 
@@ -44,12 +45,16 @@ class Value:
         return f"{', '.join(self.forcefields) or 'MD'}, " + (f"{n} runs" if n > 1 else f"run {self.runs[0]}")
 
 
-def _key(smiles: str) -> str:
+def _key(smiles: str, in_water: bool = False) -> str:
     from rdkit import Chem, rdBase
 
     quiet = rdBase.BlockLogs()
     try:
         mol = Chem.MolFromSmiles(smiles or "")
+        if in_water and mol is not None:                                   # a strong acid as its ion, which is what a run at the surface has
+            from ..chem.surface_activity import in_water as ionized
+
+            mol = ionized(mol)[0]
         return Chem.MolToInchiKey(mol) if mol is not None else ""
     finally:
         del quiet
@@ -62,8 +67,8 @@ def _at(data, path: tuple[str, ...]) -> float | None:
 
 
 def find(root: str | Path, smiles: str, temperature_K: float = 298.15, *, depth: int = 3, should_stop: Callable[[], bool] | None = None) -> dict[str, Value]:
-    """{property (a key of ``chem.thermoml.PROPERTIES``): its ``Value``} of the molecule from the runs at most ``depth`` levels under ``root``."""
-    root, want = Path(root).expanduser(), _key(smiles)
+    """{property (a key of ``chem.thermoml.PROPERTIES``, or "log_kia"): its ``Value``} of the molecule from the runs at most ``depth`` levels under ``root``."""
+    root, want, wet = Path(root).expanduser(), _key(smiles), _key(smiles, True)
     got: dict[str, list[tuple[float, float | None, str, str]]] = {}
     if not want or not root.is_dir():
         return {}
@@ -78,12 +83,12 @@ def find(root: str | Path, smiles: str, temperature_K: float = 298.15, *, depth:
         kind = meta.get("kind") or "liquid-slab"
         if kind == "water-slab" or (kind == "solvation" and not (meta.get("solvent") or {}).get("water")):
             continue                                                       # a film's surface tension, or a molecule in another liquid
-        about = meta.get("solute") if kind == "solvation" else meta.get("molecule")
+        about = meta.get("solute") if kind in ("solvation", "water-surface") else meta.get("molecule")
         its = str((about or {}).get("smiles") or "")
         if its not in keys:
             keys[its] = _key(its)
         kelvin = _at(meta, ("config", "temperature"))
-        if keys[its] != want or (kelvin is not None and abs(kelvin - temperature_K) > NEAR_K):
+        if keys[its] != (wet if kind == "water-surface" else want) or (kelvin is not None and abs(kelvin - temperature_K) > NEAR_K):
             continue
         ff = str((meta.get("molecule") or {}).get("label") or "").split(" (")[0].split(":")[0].strip()
         for name in names:

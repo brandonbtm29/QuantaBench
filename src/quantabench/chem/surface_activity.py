@@ -233,6 +233,20 @@ def estimate(smiles: str, name: str = "", *, salt: bool = False, kelvin: float =
     return Estimate(name or smiles, Chem.MolToSmiles(mol), charge, v, log_k, ERRORS[sign], b, salt, float(kelvin), Descriptors.MolWt(mol), notes)
 
 
+def measured(smiles: str) -> tuple[float | None, str]:
+    """(the measured log K_ia of one of ``TRAINING``'s molecules, where it is from); (None, why) for another one."""
+    from rdkit import Chem
+
+    mol = Chem.MolFromSmiles(smiles.strip())
+    if mol is None:
+        return None, f"{smiles}: not a SMILES"
+    mine = Chem.MolToSmiles(in_water(mol)[0])
+    for name, s, k in TRAINING:
+        if Chem.CanonSmiles(s) == mine:
+            return math.log10(k), f"{name}, from surface tensions (Brusseau 2019, doi:10.1016/j.watres.2018.12.057)"
+    return None, "nothing measured was found for its adsorption at the surface of water"
+
+
 def curve(e: Estimate, lo: float | None = None, hi: float | None = None, n: int = 120) -> list[tuple[float, float]]:
     """(mol/L, mN/m) along the estimated curve: by default from where nothing happens to where a third of the water's surface tension is gone."""
     lo = lo or 0.03 * e.fall

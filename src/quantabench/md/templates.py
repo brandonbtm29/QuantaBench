@@ -195,6 +195,18 @@ TEMPLATES: tuple[SetupTemplate, ...] = (
         {"kind": "solvation", "bulk_ns": 0.5, "production_ns": 1.0, "timestep": 2.0, "cutoff": None, "water": "tip4p2005", "solvent": "",
          "size": "pilot", "lateral": None, "molecules": None, "density": None}),
     SetupTemplate(
+        "water-surface", "One molecule through the surface of water: K_ia", "water",
+        "One molecule held at every depth in turn, from the vapour over a layer of water down into it, and a second copy going the other way",
+        "the free energy at every depth, how deep the well at the surface is, and from it K_ia, the air-water adsorption coefficient; for a "
+        "neutral molecule log Kaw as well",
+        "For the question how strongly a PFAS gathers at the surface of water when there is little of it: foam fractionation, bubbles, thin "
+        "water films in soil. A box about 30 Å wide with 40 Å of water, some 5,000 atoms, 14 to 20 windows of 2 ns at 2 fs: a few hours "
+        "on a GPU. A spring along z holds each copy; the windows are joined with MBAR. The two copies cross in opposite directions, and the "
+        "report says whether they agree. An anion brings its counter-ion (Li⁺, Na⁺ or K⁺). The report, md surface-energy, sets the result "
+        "beside the value estimated from the molecule's size. For a surface covered with the molecule: Film on water. OpenMM only.",
+        {"kind": "water-surface", "bulk_ns": 0.3, "production_ns": 2.0, "timestep": 2.0, "cutoff": None, "water": "tip4p2005", "cation": "Na",
+         "thickness": 40.0, "size": "pilot", "lateral": None, "molecules": None, "density": None}),
+    SetupTemplate(
         "solvation-box", "Solvation box: a solute in water (planned)", "solvation",
         "A solute (any charge) in a box of water or another solvent, with counter-ions",
         "solute-solvent RDFs and coordination numbers, the first-shell water count, the solute's conformers",

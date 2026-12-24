@@ -261,7 +261,7 @@ work best: they build on the MD engines, the job system and the force fields.
    PFAS) in a gel. The builder goes in Build and the property protocols in Simulate; SIM-2's polymer-melt template is the
    start.
 2. **Free energies.** Alchemical solvation and partition free energies (hydration, water-octanol, air-water) with MBAR
-   analysis (there since 2026-12-24: MD-FEP-1, `quantabench-cli md solvation`), and potentials of mean force (umbrella sampling or metadynamics) for a PFAS molecule across the air-water
+   analysis (there since 2026-12-24: MD-FEP-1, `quantabench-cli md solvation`), and potentials of mean force (umbrella sampling or metadynamics) for a PFAS molecule (through the surface of water since 2026-12-24: MD-PMF-1, `md water-surface`) across the air-water
    interface or off a sorbent surface. A family of Simulate protocols with its own analysis view; today's steered pull (a
    gas-phase lower bound) becomes one of its inputs. Brandon's idea (2026-11-29): pull several molecules at once from both
    surfaces of a slab, spaced farther apart than the interaction range (one per face in a 4 nm box, about four in an 8 nm

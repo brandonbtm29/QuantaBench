@@ -58,10 +58,11 @@ Edit the data there, not this file (a test checks that the two agree).
   Monte Carlo](#md-thermostats), [Time step and constraints](#md-timestep), [Equilibration: what it is and how
   long](#md-equilibration), [Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range),
   [Viscosity and self-diffusion from a driven flow](#md-transport), [Free energy of solvation by switching a
-  molecule off](#md-solvation), [A film on water: surface tension and surface pressure](#md-water-film),
-  [Water and another liquid: interfacial tension](#md-water-oil), [How a liquid and its surface are
-  built](#md-structure), [Arithmetic precision on GPUs: single, mixed, double (FP64)](#md-precision), [Block
-  averaging and statistical inefficiency](#md-block-averaging)
+  molecule off](#md-solvation), [K\_ia from the free energy at every depth](#md-water-surface), [A film on
+  water: surface tension and surface pressure](#md-water-film), [Water and another liquid: interfacial
+  tension](#md-water-oil), [How a liquid and its surface are built](#md-structure), [Arithmetic precision on
+  GPUs: single, mixed, double (FP64)](#md-precision), [Block averaging and statistical
+  inefficiency](#md-block-averaging)
 - **Surface tension from MD:** [Surface tension from MD: overview](#st-overview), [Building the
   slab](#st-slab-build), [Slab size and shape](#st-slab-size), [σ from the pressure tensor
   (Kirkwood-Buff)](#st-pressure-tensor), [Long-range dispersion and σ](#st-long-range), [Why a slab and not a
@@ -2040,7 +2041,8 @@ concentration.
 - **Solvation:** Molar volumes of 70 to 510 cm³/mol: from trifluoroacetate to C12 surfactants. Leave out the
   counter-ion.
 - **See also:** [Surface tension against concentration: Langmuir, Volmer, Frumkin](#surface-isotherm), [A film
-  on water: surface tension and surface pressure](#md-water-film)
+  on water: surface tension and surface pressure](#md-water-film), [K\_ia from the free energy at every
+  depth](#md-water-surface)
 - **References:**
   - Brusseau. The influence of molecular structure on the adsorption of PFAS to fluid-fluid interfaces: Using
     QSPR to predict interfacial adsorption coefficients. Water Res. 152, 148-158 (2019).
@@ -2796,6 +2798,46 @@ molecule is not switched, so no second simulation in a vacuum is needed.
 - **Also found as:** `free energy perturbation`, `fep`, `mbar`, `alchemical`, `hydration free energy`,
   `thermodynamic integration`, `soft core`, `decoupling`
 
+<a id="md-water-surface"></a>
+
+### K\_ia from the free energy at every depth
+
+> One molecule is held at every depth in turn, from the vapour into the water; the well at the surface gives
+> K\_ia.
+
+A spring along z holds the molecule at a height over the middle of a layer of water, and 14 to 20 windows move
+that height through the surface (umbrella sampling). MBAR joins the windows and takes the springs out again,
+which leaves the free energy at every depth. Its excess over the bulk water, summed over the depth, is K\_ia;
+its plateau in the vapour gives log Kaw. The two surfaces of the layer are both used: a second copy of the
+molecule goes through the lower one in the opposite direction, and the two have to agree.
+
+- **Good for:** How strongly a PFAS gathers at the surface when there is little of it in the water, from the
+  force field instead of a fitted line ([Adsorption to the surface of water (K\_ia),
+  estimated](#surface-activity)). `md water-surface`, or Simulate \> Set up \> One molecule through the
+  surface of water.
+- **Watch out:** One molecule alone: at a crowded surface the molecules push each other away ([A film on
+  water: surface tension and surface pressure](#md-water-film)). A long chain near the surface turns slowly,
+  so look at the difference between the two copies. An ion does not leave the water, so there is no log Kaw
+  for it. The water model's surface tension enters the result.
+- **Cost:** About 40 ns for 5,000 atoms: a few hours on a GPU.
+- **Dispersion:** Lennard-Jones PME ([Long-range interactions: PME, LJ-PME, pppm/disp, cutoff +
+  tail](#md-long-range)): a cutoff would make the well too shallow.
+- **Solvation:** Water, with an anion's counter-ion. No other salt.
+- **See also:** [Adsorption to the surface of water (K\_ia), estimated](#surface-activity), [A film on water:
+  surface tension and surface pressure](#md-water-film), [Free energy of solvation by switching a molecule
+  off](#md-solvation), [Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range)
+- **References:**
+  - Lemay, Sontarp, Martinez et al. Molecular dynamics simulation prediction of the partitioning constants
+    (KH, Kiw, Kia) of 82 legacy and emerging organic contaminants at the water-air interface. Environ. Sci.
+    Technol. 57, 6296-6308 (2023). [doi:10.1021/acs.est.3c00267](https://doi.org/10.1021/acs.est.3c00267)
+  - Shirts, Chodera. Statistically optimal analysis of samples from multiple equilibrium states. J. Chem.
+    Phys. 129, 124105 (2008). [doi:10.1063/1.2978177](https://doi.org/10.1063/1.2978177)
+  - Brusseau. The influence of molecular structure on the adsorption of PFAS to fluid-fluid interfaces: Using
+    QSPR to predict interfacial adsorption coefficients. Water Res. 152, 148-158 (2019).
+    [doi:10.1016/j.watres.2018.12.057](https://doi.org/10.1016/j.watres.2018.12.057)
+- **Also found as:** `umbrella sampling through a surface`, `potential of mean force`, `pmf`, `adsorption free
+  energy`, `free energy profile`
+
 <a id="md-water-film"></a>
 
 ### A film on water: surface tension and surface pressure
@@ -2829,9 +2871,9 @@ the Π-A isotherm.
 - **References:**
   - Vega, de Miguel. Surface tension of the most popular models of water by using the test-area simulation
     method. J. Chem. Phys. 126, 154707 (2007). [doi:10.1063/1.2715577](https://doi.org/10.1063/1.2715577)
-  - Lemay, Bourg. Interactions between per- and polyfluoroalkyl substances (PFAS) at the water-air interface.
-    Environ. Sci. Technol. 59, 2201-2210 (2025).
-    [doi:10.1021/acs.est.4c08285](https://doi.org/10.1021/acs.est.4c08285)
+  - Lemay, Sontarp, Martinez et al. Molecular dynamics simulation prediction of the partitioning constants
+    (KH, Kiw, Kia) of 82 legacy and emerging organic contaminants at the water-air interface. Environ. Sci.
+    Technol. 57, 6296-6308 (2023). [doi:10.1021/acs.est.3c00267](https://doi.org/10.1021/acs.est.3c00267)
   - Tempra, Ollila, Javanainen. Accurate simulations of lipid monolayers require a water model with correct
     surface tension. J. Chem. Theory Comput. 18, 1862-1869 (2022).
     [doi:10.1021/acs.jctc.1c00951](https://doi.org/10.1021/acs.jctc.1c00951)

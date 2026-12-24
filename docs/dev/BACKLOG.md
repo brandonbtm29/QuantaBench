@@ -3129,9 +3129,13 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
   solubility in water and pKa as measured properties, and the vapour pressure, boiling and melting point where the others have none.
   Tests: `tests/test_pubchem_measured.py`. **Left:** log Koc and bioconcentration (PubChem's environmental sections); EPA's PHYSPROP data as
   its own source; the pKa found there offered in the Partition window's "Ionizes" fields.
+- **MD-PMF-1, adsorption to the surface of water from a simulation · in-PR 2026-12-24 (branch `feat/water-surface-energy`):** `md.water_surface`,
+  `md.water_surface_analysis`, `md water-surface`, `md surface-energy`, the Simulate dock's kind (docs/WATER_SURFACE.md). **Left:** a validation set on a GPU (PFBS, PFHxS, PFOS and
+  two fluorotelomer alcohols against Brusseau 2019, `--window-ns 5`); the ns/day of `--per-side 4` against 1 (several molecules at both surfaces were Brandon's
+  idea of 2026-11-29), and with it the default; salt in the water; the same springs between a molecule and a sorbent group in water.
 - **SURF-1, adsorption to the surface of water, estimated · in-PR 2026-12-24 (branch `feat/surface-activity`):** `chem.surface_activity`, `quantabench-cli
   surface-activity`, the Estimate field of the isotherm window (docs/SURFACE_ACTIVITY.md). **Left:** the critical micelle concentration (Brusseau's line has
-  r² 0.79); more measured neutral molecules (the fluorotelomer alcohols lie apart from the ethoxylates); K_ia on the molecule sheet.
+  r² 0.79); more measured neutral molecules (the fluorotelomer alcohols lie apart from the ethoxylates).
 - **SHEET-1, one page about a molecule · in-PR 2026-12-24 (branch `feat/molecule-sheet`):** `chem.sheet`, `quantabench-cli sheet`, Tools > Molecule sheet...
   **Left:** the results of finished builds of the same molecule on the page (dipole, polarizability); one document for a list of molecules.
 - **COL-1, more columns for a table · in-PR 2026-12-24 (branch `feat/computed-columns`):** `chem.extra_columns`, `quantabench-cli columns`, Columns > Compute more

@@ -56,7 +56,7 @@ def recipes(monkeypatch):
 def test_the_page_has_both_numbers_side_by_side(recipes):
     seen = []
     s = S.make(PFBA, ALL, name="PFBA", ph=7.4, progress=lambda i, n, what: seen.append((i, n)))
-    assert seen[0] == (0, 4) and seen[-1] == (4, 4)
+    assert seen[0] == (0, 5) and seen[-1] == (5, 5)
     facts = dict(s.facts)
     assert facts["Formula"] == "C4HF7O2" and facts["CAS RN"] == "375-22-4" and facts["Fluorine"] == "7 atoms, 62 % of the mass; 1 CF₃, 2 CF₂"
     assert facts["At pH 7.4"].startswith("mostly an anion (100 % ionized")
@@ -67,6 +67,9 @@ def test_the_page_has_both_numbers_side_by_side(recipes):
     assert s.row("log_d").computed == pytest.approx(kow.computed - 6.0, abs=0.01)
     assert len(s.section(S.BONDS)) == S.N_BONDS and s.section(S.BONDS)[1].label == "C2-C3 (and 1 alike)"
     assert [r.key for r in s.section(S.WATER)][:4] == ["pka:1", "log_kow", "log_d", "log_kaw"]
+    kia, fall = s.row("log_kia"), s.row("fall")
+    assert kia.computed == pytest.approx(-5.6, abs=0.3) and kia.measured == pytest.approx(-5.77, abs=0.01) and kia.sources.startswith("from surface tensions")
+    assert "taken as the ion" in kia.note and fall.text.endswith("/L)") or "/L" in fall.text
     assert set(s.pictures) == {"structure", "pka", "bonds"} and s.notes == ["no handbook values: not installed"]
 
 
@@ -154,6 +157,11 @@ def test_finished_md_runs_of_the_molecule(tmp_path):
     st = got["surface_tension"]
     assert st.value == 12.5 and st.error == pytest.approx(0.5) and st.text == "OPLS-AA/PF, 2 runs" and got["density"].value == 1.67
     assert got["viscosity"].error is None and got["viscosity"].text == "OPLS-AA/PF, run r2" and got["log_kaw"].error == pytest.approx(0.1, abs=0.001)
+    # the acid on the page and its ion in the run
+    _run(tmp_path / "f", "O", {"surface_energy.json": {"log_kia": -5.5, "log_kia_error": 0.2, "log_kaw": None}}, kind="water-surface",
+         solute={"smiles": "[O-]C(=O)C(F)(F)C(F)(F)C(F)(F)F"})
+    assert O.find(tmp_path, PFBA)["log_kia"].value == -5.5
+    assert S.computed_text(S.make(PFBA, ["runs"], runs=tmp_path).row("log_kia_md")) == "-5.50 ± 0.20"
     assert O.find(tmp_path / "none", "CC") == {} == O.find(tmp_path, "not a smiles")
     s = S.make("CC(F)(F)F", ["runs"], runs=tmp_path)
     assert S.computed_text(s.row("surface_tension")) == "12.50 ± 0.50" and "simulated: OPLS-AA/PF, 2 runs" in s.row("density").note

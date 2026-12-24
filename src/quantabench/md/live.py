@@ -1,5 +1,5 @@
 """What an MD run has measured so far, for the plots of the Simulate dock's Runs step (SIM-4): the surface tension of a slab,
-the density of its bulk part or of a bulk liquid, the viscosity of a driven one, and the force of a steered pull, each read from the run's own output files
+the density of its bulk part or of a bulk liquid, the viscosity of a driven one, the free energy of a molecule through the surface of water, and the force of a steered pull, each read from the run's own output files
 while it is still writing them.
 
     r = Reader(folder)
@@ -34,10 +34,10 @@ MIN_BLOCKS = 4                       # no error bar on fewer blocks
 MAX_POINTS = 600                     # a pull's raw samples are averaged down to this many points
 
 LABELS = {"sigma": "Surface tension so far (mN/m)", "density": "Bulk density so far (g/cm³)",
-          "viscosity": "Viscosity so far (mPa·s)", "pull": "Pull force (kcal/mol/Å)"}
-X_LABELS = {"sigma": "slab time (ns)", "density": "bulk NPT time (ns)", "viscosity": "flow time (ns)",
+          "viscosity": "Viscosity so far (mPa·s)", "profile": "Free energy so far (kcal/mol)", "pull": "Pull force (kcal/mol/Å)"}
+X_LABELS = {"sigma": "slab time (ns)", "density": "bulk NPT time (ns)", "viscosity": "flow time (ns)", "profile": "height over the surface of the water (Å)",
             "pull": "distance pulled (Å)"}
-DIGITS = {"sigma": 2, "density": 4, "viscosity": 3, "pull": 2}
+DIGITS = {"sigma": 2, "density": 4, "viscosity": 3, "profile": 2, "pull": 2}
 
 
 @dataclass
@@ -150,11 +150,12 @@ class Reader:
         self._density = Table(self.folder / "bulk_density.txt", 2)
         self._flow = Table(self.folder / "flow.txt", 2)
         self._pull = Table(self.folder / "pull_force.txt", 5)
+        self._heights = Table(self.folder / "surface.txt", 2 + 2 * int((self.setup.get("windows") or {}).get("per_side") or 1))
 
     def read(self) -> dict[str, Live]:
         out = {}
         for key, fn in (("sigma", self.sigma), ("viscosity", self.viscosity), ("density", self.density),
-                        ("pull", self.pull)):
+                        ("profile", self.profile), ("pull", self.pull)):
             with contextlib.suppress(OSError, ValueError, KeyError, IndexError):
                 r = fn()
                 if r is not None:
@@ -271,6 +272,24 @@ class Reader:
         live.mean_x, live.mean, live.error = running(x, y)
         live.text = f"viscosity so far {_pm('viscosity', live.mean[-1], live.error[-1])} mPa·s"
         return live
+
+    # ------------------------------------------------------------------ a molecule through the surface of water
+    def profile(self) -> Live | None:
+        """The free energy at every height, once a copy has been at each."""
+        from . import water_surface_analysis as A
+
+        rows = self._heights.read()
+        if self.setup.get("kind") != "water-surface" or not len(rows):
+            return None
+        total = len(self.setup["windows"]["stages"])
+        got = A.so_far(self.setup, rows)
+        if isinstance(got, int):
+            return Live("profile", np.empty(0), np.empty(0), text=f"{got} of {total} windows done; the free energy shows after {math.ceil(total / 2)}")
+        z, w, done = got
+        ok = np.isfinite(w)
+        z, w = z[ok], w[ok]
+        return Live("profile", z, w, z, w, np.full(len(z), np.nan),
+                    text=f"lowest free energy so far {w.min():.1f} kcal/mol at {z[int(w.argmin())]:+.1f} Å, from {done} of {total} windows")
 
     # ------------------------------------------------------------------ a pull
     def pull(self) -> Live | None:

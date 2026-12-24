@@ -435,6 +435,8 @@ R_BRUSSEAU = _ref("Brusseau", "The influence of molecular structure on the adsor
                   "interfacial adsorption coefficients", "Water Res.", 2019, "152", "148-158", "10.1016/j.watres.2018.12.057")
 R_BRUSSEAU_SALT = _ref("Brusseau, Van Glubt", "The influence of molecular structure on PFAS adsorption at air-water interfaces in electrolyte "
                        "solutions", "Chemosphere", 2021, "281", "130829", "10.1016/j.chemosphere.2021.130829")
+R_LEMAY = _ref("Lemay, Sontarp, Martinez et al.", "Molecular dynamics simulation prediction of the partitioning constants (KH, Kiw, Kia) of 82 legacy "
+               "and emerging organic contaminants at the water-air interface", "Environ. Sci. Technol.", 2023, "57", "6296-6308", "10.1021/acs.est.3c00267")
 R_WANG_NIVEN = _ref("Wang, Niven", "Unification of surface tension isotherms of PFOA or GenX salts in electrolyte solutions by mean ionic "
                     "activity", "Chemosphere", 2021, "280", "130715", "10.1016/j.chemosphere.2021.130715")
 R_YEH_HUMMER = _ref("Yeh, Hummer", "System-size dependence of diffusion coefficients and viscosities from molecular dynamics "
@@ -1866,7 +1868,7 @@ _ENTRIES: tuple[Entry, ...] = (
         (R_BRUSSEAU, R_BRUSSEAU_SALT),
         aliases=("kia", "k_ia", "air-water interfacial adsorption coefficient", "surface activity", "interfacial adsorption coefficient",
                  "critical reference concentration"),
-        see_also=("surface-isotherm", "md-water-film"),
+        see_also=("surface-isotherm", "md-water-film", "md-water-surface"),
     ),
     Entry(
         "surface-isotherm", "Surface tension against concentration: Langmuir, Volmer, Frumkin", _FAMILY_EST,
@@ -2364,6 +2366,25 @@ _ENTRIES: tuple[Entry, ...] = (
         aliases=("free energy perturbation", "fep", "mbar", "alchemical", "hydration free energy", "thermodynamic integration", "soft core",
                  "decoupling"),
         see_also=("md-water-film", "md-long-range", "cpcm-x", "md-block-averaging"),
+    ),
+    Entry(
+        "md-water-surface", "K_ia from the free energy at every depth", _FAMILY_MDB,
+        "One molecule is held at every depth in turn, from the vapour into the water; the well at the surface gives K_ia.",
+        "A spring along z holds the molecule at a height over the middle of a layer of water, and 14 to 20 windows move that height through the surface "
+        "(umbrella sampling). MBAR joins the windows and takes the springs out again, which leaves the free energy at every depth. Its excess over the bulk "
+        "water, summed over the depth, is K_ia; its plateau in the vapour gives log Kaw. The two surfaces of the layer are both used: a second copy "
+        "of the molecule goes through the lower one in the opposite direction, and the two have to agree.",
+        "How strongly a PFAS gathers at the surface when there is little of it in the water, from the force field instead of a fitted line "
+        "([[surface-activity]]). `md water-surface`, or Simulate > Set up > One molecule through the surface of water.",
+        "One molecule alone: at a crowded surface the molecules push each other away ([[md-water-film]]). A long chain near the surface turns "
+        "slowly, so look at the difference between the two copies. An ion does not leave the water, so there is no log Kaw for it. The water model's surface "
+        "tension enters the result.",
+        "About 40 ns for 5,000 atoms: a few hours on a GPU.",
+        "Lennard-Jones PME ([[md-long-range]]): a cutoff would make the well too shallow.",
+        "Water, with an anion's counter-ion. No other salt.",
+        (R_LEMAY, R_MBAR, R_BRUSSEAU),
+        aliases=("umbrella sampling through a surface", "potential of mean force", "pmf", "adsorption free energy", "free energy profile"),
+        see_also=("surface-activity", "md-water-film", "md-solvation", "md-long-range"),
     ),
     Entry(
         "md-water-film", "A film on water: surface tension and surface pressure", _FAMILY_MDB,

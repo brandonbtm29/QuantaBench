@@ -458,6 +458,48 @@ def test_film_on_water_kind_sets_up_checks_writes_and_reports(tmp_path):
         _close(app, w)
 
 
+def test_one_molecule_through_the_surface_kind(tmp_path):
+    """MD-PMF-1: the water's thickness and its model, the counter-ion, the time of a window, and OpenMM alone."""
+    from quantabench.md import sim
+    from quantabench.md.liquid import read_setup
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        p.set_molecule("CCO", "ethanol")
+        _select(p.kind, "water-surface")
+        ch = p.read_form()
+        assert ch.crossing and p.template_box.currentData() == "water-surface" and ch.thickness == 40.0 and ch.molecules is None
+        form = p.system_form
+        assert all(form.isRowVisible(r) for r in (p.water_box, p.cation_box, p.thick_row)) and form.labelForField(p.thick_row).text() == "Water"
+        assert not any(form.isRowVisible(r) for r in (p.film_row, p.solvent, p.packing, p.orientation, p.vacuum, p.size_row, p.density_row))
+        assert not p.engine_box.isEnabled() and p.protocol_form.labelForField(p.production_ns).text() == "Each window"
+        assert "through the surface of 40 Å of TIP4P/2005 water" in p.sec_system.summary.text() and p.stage_tree.topLevelItemCount() == 3 + 19
+        assert form.isRowVisible(p.copies_box) and ch.copies == 1
+        _select(p.copies_box, 4)
+        assert p.read_form().copies == 4 and p.stage_tree.topLevelItemCount() == 3 + 5       # four copies share the depths
+        p.run_review()
+        assert _wait(app, lambda: not p.busy and p.review is not None)
+        assert not p.review.errors and "5 windows of 2 ns" in p.review_text.text()
+        _select(p.copies_box, 1)
+        p.run_review()
+        assert _wait(app, lambda: not p.busy and p.review is not None and "19 windows of 2 ns" in p.review_text.text())
+        assert not p.review.errors
+        p.steps.open("system")
+        _shot(p, tmp_path / "water_surface_system.png")
+        folder = tmp_path / "surf"
+        p.folder_edit.setText(str(folder))
+        p.write_folder(run=False)
+        assert _wait(app, lambda: not p.busy and (folder / "run.json").is_file())
+        assert read_setup(folder)["kind"] == "water-surface" and sim.Run.load(folder).template == "water-surface"
+        _select(p.kind, "liquid-slab")
+        assert form.isRowVisible(p.size_row) and p.engine_box.isEnabled() and not form.isRowVisible(p.cation_box)
+        assert not form.isRowVisible(p.copies_box)
+    finally:
+        _close(app, w)
+
+
 def test_one_molecule_in_a_liquid_kind(tmp_path):
     """MD-FEP-1: the liquid around the molecule, the time of a window, and OpenMM alone."""
     from quantabench.md import sim

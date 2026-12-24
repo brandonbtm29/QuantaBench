@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### Adsorption to the surface of water from a simulation (MD-PMF-1, 2026-12-24)
+- **`quantabench-cli md water-surface`** and Simulate > Set up > One molecule through the surface of water hold a molecule at every depth in turn, from the
+  vapour down into the water, and **`md surface-energy`** gives the free energy at each, K_ia with its error, and for a neutral molecule log Kaw. A second copy goes
+  the opposite way through the other surface, and the report says whether the two agree. With `--per-side 4` eight copies share the work. Simulate > Runs
+  draws the free energy while the run goes on. Measured K_ia of 39 surfactants stand beside it (`--refs measured`).
+- The **Molecule sheet** has log K_ia now: estimated, measured, and from your own finished runs.
+
 ### How strongly a molecule gathers at the surface of water (SURF-1, 2026-12-24)
 - **`quantabench-cli surface-activity SMILES`** estimates log K_ia, the air-water interfacial adsorption coefficient, and the concentration from which the
   surface tension falls, from the molar volume and the charge: 0.4 log units off on average over 39 measured surfactants, each predicted from the others.

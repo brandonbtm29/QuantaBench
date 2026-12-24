@@ -312,6 +312,43 @@ def _sites(n: int, width: float) -> np.ndarray:
     return np.array(out)
 
 
+def place_ions(count: int, solutes: np.ndarray, lx: float, half: float, rng: np.random.Generator) -> list[np.ndarray]:
+    """``count`` places for counter-ions, by turns under the upper and the lower surface of a layer of water ``half`` Å to each side of z = 0."""
+    placed: list[np.ndarray] = []
+    for k in range(count):
+        side = 1.0 if k % 2 == 0 else -1.0
+        for attempt in range(2000):
+            p = np.array([*rng.uniform(0, lx, 2), side * (half - rng.uniform(4.0, 8.0))])
+            gap = 4.0 if attempt < 1000 else 2.6
+            if all(np.linalg.norm(_min_image(p - q, lx)) > gap for q in placed) and (
+                    not len(solutes) or np.linalg.norm(_min_image(solutes - p, lx), axis=1).min() > 3.0):
+                placed.append(p)
+                break
+        else:
+            raise ValueError("no room for the counter-ions: a wider box or fewer molecules")
+    return placed
+
+
+def fill_water(others: np.ndarray, lx: float, half: float, model: W.WaterModel, tm: TypedMolecule, rng: np.random.Generator) -> tuple[np.ndarray, int]:
+    """(positions, molecules) of the water between -``half`` and ``half`` on a grid with random orientations, wherever ``others`` leaves room."""
+    want = round(WATER_DENSITY * 0.602214076 * lx * lx * 2.0 * half / tm.mass)
+    nx = int(lx // 3.0)
+    nz = max(1, math.ceil(want / nx**2))
+    while (nx + 1) ** 2 * max(1, math.ceil(want / (nx + 1) ** 2)) >= want and lx / (nx + 1) > 2.75 and \
+            2.0 * half / nz < lx / nx:                               # keep the grid's spacings alike along x and z
+        nx += 1
+        nz = max(1, math.ceil(want / nx**2))
+    g = [(np.arange(nx) + 0.5) * lx / nx, (np.arange(nz) + 0.5) * 2.0 * half / nz - half]
+    grid = np.array([(x, y, z) for z in g[1] for y in g[0] for x in g[0]])
+    grid = grid[np.sort(rng.permutation(len(grid))[:want])]
+    if len(others):
+        free = np.array([np.linalg.norm(_min_image(others - p, lx), axis=1).min() > 2.6 for p in grid])
+        grid = grid[free]
+    p0 = model.positions() - np.average(model.positions(), axis=0, weights=[t.mass for t in
+                                                                            (tm.lj_types[a] for a in tm.atom_types)])
+    return (np.einsum("nij,aj->nai", L.random_rotations(rng, len(grid)), p0) + grid[:, None, :]).reshape(-1, 3), len(grid)
+
+
 def build(comps: Sequence[Component], model: W.WaterModel, cfg: WaterSlabConfig) -> tuple[np.ndarray, np.ndarray]:
     """(positions, box) of the start: the film's heads just under each surface, the ions a few Å below them, the water on a
     grid with random orientations wherever nothing else is. Sets the water's ``count``."""
@@ -346,38 +383,11 @@ def build(comps: Sequence[Component], model: W.WaterModel, cfg: WaterSlabConfig)
             parts += standing
     solutes = np.concatenate(parts) if parts else np.zeros((0, 3))
     if ion is not None:
-        placed: list[np.ndarray] = []
-        for k in range(ion.count):
-            side = 1.0 if k % 2 == 0 else -1.0
-            for attempt in range(2000):
-                p = np.array([*rng.uniform(0, lx, 2), side * (half - rng.uniform(4.0, 8.0))])
-                gap = 4.0 if attempt < 1000 else 2.6
-                if all(np.linalg.norm(_min_image(p - q, lx)) > gap for q in placed) and (
-                        not len(solutes) or np.linalg.norm(_min_image(solutes - p, lx), axis=1).min() > 3.0):
-                    placed.append(p)
-                    break
-            else:
-                raise ValueError("no room for the counter-ions: a wider box or fewer molecules")
+        placed = place_ions(ion.count, solutes, lx, half, rng)
         parts += [p[None, :] for p in placed]
     water = next(c for c in comps if c.role == "water")
-    want = round(WATER_DENSITY * 0.602214076 * lx * lx * 2.0 * half / water.tm.mass)
-    nx = int(lx // 3.0)
-    nz = max(1, math.ceil(want / nx**2))
-    while (nx + 1) ** 2 * max(1, math.ceil(want / (nx + 1) ** 2)) >= want and lx / (nx + 1) > 2.75 and \
-            2.0 * half / nz < lx / nx:                               # keep the grid's spacings alike along x and z
-        nx += 1
-        nz = max(1, math.ceil(want / nx**2))
-    g = [(np.arange(nx) + 0.5) * lx / nx, (np.arange(nz) + 0.5) * 2.0 * half / nz - half]
-    grid = np.array([(x, y, z) for z in g[1] for y in g[0] for x in g[0]])
-    grid = grid[np.sort(rng.permutation(len(grid))[:want])]
-    others = np.concatenate(parts) if parts else np.zeros((0, 3))
-    if len(others):
-        free = np.array([np.linalg.norm(_min_image(others - p, lx), axis=1).min() > 2.6 for p in grid])
-        grid = grid[free]
-    p0 = model.positions() - np.average(model.positions(), axis=0, weights=[t.mass for t in
-                                                                            (water.tm.lj_types[a] for a in water.tm.atom_types)])
-    parts.append((np.einsum("nij,aj->nai", L.random_rotations(rng, len(grid)), p0) + grid[:, None, :]).reshape(-1, 3))
-    water.count = len(grid)
+    filled, water.count = fill_water(np.concatenate(parts) if parts else np.zeros((0, 3)), lx, half, model, water.tm, rng)
+    parts.append(filled)
     pos = np.concatenate(parts)
     lz = 2.0 * (reach + float(cfg.vacuum))
     oil = next((c for c in comps if c.role == "oil"), None)
