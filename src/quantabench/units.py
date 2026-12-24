@@ -193,6 +193,8 @@ class EnergyDisplay:
             return ""
         dst = self.unit(kind)
         places = resolution_decimals(decimals, src, dst, power)
+        if kind == "relative" and abs(convert(x, src, dst, power)) < 10.0 ** -(places + 2):
+            x = 0.0                      # two conformers that are the same to rounding: 0.00, not 2.82e-08
         return format_number(convert(x, src, dst, power), places, self.digits, self.style)
 
     def with_unit(self, x: float | None, src: str, kind: str = "relative", decimals: int = 2, power: int = 1) -> str:

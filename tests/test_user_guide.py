@@ -193,6 +193,19 @@ def _app():
     return QApplication.instance() or QApplication([])
 
 
+def _widest_picture(w) -> float:
+    widest, b = 0.0, w.browser.document().begin()
+    while b.isValid():
+        it = b.begin()
+        while not it.atEnd():
+            f = it.fragment().charFormat()
+            if f.isImageFormat():
+                widest = max(widest, f.toImageFormat().width())
+            it += 1
+        b = b.next()
+    return widest
+
+
 @gui
 def test_window_navigates_searches_follows_links_and_finds():
     pytest.importorskip("PySide6")
@@ -235,6 +248,23 @@ def test_window_navigates_searches_follows_links_and_finds():
         w.search.setText("rocm")                     # a chapter the filter hides: opening it clears the filter
         assert "00-about" not in w.visible_keys()
         assert w.show_chapter("00-about") and w.search.text() == "" and "00-about" in w.visible_keys()
+        # pictures shrink to the page and grow back to their own size, never beyond it
+        from PySide6.QtCore import Qt
+
+        w.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)       # a hidden window is not laid out
+        w.show()
+        w.show_chapter("20-workspaces")
+        n = len([ln for ln in ug.links(ug.get("20-workspaces")) if ln.kind == "picture" or ln.target.endswith(".png")])
+        assert w.fit_pictures() == n >= 2
+        w.resize(700, 600)
+        _app().processEvents()
+        assert w.fit_pictures() == n and _widest_picture(w) <= w.browser.viewport().width()
+        w.resize(2400, 900)
+        _app().processEvents()
+        w.fit_pictures()
+        assert 1500 < _widest_picture(w) < 1650
+        w.hide()
+        w.resize(1040, 740)
         # links
         opened = []
         w.open_external = opened.append

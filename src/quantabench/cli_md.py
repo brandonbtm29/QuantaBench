@@ -46,6 +46,23 @@ LR_PURPOSES = ("screen", "reference")
 
 
 def register(msub) -> None:
+    from . import (
+        cli_md_bulk,
+        cli_md_ff,
+        cli_md_solvation,
+        cli_md_structure,
+        cli_md_transport,
+        cli_md_water,
+        cli_md_write_up,
+    )
+
+    cli_md_bulk.register(msub)
+    cli_md_structure.register(msub)
+    cli_md_solvation.register(msub)
+    cli_md_transport.register(msub)
+    cli_md_ff.register(msub)
+    cli_md_water.register(msub)
+    cli_md_write_up.register(msub)
     ls = msub.add_parser("liquid-slab", help="liquid-vapour slab of a pure liquid (bulk NPT, then NVT slab) for its "
                                              "surface tension, for LAMMPS or OpenMM")
     ls.add_argument("--smiles", help="the molecule (neutral; one fragment)")
@@ -59,8 +76,11 @@ def register(msub) -> None:
                          "1,2-difluoride term, V3 = 0, as the validated pilots ran) or wj2001 (Watkins & Jorgensen "
                          "2001's own term, V3 = 0.25 kcal/mol)")
     ls.add_argument("--offxml", default=None, help="with --ff openff: the SMIRNOFF file (default openff-2.3.0.offxml)")
-    ls.add_argument("--overrides", help="JSON file of Lennard-Jones overrides by atom type: "
-                                        '{"lj": {"f": {"epsilon": .., "sigma": ..}}, "source": "..."}')
+    ls.add_argument("--overrides", metavar="FILE.json",
+                    help="JSON file of parameters to replace, with their source: Lennard-Jones and charges by atom type, "
+                         'torsions by label, e.g. {"source": "...", "lj": {"f": {"epsilon": 0.06, "sigma": 2.9}}, '
+                         '"charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"}, '
+                         '"dihedrals": {"F-CT-CT-F": [-2.5, 0, 0.25, 0]}} (docs/ENGINES.md)')
     lr = ls.add_argument_group("long-range interactions (md.long_range; without a choice the recommendation for this "
                                "setup is used, and it is printed either way)")
     lr.add_argument("--long-range", default="auto", metavar="METHOD",
@@ -188,6 +208,7 @@ def register(msub) -> None:
     ls.add_argument("--sigma-ref", type=float, help="measured σ (mN/m) the report compares against")
     ls.add_argument("--density-ref", type=float, help="measured density (g/cm³) the report compares against")
     ls.add_argument("--ref-note", default="", help="where the reference values come from")
+    add_refs_flag(ls)
     ls.add_argument("--force", action="store_true",
                     help="write the folder even when a pre-flight check finds an error (SIM-3: the errors are "
                          "printed and recorded in run.json as overridden)")
@@ -315,6 +336,7 @@ def register(msub) -> None:
     su.add_argument("--gpu", default=None, metavar="auto|yes|no",
                     help="can the engine use a GPU on the machine that runs the folder (default: the template's)")
     su.add_argument("--seed", type=int, help="random seed (default 20261120)")
+    add_refs_flag(su)
     su.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER",
                     help="openmm, opt-in (MTS-1): multiple time stepping in the slab, INNER the template's time step "
                          "(e.g. 4/2 with liquid-slab-2fs). Default off")
@@ -325,6 +347,30 @@ def register(msub) -> None:
     su.add_argument("--force", action="store_true",
                     help="write the folder even when a pre-flight check finds an error (recorded as overridden)")
     su.set_defaults(func=_md_setup)
+
+
+def add_refs_flag(p) -> None:
+    p.add_argument("--refs", choices=["measured"], default=None,
+                   help="look up the measured values the report compares with (quantabench-cli measured's sources: journal articles in "
+                        "NIST's ThermoML Archive, else handbooks); a value given by hand stays")
+
+
+def fill_refs(args, kind: str) -> None:
+    """--refs measured of the commands with their own flags: fills ``args.sigma_ref`` and the like, and says what was found."""
+    if getattr(args, "refs", None) != "measured":
+        return
+    from dataclasses import replace
+
+    from .chem.measured import MD_REFERENCES
+    from .md import simulate as SIM
+
+    fields = MD_REFERENCES[kind]
+    ch = SIM.with_references(replace(SIM.SlabChoices(smiles=args.smiles, kind=kind, temperature=args.temperature, refs="measured",
+                                                     ref_note=args.ref_note), **{f: getattr(args, f) for f in fields}))
+    for f in fields:
+        setattr(args, f, getattr(ch, f))
+    args.ref_note = ch.ref_note
+    print(f"Measured values to compare with: {ch.ref_note}")
 
 
 def _md_templates(args) -> int:
@@ -373,7 +419,7 @@ def _md_setup(args) -> int:
     over = {k: v for k, v in (("lateral", args.lateral), ("molecules", args.molecules), ("thickness", args.thickness),
                               ("temperature", args.temperature), ("production_ns", args.production_ns),
                               ("engine", args.engine), ("gpu", args.gpu), ("seed", args.seed)) if v is not None}
-    ch = replace(ch, **over, **_mts_kwargs(args, ch.timestep))
+    ch = replace(ch, **over, **_mts_kwargs(args, ch.timestep), refs=args.refs or "")
     out = args.out
     if not out:
         from . import settings as settings_mod
@@ -401,7 +447,10 @@ def _md_setup(args) -> int:
         return 2
     print(f"Wrote {', '.join(p.name for p in s.files)} to {s.out_dir}")
     print(f"  Run: quantabench-cli md run {s.out_dir} [--detach]   (or Simulate > Run MD folder...)")
-    print(f"  Then: quantabench-cli md surface-tension {s.out_dir}")
+    then = {"bulk-liquid": "bulk-properties", "liquid-transport": "transport-properties",
+            "water-slab": "water-slab-properties", "water-liquid": "water-slab-properties",
+            "solvation": "solvation-energy"}.get(ch.kind, "surface-tension")
+    print(f"  Then: quantabench-cli md {then} {s.out_dir}")
     return 0
 
 
@@ -514,6 +563,16 @@ def _md_pause(args) -> int:
     return 0
 
 
+def _read_overrides(path) -> dict | None:
+    """The ``--overrides`` file (``TypedMolecule.apply_overrides``); None without one."""
+    if not path:
+        return None
+    data = json.loads(Path(path).expanduser().read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object {\"source\": .., \"lj\": .., \"charges\": .., \"dihedrals\": ..}")
+    return data
+
+
 def _liquid_slab(args) -> int:
     from .md import forcefield as F
     from .md import liquid as L
@@ -529,9 +588,11 @@ def _liquid_slab(args) -> int:
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 2
-    overrides = None
-    if args.overrides:
-        overrides = json.loads(Path(args.overrides).read_text(encoding="utf-8"))
+    try:
+        overrides = _read_overrides(args.overrides)
+    except (OSError, ValueError) as exc:
+        print(f"--overrides {args.overrides}: {exc}", file=sys.stderr)
+        return 2
     try:
         mol = F.prepare_molecule(args.smiles, seed=args.seed)
         rho, how = F.estimate_density(mol)
@@ -546,6 +607,7 @@ def _liquid_slab(args) -> int:
                "The choice is recorded in run.json, liquid_setup.json and README.txt.")
         print(msg)
         print(msg, file=sys.stderr)
+    fill_refs(args, "liquid-slab")
     cfg = L.LiquidSlabConfig(temperature=args.temperature, size=args.size,
                              lateral=args.lateral, slab_thickness=args.thickness, n_molecules=args.molecules,
                              vacuum=args.vacuum, density=args.density, packing=args.packing, bulk_ns=args.bulk_ns,

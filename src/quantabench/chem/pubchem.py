@@ -597,10 +597,12 @@ _UNITS: tuple[tuple[re.Pattern, str, str], ...] = tuple((re.compile(rx, re.I), d
     (r"mN\s*(?:/\s*m\b|m\s*-1|·\s*m\s*-1)|milli\s*newtons?\s*(?:/|per)\s*m", "surface_tension", "mN/m"),
     (r"mJ\s*/\s*m\s*(?:2|²|\^2)", "surface_tension", "mJ/m2"),
     (r"ergs?\s*/\s*(?:sq\s*)?cm\s*(?:2|²|\^2)?", "surface_tension", "erg/cm2"),
-    (r"N\s*/\s*m\b|N\s*m\s*-1", "surface_tension", "N/m"),
+    (r"N\s*/\s*m\b|N\s*m\s*-1|newtons?\s*(?:/|per)\s*m(?:et(?:er|re))?\b", "surface_tension", "N/m"),
     (r"g\s*/\s*(?:cm\s*(?:3|³|\^3)|cu\s*cm|cc\b|ml\b)", "density", "g/cm3"),
     (r"kg\s*/\s*(?:m\s*(?:3|³|\^3)|cu\s*m)", "density", "kg/m3"),
     (r"kg\s*/\s*l\b", "density", "g/cm3"),
+    (r"lbs?\s*/\s*(?:cu\s*ft|ft\s*(?:3|³|\^3))", "density", "lb/ft3"),
+    (r"lbs?\s*/\s*gal(?:lon)?s?\b", "density", "lb/gal"),
     (r"°\s*C|º\s*C|deg(?:rees?)?\.?\s*C\b|℃", "temperature", "°C"),
     (r"°\s*F|º\s*F|deg(?:rees?)?\.?\s*F\b", "temperature", "°F"),
     (r"K\b", "temperature", "K"),
@@ -624,7 +626,7 @@ _UNITS: tuple[tuple[re.Pattern, str, str], ...] = tuple((re.compile(rx, re.I), d
 ))
 _TO_STD: dict[str, Callable[[float], float]] = {
     "dyn/cm": lambda v: v, "mN/m": lambda v: v, "mJ/m2": lambda v: v, "erg/cm2": lambda v: v, "N/m": lambda v: v * 1e3,
-    "g/cm3": lambda v: v, "kg/m3": lambda v: v / 1e3,
+    "g/cm3": lambda v: v, "kg/m3": lambda v: v / 1e3, "lb/ft3": lambda v: v * 0.01601846, "lb/gal": lambda v: v * 0.11982643,
     "°C": lambda v: v, "°F": lambda v: (v - 32.0) * 5.0 / 9.0, "K": lambda v: v - 273.15,
     "mmHg": lambda v: v * 133.322368, "kPa": lambda v: v * 1e3, "MPa": lambda v: v * 1e6, "Pa": lambda v: v,
     "atm": lambda v: v * 101325.0, "bar": lambda v: v * 1e5,
@@ -635,6 +637,14 @@ _TO_STD: dict[str, Callable[[float], float]] = {
 _TEMP_RE = re.compile(r"(?:\bat|@|\(|,|\bof)?\s*(?P<t>-?\d+(?:\.\d+)?)\s*(?P<u>°\s*[CF]|º\s*[CF]|deg(?:rees?)?\.?\s*[CF]\b|℃|K\b)",
                       re.I)
 _PRESSURE_RE = re.compile(r"(?:\bat|@)\s*(?P<p>\d+(?:\.\d+)?)\s*\[?\s*(?P<u>mm\s*Hg|torr|kPa|Pa|atm|bar)\b", re.I)
+
+
+#: "Relative density (water = 1): 1.2": the reference in the brackets is not the value
+_REFERENCE_RE = re.compile(r"\(\s*(?:water|air|h2o)\s*=\s*1(?:\.0*)?\s*\)", re.I)
+#: another quantity's own text in a Density string (the USCG's CHRIS sheets list several in one): not a density
+_NOT_DENSITY = re.compile(r"heat\s+capacity|thermal\s+conductivity|viscosity|heat\s+of\s+\w+|surface\s+tension|"
+                          r"vapou?r\s+density|density\s+of\s+(?:the\s+)?(?:saturated\s+)?vapou?r|vapou?r\s*/\s*air|"
+                          r"\bair\s*=\s*1\b|bulk\s+density|critical\s+density|expansion", re.I)
 
 
 def _float(text: str) -> float:
@@ -685,12 +695,28 @@ def _match_unit(rest: str) -> tuple[str, str, int]:
     return "", "", 0
 
 
+def _repeats(out: list[ParsedValue], pv: ParsedValue) -> bool:
+    """``pv`` is the value before it in another unit; the temperature it states then belongs to that one."""
+    if not out or not pv.unit or pv.unit == out[-1].unit or not pv.value_std or not out[-1].value_std:
+        return False
+    last = out[-1]
+    if abs(pv.value_std - last.value_std) > 0.02 * abs(last.value_std):
+        return False
+    if None not in (pv.temperature_c, last.temperature_c) and abs(pv.temperature_c - last.temperature_c) > 1.0:
+        return False
+    if last.temperature_c is None:
+        last.temperature_c = pv.temperature_c
+    return True
+
+
 def parse_values(text: str, heading: str) -> list[ParsedValue]:
     """The values in one PUG View string for ``heading``: one per ';'-separated segment that holds one, the unit
     carried over from an earlier segment when a later one has none ("22.3 dyn/cm at 20 °C; 21.1 at 30 °C").
 
     In each segment the value is the first number followed by a unit of the heading's dimension; failing that,
-    the first number (unitless headings, and densities written without a unit, which are then taken as g/cm3).
+    the first number (unitless headings, and densities written without a unit, which are then taken as g/cm3). A
+    Density string's segments about another quantity (a heat capacity, a vapour's density against air) are left out,
+    and a value repeated in another unit ("25 dynes/cm; 0.025 Newtons/meter at 25 °C") counts once.
     """
     dim, std = HEADINGS.get(heading, ("none", ""))
     if dim == "text":
@@ -698,6 +724,10 @@ def parse_values(text: str, heading: str) -> list[ParsedValue]:
     out: list[ParsedValue] = []
     carry = ""
     for seg in _clean(text).split(";"):
+        if dim == "density":
+            if _NOT_DENSITY.search(seg):
+                continue
+            seg = _REFERENCE_RE.sub(" ", seg)
         matches = [m for m in _VALUE_RE.finditer(seg) if m.group("a")]
         if not matches:
             continue
@@ -745,6 +775,8 @@ def parse_values(text: str, heading: str) -> list[ParsedValue]:
             punit = re.sub(r"\s+", "", pm.group("u"))
             pv.pressure = f"{pm.group('p')} {punit}"
         carry = unit or carry
+        if dim != "none" and _repeats(out, pv):
+            continue
         out.append(pv)
     return out
 

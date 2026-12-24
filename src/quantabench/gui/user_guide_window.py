@@ -101,6 +101,7 @@ class UserGuideWindow(QWidget):
         self.find_edit.setPlaceholderText("Find in page (Enter: next, Shift+Enter: previous)")
         self.find_edit.setClearButtonEnabled(True)
         self.find_edit.installEventFilter(self)
+        self.browser.viewport().installEventFilter(self)     # a resize fits the pictures again
         self.find_prev = QToolButton()
         self.find_prev.setText("Previous")
         self.find_prev.clicked.connect(lambda _c=False: self.find(backward=True))
@@ -172,6 +173,7 @@ class UserGuideWindow(QWidget):
             self.count_label.setText(self._count_text())
         if c.key != self.current_key or self.results_shown:
             self.browser.setMarkdown(c.document)
+            self.fit_pictures()
             self.current_key = c.key
             self.results_shown = False
             self._positions = self._heading_positions(c)
@@ -192,6 +194,33 @@ class UserGuideWindow(QWidget):
             self.browser.moveCursor(QTextCursor.MoveOperation.Start)
             self.browser.verticalScrollBar().setValue(0)
         return found
+
+    def fit_pictures(self) -> int:
+        """Shrink the page's pictures to its width (``setMarkdown`` shows them at their full size); the number of
+        pictures. They are never enlarged."""
+        doc = self.browser.document()
+        room = self.browser.viewport().width() - 2 * int(doc.documentMargin()) - 4
+        n, b = 0, doc.begin()
+        while b.isValid():
+            it = b.begin()
+            while not it.atEnd():
+                frag = it.fragment()
+                if frag.charFormat().isImageFormat():
+                    fmt = frag.charFormat().toImageFormat()
+                    picture = doc.resource(QTextDocument.ResourceType.ImageResource, QUrl(fmt.name()))
+                    native = picture.width() / picture.devicePixelRatio() if hasattr(picture, "width") else 0
+                    if native > 0 and room > 50:
+                        n += 1
+                        width = min(native, room)
+                        if abs(fmt.width() - width) > 0.5:
+                            fmt.setWidth(width)
+                            cur = QTextCursor(doc)
+                            cur.setPosition(frag.position())
+                            cur.setPosition(frag.position() + frag.length(), QTextCursor.MoveMode.KeepAnchor)
+                            cur.setCharFormat(fmt)
+                it += 1
+            b = b.next()
+        return n
 
     def _heading_positions(self, c: ug.Chapter) -> dict[str, int]:
         """Anchor -> the document position of its heading block. The heading blocks of the page are the chapter's
@@ -372,6 +401,8 @@ class UserGuideWindow(QWidget):
             self.find_label.setText("No match" if n == 0 else f"{n} match{'es' if n != 1 else ''}")
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt's name
+        if obj is self.browser.viewport() and event.type() == QEvent.Type.Resize:
+            QTimer.singleShot(0, self.fit_pictures)
         if obj is self.find_edit and event.type() == QEvent.Type.KeyPress \
                 and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.find(backward=bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))

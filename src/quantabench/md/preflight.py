@@ -147,6 +147,7 @@ STYLE_PACKAGES = (
     (re.compile(r"^\s*improper_style\s+cvff", re.M), "MOLECULE"),
     (re.compile(r"^\s*dihedral_style\s+fourier", re.M), "EXTRA-MOLECULE"),
     (re.compile(r"^\s*fix\s+\S+\s+\S+\s+rigid/small", re.M), "RIGID"),
+    (re.compile(r"^\s*(?:fix\s+\S+\s+\S+\s+accelerate/cos|compute\s+\S+\s+\S+\s+viscosity/cos)", re.M), "MISC"),
     (re.compile(r"^\s*package\s+gpu", re.M), "GPU"),
 )
 
@@ -382,7 +383,7 @@ SETUP_CHECKS = (("forcefield-coverage", "_coverage"), ("guessed-parameters", "_g
 
 def check_liquid(tm, cfg, meta: Mapping, *, inputs: Mapping[str, str] | None = None, run: sim.Run | None = None,
                  folder: str | Path | None = None, disk_free: int | None = None) -> list[Finding]:
-    """``check`` for a liquid slab (``md.liquid``): ``tm`` a ``TypedMolecule`` (or its dict), ``cfg`` a resolved
+    """``check`` for a liquid slab (``md.liquid``) or a bulk liquid (``md.bulk``, which passes its ``run``): ``tm`` a ``TypedMolecule`` (or its dict), ``cfg`` a resolved
     ``LiquidSlabConfig`` (or its dict), ``meta`` what ``liquid_setup.json`` holds so far (at least ``n_molecules``
     and ``box_target_A``)."""
     from . import liquid as L
@@ -394,7 +395,8 @@ def check_liquid(tm, cfg, meta: Mapping, *, inputs: Mapping[str, str] | None = N
         tmo = tm if not isinstance(tm, Mapping) else _typed(tm)
         run = L.run_record(tmo, conf, meta)
     return check(run.system, run.parameterization, run.protocol, molecules=[tm], config=config, setup=meta,
-                 engine=run.engine, inputs=inputs, folder=folder, template="liquid-slab", disk_free=disk_free)
+                 engine=run.engine, inputs=inputs, folder=folder, template=run.template or "liquid-slab",
+                 disk_free=disk_free)
 
 
 def check_smd(run: sim.Run, config: Mapping, setup: Mapping, *, inputs: Mapping[str, str] | None = None,
@@ -420,9 +422,9 @@ def _read(path: Path) -> str:
 
 
 def folder_inputs(folder: str | Path, run: sim.Run | None = None) -> dict[str, str]:
-    """{name: text} of a folder's LAMMPS inputs (in.bulk, in.slab, in.smd and the parts' inputs)."""
+    """{name: text} of a folder's LAMMPS inputs (in.bulk, in.slab, in.gas, in.smd and the parts' inputs)."""
     folder = Path(folder)
-    names = ["in.bulk", "in.slab", "in.smd"]
+    names = ["in.bulk", "in.slab", "in.gas", "in.smd"]
     if run is not None:
         names += [p.input for p in run.protocol.parts if p.input.startswith("in.")]
     out = {}
@@ -573,7 +575,7 @@ def _guessed(ctx: _Ctx) -> list[Finding]:
             out.append(Finding(fid, "note", f"{name}: force field {choice.get('used')} instead of the default "
                                f"{choice.get('default')}: {choice.get('reason', '')}", values={"molecule": name}))
         if m.get("overrides"):
-            out.append(Finding(fid, "note", f"{name}: Lennard-Jones overrides for type(s) "
+            out.append(Finding(fid, "note", f"{name}: overridden parameters: "
                                + ", ".join(f"{k} ({v.get('source', '')})" for k, v in m["overrides"].items()),
                                values={"molecule": name}))
         if not hits:
@@ -700,6 +702,9 @@ def _cutoff_box(ctx: _Ctx) -> list[Finding]:
     out = []
     if ctx.liquid:
         box = ctx.target_box
+        wider = ("more molecules (--molecules)" if ctx.template == "bulk-liquid" else
+                 "a wider box (--width)" if ctx.template == "liquid-transport" else
+                 "a thicker slab (--thickness, --molecules) or a wider box")
         lat = float(ctx.c("lateral", (box or [0])[0] or 0.0))
         if box is None:
             return []
@@ -709,8 +714,7 @@ def _cutoff_box(ctx: _Ctx) -> list[Finding]:
             out.append(Finding(fid, "error", f"the {rc:g} Å cutoff is not below half the bulk box's smallest width "
                                f"({half:.2f} Å of {' x '.join(f'{x:.1f}' for x in box)} Å): a pair would see two "
                                "images of each other (OpenMM refuses such a box)",
-                               "a thicker slab (--thickness, --molecules) or a wider box, or a shorter cutoff",
-                               values=vals))
+                               f"{wider}, or a shorter cutoff", values=vals))
         if ctx.template == "liquid-slab" and lat and lat <= 2.0 * rc + 1.0:
             out.append(Finding(fid, "error", f"the slab's lateral edge {lat:.1f} Å is not over 2 x the cutoff + 1 Å "
                                f"({2 * rc + 1:g} Å)", "--lateral or --size full, or a shorter cutoff", values=vals))
@@ -720,13 +724,13 @@ def _cutoff_box(ctx: _Ctx) -> list[Finding]:
             if rc >= 0.5 * low:
                 out.append(Finding(fid, "warning", f"under NPT the bulk box may shrink to {low:.1f} Å (a "
                                    f"{limit:g} x denser box, where the blow-up guard stops), and the {rc:g} Å cutoff "
-                                   "would then reach half of it", "a thicker slab or a wider box",
+                                   "would then reach half of it", wider,
                                    values={**vals, "npt_min_width_A": round(low, 3)}))
             if rc + NEIGHBOR_SKIN_A >= half:
                 out.append(Finding(fid, "warning", f"the cutoff plus the neighbour skin ({rc:g} + {NEIGHBOR_SKIN_A:g} Å) "
                                    f"reaches half the bulk box's smallest width ({half:.2f} Å): LAMMPS' neighbour "
                                    "lists then hold several images of an atom (slower; fine for the physics)",
-                                   "a thicker slab or a wider box", values=vals))
+                                   wider, values=vals))
             for m, _n in ctx.molecules:
                 ext = _extent(m)
                 if ext >= half:
@@ -860,7 +864,7 @@ def _timestep(ctx: _Ctx) -> list[Finding]:
             return [Finding(fid, "ok", f"rigid bodies (no bond vibrations to resolve) at {dt:g} fs",
                             values={"timestep_fs": dt})]
         return []
-    constrained = _constrained(ctx.inputs)
+    constrained = _constrained(ctx.inputs) or bool(ctx.setup.get("rigid"))          # md.water_slab: X-H bonds, OpenMM
     best = _fastest_bond(ctx, constrained)
     if best is None:
         return []
@@ -935,6 +939,8 @@ def _fastest_bond(ctx: _Ctx, constrained: bool):
             t = btypes.get(label) or {}
             if t.get("style", "harmonic") != "harmonic" or not t.get("coeffs"):
                 continue
+            if any(float((lj.get(types[a]) or {}).get("mass") or 0.0) == 0.0 for a in (i, j)):
+                continue                                        # a massless charge site is placed, not integrated
             try:
                 p = bond_period_fs(float(t["coeffs"][0]), float(lj[types[i]]["mass"]), float(lj[types[j]]["mass"]))
             except (KeyError, IndexError, TypeError, ValueError, ZeroDivisionError):

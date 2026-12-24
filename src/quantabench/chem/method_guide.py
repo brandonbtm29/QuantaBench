@@ -239,6 +239,18 @@ R_AUG = _ref("Kendall, Dunning, Harrison", "Electron affinities of the first-row
              "sets and wave functions", "J. Chem. Phys.", 1992, "96", "6796-6806", "10.1063/1.462569")
 R_ALPB = _ref("Ehlert, Stahn, Spicher, Grimme", "Robust and efficient implicit solvation model for fast "
               "semiempirical methods", "J. Chem. Theory Comput.", 2021, "17", "4250-4261", "10.1021/acs.jctc.1c00471")
+R_CPCMX = _ref("Stahn, Ehlert, Grimme", "Extended conductor-like polarizable continuum solvation model (CPCM-X) for "
+               "semiempirical methods", "J. Phys. Chem. A", 2023, "127", "7036-7043", "10.1021/acs.jpca.3c04382")
+R_FREESOLV = _ref("Duarte Ramos Matos, Kyu, Loeffler, Chodera, Shirts, Mobley", "Approaches for calculating solvation "
+                  "free energies and enthalpies demonstrated with an update of the FreeSolv database",
+                  "J. Chem. Eng. Data", 2017, "62", "1559-1569", "10.1021/acs.jced.7b00104")
+R_ATCT = _ref("Ruscic, Bross", "Active Thermochemical Tables (ATcT) values based on ver. 1.202 of the Thermochemical Network",
+              "Argonne National Laboratory", 2024, "", "", "10.17038/CSE/2440256")
+R_LORPAIBOON = _ref("Lorpaiboon, Ho", "High-Level Quantum Chemical Prediction of C-F Bond Dissociation Energies of Perfluoroalkyl "
+                    "Substances", "J. Phys. Chem. A", 2023, "127", "7943-7953", "10.1021/acs.jpca.3c04750")
+R_ENDO_KAW = _ref("Endo, Hammer, Matsuzawa", "Experimental determination of air/water partition coefficients for 21 per- "
+                  "and polyfluoroalkyl substances reveals variable performance of property prediction models",
+                  "Environ. Sci. Technol.", 2023, "57", "8406-8413", "10.1021/acs.est.3c02545")
 R_GB = _ref("Still, Tempczyk, Hawley, Hendrickson", "Semianalytical treatment of solvation for molecular mechanics "
             "and dynamics", "J. Am. Chem. Soc.", 1990, "112", "6127-6129", "10.1021/ja00172a038")
 R_COSMO = _ref("Klamt, Schüürmann", "COSMO: a new approach to dielectric screening in solvents with explicit "
@@ -374,6 +386,58 @@ R_MC_BAROSTAT = _ref("Åqvist, Wennerström, Nervall, Bjelic, Brandsdal", "Molec
 R_SWOPE = _ref("Swope, Andersen, Berens, Wilson", "A computer simulation method for the calculation of equilibrium "
                "constants for the formation of physical clusters of molecules: application to small water clusters",
                "J. Chem. Phys.", 1982, "76", "637-649", "10.1063/1.442716")
+R_NOSE = _ref("Nosé", "A unified formulation of the constant temperature molecular dynamics methods", "J. Chem. Phys.",
+              1984, "81", "511-519", "10.1063/1.447334")
+R_RESPA = _ref("Tuckerman, Berne, Martyna", "Reversible multiple time scale molecular dynamics", "J. Chem. Phys.", 1992,
+               "97", "1990-2001", "10.1063/1.463137")
+R_LAGARDERE = _ref("Lagardère, Aviat, Piquemal", "Pushing the limits of multiple-time-step strategies for polarizable "
+                   "point dipole molecular dynamics", "J. Phys. Chem. Lett.", 2019, "10", "2593-2599",
+                   "10.1021/acs.jpclett.9b00901")
+R_BUSSI = _ref("Bussi, Donadio, Parrinello", "Canonical sampling through velocity rescaling", "J. Chem. Phys.", 2007,
+               "126", "014101", "10.1063/1.2408420")
+R_HESS_VISCOSITY = _ref("Hess", "Determining the shear viscosity of model liquids from molecular dynamics simulations",
+                        "J. Chem. Phys.", 2002, "116", "209-217", "10.1063/1.1421362")
+R_HABENSCHUSS = _ref("Habenschuss, Narten", "X-ray diffraction study of some liquid alkanes", "J. Chem. Phys.", 1990, "92",
+                     "5692-5699", "10.1063/1.458500")
+R_THOMAS = _ref("Thomas, Christakis, Jorgensen", "Conformation of alkanes in the gas phase and pure liquids", "J. Phys. Chem. B", 2006,
+                "110", "21198-21204", "10.1021/jp064811m")
+R_GOSLING = _ref("Gosling, McDonald, Singer", "On the calculation by molecular dynamics of the shear viscosity of a simple "
+                 "fluid", "Mol. Phys.", 1973, "26", "1475-1484", "10.1080/00268977300102631")
+R_FORCEBALANCE = _ref("Wang, Martinez, Pande", "Building force fields: an automatic, systematic, and reproducible approach",
+                      "J. Phys. Chem. Lett.", 2014, "5", "1885-1891", "10.1021/jz500737m")
+R_ZWANZIG = _ref("Zwanzig", "High-temperature equation of state by a perturbation method. I. Nonpolar gases",
+                 "J. Chem. Phys.", 1954, "22", "1420-1426", "10.1063/1.1740409")
+R_VEGA_SURFACE = _ref("Vega, de Miguel", "Surface tension of the most popular models of water by using the test-area simulation "
+                      "method", "J. Chem. Phys.", 2007, "126", "154707", "10.1063/1.2715577")
+R_TEMPRA = _ref("Tempra, Ollila, Javanainen", "Accurate simulations of lipid monolayers require a water model with correct "
+                "surface tension", "J. Chem. Theory Comput.", 2022, "18", "1862-1869", "10.1021/acs.jctc.1c00951")
+R_LEMAY = _ref("Lemay, Bourg", "Interactions between per- and polyfluoroalkyl substances (PFAS) at the water-air interface",
+               "Environ. Sci. Technol.", 2025, "59", "2201-2210", "10.1021/acs.est.4c08285")
+R_MBAR = _ref("Shirts, Chodera", "Statistically optimal analysis of samples from multiple equilibrium states", "J. Chem. Phys.", 2008, "129",
+              "124105", "10.1063/1.2978177")
+R_BEUTLER = _ref("Beutler, Mark, van Schaik et al.", "Avoiding singularities and numerical instabilities in free energy calculations based on "
+                 "molecular simulations", "Chem. Phys. Lett.", 1994, "222", "529-539", "10.1016/0009-2614(94)00397-1")
+R_JORGENSEN_HYDRATION = _ref("Jorgensen", "Enthalpies and entropies of hydration from Monte Carlo simulations", "Phys. Chem. Chem. Phys.", 2024,
+                             "26", "8141-8147", "10.1039/d4cp00297k")
+R_PRACHT_PKA = _ref("Pracht, Grimme", "Efficient quantum-chemical calculations of acid dissociation constants from free-energy relationships",
+                    "J. Phys. Chem. A", 2021, "125", "5681-5692", "10.1021/acs.jpca.1c03463")
+R_BALASURYIA = _ref("Balasuryia, Queral-Beltran, Vick et al.", "Experimental determination of pKa for 10 PFAS, mono-, di-, and trifluoroacetic "
+                    "acid by 19F-NMR", "Environ. Sci. Technol. Lett.", 2025, "12", "1238-1246", "10.1021/acs.estlett.5c00688")
+R_WACLAWEK = _ref("Wacławek, Hobbs, Konopáčová et al.", "Chemical accuracy in computational prediction of PFAS-cyclodextrin binding: a "
+                  "multilevel SQM/QM study with experimental validation", "ChemPlusChem", 2026, "91", "e70228", "10.1002/cplu.70228")
+R_DEBIEC = _ref("Debiec, Gronenborn, Chong", "Evaluating the strength of salt bridges: a comparison of current biomolecular force fields",
+                "J. Phys. Chem. B", 2014, "118", "6561-6569", "10.1021/jp500958r")
+R_CHANG_FRANSES = _ref("Chang, Franses", "Adsorption dynamics of surfactants at the air/water interface: a critical review of "
+                       "mathematical models, data, and mechanisms", "Colloids Surf. A", 1995, "100", "1-45", "10.1016/0927-7757(94)03061-4")
+R_EASTOE_GIBBS = _ref("Eastoe, Nave, Downer et al.", "Adsorption of ionic surfactants at the air-solution interface", "Langmuir", 2000, "16",
+                      "4511-4518", "10.1021/la991564n")
+R_WANG_NIVEN = _ref("Wang, Niven", "Unification of surface tension isotherms of PFOA or GenX salts in electrolyte solutions by mean ionic "
+                    "activity", "Chemosphere", 2021, "280", "130715", "10.1016/j.chemosphere.2021.130715")
+R_YEH_HUMMER = _ref("Yeh, Hummer", "System-size dependence of diffusion coefficients and viscosities from molecular dynamics "
+                    "simulations with periodic boundary conditions", "J. Phys. Chem. B", 2004, "108", "15873-15879",
+                    "10.1021/jp0477147")
+R_BLOKHUIS = _ref("Blokhuis, Bedeaux, Holcomb, Zollweg", "Tail corrections to the surface tension of a Lennard-Jones "
+                  "liquid-vapour interface", "Mol. Phys.", 1995, "85", "665-669", "10.1080/00268979500101371")
 R_SHAKE = _ref("Ryckaert, Ciccotti, Berendsen", "Numerical integration of the cartesian equations of motion of a system "
                "with constraints: molecular dynamics of n-alkanes", "J. Comput. Phys.", 1977, "23", "327-341",
                "10.1016/0021-9991(77)90098-5")
@@ -1124,7 +1188,7 @@ _ENTRIES: tuple[Entry, ...] = (
         "The subject of this family.",
         (R_IMPLICIT_REVIEW, R_PCM_REVIEW),
         aliases=("solvent", "implicit solvent", "continuum solvation", "water"),
-        see_also=("alpb", "gbsa", "cosmo", "pcm", "smd", "gas-phase"),
+        see_also=("alpb", "gbsa", "cosmo", "pcm", "cpcm-x", "smd", "gas-phase"),
     ),
     Entry(
         "gas-phase", "Gas phase", _FAMILY_SOLV,
@@ -1222,6 +1286,26 @@ _ENTRIES: tuple[Entry, ...] = (
         see_also=("cosmo", "smd", "solvation"),
     ),
     Entry(
+        "cpcm-x", "CPCM-X", _FAMILY_SOLV,
+        "Solvation free energies for partition coefficients: a continuum with COSMO-RS-type solvent terms, in xtb.",
+        "CPCM-X puts the GFN2-xTB molecule into a conductor-like continuum, then corrects the screening charges to the real "
+        "solvent the way COSMO-RS does (each solvent has its own charge profile) and adds surface terms fitted to measured "
+        "solvation free energies. QuantaBench runs it as single points on GFN2-xTB geometries, over the conformers, for "
+        "log Kaw with Henry's constant, log Kow and log Koa (Tools > Partition coefficients..., `quantabench-cli "
+        "partition`), and adds a constant per aliphatic OH group and per iodine, fitted to FreeSolv (docs/PARTITION.md).",
+        "Air/water partition of neutral molecules, PFAS included: log Kaw of 21 PFAS with an RMSE of 0.42 log units (1.19 "
+        "without the constants; ALPB 2.79). Comparing the members of a series.",
+        "Neutral molecules at 25 °C only. Over FreeSolv's 642 molecules the RMSE is 1.2 log units; hydrocarbons and "
+        "chlorinated molecules come out about 0.9 too low in log Kaw. log Kow of PFAS alcohols is 1 to 2 too low: start "
+        "from a measured relative (`--like`). No gradients: geometries are the gas phase's.",
+        "Two to three xtb single points per conformer: seconds to a minute per molecule.",
+        "Not applicable.",
+        "Yes: 22 solvents in QuantaBench, those of the Minnesota database in xtb.",
+        (R_CPCMX, R_FREESOLV, R_ENDO_KAW),
+        aliases=("cpcmx", "--cpcmx", "partition coefficient", "henry's law constant", "log kaw", "log kow"),
+        see_also=("alpb", "smd", "solvation", "gfn2-xtb"),
+    ),
+    Entry(
         "smd", "SMD", _FAMILY_SOLV,
         "Truhlar's solvation model: PCM-type electrostatics plus fitted surface terms, for solvation free energies.",
         "SMD adds to an IEF-PCM-type electrostatic term a CDS term (cavitation, dispersion, solvent structure) from "
@@ -1236,6 +1320,27 @@ _ENTRIES: tuple[Entry, ...] = (
         (R_SMD,),
         aliases=("smd solvation",),
         see_also=("pcm", "solvation"),
+    ),
+    Entry(
+        "bond-strengths", "Bond dissociation enthalpies", _FAMILY_CONCEPTS,
+        "The enthalpy of breaking a bond into two radicals: which bond of a molecule gives way first.",
+        "BDE = H(A•) + H(B•) − H(A-B) at 298.15 K in the gas phase. QuantaBench (Tools > Bond strengths..., `quantabench-cli "
+        "bond-strengths`) breaks every single bond outside a ring, relaxes the molecule and each fragment with [[gfn2-xtb|GFN2-xTB]], "
+        "takes the zero point and thermal terms from its frequencies and the energies from a density functional through Psi4 "
+        "(ωB97M-V/def2-TZVPPD by default) or from [[g-xtb|g-xTB]]. A bare halogen atom gets its spin-orbit energy. For an anion the "
+        "charge goes to the fragment that costs less.",
+        "Finding the weakest bond and ranking the bonds of similar molecules; the C-C, C-F and C-H bonds of PFAS. With ωB97M-V the "
+        "mean absolute error over 18 bonds with well-known heats of formation is 1.1 kcal/mol, with M06-2X 1.4, with ωB97X-D "
+        "2.5 (nearly all too low) and with g-xTB 3.6 (docs/BOND_STRENGTHS.md).",
+        "Bonds in rings, double bonds and dative bonds are left out. The radicals keep the conformer they are cut from. A strength is "
+        "not a rate: a reaction in water, on a catalyst or with an electron or a radical added takes other paths, and a bond is much "
+        "weaker once the molecule has taken up an electron. Two bonds closer than about 2 kcal/mol can't be told apart.",
+        "One GFN2-xTB optimization with frequencies and one energy per fragment: about a minute with g-xTB, minutes to hours with DFT.",
+        "Of the functional chosen; ωB97M-V has its own (VV10).",
+        "No: gas phase.",
+        (R_ATCT, R_LORPAIBOON),
+        aliases=("bde", "bond dissociation energy", "bond dissociation enthalpy", "homolysis", "bond strength"),
+        see_also=("g-xtb", "wb97m", "m06-2x"),
     ),
     # ------------------------------------------------------------------ optimizers
     Entry(
@@ -1704,7 +1809,63 @@ _ENTRIES: tuple[Entry, ...] = (
         (R_FEDER,),
         aliases=("projected area", "proj_area", "cross-section", "footprint", "monolayer", "surface excess",
                  "gamma max", "area per molecule"),
-        see_also=("liquid-groups", "boltzmann"),
+        see_also=("surface-isotherm", "liquid-groups", "boltzmann"),
+    ),
+    Entry(
+        "computed-pka", "pKa from GFN2-xTB energies on fitted lines", _FAMILY_EST,
+        "The energy of losing a proton in water, turned into a pKa by a line fitted to measured values.",
+        "pKa = a [E(without the proton) − E(with it)] + b. Both forms' three lowest conformers are relaxed with GFN2-xTB in water (ALPB). Each kind "
+        "of group (carboxylic acids, phenols, anilines, primary amines, ...) has its own a and b, fitted to IUPAC's critically graded values. With "
+        "a measured relative only the difference to it is computed. docs/PKA.md has the lines and their errors.",
+        "Whether a molecule is charged at a pH, and which of two acids is stronger. Tools > pKa, or `pka`.",
+        "One group at a time, the rest of the molecule neutral. A kind of group without measured values gets no number, and one outside the "
+        "range of its line is marked. Values in water at 25 °C only.",
+        "Seconds a molecule.",
+        "D4 in GFN2-xTB.",
+        "ALPB water; the line takes up its error for ions.",
+        (R_PRACHT_PKA, R_BALASURYIA),
+        aliases=("acid dissociation constant", "computed pka", "acidity", "basicity", "linear free energy relationship"),
+        see_also=("protonation", "alpb", "gfn2-xtb", "cpcm-x"),
+    ),
+    Entry(
+        "binding-energy", "Binding free energy of a 1:1 complex", _FAMILY_EST,
+        "Two molecules brought together in many ways, and the free energy of the best pairs in a solvent.",
+        "ΔG = ΔE + ΔG(thermal) + ΔΔG(solvation). The start poses are relaxed with GFN-FF and the best with GFN2-xTB in the solvent; the "
+        "electronic energy then comes from g-xTB, a density functional or GFN2-xTB in the gas phase, the thermal part from GFN2-xTB "
+        "frequencies (quasi-harmonic), the solvation from CPCM-X or ALPB. For 1 mol/L of each at 298 K. A pose in which a proton moves is "
+        "another species and is left out.",
+        "Which functional group of a sorbent holds a PFAS best, or which PFAS a group holds best. Tools > Binding energy, or `binding`.",
+        "Two ions in water: the answer is what is left of an attraction and a lost solvation of about 90 kcal/mol each, and a continuum has "
+        "no bridging water. Rank with it, and call a difference below 2 kcal/mol no difference. One pair is no isotherm: chains, counter-ions, "
+        "pores and PFAS holding on to each other are missing.",
+        "Minutes a pair of about 40 atoms; a cyclodextrin takes hours.",
+        "D4 in GFN2-xTB and g-xTB; a density functional needs its own.",
+        "ALPB for geometries and frequencies, CPCM-X for the free energy of solvation (ALPB where xtb has no CPCM-X).",
+        (R_WACLAWEK, R_DEBIEC),
+        aliases=("binding energy", "host-guest", "association constant", "interaction energy", "complexation"),
+        see_also=("projected-area", "g-xtb", "cpcm-x", "alpb", "gcp"),
+    ),
+    Entry(
+        "surface-isotherm", "Surface tension against concentration: Langmuir, Volmer, Frumkin", _FAMILY_EST,
+        "Equations that turn surface tensions measured at several concentrations into a surface excess and an area per molecule.",
+        "Gibbs' equation says that the surface excess Γ is the slope of the surface tension σ against ln c, divided by −nRT. An isotherm "
+        "gives that slope a shape. Langmuir's, σ₀ − σ = nRTΓₘ ln(1 + Kc) (Szyszkowski), has sites that do not feel each other; Volmer's "
+        "has molecules that move freely and take room; Frumkin's adds one number for how the molecules attract or repel each other. Above the critical micelle concentration σ stays put.",
+        "Measured surface tensions of a PFAS or another surfactant in water: the maximum surface excess, the area per molecule, the CMC, "
+        "and which concentration makes the coverage of a simulated film ([[md-water-film]]). Tools > Surface tension isotherm, or "
+        "`isotherm`.",
+        "n is 1 for a neutral surfactant or an ionic one in much added salt, and 2 for a 1:1 ionic surfactant alone; a wrong n doubles or "
+        "halves the area. Neutron reflection confirmed the 2 for anionic and cationic surfactants, fluorinated ones included. The area is "
+        "a slope, and the smallest area lies beyond the data: two equations that fit equally well can put it at 30 and 47 Å². Compare "
+        "surfactants with one equation, at the CMC. Impurities, and long chains that take "
+        "hours to reach the surface, spoil the data before any equation does.",
+        "Seconds.",
+        "Not applicable.",
+        "None: the data are of the surfactant in water.",
+        (R_CHANG_FRANSES, R_EASTOE_GIBBS, R_WANG_NIVEN),
+        aliases=("langmuir isotherm", "szyszkowski", "volmer isotherm", "frumkin isotherm", "gibbs adsorption", "cmc", "surfactant isotherm",
+                 "critical micelle concentration"),
+        see_also=("projected-area", "md-water-film"),
     ),
     # ------------------------------------------------------------------ MD force fields (DOCS-MD-1)
     Entry(
@@ -1719,7 +1880,7 @@ _ENTRIES: tuple[Entry, ...] = (
         "installed). The default is `oplsaa`, which switches to `oplsaa-pf` for a molecule `oplsaa` refuses. The "
         "steered pull uses [[md-rigid-uff|rigid UFF]]; water and ions: [[md-water-ions]]. Every parameter goes into "
         "the run folder with its source (`ff.params`, README.txt, `liquid_setup.json`), so the run needs only the MD "
-        "program, and anyone can check what it ran.",
+        "program, and anyone can check what it ran. Which parameter to change when a liquid comes out wrong: [[md-ff-fit]].",
         "Choosing a force field, and the rules QuantaBench follows for every system (docs/SIMULATE_DESIGN.md §9). "
         "Coverage before writing: a molecule the force field cannot type is refused, with the atom and the reason, "
         "before anything is written, and the message names the force fields that might type it; nothing is typed by "
@@ -1798,7 +1959,7 @@ _ENTRIES: tuple[Entry, ...] = (
         "Li⁺, Na⁺ and K⁺. It covers the perfluoroalkanes (exactly `oplsaa`'s model: a test compares them term by "
         "term), semifluorinated chains, benzene rings carrying H, F, CF3, CH3, CH2R or Br, monoalkyl fluorides, "
         "alcohols, TFE and the n:1 fluorotelomer alcohols, and open-chain perfluoroethers; the ions are typed for "
-        "later aqueous work (the liquid slab takes neutral molecules). Charges are never redistributed: each atom "
+        "films on water ([[md-water-film]]; the liquid slab takes neutral molecules). Charges are never redistributed: each atom "
         "carries its type's published charge, and they must add up to the molecule's formal charge, with one value "
         "derived by Silva et al.'s published rule. Each molecule is labelled with its tier: `published` (it follows a "
         "published recipe), `composed` (published groups that no paper combined) or `transferred` (one labelled "
@@ -1835,8 +1996,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "fourier` (their torsions have phase angles), which both engines read.",
         "As [[oplsaa]]: Lennard-Jones 12-6, geometric mixing; a slab needs full long-range dispersion "
         "([[st-long-range]]).",
-        "Li⁺, Na⁺, K⁺ (OPLS-AA's, from Åqvist) and the sulfonate and trifluoroacetate anions are typed, but no water "
-        "model is set up yet ([[md-water-ions]]).",
+        "Li⁺, Na⁺, K⁺ (OPLS-AA's, from Åqvist) and the sulfonate and trifluoroacetate anions, for films on explicit "
+        "water ([[md-water-film]], [[md-water-ions]]).",
         (R_PADUA, R_SILVA2016, R_BLACK2017),
         aliases=("opls-aa/pf", "oplsaa/pf", "opls-pf", "ff-1", "fccf-torsion", "F-C-C-F torsion", "pfas force field"),
         see_also=("oplsaa", "mdff-overview", "openff-sage", "st-vs-experiment"),
@@ -1882,8 +2043,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "Out for perfluorinated chains unless refitted: in QuantaBench's C6F14 pilot (2026-11-21) its bulk density "
         "was 1.836 g/cm³ against the measured 1.675 (+10 %) and its slab σ 32.18 ± 2.11 mN/m, 2.6 times the measured "
         "12.23. Träg and Zahn refitted GAFF2's torsions for fluorinated alkanes and tested them on fluorinated "
-        "monolayers, not on liquid densities; `--overrides FILE.json` replaces Lennard-Jones parameters by atom type "
-        "(and records the source), so it can carry a Lennard-Jones refit but not a torsion refit like theirs. Any "
+        "monolayers, not on liquid densities; `--overrides FILE.json` replaces Lennard-Jones parameters, charges and "
+        "torsions (and records the source), so it can carry such a refit once its numbers are taken from the paper. Any "
         "refit needs the bulk-density check before a slab. Rounded antechamber charges (±0.002 e on C6F14) are spread "
         "evenly so that the molecule is exactly neutral, with a note.",
         "As [[openff-sage]]: an AM1 calculation per molecule when the folder is written, in the conda environment "
@@ -1894,6 +2055,29 @@ _ENTRIES: tuple[Entry, ...] = (
         (R_GAFF, R_AM1BCC, R_TRAG_ZAHN),
         aliases=("gaff", "general amber force field", "antechamber", "trag-zahn"),
         see_also=("openff-sage", "mdff-overview", "oplsaa"),
+    ),
+    Entry(
+        "md-ff-fit", "Which parameter, and which way: gradients and reweighting", _FAMILY_MDFF,
+        "One liquid run with saved frames tells how its density and heat of vaporization change with each parameter.",
+        "The frames of a run at one set of parameters also say what a slightly different set would give. The energy of each "
+        "frame is a sum of simple terms in the parameters (4εσ¹²/r¹² − 4εσ⁶/r⁶, products of charges, the torsions' cosines), so "
+        "QuantaBench keeps those sums once and has the energy at any parameters from then on. The change of an average with "
+        "a parameter λ is d⟨A⟩/dλ = ⟨∂A/∂λ⟩ − (⟨A ∂U/∂λ⟩ − ⟨A⟩⟨∂U/∂λ⟩)/kT. For a finite change each frame is weighted by "
+        "exp(−ΔU/kT).",
+        "When a force field misses a liquid's density or heat of vaporization: which parameter moves which property, and how "
+        "far it would have to go. `md bulk-liquid --frames-ps 5`, then `md ff-gradients`, `md ff-reweight` and `md ff-step`, "
+        "which proposes one change shared by several liquids and writes the overrides of the next runs.",
+        "The gradients are straight lines at the run's own parameters. Reweighting is exact in principle, but the weights "
+        "gather on a few frames once the change is more than a percent or two; the report counts the effective frames and says "
+        "when they are too few. Two properties cannot settle ten parameters: `ff-step` holds each one back by a prior width "
+        "and shows how much of its value the data decided. Fit to several liquids, keep some out, and check with new runs.",
+        "The frames' sums take about a second per frame and core, once; every question after that takes seconds.",
+        "Lennard-Jones ε and σ, charges moved along bonds, OPLS and Fourier torsions; density and heat of vaporization only.",
+        "Bulk liquids of one molecule, run on OpenMM. Not the surface tension yet: its change with the parameters takes the "
+        "slab's own long-range forces.",
+        (R_FORCEBALANCE, R_ZWANZIG),
+        aliases=("force field fitting", "reweighting", "sensitivity", "gradients", "refit"),
+        see_also=("oplsaa-pf", "md-ensembles", "md-block-averaging"),
     ),
     Entry(
         "md-rigid-uff", "UFF, rigid (the steered pull)", _FAMILY_MDFF,
@@ -1924,29 +2108,25 @@ _ENTRIES: tuple[Entry, ...] = (
     ),
     Entry(
         "md-water-ions", "Water and ion models", _FAMILY_MDFF,
-        "No water model yet (pure liquids; pulls in vacuum). Ions: Joung-Cheatham in the pull, OPLS-AA's in OPLS-AA/PF.",
-        "QuantaBench's MD has no water yet: the liquid slabs are pure liquids against their own vapour, and the "
-        "steered pull runs in vacuum. Ions appear in two places. The pull's counter-ions (monatomic ions on a surface) "
-        "take Joung and Cheatham's Lennard-Jones parameters for TIP3P water, because UFF's neutral-atom terms are far "
-        "too soft: a bare Na⁺ collapses onto a carboxylate oxygen and the run fails. [[oplsaa-pf]] types Li⁺, Na⁺ and "
-        "K⁺ with OPLS-AA's own (Åqvist's, opls_406-408), and the perfluoroalkanesulfonate and trifluoroacetate anions "
-        "with CL&P's, for later aqueous work; the liquid slab refuses ions.",
-        "Knowing what exists. Aqueous PFAS (a molecule at the air-water interface or in a water box) need a water "
-        "model and ion parameters chosen together: the next step of the force-field work (FF-1's follow-ups).",
-        "Ion parameters are fitted against one water model, and Joung and Cheatham published separate sets for "
-        "TIP3P, SPC/E and TIP4P-Ew: an ion set used with another water changes its hydration and its pairing. The "
-        "plan is a water model matched to the ions and head groups (the SPC/E or TIP4P/2005 class; CL&P's and "
-        "OPLS-AA's ions were fitted with TIP3P/SPC-type water), and the Simulate workspace's design lists each water "
-        "model and ion set with the force fields it was fitted with, with a warning for any other pairing.",
-        "Water multiplies the atoms: 3,000 water molecules are 9,000 atoms in a three-site model (TIP3P, SPC/E) and "
-        "12,000 in TIP4P/2005, with its fourth, massless site.",
-        "Ion and water Lennard-Jones terms mix with the solute's by one rule, which should be the rule they were "
-        "fitted with ([[mdff-overview]]).",
+        "Rigid TIP4P/2005 (default), OPC, SPC/E and TIP3P, with OPLS-AA's Li⁺, Na⁺ and K⁺, for films on water.",
+        "Four published rigid water models: TIP4P/2005 and OPC, which put the negative charge on a massless site inside the "
+        "H-O-H angle, and SPC/E and TIP3P, which put it on the oxygen. Only the oxygen has a Lennard-Jones term. The counter-ions "
+        "of a film are OPLS-AA's Li⁺, Na⁺ and K⁺ (Åqvist's, opls_406-408, typed by [[oplsaa-pf]]). The steered pull runs in vacuum "
+        "and takes Joung and Cheatham's Lennard-Jones terms for its counter-ions, because UFF's neutral-atom terms are far too "
+        "soft for a bare ion.",
+        "[[md-water-film|Films on water]] (`md water-slab --water`). TIP4P/2005 is the default because its surface tension is close "
+        "to the measured one, and OPC's is slightly above it.",
+        "TIP3P's surface tension is about 20 mN/m too low and SPC/E's about 10, so a film on them is out of balance: holes open "
+        "where a real film is whole. Ion parameters are fitted against one water model, and Åqvist's come from the time of TIP3P "
+        "and SPC: with another water the ions' hydration and pairing shift. Compare two waters when the ions matter.",
+        "Water multiplies the atoms: 2,700 molecules, a 50 Å layer of 40 x 40 Å, are 8,000 atoms in a three-site model and 10,700 "
+        "with the fourth site.",
+        "Ion and water Lennard-Jones terms mix with the solute's by the solute's force field's rule ([[mdff-overview]]).",
         "This entry. Implicit solvent in the conformer pipeline: [[solvation]].",
-        (R_JOUNG_CHEATHAM, R_AQVIST_IONS, R_TIP4P2005),
-        aliases=("water model", "water models", "ion model", "ion parameters", "tip3p", "tip4p/2005", "spc/e",
+        (R_TIP4P2005, R_TEMPRA, R_AQVIST_IONS),
+        aliases=("water model", "water models", "ion model", "ion parameters", "tip3p", "tip4p/2005", "spc/e", "opc",
                  "joung-cheatham", "counter-ions"),
-        see_also=("md-rigid-uff", "oplsaa-pf", "mdff-overview"),
+        see_also=("md-water-film", "md-rigid-uff", "oplsaa-pf", "mdff-overview"),
     ),
     # ------------------------------------------------------------------ MD basics (DOCS-MD-1)
     Entry(
@@ -2042,7 +2222,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "whole C8F18 run was 1.19 times faster at 2 fs on a Radeon RX 9060 XT with both, and 1.62 times on an Apple "
         "M3 Max without either.",
         "Not applicable.",
-        "Rigid water models (SPC/E, TIP4P/2005) are constrained by design; none is used yet ([[md-water-ions]]).",
+        "Rigid water models (TIP4P/2005, SPC/E) are constrained by design, and films on water run at 2 fs with their X-H bonds "
+        "rigid too ([[md-water-film]]).",
         (R_SWOPE, R_SHAKE, R_LANGEVIN_MIDDLE),
         aliases=("timestep", "time step", "shake", "rattle", "constraints", "bond constraints",
                  "hydrogen mass repartitioning", "velocity verlet"),
@@ -2117,6 +2298,110 @@ _ENTRIES: tuple[Entry, ...] = (
         aliases=("long-range interactions", "pme", "particle mesh ewald", "pppm", "ewald", "ewald sum", "coulomb",
                  "kspace", "slab correction", "yeh-berkowitz", "cutoff", "lj cutoff", "screening length"),
         see_also=("st-long-range", "dispersion", "md-precision"),
+    ),
+    Entry(
+        "md-transport", "Viscosity and self-diffusion from a driven flow", _FAMILY_MDB,
+        "How a liquid flows under a weak wave-shaped force gives its viscosity; how its molecules wander, the diffusion.",
+        "Every atom gets the acceleration A cos(2πz/Lz) along x. The liquid flows with the same shape, u = V cos(2πz/Lz), "
+        "and in the steady state the force balances the friction between the layers: η = Aρ / (V k²), k = 2π/Lz. The "
+        "molecules' centres of mass are followed along y and z, where the flow does not carry them; their mean square "
+        "displacement grows as 2Dt in each direction. Periodic images slow the diffusion down by an amount that hydrodynamics "
+        "gives from the viscosity and the box, and that is added back.",
+        "Liquids of 0.1 to about 5 mPa·s, a few ns each: whether a force field moves as the real liquid does, which its "
+        "density and heat of vaporization do not tell. `md transport`, or Simulate > Set up > Bulk liquid (viscosity, "
+        "self-diffusion).",
+        "Too strong a force thins the liquid, so three strengths run one after the other: when the viscosity changes with "
+        "them, the report takes the straight line against A² to none. The value belongs to a wave as long as the box; a "
+        "longer box shows whether that matters. A viscosity changes by about 10 % for 1 % in the density, so a force field "
+        "with the wrong density has the wrong viscosity. A liquid far more viscous than water needs tens of ns, and its "
+        "molecules may not leave their cages: the report says so.",
+        "0.5 + 1 ns of NPT and 3 x 2.1 ns of flow for 5,000 to 7,000 atoms: as much as a bulk liquid.",
+        "As the bulk liquid's: LJ-PME on OpenMM, a cutoff with its tail on LAMMPS ([[md-long-range]]).",
+        "Pure liquids only.",
+        (R_HESS_VISCOSITY, R_GOSLING, R_YEH_HUMMER),
+        aliases=("viscosity", "shear viscosity", "self-diffusion", "diffusion coefficient", "transport", "nemd",
+                 "cosine acceleration", "periodic perturbation"),
+        see_also=("md-thermostats", "md-ensembles", "md-block-averaging"),
+    ),
+    Entry(
+        "md-solvation", "Free energy of solvation by switching a molecule off", _FAMILY_MDB,
+        "One molecule in a box of a liquid loses first its charges, then its Lennard-Jones energy; what that costs is ΔG(solv).",
+        "Between the molecule that is fully there and the one that is not lie 14 to 30 windows, each a simulation at partly switched energies. The "
+        "Lennard-Jones energy fades through a soft core, so that nothing diverges when a water molecule enters the empty place. At every sample the "
+        "energy at all the other windows' switches is computed as well, and MBAR joins them all into the free energy with the smallest error. The "
+        "energy inside the molecule is not switched, so no second simulation in a vacuum is needed.",
+        "Whether a force field gets a molecule in water right; log Kaw, partition coefficients and vapour pressures that rest on the force field "
+        "instead of a continuum. `md solvation`, or Simulate > Set up > One molecule in water or another liquid.",
+        "The error in the report is statistical: the force field's own is often larger. Neighbouring windows have to overlap, and a molecule that "
+        "changes its shape in the liquid needs longer windows; the report checks both. No ions: their free energy depends on the box.",
+        "15 to 30 ns for about 4,000 atoms: an hour or two on a GPU.",
+        "A cutoff with the homogeneous tail; the molecule's own part of it is added at the end ([[md-long-range]]).",
+        "Any liquid the force field has.",
+        (R_MBAR, R_BEUTLER, R_JORGENSEN_HYDRATION),
+        aliases=("free energy perturbation", "fep", "mbar", "alchemical", "hydration free energy", "thermodynamic integration", "soft core",
+                 "decoupling"),
+        see_also=("md-water-film", "md-long-range", "cpcm-x", "md-block-averaging"),
+    ),
+    Entry(
+        "md-water-film", "A film on water: surface tension and surface pressure", _FAMILY_MDB,
+        "Molecules standing on both surfaces of a layer of water: the surface tension at a chosen area per molecule.",
+        "The same number of molecules is put on each of the two surfaces of a water layer, heads in, tails out, with counter-ions "
+        "for an anion. The surface tension σ comes from the test area, with rigid molecules moved as wholes "
+        "([[st-other-routes]]). A clean layer of the same water gives σ(clean), and Π = σ(clean) − σ is the surface pressure of "
+        "the film. Runs at several areas per molecule make the Π-A isotherm.",
+        "PFAS and other surfactants at the surface of water: how far a given coverage lowers the surface tension, how many "
+        "molecules fit, how they stand and where the ions sit. `md water-slab`, or Simulate > Set up > Film on water.",
+        "The coverage is set, not found: the run says what the film is like at that coverage, not which concentration in the water "
+        "makes it. To compare with a measured surface tension against concentration, turn that into a coverage with an "
+        "isotherm ([[surface-isotherm]]), as Lemay and Bourg did for PFOA, PFBS and PFHxS. The water model's own surface tension is part of "
+        "the error ([[md-water-ions]]): give Π beside σ. Short chains partly dissolve; the report counts the molecules still in "
+        "the film. A film takes nanoseconds to settle, and a dense one longer.",
+        "About 10,000 atoms, 2 + 8 ns at 2 fs: as long as a liquid slab. One clean slab serves every film on the same water.",
+        "Full long-range dispersion always, as for every surface ([[st-long-range]]).",
+        "Explicit rigid water: TIP4P/2005 by default.",
+        (R_VEGA_SURFACE, R_LEMAY, R_TEMPRA),
+        aliases=("surface pressure", "film on water", "water slab", "langmuir film", "surfactant", "pressure-area isotherm",
+                 "air-water interface"),
+        see_also=("surface-isotherm", "md-water-ions", "st-other-routes", "oplsaa-pf"),
+    ),
+    Entry(
+        "md-water-oil", "Water and another liquid: interfacial tension", _FAMILY_MDB,
+        "A layer of water and a layer of a liquid that does not mix with it, in one box: the tension of the interface.",
+        "Both liquids fill one periodic box, so there are two flat interfaces and no vapour. The box keeps its width and breathes "
+        "across the layers at 1 atm, so each liquid finds its own density. The interfacial tension comes from the test area, "
+        "with molecules moved as wholes: the work of making the interface a little larger at a constant volume.",
+        "How strongly an oil or a perfluorinated liquid and water avoid each other, and with a film between them, how far a "
+        "surfactant lowers that. `md water-slab --oil`, or Simulate > Set up > Water and another liquid.",
+        "The value tests the attraction between unlike molecules, which the mixing rule makes up from two force fields that never "
+        "saw each other. Look at both liquids alone first: the water model's surface tension ([[md-water-ions]]) and the other "
+        "liquid's density and surface tension. Liquids with O-H or N-H groups are refused. What dissolves in the "
+        "other liquid at 40 Å and 10 ns is too little to give a solubility.",
+        "About 13,000 atoms, 2 + 8 ns at 2 fs: somewhat longer than a film on water.",
+        "Full long-range dispersion always, as for every surface ([[st-long-range]]).",
+        "Explicit rigid water: TIP4P/2005 by default.",
+        (R_VEGA_SURFACE,),
+        aliases=("interfacial tension", "oil-water interface", "liquid-liquid interface", "ift"),
+        see_also=("md-water-film", "md-water-ions", "st-other-routes"),
+    ),
+    Entry(
+        "md-structure", "How a liquid and its surface are built", _FAMILY_MDB,
+        "Neighbours, bent and straight chains, and the groups a surface shows, read from the frames of a finished slab.",
+        "The radial distribution function g(r) counts the neighbours at each distance and divides by what an even spread would give: 1 is "
+        "no structure. A torsion of the backbone is trans when |φ| is over 120° and gauche below. What the surface shows is found by "
+        "letting a probe fall straight down on a fine grid: the group of the first atom it meets. The same grid on a cut through the "
+        "middle of the liquid says what no preference would look like, and the ratio is the enrichment.",
+        "Why two liquids differ in density or surface tension, and whether a force field bends its chains as the real ones bend: "
+        "that is measured, by X-ray scattering and vibrational spectra. `md structure`, or Simulate > Runs > Structure...",
+        "OPLS-AA's chains are too straight: in liquid octane this finds 20 % gauche, as Jorgensen's own simulations of heptane and decane "
+        "did (16 to 27 %), where X-ray scattering of heptane to eicosane gave 45 ± 8 %. The centre-of-mass g(r) of a long molecule says "
+        "little; the atoms' g(r) and the count of touching molecules say more. Capillary waves are part of the surface's width, and "
+        "a longer box has more of them.",
+        "About a minute for 200 frames; no new simulation.",
+        "Not affected beyond what the run used.",
+        "Slabs of one kind of molecule, so far without water.",
+        (R_HABENSCHUSS, R_THOMAS, R_BORODIN),
+        aliases=("radial distribution function", "g(r)", "rdf", "gauche fraction", "surface composition"),
+        see_also=("st-slab-size", "oplsaa", "oplsaa-pf", "md-equilibration"),
     ),
     Entry(
         "md-precision", "Arithmetic precision on GPUs: single, mixed, double (FP64)", _FAMILY_MDB,
@@ -2203,8 +2488,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "The σ is the force field's: test a force field against measured σ before trusting it for other molecules "
         "([[st-vs-experiment]]). QuantaBench's OPLS-AA/PF slabs in the default 40 Å box read 2.4 % (C6F14) to 13.5 % "
         "(perfluoromethylcyclohexane) above the measured σ, and part of that is the box: for C8F18 the 40 Å box adds "
-        "about 1 mN/m ([[st-slab-size]]). GAFF2 put C6F14's σ 2.6 times too high (docs/ENGINES.md). No page of the "
-        "app sets up a slab yet: write the folder on the command line.",
+        "about 1 mN/m ([[st-slab-size]]). GAFF2 put C6F14's σ 2.6 times too high (docs/ENGINES.md). Set it up in the "
+        "Simulate dock or with md setup, and test the force field on the bulk liquid first (md bulk-liquid).",
         "About 13 ns of MD for about 10,000 atoms: about 5 h on a GPU with FP64 (OpenMM, LJ-PME: a C8F18 slab took "
         "4.6 h on a Radeon RX 9060 XT with double-precision σ samples, 5.1 h with the test area on as well), about 2 "
         "days on 8 CPU threads (LAMMPS, pppm/disp, 5.85 ns/day; docs/ENGINES.md).",
@@ -2437,7 +2722,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "rerun of the saved frames on the CPU. A free energy from pulls: tens of pulls, or "
         "tens of umbrella windows, for one molecule.",
         "Each route needs the same long-range treatment as the slab ([[st-long-range]]).",
-        "A molecule pulled out of water needs an explicit water box; QuantaBench's slabs today are pure liquids.",
+        "A molecule pulled out of water needs an explicit water box, which the pull does not have; films on water: "
+        "[[md-water-film]].",
         (R_GLOOR, R_JARZYNSKI),
         aliases=("test-area", "test area", "test-area method", "md test-area", "steered md", "steered pull", "jarzynski",
                  "umbrella sampling", "sigma-ta", "pulling"),
@@ -2620,6 +2906,11 @@ DECISIONS: dict[str, tuple[str, str, str]] = {
     "cosmo": ("Electrostatic screening, as a conductor scaled to the dielectric constant.",
               "Solvated PM7 and PM6-D3H4X energies; COSMO areas and volumes.",
               "Frequencies in solvent (MOPAC's COSMO is not smooth)."),
+    "cpcm-x": (
+        "Electrostatic screening, the real solvent's deviation from a conductor and fitted surface terms: solvation free "
+        "energies.",
+        "Partition coefficients of neutral molecules (air, water, octanol and 20 other solvents).",
+        "Ions; geometry optimizations (no gradients)."),
     "smd": (
         "Electrostatics plus fitted non-electrostatic terms (cavity, dispersion, solvent structure): solvation free "
         "energies.",

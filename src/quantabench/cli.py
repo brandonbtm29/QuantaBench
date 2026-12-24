@@ -54,6 +54,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import socket
 import sys
 from dataclasses import asdict, replace
@@ -1503,6 +1504,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_pubchem import register as register_pubchem
 
     register_pubchem(sub)       # pubchem enrich, pubchem lookup (quantabench.cli_pubchem)
+    from .cli_measured import register as register_measured
+
+    register_measured(sub)      # measured: NIST's ThermoML Archive (quantabench.cli_measured)
     from .cli_conformers import register as register_conformers
 
     register_conformers(sub)    # conformers compare (quantabench.chem.conformer_compare)
@@ -1531,6 +1535,30 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_monolayer import register as register_monolayer
 
     register_monolayer(sub)     # monolayer: area per molecule and Γmax (quantabench.chem.monolayer)
+    from .cli_partition import register as register_partition
+
+    register_partition(sub)     # partition: log Kaw, Kow, Koa from CPCM-X (quantabench.chem.partition)
+    from .cli_bonds import register as register_bonds
+
+    register_bonds(sub)         # bond-strengths: bond dissociation enthalpies (quantabench.chem.bond_strength)
+    from .cli_columns import register as register_columns
+
+    register_columns(sub)       # columns: the recipes' results for every molecule of a run (quantabench.chem.extra_columns)
+    from .cli_pka import register as register_pka
+
+    register_pka(sub)           # pka: the acids and bases of a molecule (quantabench.chem.pka)
+    from .cli_binding import register as register_binding
+
+    register_binding(sub)       # binding: how strongly a molecule holds on to a group (quantabench.chem.binding)
+    from .cli_isotherm import register as register_isotherm
+
+    register_isotherm(sub)      # isotherm: surface tension against concentration (quantabench.analysis.isotherm)
+    from .cli_find import register as register_find
+
+    register_find(sub)          # find: which property comes from where (quantabench.finder)
+    from .cli_mcp import register as register_mcp
+
+    register_mcp(sub)           # mcp: the tools for Claude and other assistants (quantabench.mcp_server)
 
     se = sub.add_parser("settings", help="show settings, or move them (e.g. into a synced folder)")
     se.add_argument("--set-dir", nargs="?", const="", help="new settings folder ('' = default)")
@@ -1597,11 +1625,25 @@ def safe_console_streams(streams=None) -> None:
             s.reconfigure(errors="replace")
 
 
+def run_quietly(fn) -> int:
+    """``fn()``'s exit code; when what reads the output has gone (``... | head``, a pager that was quit), 1 and no
+    traceback. The standard streams then go nowhere, so that Python's own flush at the exit does not complain either."""
+    try:
+        code = fn()
+        sys.stdout.flush()
+        return code
+    except BrokenPipeError:
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            nowhere = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(nowhere, sys.stdout.fileno())
+        return 1
+
+
 def entry() -> None:
     """Console-script entry point (``quantabench-cli``): ``main`` plus a hard exit where the GPU runtime
     would hang at shutdown (``resources.hard_exit_if_needed``). Tests call ``main`` directly."""
     safe_console_streams()
-    code = main()
+    code = run_quietly(main)
     resources.hard_exit_if_needed(code)
     raise SystemExit(code)
 

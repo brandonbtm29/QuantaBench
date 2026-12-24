@@ -143,7 +143,7 @@ Still open for 0.2:
       descriptors, frequencies).
 - [x] GUI: resume a run folder from the app: File > Open run folder... and Build > Resume run folder
       (SCALE-1, 2026-11-05; the list also holds 14,000 molecules now).
-- [ ] GUI: live pull-force plots. (The IR spectrum plot and normal-mode animation landed with 0.3's
+- [x] GUI: live pull-force plots (SIM-4, 2026-12-24: Simulate > Runs). (The IR spectrum plot and normal-mode animation landed with 0.3's
       Spectra panel.)
 
 Known science limits to keep in mind: GFN1/GFN2-xTB place C=O and carboxylate stretches far too high
@@ -261,7 +261,7 @@ work best: they build on the MD engines, the job system and the force fields.
    PFAS) in a gel. The builder goes in Build and the property protocols in Simulate; SIM-2's polymer-melt template is the
    start.
 2. **Free energies.** Alchemical solvation and partition free energies (hydration, water-octanol, air-water) with MBAR
-   analysis, and potentials of mean force (umbrella sampling or metadynamics) for a PFAS molecule across the air-water
+   analysis (there since 2026-12-24: MD-FEP-1, `quantabench-cli md solvation`), and potentials of mean force (umbrella sampling or metadynamics) for a PFAS molecule across the air-water
    interface or off a sorbent surface. A family of Simulate protocols with its own analysis view; today's steered pull (a
    gas-phase lower bound) becomes one of its inputs. Brandon's idea (2026-11-29): pull several molecules at once from both
    surfaces of a slab, spaced farther apart than the interaction range (one per face in a 4 nm box, about four in an 8 nm
@@ -269,7 +269,7 @@ work best: they build on the MD engines, the job system and the force fields.
    molecule from water to the air-water interface.
 3. **Sorbent binding screens.** PFAS x functional-group binding energies: xTB for every pair, dispersion-corrected DFT
    with counterpoise for the best, then MD uptake in a hydrated gel model. A Calculate task on the batch machinery the
-   PFAS QSAR set uses.
+   PFAS QSAR set uses. The pair calculation is there since 2026-12-24 (BIND-1, `quantabench-cli binding`); the uptake is not.
 4. **Liquid-phase thermodynamics from quantum chemistry (COSMO-RS type).** Activity coefficients, partition
    coefficients, solubility and Henry's law constants from one QM calculation per molecule, for thousands of molecules,
    and new features for the σ models. An open implementation (openCOSMO-RS) to evaluate first: license, inputs, and which

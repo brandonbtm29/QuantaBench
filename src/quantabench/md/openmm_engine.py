@@ -116,6 +116,10 @@ class LammpsModel:
     coeffs: dict[str, dict[int, list[float]]] = field(default_factory=dict)       # bond/angle/dihedral/improper
     step: int | None = None               # "timestep = N" of a write_data file
     title: str = ""
+    # rigid parts (``rigid_model``; md.water_slab): distances held fixed, and massless sites placed by their molecule
+    constraints: list[tuple[int, int, float]] = field(default_factory=list)         # (i, j, Å)
+    sites: list[tuple[int, int, int, int, float, float]] = field(default_factory=list)  # (site, O, H, H, w_O, w_H)
+    rigid_types: dict[str, set[int]] = field(default_factory=dict)          # bond / angle types without an energy
 
     def molecules(self) -> list[np.ndarray]:
         """Atom indices per molecule, in molecule-id order."""
@@ -248,6 +252,54 @@ def load_model(data: str | Path, params: str | Path | None = None) -> LammpsMode
                        pair=pair, pair_ij=pair_ij, coeffs=coeffs, step=int(m.group(1)) if m else None, title=title)
 
 
+def rigid_model(model: LammpsModel, rigid: Mapping | None) -> LammpsModel:
+    """``model`` with its rigid parts, from the ``"rigid"`` record of a ``liquid_setup.json`` (``md.water_slab``):
+
+    * ``bonds``: bond types whose length is held at its r0 (rigid water; X-H bonds);
+    * ``angles``: angle types held by the distance between their ends (rigid water);
+    * ``site``: ``{"bond": the O-M bond type, "w_O": .., "w_H": ..}``, the massless charge site of a four-site water, at
+      w_O O + w_H (H1 + H2).
+
+    The terms of these types have no energy. The bonds stay in the topology, so the nonbonded exclusions follow them."""
+    if not rigid:
+        return model
+    bonds = {int(t) for t in rigid.get("bonds") or ()}
+    angles = {int(t) for t in rigid.get("angles") or ()}
+    site = rigid.get("site") or {}
+    out: list[tuple[int, int, float]] = []
+    r0 = {t: float(model.coeffs["bond"][t][1]) for t in bonds}
+    ends: dict[tuple[int, int], float] = {}
+    for i, j, t in model.bonds:
+        if t in bonds:
+            out.append((int(i), int(j), r0[t]))
+            ends[(int(i), int(j))] = ends[(int(j), int(i))] = r0[t]
+    for i, j, k, t in model.angles:
+        if t in angles:
+            a, b = ends.get((int(i), int(j))), ends.get((int(j), int(k)))
+            if a is None or b is None:
+                raise OpenMMModelError(f"angle type {t} is rigid, but not both of its bonds")
+            th = math.radians(float(model.coeffs["angle"][t][1]))
+            out.append((int(i), int(k), math.sqrt(a * a + b * b - 2.0 * a * b * math.cos(th))))
+    sites = []
+    if site:
+        mb = int(site["bond"])
+        hydrogens: dict[int, list[int]] = {}
+        for i, j, t in model.bonds:
+            if t in bonds and t != mb:
+                hydrogens.setdefault(int(i), []).append(int(j))
+                hydrogens.setdefault(int(j), []).append(int(i))
+        for i, j, t in model.bonds:
+            if t == mb:
+                o, m = (int(i), int(j)) if model.masses[int(j)] == 0 else (int(j), int(i))
+                h = hydrogens.get(o, [])
+                if len(h) != 2 or model.masses[m] != 0:
+                    raise OpenMMModelError("a charge site needs a massless atom bonded to an O with two rigid O-H bonds")
+                sites.append((m, o, h[0], h[1], float(site["w_O"]), float(site["w_H"])))
+        bonds = bonds | {mb}
+    model.constraints, model.sites, model.rigid_types = out, sites, {"bond": bonds, "angle": angles}
+    return model
+
+
 # ------------------------------------------------------------------------------------------- the physics
 @dataclass
 class Physics:
@@ -264,14 +316,16 @@ class Physics:
     ewald_tolerance: float = 1e-5        # Coulomb PME (OpenMM's ewaldErrorTolerance)
     disp_gewald: float | None = None     # LJ-PME splitting G, 1/Å (None: md.long_range's rule, 2.77 / rc)
     disp_spacing: float | None = None    # LJ-PME largest mesh spacing, Å (None: the rule's 0.52 / G)
+    gas: bool = False                    # the gas phase of md.bulk: only the pairs inside a molecule, in full
 
     def to_dict(self) -> dict:
         return asdict(self)
 
 
 def physics_from_setup(meta: Mapping, stage: str) -> Physics:
-    """The physics of ``stage`` ("bulk" or "slab") of a liquid-slab folder, from its ``liquid_setup.json``: the
-    molecule's styles, mixing and 1-4 scaling, and the config's long-range settings (``md.long_range``)."""
+    """The physics of ``stage`` ("bulk", "slab", or "gas": ``md.bulk``'s copies that do not interact) of a liquid
+    folder, from its ``liquid_setup.json``: the molecule's styles, mixing and 1-4 scaling, and the config's long-range
+    settings (``md.long_range``)."""
     mol = meta.get("molecule") or {}
     cfg = meta.get("config") or {}
     disp = str(cfg.get("dispersion") or "ewald").lower()
@@ -285,7 +339,8 @@ def physics_from_setup(meta: Mapping, stage: str) -> Physics:
                    cutoff_A=rc, lj="pme" if ewald else "cutoff", tail=(not ewald and stage == "bulk"),
                    ewald_tolerance=max(float(acc) if acc else OPENMM_EWALD_TOLERANCE, OPENMM_EWALD_TOLERANCE),
                    disp_gewald=(float(cfg["disp_gewald"]) if ewald and cfg.get("disp_gewald") else None),
-                   disp_spacing=(float(cfg["disp_spacing"]) if ewald and cfg.get("disp_spacing") else None))
+                   disp_spacing=(float(cfg["disp_spacing"]) if ewald and cfg.get("disp_spacing") else None),
+                   gas=stage == "gas")
 
 
 def read_setup(folder: str | Path) -> dict:
@@ -313,7 +368,7 @@ def _check(model: LammpsModel, phys: Physics) -> None:
     missing = sorted(set(model.types.tolist()) - set(model.pair))
     if missing:
         raise OpenMMModelError(f"no pair_coeff for atom types {missing}")
-    if np.any(model.box_len <= 2.0 * phys.cutoff_A):
+    if not phys.gas and np.any(model.box_len <= 2.0 * phys.cutoff_A):
         raise OpenMMModelError(f"box {np.round(model.box_len, 2).tolist()} Å is not more than twice the cutoff "
                                f"{phys.cutoff_A:g} Å")
 
@@ -363,17 +418,26 @@ def build_system(model: LammpsModel, phys: Physics, *, box_A: Sequence[float] | 
     for m in model.masses:
         s.addParticle(float(m))
     s.setDefaultPeriodicBoxVectors(mm.Vec3(box[0] / 10, 0, 0), mm.Vec3(0, box[1] / 10, 0), mm.Vec3(0, 0, box[2] / 10))
-    if model.bonds:
+    for m, o, h1, h2, wo, wh in model.sites:
+        s.setVirtualSite(m, mm.ThreeParticleAverageSite(o, h1, h2, wo, wh, wh))
+    for i, j, d in model.constraints:
+        s.addConstraint(i, j, d / 10.0)
+    stiff = {k: model.rigid_types.get(k, set()) for k in ("bond", "angle")}
+    if any(t not in stiff["bond"] for *_ij, t in model.bonds):
         f = mm.HarmonicBondForce()
         for i, j, t in model.bonds:
+            if t in stiff["bond"]:
+                continue
             k, r0 = model.coeffs["bond"][t][:2]
             f.addBond(int(i), int(j), r0 / 10.0, 2.0 * k * KCAL * 100.0)
         f.setForceGroup(GROUPS["bond"])
         f.setUsesPeriodicBoundaryConditions(True)
         s.addForce(f)
-    if model.angles:
+    if any(t not in stiff["angle"] for *_ijk, t in model.angles):
         f = mm.HarmonicAngleForce()
         for i, j, k_, t in model.angles:
+            if t in stiff["angle"]:
+                continue
             k, th0 = model.coeffs["angle"][t][:2]
             f.addAngle(int(i), int(j), int(k_), math.radians(th0), 2.0 * k * KCAL)
         f.setForceGroup(GROUPS["angle"])
@@ -392,8 +456,58 @@ def build_system(model: LammpsModel, phys: Physics, *, box_A: Sequence[float] | 
         f.setForceGroup(GROUPS[kind])
         f.setUsesPeriodicBoundaryConditions(True)
         s.addForce(f)
-    _nonbonded(s, model, phys, box)
+    if phys.gas:
+        _gas_nonbonded(s, model, phys)
+    else:
+        _nonbonded(s, model, phys, box)
     return s
+
+
+#: 1 / (4 pi eps0) in kJ/mol nm / e^2, as OpenMM's own NonbondedForce has it
+COULOMB_KJ_NM = 138.93545764438198
+
+
+def molecule_pairs(model: LammpsModel, molecules: Sequence[np.ndarray] | None = None) -> list[tuple[int, int, bool]]:
+    """(i, j, 1-4 pair) of every pair of atoms of one molecule (of ``molecules``, atom indices; default all) that interacts: more than two bonds apart, by the
+    shortest path, as LAMMPS' special_bonds and OpenMM's exceptions count it."""
+    nb: list[list[int]] = [[] for _ in range(model.n_atoms)]
+    for i, j, _t in model.bonds:
+        nb[int(i)].append(int(j))
+        nb[int(j)].append(int(i))
+    out = []
+    for mol in model.molecules() if molecules is None else molecules:
+        atoms = [int(a) for a in mol]
+        for i in atoms:
+            near = {i: 0}
+            frontier = [i]
+            for d in (1, 2, 3):
+                frontier = [k for a in frontier for k in nb[a] if k not in near and near.setdefault(k, d) == d]
+            out += [(i, j, near.get(j) == 3) for j in atoms if j > i and near.get(j, 4) >= 3]
+    return out
+
+
+def _gas_nonbonded(s, model: LammpsModel, phys: Physics) -> None:
+    """The gas phase's nonbonded energy: the pairs inside each molecule as bonds, Lennard-Jones and Coulomb with no
+    cutoff, the 1-4 pairs scaled; nothing between molecules."""
+    import openmm as mm
+
+    f = mm.CustomBondForce("qq/r + a/r^12 - b/r^6")
+    for name in ("qq", "a", "b"):
+        f.addPerBondParameter(name)
+    cache: dict[tuple[int, int], tuple[float, float]] = {}
+    q = model.charges
+    for i, j, one_four in molecule_pairs(model):
+        key = (int(model.types[i]), int(model.types[j]))
+        if key not in cache:
+            e_ij, s_ij = _mixed(model, *key, phys.mixing)
+            s6 = (s_ij / 10.0) ** 6
+            cache[key] = (4.0 * e_ij * KCAL * s6 * s6, 4.0 * e_ij * KCAL * s6)
+        a, b = cache[key]
+        fq, fl = (float(phys.special_coul[2]), float(phys.special_lj[2])) if one_four else (1.0, 1.0)
+        f.addBond(i, j, [COULOMB_KJ_NM * float(q[i]) * float(q[j]) * fq, a * fl, b * fl])
+    f.setForceGroup(GROUPS["nonbonded"])
+    f.setUsesPeriodicBoundaryConditions(True)
+    s.addForce(f)
 
 
 def ljpme_parameters(phys: Physics, box_A: Sequence[float]) -> tuple[float, tuple[int, int, int]]:
@@ -1243,3 +1357,98 @@ def _main(argv: Sequence[str] | None = None) -> int:
 if __name__ == "__main__":
     os.environ.setdefault("OPENMM_CPU_THREADS", "2")
     sys.exit(_main())
+
+
+# ------------------------------------------------------------------------------------------- a driven flow (md.transport)
+_FLOW_CLASS = None
+FLOW_EVERY = 10                                      # steps between the velocity rescalings and flow samples
+
+
+def flow_integrator(temperature: float, tau_ps: float, dt_ps: float, box_z_nm: float, dof: int, total_mass: float):
+    """Molecular dynamics under a cosine-shaped acceleration, for the viscosity (Hess 2002; ``md.transport``).
+
+    Every atom feels a_x = A cos(2πz/Lz) on top of its forces (``setAcceleration``, nm/ps²). The liquid answers with a
+    flow of the same shape, u_x = V cos(2πz/Lz), whose amplitude V the integrator measures every ``FLOW_EVERY`` steps:
+    V = 2 Σ m v_x cos(2πz/Lz) / Σ m. The thermostat acts on what is left when the flow is taken away: a stochastic
+    velocity rescaling (Bussi, Donadio, Parrinello 2007) with the time constant ``tau_ps``, one factor for all atoms, so
+    it neither brakes the flow (a Langevin thermostat's friction would) nor slows the molecules' diffusion.
+
+    ``take()`` gives (V, temperature without the flow), averaged since the last call. ``dof``: degrees of freedom."""
+    global _FLOW_CLASS
+    if _FLOW_CLASS is None:
+        _FLOW_CLASS = _flow_class()
+    return _FLOW_CLASS(temperature, tau_ps, dt_ps, box_z_nm, dof, total_mass)
+
+
+def _flow_class():
+    import openmm as mm
+
+    boltz = 0.00831446261815324                      # kJ/mol/K
+
+    class CosineFlowIntegrator(mm.CustomIntegrator):
+        def __init__(self, temperature, tau_ps, dt_ps, box_z_nm, dof, total_mass):
+            super().__init__(float(dt_ps))
+            self._dt, self._T, self._tau, self.dof = float(dt_ps), float(temperature), float(tau_ps), int(dof)
+            self._A = 0.0
+            for name, v in (("A", 0.0), ("kz", 2.0 * math.pi / float(box_z_nm)), ("M", float(total_mass)), ("V", 0.0),
+                            ("ke", 0.0), ("count", 0.0), ("scale", 1.0), ("r1", 0.0), ("r2", 0.0), ("c", 0.0),
+                            ("kt2", 0.0), ("Nf", float(dof)), ("sumV", 0.0), ("sumK", 0.0), ("nsum", 0.0)):
+                self.addGlobalVariable(name, v)
+            flow = "vector(V*cos(kz*_z(x)), 0, 0)"
+            self.addUpdateContextState()
+            self.addComputePerDof("v", "v + dt*(f/m + vector(A*cos(kz*_z(x)), 0, 0))")
+            self.addConstrainVelocities()
+            self.addComputePerDof("x", "x + 0.5*dt*v")
+            self.addComputeGlobal("count", "count+1")
+            self.beginIfBlock(f"count >= {FLOW_EVERY}")
+            self.addComputeGlobal("count", "0")
+            self.addComputeSum("V", "2*m*vector(_x(v)*cos(kz*_z(x)), 0, 0)/M")
+            self.addComputeSum("ke", f"0.5*m*(v-{flow})^2")
+            self.addComputeGlobal("r1", "gaussian")
+            self.addComputeGlobal("r2", "gaussian")
+            # Bussi et al., eq. A7; the sum of Nf-1 squared normal deviates by its normal limit (thousands of them)
+            self.addComputeGlobal("scale", "sqrt(max(0, c + (1-c)*kt2/ke*(r1*r1 + Nf-1 + sqrt(2*(Nf-1))*r2) + "
+                                           "2*r1*sqrt(c*(1-c)*kt2/ke)))")
+            self.addComputePerDof("v", f"{flow} + scale*(v-{flow})")
+            self.addComputeGlobal("sumV", "sumV+V")
+            self.addComputeGlobal("sumK", "sumK+ke")
+            self.addComputeGlobal("nsum", "nsum+1")
+            self.endBlock()
+            self.addComputePerDof("x", "x + 0.5*dt*v")
+            self._coefficients()
+
+        def _coefficients(self):
+            self.setGlobalVariableByName("c", math.exp(-FLOW_EVERY * self._dt / self._tau))
+            self.setGlobalVariableByName("kt2", 0.5 * boltz * self._T)
+
+        def setAcceleration(self, a):  # noqa: N802 - OpenMM's names
+            """The amplitude of the acceleration, nm/ps²."""
+            self._A = float(a)
+            self.setGlobalVariableByName("A", self._A)
+
+        def take(self) -> tuple[float, float]:
+            """(the flow's amplitude in nm/ps, the temperature without the flow in K), averaged since the last call."""
+            n = self.getGlobalVariableByName("nsum")
+            if n < 1:
+                return math.nan, math.nan
+            v, k = self.getGlobalVariableByName("sumV") / n, self.getGlobalVariableByName("sumK") / n
+            for name in ("sumV", "sumK", "nsum"):
+                self.setGlobalVariableByName(name, 0.0)
+            return v, 2.0 * k / (self.dof * boltz)
+
+        def setStepSize(self, dt):  # noqa: N802
+            self._dt = float(getattr(dt, "_value", dt))
+            mm.CustomIntegrator.setStepSize(self, self._dt)
+            self._coefficients()
+
+        def setTemperature(self, t):  # noqa: N802
+            self._T = float(getattr(t, "_value", t))
+            self._coefficients()
+
+        def getTemperature(self):  # noqa: N802
+            return self._T
+
+        def setFriction(self, g):  # noqa: N802 - the stage loop sets one; this thermostat has none
+            pass
+
+    return CosineFlowIntegrator

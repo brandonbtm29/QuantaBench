@@ -170,7 +170,8 @@ def test_table_toolbar_menus_and_popout(tmp_path):
     try:
         p = w.table_panel
         names = [a.text() for a in p.columns_btn.menu().actions() if a.text()]
-        assert names == ["Show or hide columns...", "New formula column...", "Join columns from a CSV file..."]
+        assert names == ["Show or hide columns...", "New formula column...", "Join columns from a CSV file...",
+                         "Look up measured values...", "Compute more columns..."]
         assert [a.text() for a in p.models_btn.menu().actions()] == ["Fit a formula...", "Model a property..."]
         assert p.features_btn.menu() is p.features_menu and p.export_btn.menu() is not None
         shown = []

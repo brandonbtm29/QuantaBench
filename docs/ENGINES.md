@@ -1397,7 +1397,7 @@ A pure liquid's surface tension σ from a liquid-vapour slab in LAMMPS, starting
 quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name c6f14 -o c6f14_ewald \
     [--ff oplsaa|oplsaa-pf|openff|gaff2] [--fccf-torsion gromacs|wj2001] \
     [--long-range auto|ewald|cutoff] [--cutoff RC] [--purpose screen|reference] \
-    [--gpu auto|yes|no] [--size pilot|full] [--molecules N] [--sigma-ref 12.23 --density-ref 1.67 --ref-note "..."]
+    [--gpu auto|yes|no] [--size pilot|full] [--molecules N] [--refs measured] [--sigma-ref 12.23 --density-ref 1.67 --ref-note "..."]
 cd c6f14_ewald && lmp -in in.bulk && lmp -in in.slab          # README.txt: OpenMP, MPI and GPU commands
 quantabench-cli md surface-tension c6f14_ewald                 # sigma +- error, densities, checks (.json, .md)
 quantabench-cli md liquid-slab --list-ff                       # which force fields are installed
@@ -1660,10 +1660,24 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
 - **AM1-BCC** is computed on the one conformer QuantaBench embeds (ETKDGv3 + MMFF94s), so it can differ slightly
   from a multi-conformer (ELF10) charge set. Rounded antechamber charges (±0.002 e on C6F14) are spread evenly
   so the molecule is exactly neutral, with a note.
-- **Hook for refits.** `--overrides FILE.json` (`{"lj": {"f": {"epsilon": .., "sigma": ..}}, "source": ".."}`)
-  replaces Lennard-Jones parameters by atom type and records the source. It carries Lennard-Jones refits only:
-  Träg & Zahn's GAFF2 fluorocarbon refit (J. Mol. Model. 2019, 25, 39) is a refit of the torsions, which needs
-  torsion overrides first (BACKLOG FF-1c).
+- **Hook for refits and scans.** `--overrides FILE.json` replaces parameters of the typed molecule and records the
+  old value and the source in ff.params, README.txt, liquid_setup.json and run.json:
+
+  ```json
+  {"source": "charge arm 1.2x",
+   "lj": {"opls_956": {"epsilon": 0.0915, "sigma": 2.94}},
+   "charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"},
+   "dihedrals": {"F-CT-CT-F": [-2.5, 0, 0.25, 0]}}
+  ```
+
+  `lj` goes by atom type (kcal/mol, Å; leave out what stays). `charges` goes by atom type, with `balance` naming the
+  type that takes up the difference so the molecule stays neutral, or lists every atom in the molecule's order
+  (`"atoms": [...]`, for example CM5 charges; a rounding miss up to 0.01 e is spread evenly, with a note).
+  `dihedrals` goes by the torsion's label in ff.params, either way round, with V1 to V4 for the OPLS force fields or
+  `[[K, n, phase], ...]` for the molecules written with `dihedral_style fourier` (GAFF2, OpenFF, perfluoroethers); all
+  terms of that label are replaced. An unknown section, type or label, or charges that do not add up to the formal
+  charge, refuse the folder. Träg & Zahn's GAFF2 fluorocarbon refit (J. Mol. Model. 2019, 25, 39) is such a torsion
+  refit; its numbers are not shipped (BACKLOG FF-1c).
 
 **Analysis** (`md.surface_tension`): σ = (Lz/2)·⟨Pzz − (Pxx + Pyy)/2⟩ over the production samples (Lz the whole
 box; 1 atm·Å = 0.0101325 mN/m), its standard error from 1 ns blocks (at least 4; shorter runs get 4 equal blocks
@@ -1778,7 +1792,9 @@ quantabench-cli md setup --template liquid-slab-validated --smiles "FC(F)(F)..."
 | `liquid-slab-2fs` | the same at 2 fs, every step-counted interval halved (`md.liquid.at_timestep`) | Molecules without hydrogen only (refused otherwise): C-F's period is 30.8 fs, 15.4 steps at 2 fs; the pre-flight check asks for 10. In the 2 fs comparison σ agreed with 1 fs (C8F18 −0.12 ± 0.44, C6F14 +0.32 ± 0.60 mN/m) and a run was 1.19x faster on the workstation, 1.62x on the MacBook. An option, not the default |
 | `liquid-slab-reference` | LAMMPS, converged pppm/disp on the CPU, purpose reference | The pilots' reference protocol (A-fine); slow, no tail approximation |
 | `rigid-pull` | (the Surface builder) | The rigid pull off graphite, as before |
-| `bulk-liquid`, `solvation-box`, `polymer-melt`, `liquid-liquid` | planned | Listed with what they will measure; not selectable yet |
+| `bulk-liquid` | a bulk liquid with its gas phase: 0.5 + 5 ns of NPT, 64 gas copies x 1 ns, LJ-PME on OpenMM, 12 Å + tail on LAMMPS | Density, ΔHvap, solubility parameter, thermal expansion, compressibility: "The bulk liquid", below |
+| `water-slab`, `water-liquid` | a film on water, or water beside another liquid: 2 + 8 ns at 2 fs, OpenMM, LJ-PME | "A film on water" and "Water beside another liquid", below |
+| `solvation-box`, `polymer-melt`, `liquid-liquid` | planned | Listed with what they will measure; not selectable yet |
 
 The slab templates' help describes the **box-size trade-off** without choosing: in the C8F18 controls the 40 Å box
 read about 1 mN/m above the infinite-box fit (16.15 ± 0.28 against 15.07 ± 0.33 mN/m), while 2x, 3x and 4x the area
@@ -1838,6 +1854,251 @@ last periodic restart file.
 keeps binary restart files and trajectory dumps on the machine that wrote them (they are of no use to another
 build), while logs, data files (`*.pause.data`, `bulk_final.data`), the pressure tensor, the profiles and `run.json`
 sync, so a run can be analyzed, and resumed from its data file, on another machine.
+
+### The bulk liquid: density and heat of vaporization (`md bulk-liquid`, `md bulk-properties`; SIM-2)
+
+The cheapest test of a force field on a liquid: minutes to an hour where a slab takes hours, and the two properties
+most force fields are fitted to.
+
+```
+quantabench-cli md bulk-liquid --smiles CCCCCC --name hexane -o hexane_bulk \
+    [--equil-ns 0.5] [--production-ns 5] [--gas-ns 1] [--overrides arm.json] \
+    [--refs measured, or --density-ref 0.6548 --dhvap-ref 31.56 --ref-note "where they are from"]
+quantabench-cli md run hexane_bulk                      # or Simulate > Set up > Bulk liquid
+quantabench-cli md bulk-properties hexane_bulk [more folders for a table] [--skip-ns NS] [--json]
+```
+
+**The run** (`md.bulk`) has two parts on the supervisor's machinery (pause, resume, the Jobs dock, the blow-up guard):
+
+- `bulk`: the liquid slab's own bulk stages (`in.bulk`) in a cube of at least 300 molecules whose edge clears twice the
+  cutoff by 6 Å, so the NPT may shrink it.
+- `gas`: 64 copies of the molecule, 60 Å or more apart, that do not see each other. LAMMPS leaves the pairs between
+  molecules out of the neighbour list (`neigh_modify exclude molecule/inter`) and runs the part on the CPU (`suffix
+  off`: the GPU package's neighbour lists cannot exclude); OpenMM gets each molecule's own pairs as bonds and nothing
+  else (`openmm_engine._gas_nonbonded`). Every pair inside a molecule counts in full, whatever its length. Langevin at
+  the liquid's temperature. A paused gas part starts again on LAMMPS (it takes minutes) and continues on OpenMM.
+
+**Long range** (`--long-range auto`): LJ-PME on OpenMM, as the slabs run, so the density is that of a slab of the same
+model; an LJ cutoff with the homogeneous tail in the energy and the pressure on LAMMPS, which is sound in a uniform
+liquid and several times faster than `pppm/disp` on a CPU.
+
+**The analysis** (`md.bulk_analysis`): the density and the potential energy over the production, ΔHvap = ⟨U⟩gas −
+⟨U⟩liquid/N + RT, the cohesive energy density (ΔHvap − RT)/Vm and its root (the Hildebrand solubility parameter), and
+from the NPT's fluctuations the isothermal compressibility, (⟨V²⟩ − ⟨V⟩²)/(kT⟨V⟩), and the thermal expansion, cov(V, U +
+PV)/(kT²⟨V⟩). The equilibration time is dropped, and more when the density or the energy settled later (the report says
+so). Errors are the larger of ten blocks' and the statistical inefficiency's; the fluctuation properties take a
+jackknife. ΔHvap has no corrections for polarization, quantum vibrations or the vapour's non-ideality.
+
+**Both parts must come from the same engine and time step** (they do: a folder has one of each). At 1 fs velocity
+Verlet, LAMMPS' integrator, samples stiff bonds too wide: by 1/(1 − (ωΔt/2)²), 8 % more potential energy in each C-H
+stretch, about 2 kJ/mol in a hexane. OpenMM's `LangevinMiddleIntegrator` samples positions nearly without that error.
+It is the same in the gas and in the liquid, so ΔHvap does not see it, but a LAMMPS gas with an OpenMM liquid would.
+
+**Checked** (2026-12-24): the gas-phase energy of the same coordinates agrees between the engines to 2e-6 kcal/mol (64
+hexanes), and with the sum over the pairs. The gas's mean energy at 1 fs is 84.45 ± 0.11 kJ/mol on LAMMPS and 82.56 ± 0.27 on
+OpenMM; LAMMPS at 0.5 fs gives 82.93 ± 0.07, which leaves a quarter of the 1 fs error, as the formula says. Propane at 231 K (160 molecules, 60 ps, LAMMPS, 9 Å) ran end to end.
+
+### Viscosity and self-diffusion (`md transport`, `md transport-properties`; SIM-5)
+
+```
+quantabench-cli md transport --smiles CCCCCC --name hexane -o hexane_flow \
+    [--accelerations 0.01,0.015,0.02] [--flow-ns 2] [--width 30] [--length 84] \
+    [--viscosity-ref ... --diffusion-ref ... --ref-note "where they are from"]
+quantabench-cli md run hexane_flow                      # or Simulate > Set up > Bulk liquid (viscosity, self-diffusion)
+quantabench-cli md transport-properties hexane_flow [more folders for a table] [--json]
+```
+
+**The method** (`md.transport`; Gosling, McDonald and Singer 1973; Hess 2002): the acceleration a_x = A cos(2πz/Lz) keeps
+the liquid flowing with u_x = V cos(2πz/Lz), and η = Aρ/(Vk²), k = 2π/Lz. It needs no pressure tensor, so both engines run
+the same method, and a few ns are enough.
+
+- `bulk`: the slab's own bulk stages in a box 2.79 times longer than wide. Its last `--volume-ns` give the mean volume.
+- Between the parts the supervisor writes `flow_start.data` (`transport.write_flow_start`): the bulk's last configuration
+  at that volume. The last frame's own volume is off by half a percent or so, and the viscosity by ten times that.
+- `flow`: NVT at each acceleration in turn, 0.1 ns to settle and `--flow-ns` of production. `flow.txt` has V and the
+  temperature without the flow every 100 steps, `molecule_yz.txt` the molecules' unwrapped centres along y and z every 2 ps.
+
+| | LAMMPS | OpenMM |
+|---|---|---|
+| The force | `fix accelerate/cos` | in the integrator (`openmm_engine.flow_integrator`) |
+| V and the temperature | `compute viscosity/cos` | sums inside the integrator, every 10 steps |
+| Thermostat | Nosé-Hoover, on the velocities without the flow (`fix_modify temp`) | velocity rescaling without the flow (Bussi, Donadio and Parrinello 2007), 0.2 ps |
+| Needs | the MISC package (conda-forge's build has it; the engine review says when it is missing) | nothing more |
+
+A Langevin thermostat would brake the flow and slow the molecules, so OpenMM's flow part does not use one.
+
+**The analysis** (`md.transport_analysis`). The viscosities at the three accelerations are averaged when they agree;
+when they change with A by more than two standard errors, a straight line against A² gives the value at A = 0. The
+self-diffusion coefficient is the slope of the mean square displacement along y and z from the lag where the molecules have
+moved by their own diameter, and its error comes from the spread between the molecules. The periodic images' effect is
+added back with the viscosity just found (`transport.image_correction`: the Ewald sum of the Oseen tensor, Yeh and
+Hummer's 2.8373 in a cube); at Lz/Lx = 2.793 it is zero along y (Vögele and Hummer 2016).
+
+**Checked** (2026-12-24):
+
+- The Lennard-Jones liquid at its triple point (ρ* = 0.8442, T* = 0.722, 2016 atoms, cut at 2.5 σ), 2 ns at 0.004 nm/ps²
+  in argon's units: η* = 3.19 ± 0.04 with OpenMM's integrator and 3.22 ± 0.03 with LAMMPS. Green-Kubo gives 3.24 ± 0.04
+  (Phys. Rev. A 1991, 44, 6936).
+- Five times the force thins it to 2.31 ± 0.01 (OpenMM) and 2.30 ± 0.01 (LAMMPS): the engines agree there too, and that is
+  what the extrapolation is for.
+- The box correction: 2.837297/L in a cube, and zero at the ratio 2.7933596.
+- LAMMPS and OpenMM folders ran end to end, and a LAMMPS flow paused and resumed without a gap.
+- **Not yet:** a real liquid against its measured viscosity on a GPU (BACKLOG SIM-5).
+
+### A film on water (`md water-slab`, `md water-slab-properties`; MD-WATER-1)
+
+```
+quantabench-cli md water-slab -o clean                                     # clean TIP4P/2005 water
+quantabench-cli md water-slab --smiles '[O-]S(=O)(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F' --name PFBS --area 60 -o pfbs-60 \
+    [--water spce] [--cation K] [--lateral 40] [--thickness 50]
+quantabench-cli md run pfbs-60                          # or Simulate > Set up > Film on water
+quantabench-cli md water-slab-properties clean pfbs-60 [--csv isotherm.csv] [--json]
+```
+
+**The system** (`md.water_slab`). A layer of rigid water with vacuum above and below; the same number of molecules on each
+surface, heads in, tails out, on a lattice with random turns about their axes; for an anion, counter-ions in the water near the
+heads. The number of molecules is the lateral area over `--area`, rounded. `md.water` has the models: TIP4P/2005 (default),
+OPC, SPC/E and TIP3P. A film at equilibrium needs a water model whose own surface tension is right (Tempra, Ollila and
+Javanainen 2022, J. Chem. Theory Comput. 18, 1862), which rules out TIP3P and SPC/E for more than a comparison.
+
+**The engine.** OpenMM only. The four-site models' charge sits on a massless virtual site; the waters' and the film's X-H bonds are
+constraints, so 2 fs. Dispersion is LJ-PME, always. NVT: minimize, warm up, `--settle-ns` 2, `--production-ns` 8.
+
+**The surface tension** comes from the test area alone (every 200 fs, strain ±2e-4, in double precision where the GPU has
+it), with molecules moved as wholes and their virtual sites placed again. The pressure-tensor sampler of the pure liquids
+scales atoms, which is wrong for a rigid molecule: it would leave out what the constraints carry.
+
+**The analysis** (`md.water_slab_analysis`): σ with its block error and halves; Π = σ(clean) − σ(film), the clean slab being
+found among the folders by water model and temperature; from the frames, the Gibbs dividing surface of the water, the density
+profiles, the molecules whose head is less than 6 Å below that surface, the area of each and the surface excess, the tilt of
+the chains and the order parameter.
+
+**Checked** (2026-12-24):
+
+- OpenMM against LAMMPS, the energy of the same coordinates (PFBS, Na⁺ and water, both with full long-range dispersion):
+  −8206.78 against −8207.10 kcal/mol with SPC/E and −8056.28 against −8056.63 with TIP4P/2005. The bonded terms are identical and the
+  rest is within the Ewald tolerance.
+- The models' dipoles are the published ones (2.305, 2.48, 2.351 and 2.347 D) and the M sites those of OpenMM's own files.
+- Synthetic runs with a known σ, a known Π, a known coverage and molecules moved into the water come back as they went in.
+- A small PFBS film ran end to end on a CPU, with the temperature at its target.
+- **Not yet:** clean water against each model's published surface tension, and a film against a measured isotherm, on a GPU
+  (BACKLOG MD-WATER-1).
+
+### Water beside another liquid (`md water-slab --oil`; SIM-6)
+
+```
+quantabench-cli md water-slab --oil CCCCCC --oil-name hexane --refs measured -o hexane-water [--oil-thickness 40] [--pressure 1]
+quantabench-cli md water-slab --oil CCCCCC --smiles 'OCCC(F)(F)C(F)(F)C(F)(F)C(F)(F)F' --name 4:2-FTOH --area 60 -o film-between
+quantabench-cli md water-slab-properties hexane-water film-between
+```
+
+The same layer of rigid water, with another liquid beyond both surfaces instead of a vacuum. The kind of folder is still
+`water-slab`; `liquid_setup.json` has an `oil` record, and the component's role is `oil`.
+
+- **The start.** The other liquid's molecules stand on a square grid, turned at random and half of them upside down, which is
+  much looser than the liquid. The number of molecules fills `--oil-thickness` at `--oil-density` (an estimate without it).
+- **The pressure.** `MonteCarloAnisotropicBarostat` on z alone, with molecules moved as wholes: the area of the interface stays.
+  500 atm during the warm-up (3 ps per Å of the liquid) closes the gaps of the start (water shrinks by about 2 %), then 1 atm. At 1 atm alone
+  the gaps would close by diffusion of the box length, over a nanosecond.
+- **The interfacial tension** is σ from the test area over the two interfaces, as for a film.
+- **The profiles** are averaged from the middle of the water out, up to half of the shortest box. The report's density of the other
+  liquid is that of its outer half.
+- **The mixing rule** is the other liquid's, and a film has to follow the same one.
+- **Refused:** a liquid with O-H or N-H groups.
+
+**Checked** (2026-12-24): a small box (390 waters and 43 hexanes, 25.5 Å wide) on a CPU. The start closed from 54 to 32.5 Å in 40 ps at
+500 atm and then held at 33.6 Å at 1 atm, against 32.4 Å from the two liquids' measured densities, at 298.4 ± 1.5 K. Runs made up
+with a known tension and known densities come back as they went in. **Not yet:** a full run against the measured values, on a GPU.
+
+Measured values to test with: hexane 50.0 ± 0.3 and heptane 50.6 ± 0.3 mN/m at 298.15 K (capillary rise; Ghatee and Ghazipour, Fluid
+Phase Equilib. 2014, 377, 76, from ThermoML; the literature's mean for hexane is 50.6, Peychev et al., Molecules 2024, 29, 1421),
+perfluorohexane 55.1 mN/m at 25 °C (pendant drop; Kashimoto et al., Phys. Rev. Lett.
+2008, 101, 076102).
+
+### How a liquid and its surface are built (`md structure`; MD-STRUCT-1)
+
+```
+quantabench-cli md structure RUN [RUN...] [--frames 200] [--r-max 15] [--json]      # or Simulate > Runs > Structure...
+```
+
+`md.liquid_structure` reads the frames a liquid slab saved (`slab.dcd` of OpenMM, `slab.lammpstrj` of LAMMPS), at most `--frames`
+of them spread over the production, and runs nothing. It writes `liquid_structure.md`, `.json` and the curves as CSV files.
+
+**Definitions.** The dividing surfaces stand where the liquid's density inside, times their distance, makes the slab's mass.
+*Inside* is more than 10 Å under them; the g(r) take reference atoms so deep that the sphere of `--r-max` stays inside.
+
+- **g(r)** between molecules' centres of mass and between atoms by element, the molecule's own atoms left out. First peak, first
+  minimum and the neighbours up to it are read from a curve smoothed over 0.7 Å; no peak over 1, no numbers.
+- **Touching:** two molecules touch when any two of their atoms are closer than their van der Waals radii plus 0.6 Å.
+- **Gauche:** |φ| < 120° of a torsion between non-hydrogen atoms along the backbone, as in the isotropy check.
+- **What the vapour sees:** a probe of no size falls along the normal on a 1 Å grid; the group (CF3, CF2, CH2, OH, ...) of the
+  first van der Waals sphere it meets counts. The same from the middle plane of the slab gives the reference; the ratio is the
+  enrichment.
+- **How the molecules lie:** P2 of the angle between the end-to-end vector and the normal, for molecules within 5 Å of a surface.
+- Errors: standard errors from five blocks of frames.
+
+**Checked** (2026-12-24):
+
+- Molecules at random places and angles come back with g(r) = 1, the gauche share they were given and an enrichment of 1.
+- Perfluorohexane with OPLS-AA/PF at 298 K: 7.1 % gauche; Borodin, Smith and Bedrov 2002 (J. Phys. Chem. B 106, 9912) report
+  7.2 % for the same force field, and 15 to 18 % for their own.
+- Octane with OPLS-AA at 298 K: 19.8 % gauche (23, 18 and 18 % from the end to the middle). Thomas, Christakis and Jorgensen
+  2006 (J. Phys. Chem. B 110, 21198) had 16 to 27 % in heptane and decane. Measured, by X-ray scattering of heptane to
+  eicosane: 45 ± 8 % (Habenschuss and Narten 1990, J. Chem. Phys. 92, 5692). OPLS-AA's chains are too straight, which its
+  later versions correct (L-OPLS, OPLS/2020).
+
+### Gradients, reweighting and fit steps from saved frames (`md ff-gradients`, `md ff-reweight`, `md ff-step`; FF-3)
+
+```
+quantabench-cli md bulk-liquid --smiles CCF --name etf -o etf --engine openmm --frames-ps 5 --temperature 235.5 \
+    --density-ref 0.8175 --dhvap-ref 20.10
+quantabench-cli md run etf
+quantabench-cli md ff-gradients etf [--params 'epsilon:*' 'charge:*'] [--best 10] [--json]
+quantabench-cli md ff-reweight etf --set epsilon:opls_956=+1% charge:opls_956/opls_957=-0.01
+quantabench-cli md ff-step etf butane-f pentane-f --params 'epsilon:opls_956' 'sigma:opls_956' -o step1
+quantabench-cli md bulk-liquid --smiles CCF ... --overrides step1/etf.overrides.json
+```
+
+**The frames.** `--frames-ps` saves the liquid's production in `bulk.dcd` and the gas's in `gas.dcd` (12 bytes per atom and
+frame: 5 ns of 6,000 atoms every 5 ps are 72 MB). A frame falls on a row of the log, so its energy can be checked.
+
+**The sums** (`md.basis_sums`, kept in `basis_sums.npz`). Everything a refit changes enters the energy through a few sums per
+frame: Σr⁻¹² and Σr⁻⁶ for each pair of atom types, the Ewald sum with unit charges for each pair of charge classes, Σcos(nφ)
+for each torsion. Any ε, σ, charge or torsion coefficient then takes a few products. Lennard-Jones counts within the run's
+cutoff and the rest as the homogeneous tail; an LJ-PME run differs from that by a constant, which drops out. The energies
+with the run's own parameters are compared with the log's before anything else: they must follow it to within 5 % of its
+fluctuation.
+
+**Parameters**: `epsilon:TYPE`, `sigma:TYPE`, `V1:LABEL` to `V4:LABEL` (`K1` to `K6` for Fourier torsions), and `charge:A/B`,
+which moves charge from every B atom to every A atom bonded to it: the molecule stays neutral, and so does each CF3 or CH2F
+group.
+
+**The statistics** (`md.reweight`). d⟨A⟩/dλ = ⟨∂A/∂λ⟩ − β cov(A, ∂U/∂λ) in the NPT ensemble, for the density and for the
+energies of ΔHvap; for finite changes the weights exp(−βΔU), with Kish's effective number of frames. The properties at the
+run's parameters come from all of its samples and only the change from the frames. Errors are jackknifes over 20 blocks of
+time. `ff-step` minimizes Σ((y + JΔ − measured)/s)² + Σ(Δ/prior)², s² = tolerance² + error² (0.5 % of the density and 0.5
+kJ/mol by default), and tightens the priors together when a parameter would move by more than `--max-move` of its width.
+"Decided by the data" is one less the ratio of the parameter's variance after and before.
+
+**Checked** (2026-12-24):
+
+- The energies from the sums against OpenMM's, for a box of fluoroethane and its gas copies, with the force field as it is and
+  with an ε, a σ, a charge and two torsion coefficients changed: within 0.05 kcal/mol for the box, 0.001 for the gas.
+- Ensembles whose answer is known exactly (Gaussian sums, a torsion by quadrature): gradients, reweighting and the step come
+  back within their errors.
+- Liquid argon (500 atoms, 87 K, 1 atm, 2.6 ns per run, LAMMPS): the gradients of two runs at one force field against four
+  more runs with ε ± 2 % and σ ± 0.5 %:
+
+| | From the frames of 2 runs | From 4 more runs |
+|---|---|---|
+| dρ/dε (g/cm³ per kcal/mol) | 1.58 ± 0.03 | 1.60 ± 0.02 |
+| dρ/dσ (g/cm³ per Å) | −1.36 ± 0.04 | −1.409 ± 0.005 |
+| dΔHvap/dε (kJ/mol per kcal/mol) | 39.4 ± 0.2 | 39.4 ± 0.1 |
+| dΔHvap/dσ (kJ/mol per Å) | 0.09 ± 0.13 | −0.03 ± 0.03 |
+
+  Reweighted to ε + 2 % (1,410 of 2,601 frames effective) one run gives 1.6067 ± 0.0003 g/cm³, and the run there gave
+  1.6061 ± 0.0001; to σ + 0.5 % only 31 frames are left, and the report says to read the straight line.
+- **Not yet:** a real liquid on a GPU with frames, and a step tested by the runs it proposes (BACKLOG FF-3).
 
 ### Pre-flight checks (`md check`; SIM-3)
 

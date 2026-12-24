@@ -208,6 +208,31 @@ are LAMMPS' `real` units: Å, fs, kcal/mol, g/mol, e and atm.
 | Checkpoints | LAMMPS: binary `*.restart` files (only that LAMMPS build on that computer can read them) and `<part>.pause.data` after a pause (any computer can); OpenMM: `<part>.state.a.xml` and `<part>.state.b.xml`, `<part>.pause.xml` and `<part>_final.xml` (portable) |
 | The results | `surface_tension.json` and `surface_tension.md` (`md surface-tension DIR`), `test_area.json` and `test_area.md` (`md test-area DIR`); while they run, the frame rerun of `md surface-tension` writes `progress.rerun.json` and `md test-area` writes `progress.test-area.json` |
 
+A **bulk liquid** (`md bulk-liquid --out DIR`) has the same files without the slab's, and `gas.data` with `in.gas` for
+the gas phase; its run adds `log.gas` and `gas_energy.txt` (1-ps averages of the temperature and the energy of all
+copies), and `md bulk-properties DIR` writes `bulk_properties.json` and `bulk_properties.md`.
+
+With `--frames-ps` it also saves `bulk.dcd` and `gas.dcd`, and the first `md ff-gradients`, `md ff-reweight` or
+`md ff-step` keeps the frames' sums in `basis_sums.npz` (safe to delete: it is made again from the frames).
+
+A **transport** folder (`md transport --out DIR`) has the bulk liquid's files with `in.flow` in place of the gas's. Between
+its two parts the run writes `flow_start.data` and `flow_box.json` (the box at the mean volume), then `flow.txt` (the flow's
+amplitude in Å/fs and the temperature without the flow, every 100 steps) and `molecule_yz.txt` (the molecules' centres
+across the flow, every 2 ps). `md transport-properties DIR` writes `transport_properties.json` and
+`transport_properties.md`.
+
+A **water-slab** folder (`md water-slab --out DIR`) has `slab_start.data` (water, film and ions), `ff.params`,
+`liquid_setup.json` and `run.json`. Its run writes `log.slab`, `slab.dcd` and `test_area.txt` (the energy when the surface grows
+and shrinks by 0.02 %, every 200 fs). `md water-slab-properties DIR...` writes `water_slab.json`, `water_slab.md` and
+`water_slab_profile.csv` (the densities against the distance from the middle of the water).
+
+`quantabench-cli md structure DIR...` reads a slab's frames and writes `liquid_structure.md`, `liquid_structure.json` and three
+tables of curves, `liquid_structure_rdf.csv`, `_torsions.csv` and `_profile.csv`.
+
+`quantabench-cli md write-up DIR...` reads those files of any number of folders and writes a methods paragraph with its
+references, a results table and a checklist ([Writing it up](35-molecular-dynamics.md#writing-it-up)); it changes nothing
+in the folders.
+
 `quantabench-cli md status DIR` sums a folder up. A steered pull (`md smd`, or the surface builder's LAMMPS folder)
 has `system.data`, `in.smd`, `README.txt` and `smd_setup.json`, and after its run `log.lammps`, `pull_force.txt`,
 `smd.lammpstrj`, `equilibrated.data` and `final.data`.

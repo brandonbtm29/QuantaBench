@@ -1,0 +1,240 @@
+---
+title: Molecular dynamics, from a molecule to a number
+order: 35
+keywords: molecular dynamics, md, film on water, interfacial tension, oil and water, surface pressure, water model, force field fitting, refit, gradients, reweighting, viscosity, self-diffusion, diffusion coefficient, methods section, references, bibtex, checklist, publish, supporting information, surface tension, liquid slab, bulk liquid, density, heat of vaporization, solubility parameter, thermal expansion, compressibility, force field, oplsaa, opls-aa/pf, lammps, openmm, box size, replica, error bar, campaign, overrides, pull, graphite, desorption, simulate, how long
+---
+
+This chapter takes one liquid from a SMILES to a surface tension you can put in a table: which kind of run answers
+which question, choosing and testing a force field, setting the run up, how long it takes, reading the report, and what
+to do before trusting the number. The panel's buttons are in
+[the tour of the workspaces](20-workspaces.md#simulate-molecular-dynamics); what a failed run means is in
+[Troubleshooting](60-troubleshooting.md#md-runs); the physics is in the Methods guide, starting with
+[surface tension from MD](methods:st-overview).
+
+## Which run answers which question
+
+| You want | Set up | Report | About how long |
+|---|---|---|---|
+| the density, the heat of vaporization, the solubility parameter, the thermal expansion, the compressibility | a **bulk liquid** (`md bulk-liquid`) | `md bulk-properties` | an hour on a GPU |
+| the viscosity and the self-diffusion coefficient | a **bulk liquid that flows** (`md transport`) | `md transport-properties` | an hour or two on a GPU |
+| the surface tension of the pure liquid | a **liquid slab** (`md liquid-slab`) | `md surface-tension` | 5 to 8 hours on a GPU, days on a CPU |
+| the surface pressure of a surfactant on water, and how it stands there | a **film on water** and clean water (`md water-slab`) | `md water-slab-properties` | a few hours each on a GPU |
+| the interfacial tension between water and another liquid | **water and another liquid** (`md water-slab --oil`) | `md water-slab-properties` | a few hours on a GPU |
+| the force and work to pull a molecule off graphite | a **molecule on a surface** (Build > Surface builder..., `md smd`) | `md parse` | minutes |
+
+What QuantaBench does not set up yet: a solute in a box of water, a mixture, two liquids that are both not water, or a polymer melt.
+The templates list them as planned (`quantabench-cli md templates`). A liquid slab's surface tension is a pure liquid's
+against its own vapour, not that of a PFAS solution in water; for that, take a film on water
+([the recipe](25-how-do-i-calculate.md#a-film-on-water)).
+
+"About how long" is for a gaming-class GPU. Your own numbers come from the MD benchmark
+([MD: ns per day](40-your-computers.md#md-ns-per-day)): `quantabench-cli md estimate DIR` then says how long a folder
+takes on each of your computers.
+
+## Start with the bulk liquid
+
+A slab gives you one number after a night. A bulk liquid gives you two that are easy to check after an hour, the density
+and the heat of vaporization, and a force field that misses those will miss the surface tension too: σ grows with about
+the fourth power of the density, so a liquid that is 5 % too thin comes out about 20 % low in σ. So:
+
+1. **Find what is measured.** Tools > Measured properties..., or
+
+   ```
+   quantabench-cli measured "CCCCCF"
+   ```
+
+   lists the density, the surface tension and the heat of vaporization from journal articles and handbooks, with the
+   spread between them ([Measured properties](../../../docs/MEASURED_DATA.md)).
+2. **Check that the force field can type the molecule.** In the Simulate dock's Force field step, **Check typing**; or
+   just write the folder: a molecule it has no published parameters for is refused, with the group that is missing.
+3. **Write and run it**, with the measured values beside, so the report compares. `--refs measured` looks them up (in the
+   window, the box in the Protocol step); `--density-ref` and `--dhvap-ref` give your own:
+
+   ```
+   quantabench-cli md bulk-liquid --smiles CCCCCF --name fluoropentane --refs measured -o fluoropentane-bulk
+   quantabench-cli md run fluoropentane-bulk
+   quantabench-cli md bulk-properties fluoropentane-bulk
+   ```
+
+4. **Read it.** The density within 1 to 2 % and the heat of vaporization within 1 to 2 kJ/mol of the measured values is
+   what a good force field reaches. If it is further off, a slab run will only confirm it.
+
+Two things to know about the heat of vaporization. The gas and the liquid must come from the same engine and time step,
+which is why one folder runs both: at 1 fs the potential energy of the C-H bonds is about 2 kJ/mol high in either phase,
+and it cancels only in the difference. And the number leaves out small corrections (polarization, quantum vibrations,
+the vapour's non-ideality), together a kJ/mol or so.
+
+**Does it also move like the real liquid?** The density and the heat of vaporization do not tell. The
+[viscosity](25-how-do-i-calculate.md#viscosity-and-self-diffusion) does, and it is a hard test: it feels the density ten
+times over.
+
+## Choosing a force field
+
+| Force field | For | Not for |
+|---|---|---|
+| `oplsaa`, the default | alkanes, perfluoroalkanes, benzene and fluorobenzenes | anything else: it says what is missing |
+| `oplsaa-pf` | the same and fluorotelomer-like chains, fluoroaromatics, alkyl fluorides, alcohols and fluoroalcohols, from published parameters | molecules with a group nobody has published |
+| `openff` | most organic molecules | not tested here on perfluorinated liquids |
+| `gaff2` | most organic molecules | perfluorinated chains: perfluorohexane's σ came out 2.6 times too high |
+
+Leave the choice alone and QuantaBench takes `oplsaa`, or `oplsaa-pf` where only that one types the molecule, and records
+which. `openff` and `gaff2` need a conda environment of their own ([docs/ENGINES.md](../../../docs/ENGINES.md)).
+
+How well OPLS-AA/PF does depends on the class of molecule. In QuantaBench's own slabs perfluorohexane came out 2.4 %
+above the measured σ and perfluoromethylcyclohexane 13.5 %, part of it because of the box (below); alkanes with one
+fluorine come out too thin, so their σ is low. That is why the bulk liquid comes first. More in [the MD force fields' chapter](methods:mdff-overview) and
+[docs/FORCEFIELDS.md](../../../docs/FORCEFIELDS.md).
+
+### Trying other parameters
+
+`--overrides FILE.json` replaces Lennard-Jones parameters, charges or torsions for one run, without touching the force
+field:
+
+```json
+{"charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"},
+ "source": "test: a larger C-F dipole in CH2F"}
+```
+
+The balance type keeps the molecule neutral. Every replaced value is recorded with the old one, and the report's force
+field line says that it was overridden, so a trial never passes for the real thing. Test a change on the bulk liquid
+first.
+
+### Which parameter to change
+
+One run can answer that for all of them at once, if it saves frames (`--frames-ps 5`, on OpenMM):
+
+```
+quantabench-cli md bulk-liquid --smiles CCF --name etf -o etf --engine openmm --frames-ps 5 \
+    --density-ref 0.8175 --dhvap-ref 20.10 --temperature 235.5
+quantabench-cli md run etf
+quantabench-cli md ff-gradients etf
+```
+
+The table lists every parameter, the strongest first, with what 1 % of it, or 0.01 e, does to the density and the heat of
+vaporization. A parameter that moves both the way you need is a candidate; one that moves neither is not worth a run.
+Then ask what the run would have given with another value:
+
+```
+quantabench-cli md ff-reweight etf --set epsilon:opls_956=+1%
+```
+
+This is good for a percent or two. Beyond that too few frames carry the answer, which the report says, and the straight
+line beside it is only a direction. To let several liquids decide together:
+
+```
+quantabench-cli md ff-step etf butf pentf --params 'epsilon:opls_956' 'sigma:opls_956' -o step1
+```
+
+`step1` gets a report and one overrides file per liquid for the next runs. Those runs are the test, and so is a liquid that
+you left out of the fit. How it works: [the Methods guide](methods:md-ff-fit).
+
+## Setting up a slab
+
+![The Simulate workspace with a liquid slab of perfluorohexane](img/simulate.png)
+
+In the Simulate dock choose **Liquid slab**, press **Use selected**, and in the Protocol step take the template **Liquid
+slab, the validated σ recipe**. On the command line:
+
+```
+quantabench-cli md setup --template liquid-slab-validated --smiles "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name c6f14 -o c6f14_r1
+quantabench-cli md run c6f14_r1
+```
+
+What it sets, and when to change it:
+
+- **The box: 40 x 40 Å**, a film 100 Å thick with 50 Å of vacuum on each side, about 10,000 atoms. Small boxes read
+  high: over the liquids tested the 40 Å box adds about 1 mN/m. Either subtract that (0.95 ± 0.33 mN/m, and say so) or
+  run a larger box, which costs in proportion to its area.
+- **The vacuum:** 75 Å for a liquid that boils near room temperature.
+- **The time step: 1 fs.** A molecule without hydrogen may run at 2 fs (template `liquid-slab-2fs`). Anything with a C-H
+  bond is refused there.
+- **The length:** 1 ns of bulk liquid, 2 ns for the slab to settle, 10 ns of production. Below 7 ns of production the
+  report warns.
+- **Long-range dispersion: LJ-PME**, not a cutoff. With a 12 Å cutoff perfluorohexane's σ came out 31 % lower, even
+  after a tail correction ([why](methods:st-long-range)).
+- **The seed:** a second run with another seed (a **replica**) is the honest test of the error bar. Two per liquid is a
+  good habit.
+
+**Check** (or `quantabench-cli md check DIR`) lists what the pre-flight checks think of the folder before you spend a
+night on it.
+
+## Running it
+
+**Write and run** starts the folder as a job, and `quantabench-cli md run DIR` does the same from a terminal. The run
+does not need the window: close it, and the next window finds the run again. `md pause DIR` stops it at a checkpoint
+and `md resume DIR` goes on, on the same computer or, for an OpenMM run, on another one that sees the folder.
+
+While it runs, the Runs step plots what it has measured so far: for a slab the surface tension, one point per 0.25 ns,
+with the running mean and its error from the end of the settling time (the dotted line) on, and a dashed line at the
+measured value when the folder has one. A mean that still drifts after 5 ns of production needs a longer run, not a
+closer look.
+
+![A slab's surface tension converging in the Runs step](img/simulate-runs.png)
+
+`md status DIR` shows the speed, the time left and any alerts in a terminal. One MD run at a time on a computer's GPU is
+the rule: two share the card and both take longer.
+
+**Many liquids** are a [campaign](../../../docs/CAMPAIGNS.md): one `campaign.json` with the liquids, the box sizes and
+the number of replicas, a folder that your computers sync, and `quantabench-cli campaign work DIR` on each of them. It
+hands out the runs, repeats one that blew up with a new seed, adds a third replica when two disagree, and keeps a table
+with one row per liquid. View > Campaigns shows it.
+
+## Reading the report
+
+`quantabench-cli md surface-tension DIR` (**Surface tension** in the Runs step) writes `surface_tension.md` and
+`surface_tension.json` into the folder. In the order to read it:
+
+1. **The checks.** Every line should say ok. A `warn` names what to look at; the table in
+   [Troubleshooting](60-troubleshooting.md#md-runs) says what each one means.
+2. **The density in the middle of the slab** against the bulk run's and the measured one. If the density is off, the
+   surface tension is too, for the same reason.
+3. **σ ± its error.** The error is statistical: how much the mean would move if you ran the same model again. It does not
+   say how good the model is. With replicas, use the spread between them as well: when it is larger than the error bars,
+   believe the spread.
+4. **The frame check** (OpenMM): the same frames evaluated in double precision. An offset much smaller than the error
+   bar is fine.
+5. **The second estimate** by the [test-area method](methods:st-other-routes), where the GPU has double precision. The
+   two routes should agree within their errors.
+
+**Structure...** beside it reads the same run's frames and says how the liquid is built: which groups the vapour sees,
+how bent the chains are, how many neighbours a molecule has:
+[How a liquid is built](25-how-do-i-calculate.md#how-a-liquid-is-built).
+
+### Before you publish the number
+
+- At least two replicas, and the box correction or a larger box, named in the text.
+- The force field's own record: the density and heat of vaporization of this liquid, and σ of a close relative that has
+  been measured.
+- The measured value's own spread. Two careful laboratories differ by several tenths of a mN/m, and old values for
+  impure samples by more. **Measured properties** shows the values side by side with their articles.
+- What you did not vary: the force field, the cutoff, the temperature.
+
+### Writing it up
+
+**Write up...** in the Runs step (or `quantabench-cli md write-up DIR...`) turns finished runs into the parts of a paper:
+
+- **the methods paragraphs**, with every setting the folders recorded (the force field, the boxes, the stages, the engine
+  and its version, the analysis), stated once and as a range where the runs differ;
+- **the references** behind them, the force field's own included, as numbers, as author and year, or as BibTeX;
+- **a results table**, the replicas of a liquid pooled, beside the measured values;
+- **a checklist** of what a reviewer asks. *Fix* means before the numbers go out: a liquid with one run, a production
+  that has not settled, an input file that is gone. *Say* means that it belongs in the text: the box size, changed
+  parameters, where the measured values come from.
+
+The window starts with the selected run and its replicas; tick more, or **Add folder...** for a campaign. On the command
+line, name the campaign's `runs` folder:
+
+```
+quantabench-cli md write-up my-campaign/runs --finished -o methods.md --csv table_s1.csv --bib methods.bib
+```
+
+It writes only what the folders say. Read it against what you did, and put the liquids' proper names in place of the
+short ones. `run.json` and `liquid_setup.json` hold everything it was written from.
+
+## A molecule pulled off a surface
+
+The [Surface builder](20-workspaces.md#simulate-molecular-dynamics) puts the selected molecule on a graphite slab; move
+it with the mouse, then **Export LAMMPS SMD setup...** and run the folder. `quantabench-cli md parse DIR` gives the peak
+force and the work of detachment. Two cautions: the molecule is rigid and there is no water, so this compares molecules
+and is not an adsorption energy from solution; and the work depends on the pulling speed, so compare runs at the same
+speed.

@@ -99,7 +99,8 @@ fields/`, has the wider evidence; this table adds [12, 14, 16, 25, 26, 29, 30] r
 types and terms); semifluorinated chains (a perfluoroalkyl block on an alkyl chain, as in fluorotelomer
 backbones); benzene rings with H, F, CF3, CH3, CH2R and Br; monoalkyl fluorides; alcohols, 2,2,2-trifluoroethanol and
 the 1H,1H-perfluoroalcohols; open-chain perfluoroethers and perfluoropolyethers (with -CF2CH2OH ends);
-perfluoroalkanesulfonate anions (triflate, PFBS ... PFOS) and trifluoroacetate; Li+, Na+ and K+. The liquid slab takes neutral molecules only; the anions and cations are typed for later aqueous work.
+perfluoroalkanesulfonate anions (triflate, PFBS ... PFOS) and trifluoroacetate; Li+, Na+ and K+. The liquid slab takes
+neutral molecules only; the anions and cations are for films on water (`md water-slab`, docs/ENGINES.md).
 
 **Sources** (every number is stored as its source writes it, with its line; `scripts/check_oplsaa_pf_params.py`
 re-reads the three files and checked all 204 entries, 0 mismatches, 2026-11-28; a test with three planted errors
@@ -276,7 +277,7 @@ What this shows:
    OPLS-AA LJ and bonded terms by bond type, gated by the bulk density of the σ set's esters and ethers.
 3. CHF2 / HFC / HFE groups from the class-specific force fields above, if their functional forms fit OPLS-AA.
 4. The H-F cross term (pair-specific `pair_coeff i j`) for semifluorinated molecules.
-5. Aqueous PFAS: a water model matched to the ions (SPC/E or TIP4P/2005 class) and the anions above; PFCA heads.
+5. Aqueous PFAS: films on water are in (`md water-slab`, MD-WATER-1). Left: PFCA heads, and ions fitted with the water used.
 
 ## References (checked against Crossref, 2026-11-28)
 

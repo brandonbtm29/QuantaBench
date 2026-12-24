@@ -206,6 +206,11 @@ file; optional notifications and per-machine bars.
   folder and the workers' jobs have the live counts); molecules moved to another machine by work sharing still count
   in a batch's ETA until it ends.
 
+## FIX-12: Small fixes 2026-12-24 · in-PR (branch `fix/small-ui-2026-12-24`)
+Found while taking the User guide's pictures: ΔE of identical conformers (`units.EnergyDisplay.text`: a relative energy
+below a hundredth of the last decimal is 0), `gui.elided_label.ElidedLabel` (playback bar, Simulate's molecule), the
+Machines table's height, and `cli.run_quietly` (a closed pipe). Tests: `tests/test_small_ui_fixes.py`.
+
 ## FIX-11: Small fixes 2026-12-15 · in-PR (branch `fix/small-fixes-2026-12-15`)
 Found 2026-12-08 to 12-14 (the project notes):
 - `quantabench-cli update --restart-worker` on the MacBook said no worker from this checkout ran, while the
@@ -251,12 +256,17 @@ area per molecule, Γmax, the area an amount covers and the amount a surface hol
 areas should be a setting that can be turned off or sampled more coarsely in big QSAR batches (about 0.05-0.1 s per
 PFAS conformer), and whether the calculator should remember its last choices.
 
-## FF-1c: Torsion overrides, for Träg & Zahn's GAFF2 fluorocarbon refit · ready (found 2026-11-29, DOCS-MD-1)
+## FF-1c: Torsion and charge overrides, for Träg & Zahn's GAFF2 fluorocarbon refit and the C-F charge arm · overrides in-PR 2026-12-23 (branch `feat/ff-overrides`); the refit's numbers and its check are open
 Träg & Zahn 2019 (J. Mol. Model. 25, 39) refit GAFF2's torsions for fluorinated alkanes (tested on fluorinated
-monolayers, not liquid densities). `--overrides FILE.json` (`TypedMolecule.apply_overrides`) replaces only
-Lennard-Jones parameters, so it cannot carry that refit; SIMULATE_DESIGN.md, ENGINES.md and `md.forcefield` said it
-could (fixed 2026-11-30). Next: overrides for dihedral terms by atom-type quadruple (with the source recorded), the
-refit's numbers taken from the paper (not from memory), then a C6F14 bulk density check before any slab.
+monolayers, not liquid densities). `--overrides FILE.json` (`TypedMolecule.apply_overrides`) replaced only
+Lennard-Jones parameters, so it could not carry that refit, nor the C-F charge scan that the monofluoroalkanes' low
+densities ask for (set 2a: doubling the fluorine's epsilon closes only half the gap).
+- **Done (in-PR 2026-12-23):** `charges` (by atom type with a `balance` type, or per atom) and `dihedrals` (by label,
+  every Fourier term of it) beside `lj`; unknown sections, types and labels refuse, and nothing changes when one part
+  is wrong; the records reach ff.params, README.txt, liquid_setup.json, run.json and the pre-flight note.
+- **Left:** the refit's numbers taken from the paper (not from memory), then a C6F14 bulk density check before any slab;
+  bond and angle overrides if a refit needs them.
+
 
 ## FF-1d: FF-1's perfluorodiglyme reads 5 % dense and 18 % over-bound · ready (found 2026-12-06, the FF-2 gate)
 FF-1 (`oplsaa-pf`, Black et al. 2017's perfluoroether groups) gave perfluorodiglyme (CF3O(CF2CF2O)2CF3) a density of
@@ -284,13 +294,34 @@ command, so it can reuse these typings only if the same variable is set there.
   a half-written one never syncs; skip `*.sync-conflict-*` files when two computers type the same molecule at once.
 - Questions for Brandon: the folder's name and place, and whether it gets a field in Settings.
 
-## MD-WATER-1: A water model and ions in the MD code, for PFAS in water · planned
-The MD code has no water model: the liquid slabs are pure liquids and the steered pull runs in vacuum. OPLS-AA/PF
-types Li⁺, Na⁺, K⁺ (Åqvist) and the sulfonate and trifluoroacetate heads, and the pull has Joung-Cheatham ions, but
-nothing sets up a solvated box. NAGL charges exist only in the design (SIMULATE_DESIGN.md §9), not in the code. Next:
-a water model matched to each force field (OPLS-AA's ions were fitted with TIP3P/SPC-type water; the Methods guide's
-`md-water-ions` gives the plan; SIMULATE_DESIGN.md §9's builder has the water and ion-set nodes), a solvated box with Packmol, counter-ions, and the Methods guide's `md-water-ions`
-entry updated.
+## MD-WATER-1: Water models and ions in the MD code, for PFAS in water · in-PR 2026-12-24 (branch `feat/water-slab`)
+- **Films on water (in-PR, on `feat/ff-reweight`):** `md.water` (TIP4P/2005, OPC, SPC/E, TIP3P, rigid), `md.water_slab`,
+  `md.water_slab_analysis`, rigid water and virtual sites in the OpenMM engine, `md water-slab` / `md water-slab-properties`,
+  the panel's kind "Film on water", its template, the live σ, the write-up. Tests: `tests/test_md_water_slab.py`.
+- **Left, in this order:**
+  1. Validation on a GPU: clean TIP4P/2005 and SPC/E against their published surface tensions; PFBS, PFHxS and 6:2 FTOH at
+     four or five areas against Lemay and Bourg 2025 (Environ. Sci. Technol. 59, 2201) and a measured isotherm.
+  2. The perfluorocarboxylate head (PFOA): OPLS-AA/PF refuses it, because its alpha-CF2 has no published type.
+  3. Ions fitted with the water in use (Joung-Cheatham for SPC/E, Madrid for TIP4P/2005) beside Åqvist's; added salt; NH4⁺ and Ca²⁺.
+  4. Cationic and zwitterionic molecules (OPLS-AA/PF has no ammonium heads); two components in one film.
+  5. The solvation box (one molecule in water, NPT) with Packmol; SIMULATE_DESIGN.md §9 and §15.1.
+  6. The same on LAMMPS (`fix rigid/small` or SHAKE, `pppm/disp/tip4p`).
+
+## FIND-1: Find a property: from a question to the way to answer it · in-PR 2026-12-24 (branch `feat/property-finder`)
+`finder.PROPERTIES` (one row per property with its routes) and `finder.MISSING`; `gui.finder_dialog`, `quantabench-cli find`, the
+assistants' `find_property`, Help > Search. Tests run every command through the parser and every button in a window
+(`tests/test_finder.py`, `tests/test_gui_finder.py`).
+- **Rule:** a new recipe adds its row here in the same PR.
+- **Left:** the measured value of the selected molecule shown in the window when the cache has it; the page as the start of
+  an empty window.
+
+## MCP-1: QuantaBench's tools for Claude and other assistants · in-PR 2026-12-24 (branch `feat/mcp-server`)
+Item 6 of the scoping review of 2026-12-24. `mcp_server` (the protocol), `mcp_tools` (20 tools), `quantabench-cli mcp`,
+the User guide's chapter 30, `tests/test_mcp.py`.
+- Two generations of the protocol: 2026-07-28 (the version in every request) and the `initialize` handshake of 2024-11-05 to
+  2025-11-25. Clients of the older kind stay common for a while. Tried with the official Python SDK 2.4.1, both ways.
+- **Left:** one try in Claude Desktop on each of Brandon's computers; pictures of a structure or a report's plot in the
+  answers; progress notifications while a tool works; the campaign commands; a `--folder` list in the settings.
 
 ## GUARD-2: LAMMPS' blow-up guard checks the energy's size, not its jumps · done 2026-12-02 (PR #97, with OPENMM-2's blow-up bullet)
 SLAB-START-1 (#77) bounds LAMMPS' potential energy in size (|PE| within `guard_pe_kt` kT per atom), because a LAMMPS
@@ -1233,7 +1264,7 @@ the setups he asked for). Docs: docs/ENGINES.md, "MD runs as jobs".
   - Done 2026-11-23: the CPU-then-GPU segment test passed on the workstation's RX 9060 XT
     (`QB_TEST_MD_GPU=1 pytest tests/test_md_supervisor.py -k gpu`).
 
-## SIM-2: Setup templates (default geometries and common setups) · PR 1 in-PR 2026-12-05 (branch `feat/sim-2-templates`, on SIM-1 PR 2); the other geometries planned
+## SIM-2: Setup templates (default geometries and common setups) · PR 1 done 2026-12-05 (branch `feat/sim-2-templates`); PR 2, the bulk liquid, in-PR 2026-12-24 (branch `feat/bulk-liquid`); the other geometries planned
 Brandon (2026-11-23): "For the MD, I would like to eventually have some default geometries and common set ups." Design:
 `docs/SIMULATE_DESIGN.md` §15.1 (inputs, defaults, stages and what each measures).
 - Templates, each writing a SIM-1 run folder (`run.json`, inputs with the STOP lines, README with every source):
@@ -1255,10 +1286,49 @@ Brandon (2026-11-23): "For the MD, I would like to eventually have some default 
   Protocol step lists them (planned ones disabled) and offers 2 fs. No default changed (Brandon has not decided the
   box size or 2 fs for production; the help texts describe both trade-offs). Tests: `tests/test_md_templates.py`,
   `tests/test_gui_simulate_panel.py`.
-  - **Left:** the bulk liquid (a bulk-only folder, the gas-phase molecule, the ΔHvap analysis; validation against
-    hexane and C6F14), the solvation box (MD-WATER-1), the polymer melt (a polymer builder), the liquid-liquid
-    interface (mixtures, a z-only barostat); the smoke runs under `md run` per template; SIM-3's checks for those
+- **PR 2 (in-PR 2026-12-24, branch `feat/bulk-liquid`, on `feat/ff-overrides`):** the bulk liquid: `md.bulk` (the bulk
+  stages in a cube and a gas part of copies that do not interact, on both engines), `md.bulk_analysis` (density, ΔHvap,
+  cohesive energy density, solubility parameter, αP, κT), `md bulk-liquid` / `md bulk-properties`, the panel's third
+  kind and the template. Tests: `tests/test_md_bulk.py`. Its validation runs (hexane, C6F14 against FF-2's gate) wait for the GPU.
+  - **Left:** those validation runs; ΔHvap's corrections as an option; the solvation box (MD-WATER-1, item 5), the polymer melt (a polymer builder); the smoke runs under `md run` per template; SIM-3's checks for those
     geometries (counter-ions, water models with their ion sets, the z-only barostat).
+- **PR 3 (in-PR 2026-12-24, branch `feat/liquid-liquid`):** water beside another liquid (`md water-slab --oil`,
+  template `water-liquid`, a kind in the panel): the z-only barostat (`openmm_run.Engine`, `z_only`), the interfacial tension from
+  the test area, profiles and densities of both liquids; `measured --property interfacial_tension_water` and `--refs measured`.
+  - **Left:** hexane and perfluorohexane against 50.0 and 55.1 mN/m on a GPU; two liquids that are both not water; the write-up.
+
+## SIM-4: What a run has measured so far, live · in-PR 2026-12-24 (branch `feat/live-results`)
+- `md.live.Reader`: σ in 0.25-ns blocks (OpenMM's `sigma_kb.txt` or LAMMPS' `pressure_tensor.txt`), the running mean and
+  its standard error after the settling time, the measured value; the bulk NPT's density; a pull's force and work. New
+  lines only; a file cut back by a resume is read again. `gui.simulate_panel`: the Runs step's plot, which starts with
+  what the run is for. Checked on a finished 12-ns slab: the running mean ends at `md surface-tension`'s σ to 0.01 mN/m.
+- Left for later: the same numbers in the Jobs dock's row and in the campaigns' table; frames on the playback bar.
+
+## SIM-5: Viscosity and self-diffusion of a liquid · in-PR 2026-12-24 (branch `feat/liquid-transport`)
+Brandon (2026-12-23): "more computational recipes to calculate different properties"; build 1 of the review of 2026-12-24.
+`md.transport`, `md.transport_analysis`, `openmm_engine.flow_integrator`, `md transport` / `md transport-properties`, the
+panel's fourth kind and the `liquid-transport` template, the live plot, the write-up, the Methods guide's `md-transport`;
+`tests/test_md_transport.py`. Checked on the Lennard-Jones liquid at its triple point against Green-Kubo, on both engines
+(docs/ENGINES.md).
+- **Left:** hexane and perfluorohexane on a GPU against their measured viscosities and self-diffusion coefficients; the
+  dependence on the box's length (one run at twice the length); campaigns of such runs; temperatures other than one per
+  folder (an Arrhenius line).
+
+## MD-STRUCT-1: How a simulated liquid and its surface are built · in-PR 2026-12-24 (branch `feat/liquid-structure`)
+Brandon (2026-12-23): "more computational recipes to calculate different properties". `md.liquid_structure`, `md structure`,
+`gui.liquid_structure_dialog` (Simulate > Runs > Structure...), the Methods guide's `md-structure`, Find a property; the assistants'
+`analyze_md_run` with `structure`. Tests: `tests/test_md_liquid_structure.py`. Its gauche shares agree with the published ones for the
+same force fields (docs/ENGINES.md).
+- **Left:** bulk boxes (`bulk.dcd`) and water slabs; the X-ray structure factor S(q), which is what scattering measures; the
+  intrinsic surface (capillary waves taken out); a table over a whole campaign beside its σ.
+
+## WRITE-UP-1: Methods paragraph, references, table and checklist from run folders · in-PR 2026-12-24 (branch `feat/methods-write-up`)
+From the review of 2026-12-24 (build 5): every tool records settings, none writes them up. `md.write_up`,
+`quantabench-cli md write-up`, `gui.write_up_dialog` (Simulate > Runs > Write up...), `tests/test_md_write_up.py`. Tried
+on the 53 folders of set 2a: 23 liquids, one page of text, 15 references, 0.1 s.
+- Only liquid slabs and bulk liquids. **Left:** steered pulls; the QM side (optimizations, conformer searches, descriptors)
+  from a project's records; the box correction as an option (a campaign's `summary.csv` has it); a table of changed
+  parameters with old and new values for the supporting information; a Word file.
 
 ## SIM-3: Pre-flight checks for MD setups · PR 1 built 2026-12-02 (PR #98, branch `feat/sim-3-preflight`); the rest waits for SIM-1 PR 2 and SIM-2
 - **Brandon, 2026-12-02 (#98's questions):** a 9-10-step time step is a note; an error after the bulk stops
@@ -1615,6 +1685,11 @@ Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked
 - Output: a new, versioned force field with its training data, objective history and validation table, next to
   `oplsaa-pf` (never replacing it silently).
 - Depends on FF-1b; FF-2 for the classes beyond the 29; SCHED-3 PR 2 for many runs across machines.
+- **The sensitivity matrix and the step · in-PR 2026-12-24 (branch `feat/ff-reweight`):** `md bulk-liquid --frames-ps`,
+  `md.basis_sums`, `md.reweight`, `md ff-gradients` / `ff-reweight` / `ff-step`, `tests/test_md_reweight.py`. One run per
+  liquid gives the gradients of its density and ΔHvap by every parameter, instead of one run per parameter.
+  **Left:** the same for σ (the strained slab's energy taken apart, with the long-range dispersion of the slab); frames
+  from LAMMPS runs; temperatures other than one per folder; the loop itself (runs, step, runs) as a campaign.
 
 ## FF-PIPE: Force-field development as a feature: a pipeline in the app, in its own Force Fields workspace · planned 2026-11-28
 Brandon (2026-11-28): "As part of the development plan for QuantaBench, I think developing custom force fields
@@ -1942,8 +2017,9 @@ Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields
   `md-equilibration` (the start reruns), `md-precision` (single-precision frame-check offsets), `md-block-averaging`
   (the replicas). Next: `md-water-ions` when an aqueous setup lands.
 
-## USER-GUIDE-1: A task-oriented User guide in Help · in progress (the format, the viewer and chapters 00 and 10: PR #84; chapter 60: PR #83; chapter 40: PR #81; chapter 30: PR #89; chapter 70: PR #92; all merged 2026-11-30; chapters 20 and 50: PR #96, 2026-12-02; left: pictures)
-- **Brandon, 2026-12-02:** screenshots in chapters 20 and 40, once the app's windows settle (#81 Q4, #84 Q3);
+## USER-GUIDE-1: A task-oriented User guide in Help · in progress (the format, the viewer and chapters 00 and 10: PR #84; chapter 60: PR #83; chapter 40: PR #81; chapter 30: PR #89; chapter 70: PR #92; all merged 2026-11-30; chapters 20 and 50: PR #96, 2026-12-02; chapters 25 (recipes) and 35 (molecular dynamics) and the pictures: in-PR 2026-12-24, branch `docs/user-guide-recipes`)
+- **Brandon, 2026-12-02:** screenshots in chapters 20 and 40, once the app's windows settle (#81 Q4, #84 Q3): done
+  2026-12-24, by a script (`scripts/user_guide_shots.py`; run it again when a dock changes and look at every picture);
   chapter 60 names GitHub issues and links the developer documents (done, the 2026-12-02 follow-ups).
 Brandon (2026-11-29) agreed to a User guide beside the Methods guide (DOC-1): the Methods guide says what the methods
 are, the User guide how to use the app.
@@ -1972,7 +2048,7 @@ are, the User guide how to use the app.
     Follow-up (2026-11-30): chapter 10's Where files live links to it, and `test_public_text.py` keeps home folders
     with a name in them and Tailscale addresses out of every chapter (Brandon: no exact paths of his system in the
     guide; the chapters give each OS's own locations, `%APPDATA%` and `~`).
-- Left for later: pictures (screenshots of each workspace under `img/`, taken offscreen); a default key for Help > User
+- Left for later: a default key for Help > User
   guide... (needs-Brandon: F1 stays the Methods guide's).
 
 ## ENG-3: Engine follow-ups · ready (the robustness part done 2026-11-22: PR #41, and ENG-3b PR #49)
@@ -2154,6 +2230,15 @@ Found 2026-11-22 (ENG-3), each also on `main`:
   `test_gui_engines.py::test_settings_engines_tab_round_trip_and_detection` (Detect now), and `test_profile.py`'s
   `local_profile` and `machines --refresh` tests. Stub `openmm_engine.probe_platforms` in them (or in conftest, with an
   opt-in for `test_md_openmm.py`'s real runs) so the suite never touches a busy GPU.
+- `test_gui_workspaces.py::test_switching_shows_each_workspaces_docks` ended the process with an access violation when all
+  the GUI test files ran before it in one offscreen process on the workstation; alone, or after half of the files, it
+  passed. **Fixed (in-PR 2026-12-24, branch `fix/dock-tab-crash`):** a native stack (`SetUnhandledExceptionFilter` and
+  `RtlCaptureStackBackTrace` through ctypes) showed `QWidget::ensurePolished` reading a null child inside
+  `QMainWindowTabBar`'s destructor. Qt 6.12's `QWidgetAnimator` makes its geometry animations children of the tab bar and
+  reacts to their `destroyed` signal by showing the other tab bars, so a bar that is deleted before its animations walks
+  through its own half-deleted children. The animations are there with dock animations off too (with no duration), so
+  UI-1's `setAnimated(False)` was only half of it. `gui.workspaces.TabBarGuard` deletes a bar's animations when its
+  deferred delete arrives. It can happen in the app itself, not only in the tests.
 
 ## MEM-1: Memory on the workstation · done 2026-11-22 (PR #48); the `.wslconfig` written on the workstation 2026-11-23
 - Done (PR #48): `auto` lane plans are capped by the memory available at the plan less 2 GB, not only 0.75 x the RAM
@@ -2978,6 +3063,86 @@ Follow-ups (ready):
 - **A DFT polarizability subset of each batch:** `--qm wb97x-d/def2-svpd` on about 50 molecules per batch gives the
   reference α at about 1-5 min per molecule (8 threads), anions included (diffuse basis; finite field in PCM).
 
+### PART-1: Partition coefficients from quantum chemistry · in-PR 2026-12-24 (branch `feat/partition`)
+The review of 2026-12-24 ranked PFAS partitioning first in value: the free tools miss it by 1.3 to 2.2 log units in log
+Kaw, the good one (COSMOtherm, 0.4) is commercial.
+- `chem.partition`, `quantabench-cli partition`, Tools > Partition coefficients...: GFN2-xTB conformers, CPCM-X in water,
+  octanol and 20 other solvents, constants for aliphatic OH and iodine from FreeSolv, relatives, pH, lists.
+  docs/PARTITION.md: RMSE 0.42 in log Kaw for 21 PFAS outside the fit, 1.2 over FreeSolv, 1.0 in log Kow for 12 PFAS.
+- **PART-1b, the rest of the error from FreeSolv itself · idea, needs-Brandon:** a Gaussian process on Tanimoto similarity
+  over the 642 residuals takes the cross-validated RMSE from 1.19 to 0.70-0.77 without hurting the PFAS (0.44) when the
+  similarity is squared, and would give each answer its own error bar. It means shipping FreeSolv's values (CC BY 4.0, about
+  40 kB) and a number that is part measurement.
+- **PART-1c, a blind test on PFAS · ready:** the two groups were picked after seeing the 21 PFAS. Candidates: the ether and
+  thioether alcohols of Licul-Kucera et al. 2025 (10.1021/acs.est.4c11447, log Kaw -2.6 to -1.0; their SMILES are in the
+  SI) and the hexadecane/air values of 64 PFAS (Hammer and Endo 2022, 10.1021/acs.est.2c05804).
+- PART-1d: log Kow of PFAS alcohols is 1 to 2 too low (octanol's acceptor strength for an acidic OH); columns in the
+  Analyze table (`log_kaw`, ...) for a built list.
+
+### BDE-1: Bond strengths · in-PR 2026-12-24 (branch `feat/bond-strengths`)
+- `chem.bond_strength`, `quantabench-cli bond-strengths`, Tools > Bond strengths..., the assistants' tool `bond_strengths`:
+  every acyclic single bond, neutral molecules and singly charged anions, GFN2-xTB geometries and frequencies, energies from
+  Psi4 or g-xTB. docs/BOND_STRENGTHS.md, `scripts/benchmark_bonds.py`.
+- **BDE-1b, a cheap correction · idea:** g-xTB's error belongs to the radical more than to the bond (about +4.7 kcal/mol per
+  CF3 radical, +1.8 per CF2 radical, near 0 for alkyl radicals), so a constant per radical centre, fitted to DFT values, would
+  give a list of PFAS their weakest bonds in a minute each. Needs a set of a few hundred DFT strengths.
+- **BDE-1c, bonds after an electron is added · idea:** the same machinery with a radical anion as the parent, for the
+  reductive routes (hydrated electron, plasma). GFN2-xTB geometries of radical anions need checking first.
+- BDE-1d: the conformers of the radicals (they keep the one they are cut from), ring bonds, columns in a build's table.
+
+### BIND-1: Binding free energies of 1:1 pairs · in-PR 2026-12-24 (branch `feat/binding`)
+- Done: the first step of the roadmap's sorbent binding screens (docs/ROADMAP.md, Eventual add-ins, 3): `quantabench-cli binding`,
+  Tools > Binding energy...: any two molecules or the built-in groups, in a solvent (docs/BINDING.md).
+- BIND-1b: explicit water: the pair with its first few waters (as CENSO users do for ions), or a water molecule that may bridge.
+- BIND-1c: CREST's NCI mode or `xtb dock` for large hosts, where 60 rigid starts are few. α-, β- and γ-cyclodextrin have their open
+  ring and starts through it since 2026-12-24.
+- BIND-1e: `scripts/binding_benchmark.py` with g-xTB and CPCM-X on NOVA: nine PFAS on a benzyltributylammonium site (Wahman et al. 2023), six quaternary
+  ammoniums (Jiang et al. 2024), PFBA to PFOA in β-cyclodextrin, two ion pairs. A site with one or two styrene units beside it is the next model.
+- BIND-1d: a build's list as guests from the table, and the result as a column.
+
+### ISO-1: Surface tension against concentration · in-PR 2026-12-24 (branch `feat/isotherm`)
+- Done: `quantabench-cli isotherm`, Tools > Surface tension isotherm...: surface excess, area per molecule and CMC from measured
+  points, and the concentration that makes a simulated film's coverage (docs/ISOTHERMS.md).
+- ISO-1b, idea: added salt through the mean ionic activity (Wang and Niven 2021), so curves at several salt levels fit together; it
+  needs a column for the salt and an activity model.
+- ISO-1c, idea: a check of the film recipe that does not rest on an equation: 9 mmol/L ammonium perfluorooctanoate has 33.5 mN/m of
+  pressure and 47 ± 2 Å² by neutrons (Ottewill and Ottewill 1998); it needs the carboxylate's head group in the force field.
+
+### DATA-1: Measured properties from outside databases · in-PR 2026-12-24
+- Done: NIST's ThermoML Archive and the compiled tables of `thermo`/`chemicals`: `quantabench-cli measured`, Tools >
+  Measured properties..., `--list` for molecule lists (docs/MEASURED_DATA.md).
+- **DATA-1b, fill the reference fields · in-PR 2026-12-24 (branch `feat/measured-refs`):** `--refs measured` on `md setup`,
+  `md liquid-slab`, `md bulk-liquid` and `md transport`, and the box "Look up measured values to compare with" in the Simulate
+  dock's Protocol step (`chem.measured.references`, `simulate.with_references`).
+- **DATA-1c, into the Analyze table · in-PR 2026-12-24 (branch `feat/measured-columns`):** Columns > Look up measured values...
+  (`gui.measured_columns_dialog`): the values of the molecules shown, written to measured/ and joined, so a QSAR target can come
+  from here.
+- **HENRY-1, Henry's law constants · in-PR 2026-12-24 (branch `feat/henry`):** Sander's compilation (henrys-law.org) as the property
+  `log_kaw`, in `measured`, `partition --measured`, `--like SMILES` without a value, and the Partition window. Next: the whole
+  compilation as one download (henry_5.0.0_f90.zip) for lists of thousands, and a test of `partition` against every neutral
+  molecule in it with an L or M value.
+- **DATA-3, PubChem's experimental records · in-PR 2026-12-24 (branch `feat/pubchem-measured`):** `chem.pubchem_measured`: log Kow, the
+  solubility in water and pKa as measured properties, and the vapour pressure, boiling and melting point where the others have none.
+  Tests: `tests/test_pubchem_measured.py`. **Left:** log Koc and bioconcentration (PubChem's environmental sections); EPA's PHYSPROP data as
+  its own source; the pKa found there offered in the Partition window's "Ionizes" fields.
+- **COL-1, more columns for a table · in-PR 2026-12-24 (branch `feat/computed-columns`):** `chem.extra_columns`, `quantabench-cli columns`, Columns > Compute more
+  columns.... **Left:** the binding free energy to a chosen group as a column (minutes a molecule); the machines of `workers` for a long list.
+- **MD-FEP-1, free energy of solvation from a simulation · in-PR 2026-12-24 (branch `feat/solvation`):** `md.solvation`, `md.alchemy`, `md.solvation_analysis`,
+  `md solvation`, `md solvation-energy`, the Simulate dock's kind (docs/SOLVATION_MD.md). **Left:** a validation set of about ten molecules on a GPU (FreeSolv's
+  fluorinated ones, 6:2 FTOH, hexafluoropropanol) in TIP4P/2005 against TIP4P; the methods paragraph (`md write-up`) for this kind; a live plot of
+  the windows; replica exchange between windows; ions with their finite-size corrections; LJ-PME for the liquid.
+- **PKA-1, computed pKa · in-PR 2026-12-24 (branch `feat/pka`):** `chem.pka`, `quantabench-cli pka`, Tools > pKa... (docs/PKA.md). **Left:** the macroscopic
+  pKa values and the species of a molecule with several groups at a pH; amidines and guanidines, phosphonic acids and hydroperoxides (no usable line yet: few or
+  scattered values); the sulfonamide line, whose IUPAC values include doubtful ones and which reads N-aryl trifluoromethanesulfonamides 1.2 to 2.1 too high;
+  the build's protonation rule (`chem.standardize`) asking this instead of a typical pKa near the pH; `docs/VALIDATION.md` entry.
+- **DATA-4, IUPAC's pKa tables · in-PR 2026-12-24 (branch `feat/iupac-pka`):** `chem.iupac_pka`: the properties `pka` and `pkah`. Tests:
+  `tests/test_iupac_pka.py`. **Left:** second and third dissociations; the standard state of values at an ionic strength (now the books' own).
+- **DATA-1d, more sources:** the whole archive as one download (data.nist.gov, mds2-2422, a .tgz) read locally, for lists
+  of thousands of molecules; CompTox by DTXSID (PUBCHEM-1; needs a free key), the CCCBDB for gas-phase geometries and
+  heats of formation (no API: a bundled table if its terms allow), the COD for crystal structures (has an API).
+- **The holdout.** σ values looked up here for the campaign's holdout liquids would open it early: `score_holdout_once.py`
+  stays the only way to score them.
+
 ### PUBCHEM-1: PubChem follow-ups · ready
 - **`build --pubchem-validate`** (not done: it would touch the pipeline's summary row, which other branches are
   changing). Add `pubchem_cid`/`pubchem_match` to each molecule's summary row when online, never failing a
@@ -3010,16 +3175,11 @@ Follow-ups (ready):
   - Next: a list of the 436 `different_structure` molecules by cohort for Brandon (curation decision), the 68
     unclassified surface tensions, and a look at whether the 836 stereo differences matter (most PFAS
     descriptors here are stereo-blind).
-- **Parser slips seen while building the b02 targets (2026-11-11; `pubchem targets` repairs or leaves out the
-  surface-tension ones, the parser itself is unchanged):**
-  - "X dynes/cm = Y N/m" and "X dynes/cm; Y Newtons/meter" strings read as Y with the dyn/cm unit (0.025 for 25);
-    HSDB's CRC values printed as "N/m" for mN/m (x1000 too high); a few plain typos (322.4 for 32.24).
-  - Density: CHRIS strings that list several quantities ("Liquid heat capacity = 0.520 BTU/lb-F ...; Saturated
-    vapor density ...") give a "density" from the first number; "Relative density (water = 1): 0.99" is read as
-    1.0; a refractive index (1.515) filed under Density. `pubchem_density_g_cm3` in the enriched table is
-    therefore unreliable for those; b02 takes the median of plain density records instead (scratch).
-  - Fix in `chem.pubchem`: pair each number with its own unit, skip multi-quantity CHRIS strings for Density, and
-    read "Relative density (water = 1): x" as x.
+- **Parser slips seen while building the b02 targets (2026-11-11): fixed in `chem.pubchem.parse_values`, in-PR 2026-12-24
+  (DATA-1):** a value repeated in another unit counts once, "Relative density (water = 1): x" is x, and a Density
+  string's heat capacities, vapour densities and conductivities are left out. Left: a refractive index (1.515) filed
+  under Density without a word saying so, and HSDB's CRC values printed as "N/m" for mN/m, which `pubchem targets`
+  still repairs. Tables enriched before this keep their old numbers until they are rebuilt from the cache (`--offline`).
 - **CompTox (CTX API):** the same enrichment by DTXSID (batch POSTs of 1,000; free key): TEST's predicted
   surface tension and the experimental physchem values. Check the property names on the workstation first
   (api-ccte.epa.gov is blocked in the cloud environment).

@@ -276,3 +276,221 @@ def test_setup_templates_fill_the_form(tmp_path):
         assert p.kind.currentData() == "surface" and box.currentData() == "liquid-slab-2fs"
     finally:
         _close(app, w)
+
+
+def test_bulk_liquid_kind_sets_up_checks_writes_and_reports(tmp_path):
+    """SIM-2: Set up > Bulk liquid (or its template) shows the bulk's rows only, reviews and writes an md.bulk folder,
+    and the Runs step's button gives its properties."""
+    from test_md_bulk import _fake_run
+
+    from quantabench.md import sim
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        p.set_molecule("CCCCCC", "hexane")
+        _select(p.engine_box, "lammps")
+        _select(p.kind, "bulk-liquid")
+        ch = p.read_form()
+        assert ch.kind == "bulk-liquid" and p.template_box.currentData() == "bulk-liquid"
+        assert (ch.bulk_ns, ch.production_ns, ch.gas, ch.gas_ns) == (0.5, 5.0, True, 1.0)
+        assert not p.system_form.isRowVisible(p.vacuum) and not p.protocol_form.isRowVisible(p.settle_ns)
+        assert p.protocol_form.isRowVisible(p.gas_row)
+        assert p.protocol_form.labelForField(p.bulk_ns).text() == "Equilibration"
+        parts = [p.stage_tree.topLevelItem(i).text(0) for i in range(p.stage_tree.topLevelItemCount())]
+        assert parts[0] == "bulk" and parts[-1] == "gas"
+        assert "gas 1 ns" in p.sec_protocol.summary.text() and "vacuum" not in p.sec_system.summary.text()
+        p.steps.open("protocol")
+        _shot(p, tmp_path / "bulk_protocol.png")
+        p.engine_box.setCurrentIndex(p.engine_box.findData("lammps"))
+        p.run_review()
+        assert _wait(app, lambda: not p.busy and p.review is not None)
+        assert not p.review.errors and "Å cube" in p.review_text.text()
+        folder = tmp_path / "bulk"
+        p.folder_edit.setText(str(folder))
+        p.write_folder(run=False)
+        assert _wait(app, lambda: not p.busy and (folder / "run.json").is_file())
+        assert sim.Run.load(folder).template == "bulk-liquid"
+        assert p.selected_run() == str(folder) and p.sigma_btn.text() == "Bulk properties"
+        assert not p.sigma_btn.isEnabled()                                   # nothing has run yet
+        _fake_run(folder)
+        p.refresh_run()
+        assert p.sigma_btn.isEnabled()
+        p.compute_sigma()
+        assert _wait(app, lambda: not p.busy)
+        assert "ΔHvap" in p.sigma_label.text() and (folder / "bulk_properties.md").is_file()
+        # back to the slab: its rows, its default stage lengths
+        _select(p.kind, "liquid-slab")
+        ch = p.read_form()
+        assert ch.kind == "liquid-slab" and (ch.bulk_ns, ch.settle_ns, ch.production_ns) == (1.0, 2.0, 10.0)
+        assert p.system_form.isRowVisible(p.vacuum) and not p.protocol_form.isRowVisible(p.gas_row)
+        assert p.template_box.currentData() == "liquid-slab"
+    finally:
+        _close(app, w)
+
+
+def test_measured_values_are_looked_up_on_request(tmp_path):
+    """The box in the Protocol step (DATA-1b): in the choices, back into the form, and not for a film on water."""
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        assert p.read_form().refs == "" and not p.refs_on.isChecked()
+        p.refs_on.setChecked(True)
+        ch = p.read_form()
+        assert ch.refs == "measured"
+        p.refs_on.setChecked(False)
+        p.set_form(ch)
+        assert p.refs_on.isChecked()
+        _select(p.kind, "water-slab")
+        app.processEvents()
+        assert not p.protocol_form.isRowVisible(p.refs_on)
+        _select(p.kind, "bulk-liquid")
+        assert p.protocol_form.isRowVisible(p.refs_on)
+    finally:
+        _close(app, w)
+
+
+def test_water_beside_another_liquid_kind(tmp_path):
+    """SIM-6: the molecule becomes the liquid beside the water: no film rows, its thickness and density instead of a vacuum."""
+    from quantabench.md import sim
+    from quantabench.md.liquid import read_setup
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        p.set_molecule("CCCCCC", "hexane")
+        _select(p.kind, "water-liquid")
+        ch = p.read_form()
+        assert ch.beside_water and p.template_box.currentData() == "water-liquid" and (ch.thickness, ch.vacuum) == (50.0, 40.0)
+        form = p.system_form
+        assert all(form.isRowVisible(r) for r in (p.water_box, p.vacuum, p.density_row)) and p.protocol_form.isRowVisible(p.refs_on)
+        assert not any(form.isRowVisible(r) for r in (p.film_row, p.cation_box, p.packing, p.orientation))
+        assert form.labelForField(p.vacuum).text() == "The liquid" and p.vacuum.suffix() == " Å"
+        assert "40 Å beside it" in p.sec_system.summary.text() and "Å²" not in p.sec_system.summary.text()
+        assert "Water and another liquid" in p.sec_protocol.summary.text()
+        _select(p.size_box, "custom")
+        p.lateral.setValue(26.0)
+        p.thickness.setValue(20.0)
+        p.vacuum.setValue(20.0)
+        p.run_review()
+        assert _wait(app, lambda: not p.busy and p.review is not None)
+        assert not p.review.errors and "20 Å of it beyond the water" in p.review_text.text()
+        p.steps.open("system")
+        _shot(p, tmp_path / "pair_system.png")
+        folder = tmp_path / "pair"
+        p.folder_edit.setText(str(folder))
+        p.write_folder(run=False)
+        assert _wait(app, lambda: not p.busy and (folder / "run.json").is_file())
+        assert read_setup(folder)["oil"]["name"] == "hexane" and sim.Run.load(folder).template == "water-slab"
+        _select(p.kind, "water-slab")                                        # back to a film: a vacuum again
+        assert form.labelForField(p.vacuum).text() == "Vacuum" and p.vacuum.suffix() == " Å per side" and form.isRowVisible(p.film_row)
+    finally:
+        _close(app, w)
+
+
+def test_film_on_water_kind_sets_up_checks_writes_and_reports(tmp_path):
+    """MD-WATER-1: Set up > Film on water shows its own rows, takes clean water without a molecule, reviews and writes an
+    md.water_slab folder, and the Runs step's button gives the surface tension."""
+    from test_md_water_slab import _fake_run
+
+    from quantabench.md import sim
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        p.set_molecule("[O-]S(=O)(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F", "PFBS")
+        _select(p.kind, "water-slab")
+        ch = p.read_form()
+        assert ch.on_water and p.template_box.currentData() == "water-slab"
+        assert (ch.film, ch.film_area, ch.water, ch.cation) == (True, 60.0, "tip4p2005", "Na")
+        assert (ch.settle_ns, ch.production_ns, ch.timestep, ch.thickness, ch.vacuum) == (2.0, 8.0, 2.0, 50.0, 40.0)
+        form = p.system_form
+        assert all(form.isRowVisible(r) for r in (p.film_row, p.water_box, p.cation_box, p.vacuum))
+        assert not any(form.isRowVisible(r) for r in (p.density_row, p.packing, p.orientation))
+        assert not p.protocol_form.isRowVisible(p.bulk_ns) and not p.engine_box.isEnabled()
+        assert p.protocol_form.labelForField(p.production_ns).text() == "Production"
+        assert "60 Å² each" in p.sec_system.summary.text() and "50 Å of water" in p.sec_system.summary.text()
+        assert "Film on water" in p.sec_protocol.summary.text() and "OpenMM" in p.sec_engine.summary.text()
+        p.steps.open("system")
+        _shot(p, tmp_path / "water_system.png")
+        # a small one, so that the test is quick
+        _select(p.size_box, "custom")
+        p.lateral.setValue(26.0)
+        p.thickness.setValue(20.0)
+        p.film_area.setValue(170.0)
+        p.run_review()
+        assert _wait(app, lambda: not p.busy and p.review is not None)
+        text = p.review_text.text()
+        assert not p.review.errors and "4 molecules on each surface, 169.0 Å² each" in text and "TIP4P/2005" in text
+        folder = tmp_path / "film"
+        p.folder_edit.setText(str(folder))
+        p.write_folder(run=False)
+        assert _wait(app, lambda: not p.busy and (folder / "run.json").is_file())
+        assert sim.Run.load(folder).template == "water-slab" and p.sigma_btn.text() == "Film on water"
+        # clean water needs no molecule
+        p.film_on.setChecked(False)
+        p.choices.smiles = ""
+        p._changed()
+        assert p.write_btn.isEnabled() and "clean water" in p.sec_system.summary.text() and not p.cation_box.isEnabled()
+        clean = tmp_path / "clean"
+        p.folder_edit.setText(str(clean))
+        p.write_folder(run=False)
+        assert _wait(app, lambda: not p.busy and (clean / "run.json").is_file())
+        _fake_run(folder, 50.0)
+        _fake_run(clean, 69.0, seed=2)
+        _select(p.run_box, str(folder))
+        p.refresh_run()
+        assert p.sigma_btn.isEnabled()
+        p.compute_sigma()
+        assert _wait(app, lambda: not p.busy)
+        text = p.sigma_label.text()                                          # the clean slab lies beside it
+        assert "σ 50." in text or "σ 49." in text
+        assert "surface pressure" in text and "Å² per molecule" in text
+        _select(p.kind, "liquid-slab")
+        ch = p.read_form()
+        assert ch.kind == "liquid-slab" and ch.timestep == 1.0 and p.engine_box.isEnabled() and ch.vacuum == 50.0
+        assert form.isRowVisible(p.packing) and not form.isRowVisible(p.film_row)
+    finally:
+        _close(app, w)
+
+
+def test_one_molecule_in_a_liquid_kind(tmp_path):
+    """MD-FEP-1: the liquid around the molecule, the time of a window, and OpenMM alone."""
+    from quantabench.md import sim
+    from quantabench.md.liquid import read_setup
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        p.set_molecule("CCO", "ethanol")
+        _select(p.kind, "solvation")
+        ch = p.read_form()
+        assert ch.solvated and p.template_box.currentData() == "solvation" and ch.solvent == "" and ch.timestep == 2.0
+        form = p.system_form
+        assert form.isRowVisible(p.solvent) and form.isRowVisible(p.water_box) and p.protocol_form.isRowVisible(p.refs_on)
+        assert not any(form.isRowVisible(r) for r in (p.film_row, p.cation_box, p.packing, p.orientation, p.vacuum, p.size_row, p.thick_row))
+        assert not p.engine_box.isEnabled() and p.protocol_form.labelForField(p.production_ns).text() == "Each window"
+        assert "in TIP4P/2005 water" in p.sec_system.summary.text() and "ns in all" in p.sec_protocol.summary.text()
+        assert p.stage_tree.topLevelItemCount() == 3 + 18 and "⚠" not in p.template_help.text()
+        p.run_review()
+        assert _wait(app, lambda: not p.busy and p.review is not None)
+        assert not p.review.errors and "18 windows of 1 ns" in p.review_text.text()
+        p.steps.open("system")
+        _shot(p, tmp_path / "solvation_system.png")
+        folder = tmp_path / "solv"
+        p.folder_edit.setText(str(folder))
+        p.write_folder(run=False)
+        assert _wait(app, lambda: not p.busy and (folder / "run.json").is_file())
+        assert read_setup(folder)["solvent"]["water"] == "tip4p2005" and sim.Run.load(folder).template == "solvation"
+        p.solvent.setText("CCO")
+        p.solvent.editingFinished.emit()
+        assert "in CCO" in p.sec_system.summary.text() and not p.water_box.isEnabled()
+        _select(p.kind, "bulk-liquid")
+        assert not form.isRowVisible(p.solvent) and p.engine_box.isEnabled()
+    finally:
+        _close(app, w)

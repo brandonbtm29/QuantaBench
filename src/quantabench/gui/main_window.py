@@ -261,6 +261,7 @@ class MainWindow(QMainWindow):
             campaigns_panel,
             clean_up,
             clipboard,
+            finder_dialog,
             help_search,
             import_action,
             job_monitor,
@@ -283,7 +284,7 @@ class MainWindow(QMainWindow):
 
         for panel in (spectra_panel, surface_panel, table_panel, plot_panel, project_actions, import_action,
                       machines_panel, machine_monitor, job_monitor, simulate_panel, campaigns_panel, update_action, help_search,
-                      user_guide_window, clipboard, sketcher_dock, model_kit, clean_up, review_panel, results_fold,
+                      finder_dialog, user_guide_window, clipboard, sketcher_dock, model_kit, clean_up, review_panel, results_fold,
                       popout):
             try:
                 panel.install(self)
@@ -889,9 +890,29 @@ class MainWindow(QMainWindow):
                               "and your own key bindings")
         t.addAction(self.a_controls)
         t.addAction(act("tools.hardware_report", "Hardware report", self.show_hardware_report))
+        t.addAction(act("tools.find_property", "Find a property...", self.show_property_finder,
+                        "What do you want to know about a molecule? The ways to get it, how good each is, how long it takes, "
+                        "and a button that opens the right place"))
         t.addAction(act("tools.monolayer", "Monolayer calculator...", self.show_monolayer_calculator,
                         "Area per molecule and maximum surface excess (Γmax) of a close-packed monolayer, from the "
                         "selected molecule's projected areas, a SMILES or a typed area"))
+        t.addAction(act("tools.measured", "Measured properties...", self.show_measured_properties,
+                        "Measured density, surface tension, heat of vaporization, vapour pressure, viscosity and more "
+                        "of the selected molecule, or of a name or CAS RN, from NIST's ThermoML Archive"))
+        t.addAction(act("tools.partition", "Partition coefficients...", self.show_partition_coefficients,
+                        "Air/water (Henry's law constant), octanol/water and octanol/air partition coefficients of the "
+                        "selected molecule, computed with GFN2-xTB and the CPCM-X solvation model"))
+        t.addAction(act("tools.bond_strengths", "Bond strengths...", self.show_bond_strengths,
+                        "Bond dissociation enthalpies: how strong each bond of the selected molecule is and which one "
+                        "breaks first, from a density functional or g-xTB"))
+        t.addAction(act("tools.pka", "pKa...", self.show_pka,
+                        "The pKa of the selected molecule's acids and bases, and how much of each is charged at a pH"))
+        t.addAction(act("tools.binding", "Binding energy...", self.show_binding_energy,
+                        "How strongly the selected molecule holds on to a sorbent's functional groups, or to another "
+                        "molecule, in water or another solvent"))
+        t.addAction(act("tools.isotherm", "Surface tension isotherm...", self.show_isotherm,
+                        "From surface tensions measured at several concentrations: how much of a surfactant is at the surface, "
+                        "the area per molecule and the critical micelle concentration"))
         h = m.addMenu("&Help")
         self.a_user_guide = act("help.user_guide", "User guide...", lambda _checked=False: self.show_user_guide(),
                                 "How to do things in QuantaBench: getting started, the workspaces, running jobs, your "
@@ -1525,6 +1546,13 @@ class MainWindow(QMainWindow):
         lines += ["", "Settings: " + str(settings_mod.settings_dir() / settings_mod.SETTINGS_FILE)] + rep.notes
         QMessageBox.information(self, "Hardware report", "\n".join(lines))
 
+    def show_property_finder(self, _checked=False, text: str | None = None) -> None:
+        """Tools > Find a property... (``gui.finder_dialog``, FIND-1), its commands for the selected molecule."""
+        from . import finder_dialog, lookup_menu
+
+        ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
+        finder_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "", text)
+
     def show_monolayer_calculator(self, _checked=False) -> None:
         """Tools > Monolayer calculator... (``gui.monolayer_dialog``): one modeless dialog that follows the
         selected molecule."""
@@ -1538,6 +1566,48 @@ class MainWindow(QMainWindow):
         dlg.show()
         dlg.raise_()
         dlg.activateWindow()
+
+    def show_measured_properties(self, _checked=False) -> None:
+        """Tools > Measured properties... (``gui.measured_dialog``, DATA-1): asked about the selected molecule."""
+        from . import lookup_menu, measured_dialog
+
+        ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
+        smiles = str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else ""
+        measured_dialog.show_for(self, smiles)
+
+    def show_partition_coefficients(self, _checked=False) -> None:
+        """Tools > Partition coefficients... (``gui.partition_dialog``, PART-1), with the selected molecule's SMILES."""
+        from . import lookup_menu, partition_dialog
+
+        ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
+        partition_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "")
+
+    def show_bond_strengths(self, _checked=False) -> None:
+        """Tools > Bond strengths... (``gui.bond_dialog``, BDE-1), with the selected molecule's SMILES."""
+        from . import bond_dialog, lookup_menu
+
+        ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
+        bond_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "")
+
+    def show_pka(self, _checked=False) -> None:
+        """Tools > pKa... (``gui.pka_dialog``, PKA-1), with the selected molecule's SMILES."""
+        from . import lookup_menu, pka_dialog
+
+        ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
+        pka_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "")
+
+    def show_binding_energy(self, _checked=False) -> None:
+        """Tools > Binding energy... (``gui.binding_dialog``, BIND-1), with the selected molecule's SMILES."""
+        from . import binding_dialog, lookup_menu
+
+        ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
+        binding_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "")
+
+    def show_isotherm(self, _checked=False) -> None:
+        """Tools > Surface tension isotherm... (``gui.isotherm_dialog``, ISO-1)."""
+        from . import isotherm_dialog
+
+        isotherm_dialog.show_for(self)
 
     # ================================================================== molecules
     def log(self, msg: str) -> None:

@@ -831,7 +831,21 @@ def _ff_choice_comments(tm: TypedMolecule) -> list[str]:
     if "fccf_torsion" in tm.options:
         out.append(f"# Option fccf_torsion = {tm.options['fccf_torsion']} (F-C-C-F torsion; "
                    f"{tm.options.get('fccf_dihedrals', 0)} per molecule).")
+    out += [f"# Override: {k}: {override_text(v)}." for k, v in tm.overrides.items()]
     return [_ascii(x) for x in out]
+
+
+def override_text(rec: Mapping) -> str:
+    """One overridden parameter in words (README.txt, ff.params): ``TypedMolecule.overrides``' records."""
+    if "epsilon" in rec:
+        what = f"epsilon {rec['epsilon']:.6g} kcal/mol, sigma {rec['sigma']:.6g} A"
+    elif "charge" in rec:
+        what = f"{rec['charge']:+.6g} e (was {rec['was']:+.6g})"
+    elif "charges" in rec:
+        what = " ".join(f"{q:+.4f}" for q in rec["charges"]) + " e, in atom order"
+    else:
+        what = f"{rec.get('style', '')} " + " ".join(f"{c:.6g}" for c in rec.get("coeffs", []))
+    return f"{what}; {rec.get('source', '')}"
 
 
 def write_ff_params(path: Path, tm: TypedMolecule) -> None:
@@ -1522,7 +1536,9 @@ def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legac
                "mixing": tm.mixing, "special_lj": list(tm.special_lj), "special_coul": list(tm.special_coul)}
     par = sim.Parameterization(
         components=[{"component": tm.name, "forcefield": tm.forcefield, "label": tm.label, "resolution": "all-atom",
-                     "charges": tm.forcefield, "overrides": list(tm.overrides),
+                     "charges": tm.forcefield + (" + overrides" if any(k.startswith("charge") for k in tm.overrides)
+                                                 else ""),
+                     "overrides": list(tm.overrides),
                      # FF-1b: the force field asked for, the one used, and why; its options
                      "forcefield_requested": (tm.ff_choice or {}).get("requested", tm.forcefield),
                      "forcefield_automatic": bool((tm.ff_choice or {}).get("automatic")),
@@ -1579,6 +1595,14 @@ def set_engine(folder: str | Path, engine: str, **openmm_settings) -> sim.Run:
         raise sim.RunError(f"{folder}: the run has started on {run.engine}; its engine can only change before the "
                            "first segment (write a new folder)")
     meta = read_setup(folder)
+    if meta.get("kind") == "water-slab":
+        if engine == "openmm":
+            return sim.Run.load(folder)
+        raise sim.RunError(f"{folder}: a water slab runs on OpenMM only (rigid water, the test area)")
+    if meta.get("kind") in ("bulk-liquid", "liquid-transport"):
+        cmd = "transport" if meta["kind"] == "liquid-transport" else "bulk-liquid"
+        raise sim.RunError(f"{folder}: the long-range treatment of this kind of folder follows its engine: write it again "
+                           f"with md {cmd} --engine {engine}")
     from dataclasses import fields as dc_fields
 
     known = {f.name for f in dc_fields(LiquidSlabConfig)}
@@ -1623,6 +1647,10 @@ def load_folder(folder: str | Path) -> tuple[TypedMolecule, LiquidSlabConfig, di
 def write_segment_input(folder: str | Path, part: str, checkpoint: sim.Checkpoint, seg: int) -> str:
     """Write ``in.<part>.seg<seg>`` in a liquid-slab folder (``resume_input``); returns its name."""
     folder = Path(folder)
+    if part == "flow":                      # md.transport's own part
+        from . import transport
+
+        return transport.write_segment_input(folder, checkpoint, seg)
     tm, cfg, meta = load_folder(folder)
     compress_to = meta.get("box_target_A") if meta.get("packing") == "lattice" else None
     text = resume_input(tm, cfg, part, checkpoint.file, kind=checkpoint.kind, step=checkpoint.step, seg=seg,
@@ -1899,7 +1927,8 @@ def _readme(tm: TypedMolecule, cfg: LiquidSlabConfig, s: LiquidSetup, counts: di
             L.append(f"    {k:28s} {t.style:9s} {_coeff_text(t.style, t.coeffs)}")
             L.append(f"      {t.source}")
     if tm.overrides:
-        L.append(f"  Overridden LJ parameters: {', '.join(tm.overrides)} (see liquid_setup.json).")
+        L += ["  Overridden parameters (liquid_setup.json has the numbers):"]
+        L += [f"    {k}: {override_text(v)}" for k, v in tm.overrides.items()]
     L += ["  References:"] + [f"    - {r}" for r in tm.references]
     if tm.notes:
         L += ["  Notes:"] + [f"    - {n}" for n in tm.notes]
@@ -1957,36 +1986,24 @@ def start_order(tm: TypedMolecule, positions: np.ndarray, n: int) -> dict | None
             "baseline": {k: o["baseline"][k] for k in ("mean", "std", "p99")}}
 
 
-def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlabConfig | None = None, *,
-                      density_estimate: float | None = None, density_source: str = "",
-                      long_range: Mapping | None = None, ensemble: ConformerEnsemble | None = None,
-                      force: bool = False) -> LiquidSetup:
-    """Write a runnable liquid-slab folder for the typed molecule ``tm`` (see the module docstring).
+@dataclass
+class PackedBox:
+    """The packed bulk box (``pack_box``)."""
 
-    ``long_range``: optional record of how the long-range settings were chosen, written to README.txt and
-    liquid_setup.json: ``{"chosen_by": "user" | "recommendation", "recommendation": LongRangeRecommendation.to_dict(),
-    "differences": [...], "warnings": [...]}`` (the CLI's; the Simulate panel passes the same).
+    positions: np.ndarray
+    box: tuple[float, float, float]
+    packing: str                             # "packmol" | "lattice"
+    compress_to: tuple[float, float, float] | None      # a lattice start's target box; None for Packmol
+    contact: float                           # Å, the smallest distance between atoms of different molecules
+    notes: list[str]
+    start: dict
 
-    ``ensemble`` (SLAB-START-1): the conformers to start from; None = ``conformer_ensemble`` when ``config.conformers``
-    > 1 or ``config.conformers_from`` is set, else ``tm.positions`` in every molecule.
 
-    The pre-flight checks (SIM-3, ``md.preflight``) run before anything is written and again after packing; an error
-    raises ``preflight.PreflightError`` (nothing written but the packing's work folder) unless ``force``. The findings
-    are in ``run.json`` and ``LiquidSetup.findings``."""
-    from . import preflight as PF
-
-    cfg = (config or LiquidSlabConfig()).resolved()
-    tm.check()
-    if abs(tm.net_charge) > 1e-6:
-        raise ForceFieldError("the molecule is not neutral")
-    rho = cfg.density or density_estimate
-    if not rho:
-        raise ValueError("no density to pack at: pass config.density or density_estimate")
-    how = "given" if cfg.density else (density_source or "estimate")
-    n, target = plan_box(tm, rho, cfg)
-    PF.refuse(PF.check_liquid(tm, cfg, {"n_molecules": n, "n_atoms": n * tm.n_atoms, "box_target_A": list(target),
-                                        "density_pack_g_cm3": float(rho), "long_range": dict(long_range or {})},
-                              folder=out_dir), force)
+def pack_box(tm: TypedMolecule, cfg: LiquidSlabConfig, n: int, target: Sequence[float], rho: float, out: Path,
+             ensemble: ConformerEnsemble | None = None) -> PackedBox:
+    """``n`` molecules packed for a box of ``target`` lengths at density ``rho``, with Packmol or on a lattice (then
+    compressed to ``target`` in the run), as ``cfg`` asks: orientations, conformers (``ensemble``, or ``cfg``'s own),
+    the notes and the start's record (SLAB-START-1). The liquid slab and the bulk liquid (``md.bulk``) both use it."""
     if ensemble is None and (int(cfg.conformers) > 1 or cfg.conformers_from):
         ensemble = conformer_ensemble(tm, int(cfg.conformers), temperature=cfg.temperature,
                                       window_kcal=cfg.conformer_window, seed=cfg.seed, source=cfg.conformers_from)
@@ -1994,8 +2011,6 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
     if ensemble is not None and (len(ensemble.positions) > 1 or ensemble.source):
         shapes, counts_k = ensemble.positions, ensemble.counts(n)
         assign = ensemble.assignment(n, cfg.seed)
-    out = Path(out_dir)
-    out.mkdir(parents=True, exist_ok=True)
     notes: list[str] = []
     packmol = find_packmol() if cfg.packing in ("auto", "packmol") else None
     if cfg.packing == "packmol" and packmol is None:
@@ -2032,6 +2047,44 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
     contact = min_contact(pos, tm.n_atoms, box)
     if contact < 0.8:
         raise RuntimeError(f"packing left atoms of different molecules {contact:.2f} Å apart")
+    return PackedBox(pos, tuple(box), packing, compress_to, contact, notes, start)
+
+
+def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlabConfig | None = None, *,
+                      density_estimate: float | None = None, density_source: str = "",
+                      long_range: Mapping | None = None, ensemble: ConformerEnsemble | None = None,
+                      force: bool = False) -> LiquidSetup:
+    """Write a runnable liquid-slab folder for the typed molecule ``tm`` (see the module docstring).
+
+    ``long_range``: optional record of how the long-range settings were chosen, written to README.txt and
+    liquid_setup.json: ``{"chosen_by": "user" | "recommendation", "recommendation": LongRangeRecommendation.to_dict(),
+    "differences": [...], "warnings": [...]}`` (the CLI's; the Simulate panel passes the same).
+
+    ``ensemble`` (SLAB-START-1): the conformers to start from; None = ``conformer_ensemble`` when ``config.conformers``
+    > 1 or ``config.conformers_from`` is set, else ``tm.positions`` in every molecule.
+
+    The pre-flight checks (SIM-3, ``md.preflight``) run before anything is written and again after packing; an error
+    raises ``preflight.PreflightError`` (nothing written but the packing's work folder) unless ``force``. The findings
+    are in ``run.json`` and ``LiquidSetup.findings``."""
+    from . import preflight as PF
+
+    cfg = (config or LiquidSlabConfig()).resolved()
+    tm.check()
+    if abs(tm.net_charge) > 1e-6:
+        raise ForceFieldError("the molecule is not neutral")
+    rho = cfg.density or density_estimate
+    if not rho:
+        raise ValueError("no density to pack at: pass config.density or density_estimate")
+    how = "given" if cfg.density else (density_source or "estimate")
+    n, target = plan_box(tm, rho, cfg)
+    PF.refuse(PF.check_liquid(tm, cfg, {"n_molecules": n, "n_atoms": n * tm.n_atoms, "box_target_A": list(target),
+                                        "density_pack_g_cm3": float(rho), "long_range": dict(long_range or {})},
+                              folder=out_dir), force)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    pk = pack_box(tm, cfg, n, target, rho, out, ensemble)
+    pos, box, packing, compress_to, contact = pk.positions, pk.box, pk.packing, pk.compress_to, pk.contact
+    notes, start = pk.notes, pk.start
     title = f"{tm.name} liquid ({tm.forcefield})"
     elements_by_type = [t.element for t in tm.lj_types.values()]
     inputs = {"in.bulk": bulk_input(tm, cfg, compress_to, rho_ref=float(rho),

@@ -179,6 +179,26 @@ def test_jobs_run_in_order_and_a_queued_one_can_be_cancelled(tmp_path):
         _close(app, w)
 
 
+def test_a_job_queued_on_another_computer_can_be_selected(tmp_path):
+    """Nothing is queued here then: the buttons that move a job in this computer's queue stay off, without an error."""
+    from quantabench.gui.job_queue import Job
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        mon = w.job_monitor
+        job = Job("there", ["ethanol"], None, run_on="nova", number=7)
+        assert job.is_remote and w.job_queue.queued() == []
+        w.job_queue.jobs.append(job)
+        w.job_queue.added.emit(7)
+        mon.select(7)
+        mon._update_buttons()
+        assert not mon.up_btn.isEnabled() and not mon.down_btn.isEnabled()
+        w.job_queue.jobs.remove(job)
+    finally:
+        _close(app, w)
+
+
 def test_cancelling_the_running_job_starts_the_next(tmp_path, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 

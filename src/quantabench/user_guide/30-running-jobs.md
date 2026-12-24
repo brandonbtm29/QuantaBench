@@ -1,7 +1,7 @@
 ---
 title: Running jobs
 order: 30
-keywords: job, jobs dock, queue, new job, run, F5, review, cancel, resume, progress bar, ETA, estimating, stalled, stopped, notification, outside runs, MD run, status bar, Ctrl+J
+keywords: job, jobs dock, queue, new job, run, F5, review, cancel, resume, progress bar, ETA, estimating, stalled, stopped, notification, outside runs, assistant, Claude, MCP, Model Context Protocol, MD run, status bar, Ctrl+J
 ---
 
 # Running jobs
@@ -199,3 +199,32 @@ These change only what the window shows; no job runs differently.
 
 The progress records are plain JSON, so a run started on the command line shows its bar in the Jobs dock of any
 window whose output folder holds it, on any computer the folder is synced to.
+
+## From Claude or another assistant
+
+QuantaBench can hand its tools to an assistant that speaks the Model Context Protocol, such as Claude Desktop or Claude
+Code. You ask in words ("Which of these ten molecules has the largest dipole?", "How far is the hexane slab?", "Set up
+PFBS on water at 60 Å² per molecule"), and the assistant looks things up, starts the work and reads the results here.
+
+```
+quantabench-cli mcp --config
+```
+
+prints what to put in the assistant's settings on this computer. After that the assistant starts the server by itself.
+
+| It can | With |
+|---|---|
+| read both guides, the engines of this computer, the MD templates | `methods_guide`, `user_guide`, `doctor`, `md_templates` |
+| look up measured values and PubChem | `measured_properties`, `pubchem_lookup` |
+| draw a molecule, review a list before a build, estimate partition coefficients, pKa, bond strengths, binding energies and the area of a molecule, fit a surface tension isotherm | `draw_molecule`, `review_molecules`, `partition_coefficients`, `pka`, `bond_strengths`, `binding_energy`, `monolayer`, `surface_tension_isotherm` |
+| see the runs, how far they are, their reports and tables | `list_runs`, `run_status`, `read_report`, `read_table` |
+| start a build; check, write, start, pause and analyse an MD run | `build_molecules`, `check_md_setup`, `set_up_md`, `start_md_run`, `pause_md_run`, `analyze_md_run` |
+
+What it cannot do: reach a folder outside the output folder (unless you add one with `--folder DIR`), change the settings,
+overwrite or delete a run, or run a program of its own choice. The tools that start or write something are marked, so the
+assistant can ask you before each; `--read-only` leaves them out altogether. What a tool returns goes to the assistant and
+so to the company that runs it: leave out folders whose results must stay with you. A build or an MD run that an assistant
+started goes on when you close the assistant, and shows in the Jobs dock like any other.
+
+An assistant can still pick a wrong method or misread a number. The reports it reads have errors and notes in them; ask for
+those, and check a result that matters in the window.

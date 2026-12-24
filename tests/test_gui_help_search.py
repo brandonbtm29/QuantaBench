@@ -353,7 +353,7 @@ def test_menus_are_found_with_their_place_key_and_state(window):
     assert show2d.checked() is True and "on" in show2d.line2()
     assert not menus[("Build", "Cancel")].enabled()                 # nothing is running
     kinds = {it.kind for it in items}
-    assert kinds == {"menu", "key", "guide", "user_guide"}                # the User guide: its provider
+    assert kinds == {"menu", "key", "guide", "user_guide", "property"}    # the User guide and the properties: providers
     keys = {it.target: it for it in items if it.kind == "key"}
     assert keys["help.search"].shortcut == km.native(km.seq("Ctrl+Shift+P"))
     assert keys["help.guide_find"].path == "Help"                   # the Methods guide's own key too

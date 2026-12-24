@@ -498,7 +498,8 @@ program are in [ENGINES.md](ENGINES.md).
 | `editor` | `PySide6` (its Qt WebEngine) | The Sketch dock: Schrödinger's 2D Sketcher, downloaded on first use (below) |
 | `validate` | `matplotlib` | Parity plots of `quantabench-cli validate` |
 | `qsar` | `scikit-learn` | The Analyze table's Model... dialog: elastic net, random forest, gradient boosting (ridge regression needs nothing extra) |
-| `all` | ml, xtb, protonate, md, excel, interop, validate, qsar | (not `editor`: Qt WebEngine is a large download) |
+| `data` | `thermo`, `chemicals` | Handbook values in Tools > Measured properties and `quantabench-cli measured` (about 100 MB; without it, the articles of NIST's archive only; docs/MEASURED_DATA.md) |
+| `all` | ml, xtb, protonate, md, excel, interop, validate, qsar, data | (not `editor`: Qt WebEngine is a large download) |
 
 Notes on the new extras:
 

@@ -150,6 +150,8 @@ with.
 View > **Machines** opens it, as a tab beside the Pipeline dock. At its top, a line about this computer: its lane
 setting and what it means for the current method. Below it, one row per machine, this computer first.
 
+![The Machines dock with a laptop and a workstation](img/machines.png)
+
 | Column | What it shows |
 |---|---|
 | Machine | Its name, with "(this computer)" for yours. |

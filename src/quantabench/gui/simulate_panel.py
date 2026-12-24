@@ -1,6 +1,7 @@
 """The Simulate panel (SIM-1 PR 2; design: docs/SIMULATE_DESIGN.md §4 and §12): the Simulate dock's stepper.
 
-What to set up (a liquid slab, or a molecule on a surface through the Surface builder), then six steps, each a
+What to set up (a liquid slab, a bulk liquid with its gas phase (``md.bulk``), or a molecule on a surface through the
+Surface builder), then six steps, each a
 collapsible section with a one-line summary (``gui.collapsible``), one open at a time:
 
 1. **System**: the molecule (the Molecules dock's selection), the box (40 or 50 Å lateral, or a custom edge), the
@@ -18,7 +19,8 @@ collapsible section with a one-line summary (``gui.collapsible``), one open at a
    folder / Write and run (a kind-"md" job: ``gui.job_queue``);
 6. **Runs**: the MD run folders under the output folder, the selected run's state, ns, ns/day and ETA, a plot of its
    temperature, energy, density or pressure from the engine's logs, Run / Resume, Pause, Stop now, Open folder, and
-   Surface tension (``md surface-tension``'s σ and report).
+   Surface tension (``md surface-tension``'s σ and report) or, for a bulk liquid, Bulk properties (``md
+   bulk-properties``: density, ΔHvap and more).
 
 The slow steps (typing, the review, writing, the LAMMPS probe, the run scan, σ) run on worker threads
 (``gui.workers``); the model is ``md.simulate`` (no Qt). ``install`` follows the MD runs a supervisor on this
@@ -53,10 +55,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..md import liquid_structure as LS
+from ..md import live as LIVE
 from ..md import simulate as SIM
 from ..md import templates as TPL
+from ..md import water as W
 from . import workers
 from .collapsible import Accordion, InfoButton, InfoLabel, Section, with_info
+from .elided_label import ElidedLabel
 
 SEVERITY_COLORS = {"error": "#c0392b", "warning": "#d35400", "note": "#2471a3", "ok": "#1e8449"}
 SEVERITY_MARKS = {"error": "✗", "warning": "⚠", "note": "ⓘ", "ok": "✓"}
@@ -64,8 +70,12 @@ SIZES = (("pilot", "40 x 40 Å (pilot)"), ("full", "50 x 50 Å (full)"), ("custo
 COULOMB = ((None, "Default (1e-6)"), (1e-5, "1e-5"), (1e-6, "1e-6"), (1e-7, "1e-7"))
 ACCELERATORS = (("auto", "Automatic: the GPU where the setup has GPU styles"), ("gpu", "GPU"), ("cpu", "CPU only"))
 REFRESH_MS = 5000
-INTRO = ("<b>Molecular dynamics.</b> Set up a liquid slab for its surface tension step by step below, or a "
-         "molecule on a surface with the Surface builder. Every setup is a folder that runs on its own "
+#: the setup kinds with the template each one starts from
+KIND_TEMPLATES = {"liquid-slab": TPL.DEFAULT, "bulk-liquid": "bulk-liquid", "liquid-transport": "liquid-transport",
+                  "water-slab": "water-slab", "water-liquid": "water-liquid", "solvation": "solvation"}
+INTRO = ("<b>Molecular dynamics.</b> Set up a liquid slab for its surface tension, or a bulk liquid for its density "
+         "and heat of vaporization or for its viscosity, a film of a PFAS on water for the surface pressure, or water next to another liquid for the interfacial tension, step by step "
+         "below, or a molecule on a surface with the Surface builder. Every setup is a folder that runs on its own "
          "(<code>quantabench-cli md run</code>); runs go to the Jobs dock, with pause and resume.<br>"
          "Methods guide: <a href=\"guide:st-overview\">surface tension from MD</a> · "
          "<a href=\"guide:mdff-overview\">MD force fields and basics</a>.")
@@ -233,10 +243,11 @@ class SimulatePanel(QWidget):
 
     def _build_system(self) -> QWidget:
         w = QWidget()
-        form = QFormLayout(w)
+        form = self.system_form = QFormLayout(w)
         form.setContentsMargins(4, 2, 4, 4)
         mol = QHBoxLayout()
-        self.mol_label = _label("No molecule: select one in the Molecules dock", "simulate_molecule")
+        self.mol_label = ElidedLabel("No molecule: select one in the Molecules dock")
+        self.mol_label.setObjectName("simulate_molecule")
         self.use_btn = QPushButton("Use selected")
         self.use_btn.setObjectName("simulate_use_selected")
         self.use_btn.setToolTip("The molecule selected in the Molecules dock")
@@ -249,6 +260,7 @@ class SimulatePanel(QWidget):
         size_row = QHBoxLayout()
         size_row.addWidget(self.size_box, 1)
         size_row.addWidget(self.lateral)
+        self.size_row = size_row
         form.addRow("Box (lateral)", size_row)
         self.thick_mode = _combo((("thickness", "Slab thickness"), ("molecules", "Number of molecules")),
                                  "simulate_thick_mode")
@@ -257,20 +269,42 @@ class SimulatePanel(QWidget):
         self.n_molecules.setObjectName("simulate_molecules")
         self.n_molecules.setRange(10, 100000)
         self.n_molecules.setValue(500)
-        thick_row = QHBoxLayout()
-        thick_row.addWidget(self.thick_mode, 1)
-        thick_row.addWidget(self.thickness)
-        thick_row.addWidget(self.n_molecules)
-        form.addRow("Liquid", thick_row)
+        self.thick_row = QHBoxLayout()
+        self.thick_row.addWidget(self.thick_mode, 1)
+        self.thick_row.addWidget(self.thickness)
+        self.thick_row.addWidget(self.n_molecules)
+        form.addRow("Liquid", self.thick_row)
         self.vacuum = _spin(0.0, 500.0, 50.0, 5.0, 1, " Å per side", "simulate_vacuum")
         form.addRow("Vacuum", self.vacuum)
+        self.film_on = QCheckBox("On both surfaces,")
+        self.film_on.setObjectName("simulate_film_on")
+        self.film_on.setChecked(True)
+        self.film_on.setToolTip("Off: clean water. One clean slab gives the surface pressure of every film on the same water")
+        self.film_area = _spin(15.0, 2000.0, 60.0, 5.0, 1, " Å² per molecule", "simulate_film_area")
+        self.film_area.setToolTip("How much surface each molecule has. A fluorocarbon chain standing upright covers about 28 Å²")
+        self.film_row = QHBoxLayout()
+        self.film_row.addWidget(self.film_on)
+        self.film_row.addWidget(self.film_area, 1)
+        form.addRow("Film", self.film_row)
+        self.water_box = _combo([(k, f"{m.label} (its surface tension: {m.surface})") for k, m in W.MODELS.items()], "simulate_water")
+        form.addRow("Water model", self.water_box)
+        self.solvent = QLineEdit()
+        self.solvent.setObjectName("simulate_solvent")
+        self.solvent.setPlaceholderText("empty: water; or a SMILES, such as CCCCCCCCO")
+        self.solvent.setToolTip("The liquid around the molecule. With the molecule's own SMILES the result is its vapour pressure; a run in "
+                                "water and one in octanol give log Kow")
+        form.addRow("In", self.solvent)
+        self.cation_box = _combo([(k, f"{k}⁺") for k in W.CATIONS], "simulate_cation")
+        _select(self.cation_box, "Na")
+        self.cation_box.setToolTip("The counter-ion of an anion, such as a perfluoroalkanesulfonate. A neutral molecule gets none")
+        form.addRow("Counter-ion", self.cation_box)
         self.temperature = _spin(1.0, 2000.0, 298.15, 1.0, 2, " K", "simulate_temperature")
         form.addRow("Temperature", self.temperature)
         self.density_on = QCheckBox("Pack at")
         self.density_on.setObjectName("simulate_density_on")
         self.density_on.setToolTip("Off: QuantaBench's density estimate. On: a measured density")
         self.density = _spin(0.1, 5.0, 1.0, 0.01, 3, " g/cm³", "simulate_density")
-        drow = QHBoxLayout()
+        drow = self.density_row = QHBoxLayout()
         drow.addWidget(self.density_on)
         drow.addWidget(self.density, 1)
         form.addRow("Density", drow)
@@ -282,7 +316,11 @@ class SimulatePanel(QWidget):
         form.addRow("Start", self.orientation)
         for wdg in (self.size_box, self.thick_mode, self.packing, self.orientation):
             wdg.currentIndexChanged.connect(self._changed)
-        for wdg in (self.lateral, self.thickness, self.vacuum, self.temperature, self.density):
+        for wdg in (self.water_box, self.cation_box):
+            wdg.currentIndexChanged.connect(self._changed)
+        self.film_on.toggled.connect(self._changed)
+        self.solvent.editingFinished.connect(self._changed)
+        for wdg in (self.lateral, self.thickness, self.vacuum, self.temperature, self.density, self.film_area):
             wdg.valueChanged.connect(self._changed)
         self.n_molecules.valueChanged.connect(self._changed)
         self.density_on.toggled.connect(self._changed)
@@ -311,7 +349,7 @@ class SimulatePanel(QWidget):
         form.addRow("", check)
         lay.addLayout(form)
         lay.addWidget(QLabel("<b>Physics</b>"))
-        pf = QFormLayout()
+        pf = self.physics_form = QFormLayout()
         self.lr_box = _combo(SIM.LONG_RANGE_LABELS.items(), "simulate_long_range")
         pf.addRow("Van der Waals", self.lr_box)
         self.cutoff_on = QCheckBox("Set")
@@ -344,7 +382,7 @@ class SimulatePanel(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(4, 2, 4, 4)
-        form = QFormLayout()
+        form = self.protocol_form = QFormLayout()
         self.template_box = _combo((), "simulate_template")
         model = self.template_box.model()
         for t in TPL.TEMPLATES:              # SIM-2: the setup templates; planned ones listed, not selectable
@@ -364,6 +402,23 @@ class SimulatePanel(QWidget):
         form.addRow("Bulk NPT", self.bulk_ns)
         form.addRow("Slab: settle", self.settle_ns)
         form.addRow("Slab: production", self.production_ns)
+        self.gas_on = QCheckBox("Run")
+        self.gas_on.setObjectName("simulate_gas_on")
+        self.gas_on.setChecked(True)
+        self.gas_on.setToolTip("The molecule alone, 64 copies that do not see each other: needed for the heat of "
+                               "vaporization")
+        self.gas_ns = _spin(0.05, 100.0, 1.0, 0.5, 2, " ns per copy", "simulate_gas_ns")
+        self.gas_row = QHBoxLayout()
+        self.gas_row.addWidget(self.gas_on)
+        self.gas_row.addWidget(self.gas_ns, 1)
+        form.addRow("Gas phase", self.gas_row)
+        self.accelerations = QLineEdit()
+        self.accelerations.setObjectName("simulate_accelerations")
+        self.accelerations.setText(self.choices.accelerations)
+        self.accelerations.setToolTip("The strengths of the wave-shaped force that keeps the liquid flowing, one after the "
+                                      "other. Several show whether the flow is weak enough: the viscosity then does not "
+                                      "depend on them")
+        form.addRow("Accelerations (nm/ps²)", self.accelerations)
         self.timestep_box = _combo(((1.0, "1 fs"), (2.0, "2 fs (molecules without hydrogen)")), "simulate_timestep")
         self.timestep_box.setToolTip(TPL.TIMESTEP_HELP)
         form.addRow("Time step", self.timestep_box)
@@ -372,6 +427,12 @@ class SimulatePanel(QWidget):
         self.seed.setRange(1, 2_000_000_000)
         self.seed.setValue(20261120)
         form.addRow("Seed", self.seed)
+        self.refs_on = QCheckBox("Look up measured values to compare with")
+        self.refs_on.setObjectName("simulate_refs_on")
+        self.refs_on.setToolTip("When the folder is written: the measured density, surface tension, heat of vaporization or viscosity, "
+                                "from journal articles (NIST's ThermoML Archive), else from handbooks. The report and the plot of the "
+                                "run then show them. The articles need the internet")
+        form.addRow("Report", self.refs_on)
         lay.addLayout(form)
         self.stage_tree = QTreeWidget()
         self.stage_tree.setObjectName("simulate_stages")
@@ -379,9 +440,12 @@ class SimulatePanel(QWidget):
         self.stage_tree.setRootIsDecorated(False)
         self.stage_tree.setMinimumHeight(130)
         lay.addWidget(self.stage_tree)
-        for wdg in (self.bulk_ns, self.settle_ns, self.production_ns):
+        for wdg in (self.bulk_ns, self.settle_ns, self.production_ns, self.gas_ns):
             wdg.valueChanged.connect(self._changed)
+        self.gas_on.toggled.connect(self._changed)
+        self.accelerations.editingFinished.connect(self._changed)
         self.seed.valueChanged.connect(self._changed)
+        self.refs_on.toggled.connect(self._changed)
         self.template_box.currentIndexChanged.connect(lambda _i: self.choose_template(self.template_box.currentData()))
         self.timestep_box.currentIndexChanged.connect(self._changed)
         self._show_template(TPL.get(TPL.DEFAULT))
@@ -502,8 +566,14 @@ class SimulatePanel(QWidget):
         lay.addWidget(self.run_status)
         prow = QHBoxLayout()
         prow.addWidget(QLabel("Plot"))
-        self.plot_box = _combo(SIM.PLOT_COLUMNS.items(), "simulate_plot_column")
-        self.plot_box.currentIndexChanged.connect(lambda _i: self._update_plot())
+        self.plot_box = _combo([*LIVE.LABELS.items(), *SIM.PLOT_COLUMNS.items()], "simulate_plot_column")
+        self.plot_box.setToolTip("What the run has measured so far (blocks, the running mean with its standard error, and the "
+                                 "measured value when the folder has one), or a column of the engine's log")
+        self.plot_box.insertSeparator(len(LIVE.LABELS))
+        self.plot_box.setCurrentIndex(self.plot_box.findData("Temp"))
+        self.plot_box.currentIndexChanged.connect(lambda _i: self._choose_plot())
+        self._plot_chosen = False                        # until then a run shows what it is for
+        self._live: LIVE.Reader | None = None
         prow.addWidget(self.plot_box, 1)
         lay.addLayout(prow)
         self.plot = None
@@ -517,10 +587,25 @@ class SimulatePanel(QWidget):
             pi.showGrid(x=True, y=True, alpha=0.15)
             pi.setMenuEnabled(False)
             pi.setLabel("bottom", "simulated time (ns)")
-            self.curve = pi.plot([], [], pen=pg.mkPen("#2471a3", width=1.2))
+            # a live quantity: its blocks, the band of the running mean's error, the mean, the settling time's end and
+            # the measured value; a log column: the curve alone
+            self.blocks = pg.ScatterPlotItem(size=5, pen=None, brush=pg.mkBrush(110, 125, 140, 130))
+            edge = pg.mkPen(None)
+            self.band = (pg.PlotCurveItem(pen=edge), pg.PlotCurveItem(pen=edge))
+            fill = pg.FillBetweenItem(*self.band, brush=pg.mkBrush(36, 113, 163, 60))
+            for item in (self.blocks, *self.band, fill):
+                pi.addItem(item)
+            self.curve = pi.plot([], [], pen=pg.mkPen("#2471a3", width=1.6), connect="finite")
+            self.start_line = pg.InfiniteLine(angle=90, pen=pg.mkPen(130, 130, 130, width=1, style=Qt.PenStyle.DotLine))
+            self.ref_line = pg.InfiniteLine(angle=0, pen=pg.mkPen("#c0392b", width=1.2, style=Qt.PenStyle.DashLine))
+            for line in (self.start_line, self.ref_line):
+                line.hide()
+                pi.addItem(line, ignoreBounds=line is self.start_line)
             lay.addWidget(self.plot)
         except Exception as exc:  # noqa: BLE001 - no plots, the rest works
             lay.addWidget(_label(f"No plots here ({type(exc).__name__}: {exc})", gray=True))
+        self.live_label = _label("", "simulate_live", gray=True)
+        lay.addWidget(self.live_label)
         buttons = QHBoxLayout()
         self.run_btn = QPushButton("Run")
         self.run_btn.setObjectName("simulate_run_btn")
@@ -545,23 +630,77 @@ class SimulatePanel(QWidget):
         srow = QHBoxLayout()
         self.sigma_btn = QPushButton("Surface tension")
         self.sigma_btn.setObjectName("simulate_sigma_btn")
-        self.sigma_btn.setToolTip("σ ± error, densities and checks of the slab (quantabench-cli md surface-tension; "
-                                  "writes surface_tension.json and .md in the folder)")
+        self.sigma_btn.setToolTip(SIM.ANALYSES["liquid-slab"].tip)
         self.sigma_btn.clicked.connect(lambda _c=False: self.compute_sigma())
         self.sigma_label = _label("", "simulate_sigma")
+        self.write_up_btn = QPushButton("Write up...")
+        self.write_up_btn.setObjectName("simulate_write_up_btn")
+        self.write_up_btn.setToolTip("A methods paragraph with its references, a results table and a checklist for "
+                                     "publication, from this run and its replicas or any others "
+                                     "(quantabench-cli md write-up)")
+        self.write_up_btn.clicked.connect(lambda _c=False: self.write_up())
         srow.addWidget(self.sigma_btn)
+        self.structure_btn = QPushButton("Structure...")
+        self.structure_btn.setObjectName("simulate_structure_btn")
+        self.structure_btn.setToolTip("How this liquid and its surface are built: neighbours, bent and straight chains, and "
+                                      "the groups its surface shows, from the frames the run saved "
+                                      "(quantabench-cli md structure)")
+        self.structure_btn.clicked.connect(lambda _c=False: self.structure())
+        srow.addWidget(self.structure_btn)
+        srow.addWidget(self.write_up_btn)
         srow.addWidget(self.sigma_label, 1)
         lay.addLayout(srow)
         return w
 
     # ------------------------------------------------------------------ the choices
     def _on_kind(self) -> None:
-        slab = self.kind.currentData() == "liquid-slab"
-        self.surface_box.setVisible(not slab)
+        kind = self.kind.currentData()
+        surface = kind == "surface"
+        self.surface_box.setVisible(surface)
         for sec in (self.sec_system, self.sec_ff, self.sec_protocol, self.sec_engine, self.sec_review):
-            sec.setVisible(slab)
-        if not slab:
+            sec.setVisible(not surface)
+        if surface:
             self.steps.open("runs")
+            return
+        self._show_kind(kind)
+        if not self._filling and self.choices.kind != kind:
+            self.choose_template(KIND_TEMPLATES[kind])
+
+    def _show_kind(self, kind: str) -> None:
+        """The rows a liquid without a surface has no use for are hidden, and the stage lengths named for what they are."""
+        slab, bulk, flow = kind == "liquid-slab", kind == "bulk-liquid", kind == "liquid-transport"
+        water, pair = kind in ("water-slab", "water-liquid"), kind == "water-liquid"
+        one = kind == "solvation"
+        for row in (self.size_row, self.vacuum):
+            self.system_form.setRowVisible(row, slab or water)
+        self.system_form.setRowVisible(self.orientation, slab)
+        self.system_form.setRowVisible(self.packing, not water and not one)
+        self.system_form.setRowVisible(self.density_row, not water or pair)
+        for row, shown in ((self.film_row, water and not pair), (self.water_box, water or one), (self.solvent, one),
+                           (self.cation_box, water and not pair)):
+            self.system_form.setRowVisible(row, shown)
+        self.system_form.labelForField(self.vacuum).setText("The liquid" if pair else "Vacuum")
+        self.vacuum.setSuffix(" Å" if pair else " Å per side")
+        self.system_form.labelForField(self.thick_row).setText("Water" if water else "Liquid")
+        self.physics_form.setRowVisible(self.lr_box, not water and not one)
+        self.engine_box.setEnabled(not water and not one)          # rigid water, the test area, a molecule switched off: OpenMM
+        self.protocol_form.setRowVisible(self.bulk_ns, not water)
+        self.system_form.setRowVisible(self.thick_row, not flow and not one)
+        self.thick_mode.setVisible(not flow and not water)
+        for row in (self.purpose, self.coulomb):
+            self.physics_form.setRowVisible(row, slab)
+        self.protocol_form.setRowVisible(self.settle_ns, not bulk and not one)
+        self.protocol_form.setRowVisible(self.gas_row, bulk)
+        self.protocol_form.setRowVisible(self.accelerations, flow)
+        self.protocol_form.setRowVisible(self.refs_on, not water or pair)
+        for field, names in ((self.bulk_ns, ("Bulk NPT", "Equilibration", "Equilibration")),
+                             (self.settle_ns, ("Slab: settle", "", "Mean volume")),
+                             (self.production_ns, ("Slab: production", "Production", "Flow, each force"))):
+            self.protocol_form.labelForField(field).setText({"settle_ns": "Settle", "production_ns": "Production"}.get(
+                field.objectName().removeprefix("simulate_"), "") if water else
+                "Each window" if one and field is self.production_ns else names[0 if slab else 1 if bulk else 2])
+        self.thick_mode.setItemText(self.thick_mode.findData("thickness"), "Automatic (at least 300 molecules)" if bulk
+                                    else "Slab thickness")
 
     def use_selected(self, quiet: bool = True, force: bool = False) -> bool:
         """Take the molecule selected in the Molecules dock (on a selection change only while the panel's molecule
@@ -582,7 +721,7 @@ class SimulatePanel(QWidget):
 
     def set_molecule(self, smiles: str, name: str = "") -> None:
         self.choices = replace(self.choices, smiles=smiles, name=name)
-        self.mol_label.setText(html.escape(f"{name} · {smiles}" if name else smiles))
+        self.mol_label.setText(f"{name} · {smiles}" if name else smiles)
         self.mol_label.setToolTip(smiles)
         self.component.setText(html.escape(name or smiles))
         self._changed()
@@ -592,13 +731,18 @@ class SimulatePanel(QWidget):
         size = self.size_box.currentData()
         by_molecules = self.thick_mode.currentData() == "molecules"
         cutoff = float(self.cutoff.value()) if self.cutoff_on.isChecked() else None
+        kind = self.kind.currentData()
         return replace(
             self.choices,
+            kind=self.choices.kind if kind == "surface" else kind,
+            gas=self.gas_on.isChecked(), gas_ns=float(self.gas_ns.value()), accelerations=self.accelerations.text().strip(),
+            film=self.film_on.isChecked(), film_area=float(self.film_area.value()), water=self.water_box.currentData(),
+            cation=self.cation_box.currentData(), solvent=self.solvent.text().strip(),
             size="pilot" if size == "custom" else size,
             lateral=float(self.lateral.value()) if size == "custom" else None,
-            thickness=None if by_molecules or abs(self.thickness.value() - 100.0) < 1e-9 else float(
-                self.thickness.value()),
-            molecules=int(self.n_molecules.value()) if by_molecules else None,
+            thickness=float(self.thickness.value()) if kind in ("water-slab", "water-liquid") else
+            None if by_molecules or abs(self.thickness.value() - 100.0) < 1e-9 else float(self.thickness.value()),
+            molecules=int(self.n_molecules.value()) if by_molecules and kind not in ("water-slab", "water-liquid") else None,
             vacuum=float(self.vacuum.value()), temperature=float(self.temperature.value()),
             density=float(self.density.value()) if self.density_on.isChecked() else None,
             packing=self.packing.currentData(), orientation=self.orientation.currentData(),
@@ -607,12 +751,22 @@ class SimulatePanel(QWidget):
             coulomb_accuracy=self.coulomb.currentData(), engine=self.engine_box.currentData(),
             bulk_ns=float(self.bulk_ns.value()), settle_ns=float(self.settle_ns.value()),
             production_ns=float(self.production_ns.value()), timestep=float(self.timestep_box.currentData()),
-            seed=int(self.seed.value()))
+            seed=int(self.seed.value()), refs="measured" if self.refs_on.isChecked() else "")
 
     def set_form(self, ch: SIM.SlabChoices) -> None:
         """Put ``ch`` into the form (Apply fix, a template)."""
         self._filling = True
         try:
+            if self.kind.currentData() != "surface":
+                _select(self.kind, ch.kind)
+            self.gas_on.setChecked(bool(ch.gas))
+            self.gas_ns.setValue(float(ch.gas_ns))
+            self.accelerations.setText(ch.accelerations)
+            self.film_on.setChecked(bool(ch.film))
+            self.film_area.setValue(float(ch.film_area))
+            _select(self.water_box, ch.water)
+            self.solvent.setText(ch.solvent)
+            _select(self.cation_box, ch.cation)
             if ch.lateral:
                 _select(self.size_box, "custom")
                 self.lateral.setValue(float(ch.lateral))
@@ -645,6 +799,7 @@ class SimulatePanel(QWidget):
             self.production_ns.setValue(float(ch.production_ns))
             _select(self.timestep_box, float(ch.timestep))
             self.seed.setValue(int(ch.seed))
+            self.refs_on.setChecked(ch.refs == "measured")
         finally:
             self._filling = False
         self.choices = ch
@@ -672,7 +827,16 @@ class SimulatePanel(QWidget):
             _select(self.kind, "surface")
             return True
         self._template_key = t.key
-        self.set_form(TPL.apply(t, self.read_form()))
+        ch = TPL.apply(t, self.choices if self.kind.currentData() != self.choices.kind else self.read_form())
+        if self.kind.currentData() != ch.kind:
+            self._filling = True
+            _select(self.kind, ch.kind)
+            self._filling = False
+        self.set_form(ch)
+        if self.template_box.currentData() != t.key:          # chosen through Set up, not the list
+            self._filling = True
+            _select(self.template_box, t.key)
+            self._filling = False
         self._show_template(t)
         if hasattr(self.win, "log"):
             self.win.log(f"Simulate: template {t.title}")
@@ -690,12 +854,16 @@ class SimulatePanel(QWidget):
         custom = self.size_box.currentData() == "custom"
         self.lateral.setEnabled(custom)
         by_mol = self.thick_mode.currentData() == "molecules"
-        self.thickness.setVisible(not by_mol)
-        self.n_molecules.setVisible(by_mol)
+        self.thickness.setVisible(ch.on_water or (not by_mol and not ch.uniform))
+        self.water_box.setEnabled(not ch.solvated or not ch.solvent)
+        self.film_area.setEnabled(ch.film)
+        self.cation_box.setEnabled(ch.film)
+        self.gas_ns.setEnabled(self.gas_on.isChecked())
+        self.n_molecules.setVisible(by_mol and not ch.on_water)
         self.density.setEnabled(self.density_on.isChecked())
         self.cutoff.setEnabled(self.cutoff_on.isChecked())
         self.fccf_box.setEnabled(ch.ff in ("", "oplsaa", "oplsaa-pf"))
-        key = (ch.smiles, ch.ff, ch.fccf_torsion, ch.seed)
+        key = self._key(ch)
         if key != self._typed_key:
             self.typed, self._typed_key = None, None
             self.type_status.setText("")
@@ -703,7 +871,7 @@ class SimulatePanel(QWidget):
         self.review = None
         self.review_status.setText("Changed since the last check." if self.findings.topLevelItemCount() else
                                    "Not checked yet.")
-        if float(ch.timestep) > 1.0 and ch.smiles and TPL.has_hydrogen(ch.smiles):
+        if float(ch.timestep) > 1.0 and not ch.openmm_only and ch.smiles and TPL.has_hydrogen(ch.smiles):
             self.template_help.setText(f"<span style='color:{SEVERITY_COLORS['warning']}'>⚠ "
                                        + html.escape(f"{ch.timestep:g} fs with hydrogen in the molecule: the "
                                                      "pre-flight check refuses it (1 fs, or a molecule without "
@@ -715,18 +883,36 @@ class SimulatePanel(QWidget):
     def _update_summaries(self) -> None:
         ch = self.choices
         lat = f"{ch.lateral:g} Å" if ch.lateral else ("40 Å" if ch.size == "pilot" else "50 Å")
-        liquid = f"{ch.molecules} molecules" if ch.molecules else f"{ch.thickness or 100:g} Å slab"
-        self.sec_system.set_summary(f"{ch.name or ch.smiles or 'no molecule'} · {lat} lateral · {liquid} · "
-                                    f"{ch.vacuum:g} Å vacuum · {ch.temperature:g} K")
-        self.sec_system.set_status("✓" if ch.smiles else "⚠")
-        ff = ch.ff or "default (OPLS-AA)"
+        liquid = f"{ch.molecules} molecules" if ch.molecules else ("box size automatic" if ch.uniform else
+                                                                   f"{ch.thickness or 100:g} Å slab")
+        if ch.on_water:
+            liquid = f"{ch.thickness or 50:g} Å of water"
+        who = (ch.name or ch.smiles or "no molecule") + (f", {ch.film_area:g} Å² each" if ch.kind == "water-slab" else "") if \
+            ch.needs_molecule else "clean water"
+        if ch.solvated:
+            self.sec_system.set_summary(f"{who} · in {ch.solvent or W.model(ch.water).label + ' water'} · {ch.temperature:g} K")
+        else:
+            self.sec_system.set_summary(f"{who} · "
+                                        + ("bulk · " if ch.uniform else f"{lat} lateral · ") + liquid
+                                        + ("" if ch.uniform else f" · {ch.vacuum:g} Å {'beside it' if ch.beside_water else 'vacuum'}") + f" · {ch.temperature:g} K")
+        self.sec_system.set_status("✓" if ch.smiles or not ch.needs_molecule else "⚠")
+        ff = ch.ff or ("OPLS-AA/PF" if ch.openmm_only else "default (OPLS-AA)")
         lr = {"auto": "recommended long range", "ewald": "full long-range dispersion",
-              "cutoff": "LJ cutoff + tail"}[ch.long_range]
+              "cutoff": "LJ cutoff + tail"}["ewald" if ch.on_water else "cutoff" if ch.solvated else ch.long_range]
         self.sec_ff.set_summary(f"{ff} · {lr}" + (f" · {ch.cutoff:g} Å" if ch.cutoff else ""))
         self.sec_ff.set_status("✓" if self.typed is not None else "")
-        self.sec_protocol.set_summary(f"{TPL.get(self._template_key).title.split(' (')[0]} · bulk {ch.bulk_ns:g} + "
-                                      f"{ch.settle_ns:g} + {ch.production_ns:g} ns · {ch.timestep:g} fs")
-        eng = SIM.ENGINE_LABELS.get(ch.engine, ch.engine).split(" (")[0]
+        times = (f"{ch.bulk_ns:g} + {ch.production_ns:g} ns" + (f" + gas {ch.gas_ns:g} ns" if ch.gas else ", no gas")
+                 if ch.bulk else f"bulk {ch.bulk_ns:g} + {ch.settle_ns:g} + {ch.production_ns:g} ns")
+        if ch.transport:
+            times = f"{ch.bulk_ns:g} + {ch.settle_ns:g} ns + {ch.production_ns:g} ns at {ch.accelerations} nm/ps²"
+        if ch.on_water:
+            times = f"{ch.settle_ns:g} + {ch.production_ns:g} ns"
+        if ch.solvated:
+            times = f"{ch.production_ns:g} ns a window, {ch.total_ns:.3g} ns in all"
+        title = {"water-slab": "Film on water", "water-liquid": "Water and another liquid", "bulk-liquid": "Bulk liquid",
+                 "liquid-transport": "Viscosity", "solvation": "Solvation energy"}.get(ch.kind) or TPL.get(self._template_key).title.split(" (")[0]
+        self.sec_protocol.set_summary(f"{title} · {times} · {ch.timestep:g} fs")
+        eng = "OpenMM" if ch.openmm_only else SIM.ENGINE_LABELS.get(ch.engine, ch.engine).split(" (")[0]
         self.sec_engine.set_summary(f"{eng} · {self.accel_box.currentText().split(':')[0]} · this computer")
         if self.review is None:
             self.sec_review.set_summary("not checked")
@@ -738,9 +924,11 @@ class SimulatePanel(QWidget):
         try:
             from ..md import liquid as L
 
-            cfg = SIM.base_config(self.choices, "lammps")
             packing = "lattice" if self.choices.packing == "lattice" or not L.find_packmol() else "packmol"
-            rows = SIM.stage_rows(cfg, packing)
+            if self.choices.uniform or self.choices.openmm_only:
+                rows = SIM.bulk_stage_rows(self.choices, packing=packing)
+            else:
+                rows = SIM.stage_rows(SIM.base_config(self.choices, "lammps"), packing)
         except (ValueError, RuntimeError) as exc:
             QTreeWidgetItem(self.stage_tree, ["", "", f"cannot set up: {exc}", ""])
             return
@@ -751,7 +939,7 @@ class SimulatePanel(QWidget):
 
     def _update_buttons(self) -> None:
         idle = not self.busy
-        has_mol = bool(self.choices.smiles)
+        has_mol = bool(self.choices.smiles) or not self.choices.needs_molecule
         for b in (self.check_btn, self.type_btn):
             b.setEnabled(idle and has_mol)
         blocked = self.review is not None and bool(self.review.errors)
@@ -761,7 +949,6 @@ class SimulatePanel(QWidget):
                          ("Write the folder, then run it as a job on this computer (Jobs dock)"
                           if b is self.write_run_btn else "Write the folder (it runs later with Run)"))
         self.probe_btn.setEnabled(idle)
-        self.sigma_btn.setEnabled(idle and self.selected_run() is not None)
         self._update_run_buttons()
 
     def _on_step_opened(self, key: str) -> None:
@@ -817,12 +1004,12 @@ class SimulatePanel(QWidget):
             self.win.log(f"Simulate: {what} failed: {msg}")
 
     def _key(self, ch: SIM.SlabChoices) -> tuple:
-        return (ch.smiles, ch.ff, ch.fccf_torsion, ch.seed)
+        return (ch.smiles, ch.ff, ch.fccf_torsion, ch.seed, (ch.kind, ch.film, ch.water) if ch.on_water else ())
 
     def check_typing(self) -> None:
         """Type the molecule with the chosen force field on a worker thread (Force field step)."""
         ch = self.read_form()
-        if not ch.smiles:
+        if ch.needs_molecule and not ch.smiles:
             return
         self.type_status.setText("Typing...")
 
@@ -848,7 +1035,7 @@ class SimulatePanel(QWidget):
     def run_review(self, then=None) -> None:
         """Check: type (if needed), configure and run the pre-flight checks on a worker thread."""
         ch = self.read_form()
-        if not ch.smiles:
+        if ch.needs_molecule and not ch.smiles:
             QMessageBox.information(self, "Simulate", "Select a molecule in the Molecules dock first.")
             return
         typed = self.typed if self._typed_key == self._key(ch) else None
@@ -950,7 +1137,7 @@ class SimulatePanel(QWidget):
         """Write the folder on a worker thread (the pre-flight checks run again; an error refuses it), then add it
         to the Runs list and, with ``run``, submit it as an MD job."""
         ch = self.read_form()
-        if not ch.smiles:
+        if ch.needs_molecule and not ch.smiles:
             QMessageBox.information(self, "Simulate", "Select a molecule in the Molecules dock first.")
             return
         folder = self._folder(ch)
@@ -981,7 +1168,7 @@ class SimulatePanel(QWidget):
         if hasattr(self.win, "log"):
             self.win.log(f"Simulate: wrote {folder}")
         self.runs = [r for r in self.runs if r["folder"] != str(folder)]
-        self.runs.insert(0, {"folder": str(folder), "name": folder.name, "template": "liquid-slab",
+        self.runs.insert(0, {"folder": str(folder), "name": folder.name, "template": self.choices.kind,
                              "state": "written", "engine": setup.config.engine, "alive": False})
         self._fill_runs(select=str(folder))
         if run:
@@ -1049,14 +1236,15 @@ class SimulatePanel(QWidget):
         self.refresh_run()
         folder = self.selected_run()
         if folder:
-            js = Path(folder) / "surface_tension.json"
-            if js.is_file():
+            how = SIM.ANALYSES.get(SIM.folder_kind(folder))
+            js = Path(folder) / f"{how.file}.json" if how else None
+            if js is not None and js.is_file():
                 try:
                     import json
 
                     self.sigma = json.loads(js.read_text(encoding="utf-8"))
-                    self.sigma_label.setText(html.escape(SIM.sigma_line(self.sigma)) + " (from surface_tension.json)")
-                except (OSError, ValueError):
+                    self.sigma_label.setText(html.escape(how.line(self.sigma)) + f" (from {js.name})")
+                except (OSError, ValueError, KeyError, TypeError):
                     pass
         if self.sec_runs.is_open() and self.isVisible():
             self.timer.start()
@@ -1076,8 +1264,7 @@ class SimulatePanel(QWidget):
         if not folder:
             self.run_status.setText("No run selected: write one above, or Refresh to list the output folder's runs.")
             self._update_run_buttons()
-            if self.plot is not None:
-                self.curve.setData([], [])
+            self._update_plot()
             return
         from ..md import supervisor as SV
 
@@ -1107,21 +1294,84 @@ class SimulatePanel(QWidget):
         self._update_plot()
         self._update_run_buttons()
 
+    def _plot_colors(self) -> None:
+        """The plot in the window's light or dark colours."""
+        from .plot_panel import _DARK, _LIGHT
+
+        dark = self.palette().color(self.backgroundRole()).lightness() < 128
+        if getattr(self, "_plot_dark", None) == dark:
+            return
+        import pyqtgraph as pg
+
+        self._plot_dark = dark
+        col = _DARK if dark else _LIGHT
+        self._muted = col["muted"]
+        self.plot.setBackground(col["bg"])
+        self.curve.setPen(pg.mkPen("#5aa9e6" if dark else "#2471a3", width=1.8))
+        for side in ("left", "bottom"):
+            ax = self.plot.getPlotItem().getAxis(side)
+            ax.setPen(col["muted"])
+            ax.setTextPen(col["muted"])
+
+    def _choose_plot(self) -> None:
+        self._plot_chosen = True
+        self._update_plot()
+
     def _update_plot(self) -> None:
+        folder = self.selected_run()
+        live = {}
+        if folder:
+            if self._live is None or str(self._live.folder) != str(folder):
+                self._live = LIVE.Reader(folder)
+            live = self._live.read()
+            first = next(iter(live), "Temp")             # what the run is for, until the user picks something
+            if not self._plot_chosen and self.plot_box.currentData() != first:
+                self.plot_box.blockSignals(True)
+                self.plot_box.setCurrentIndex(self.plot_box.findData(first))
+                self.plot_box.blockSignals(False)
+        col = self.plot_box.currentData()
+        self.live_text = "; ".join(r.text + (f" (measured {r.reference:.{LIVE.DIGITS[r.key]}f})" if r.reference else "")
+                                   for r in live.values() if r.text)
+        self.live_label.setText(html.escape(self.live_text))
+        self.live_label.setVisible(bool(self.live_text))
         if self.plot is None:
             return
-        folder = self.selected_run()
-        col = self.plot_box.currentData()
-        series = {}
-        if folder:
-            try:
-                series = SIM.thermo_series(folder)
-            except Exception:  # noqa: BLE001 - a log being written: the next refresh reads it
-                series = {}
-        xs, ys = series.get(col, ([], []))
-        self.curve.setData(xs, ys)
-        self.plot.getPlotItem().setLabel("left", SIM.PLOT_COLUMNS.get(col, col))
-        self.plot_points = len(xs)
+        shown = live.get(col)
+        if shown is None and col in LIVE.LABELS:
+            self._draw([], [], x_label=LIVE.X_LABELS[col], label=LIVE.LABELS[col])
+        elif shown is not None:
+            self._draw(shown.mean_x, shown.mean, shown, shown.x_label, shown.label)
+        else:
+            series = {}
+            if folder:
+                try:
+                    series = SIM.thermo_series(folder)
+                except Exception:  # noqa: BLE001 - a log being written: the next refresh reads it
+                    series = {}
+            self._draw(*series.get(col, ([], [])), label=SIM.PLOT_COLUMNS.get(col, col))
+
+    def _draw(self, xs, ys, live: LIVE.Live | None = None, x_label: str = "simulated time (ns)", label: str = "") -> None:
+        """A curve, and for a live quantity its blocks, error band, start and measured value."""
+        import numpy as np
+
+        self.curve.setData(np.asarray(xs, float), np.asarray(ys, float))
+        self.blocks.setData(*((live.x, live.y) if live is not None else ([], [])))
+        ok = np.isfinite(live.error) if live is not None else np.zeros(0, bool)
+        for sign, edge in zip((-1, 1), self.band):
+            edge.setData(live.mean_x[ok], live.mean[ok] + sign * live.error[ok]) if ok.any() else edge.setData([], [])
+        for line, value in ((self.start_line, live.start if live else None), (self.ref_line, live.reference if live else None)):
+            line.setVisible(value is not None)
+            if value is not None:
+                line.setValue(value)
+        self._plot_colors()
+        pi = self.plot.getPlotItem()
+        pi.setLabel("left", label, color=self._muted)
+        pi.setLabel("bottom", x_label, color=self._muted)
+        pi.enableAutoRange()
+        if live is not None and live.start is not None and len(live.mean):
+            ys = [*live.y[live.x > live.start], *([live.reference] if live.reference is not None else [])]
+            pi.setYRange(min(ys), max(ys), padding=0.12)         # the settling time may start far away: not the scale's
+        self.plot_points = len(live.x) if live is not None else len(xs)
 
     def _update_run_buttons(self) -> None:
         folder = self.selected_run()
@@ -1134,7 +1384,13 @@ class SimulatePanel(QWidget):
         self.pause_btn.setEnabled(bool(folder) and (alive or job is not None) and state in ("running",))
         self.stop_btn.setEnabled(bool(folder) and (alive or job is not None))
         self.open_btn.setEnabled(bool(folder))
-        self.sigma_btn.setEnabled(bool(folder) and not self.busy and SIM.has_sigma_outputs(folder))
+        how = SIM.ANALYSES.get(SIM.folder_kind(folder)) if folder else None
+        self.write_up_btn.setEnabled(bool(folder) and SIM.is_liquid_folder(folder))
+        self.structure_btn.setEnabled(LS.has_frames(folder))
+        shown = how or SIM.ANALYSES["liquid-slab"]
+        self.sigma_btn.setText(shown.button)
+        self.sigma_btn.setToolTip(shown.tip)
+        self.sigma_btn.setEnabled(bool(how) and not self.busy and how.has_outputs(folder))
 
     def submit(self, folder) -> object | None:
         """Run (or resume) ``folder`` as an MD job on this computer: the same path as Run MD folder... (the engine
@@ -1194,18 +1450,49 @@ class SimulatePanel(QWidget):
         return bool(folder) and QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def compute_sigma(self) -> None:
-        """md surface-tension on the selected run (a worker thread): σ ± error in the panel, the report in the
-        folder."""
+        """The selected run's analysis (``SIM.ANALYSES``: md surface-tension for a slab) on a worker thread: the result
+        in the panel, the report in the folder."""
         folder = self.selected_run()
         if not folder:
             return
-        self.sigma_label.setText("Computing σ...")
+        how = SIM.ANALYSES.get(SIM.folder_kind(folder))
+        if how is None:
+            return
+        self.sigma_label.setText("Computing σ..." if how.file == "surface_tension" else
+                                 f"Computing the {how.button.lower()}...")
 
         def done(result: dict) -> None:
             self.sigma = result
-            self.sigma_label.setText(html.escape(SIM.sigma_line(result)) + " (report: surface_tension.md)")
+            self.sigma_label.setText(html.escape(how.line(result)) + f" (report: {how.file}.md)")
 
-        self._start("sigma", SIM.analyze_sigma, done, folder)
+        self._start("sigma", how.analyze, done, folder)
+
+    def structure(self):
+        """The structure window on the selected run (``md.liquid_structure``)."""
+        from .liquid_structure_dialog import LiquidStructureDialog
+
+        folder = self.selected_run()
+        if not LS.has_frames(folder):
+            return None
+        dlg = getattr(self, "_structure", None)
+        if dlg is None:
+            dlg = self._structure = LiquidStructureDialog(self.win)
+        dlg.show()
+        dlg.raise_()
+        dlg.open_folder(folder)
+        return dlg
+
+    def write_up(self):
+        """The write-up window on the listed runs, the selected one and its replicas ticked."""
+        from .write_up_dialog import WriteUpDialog
+
+        dlg = getattr(self, "_write_up", None)
+        if dlg is None:
+            dlg = self._write_up = WriteUpDialog(self.win)
+        dlg.set_runs([r["folder"] for r in self.runs], self.selected_run())
+        dlg.show()
+        dlg.raise_()
+        return dlg
 
 
 # ---------------------------------------------------------------------------------------------- install
