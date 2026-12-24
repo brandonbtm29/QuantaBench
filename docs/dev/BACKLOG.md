@@ -1314,6 +1314,14 @@ panel's fourth kind and the `liquid-transport` template, the live plot, the writ
   dependence on the box's length (one run at twice the length); campaigns of such runs; temperatures other than one per
   folder (an Arrhenius line).
 
+## MD-STRUCT-1: How a simulated liquid and its surface are built · in-PR 2026-12-24 (branch `feat/liquid-structure`)
+Brandon (2026-12-23): "more computational recipes to calculate different properties". `md.liquid_structure`, `md structure`,
+`gui.liquid_structure_dialog` (Simulate > Runs > Structure...), the Methods guide's `md-structure`, Find a property; the assistants'
+`analyze_md_run` with `structure`. Tests: `tests/test_md_liquid_structure.py`. Its gauche shares agree with the published ones for the
+same force fields (docs/ENGINES.md).
+- **Left:** bulk boxes (`bulk.dcd`) and water slabs; the X-ray structure factor S(q), which is what scattering measures; the
+  intrinsic surface (capillary waves taken out); a table over a whole campaign beside its σ.
+
 ## WRITE-UP-1: Methods paragraph, references, table and checklist from run folders · in-PR 2026-12-24 (branch `feat/methods-write-up`)
 From the review of 2026-12-24 (build 5): every tool records settings, none writes them up. `md.write_up`,
 `quantabench-cli md write-up`, `gui.write_up_dialog` (Simulate > Runs > Write up...), `tests/test_md_write_up.py`. Tried

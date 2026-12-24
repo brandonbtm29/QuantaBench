@@ -226,6 +226,9 @@ A **water-slab** folder (`md water-slab --out DIR`) has `slab_start.data` (water
 and shrinks by 0.02 %, every 200 fs). `md water-slab-properties DIR...` writes `water_slab.json`, `water_slab.md` and
 `water_slab_profile.csv` (the densities against the distance from the middle of the water).
 
+`quantabench-cli md structure DIR...` reads a slab's frames and writes `liquid_structure.md`, `liquid_structure.json` and three
+tables of curves, `liquid_structure_rdf.csv`, `_torsions.csv` and `_profile.csv`.
+
 `quantabench-cli md write-up DIR...` reads those files of any number of folders and writes a methods paragraph with its
 references, a results table and a checklist ([Writing it up](35-molecular-dynamics.md#writing-it-up)); it changes nothing
 in the folders.

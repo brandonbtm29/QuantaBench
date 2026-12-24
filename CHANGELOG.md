@@ -2,6 +2,11 @@
 
 ## Unreleased (after 0.3.0)
 
+### How a simulated liquid and its surface are built (MD-STRUCT-1, 2026-12-24)
+- **Simulate > Runs > Structure...** and **`quantabench-cli md structure RUN...`** read the frames a finished surface-tension slab saved:
+  how many molecules each one touches and the g(r) curves, the gauche share of every backbone torsion, the groups the surface
+  shows the vapour against a cut through the liquid, and how the molecules lie there. No new simulation. Several runs give one table.
+
 ### Binding energies (BIND-1, 2026-12-24)
 - **Tools > Binding energy...** and **`quantabench-cli binding`** rank a sorbent's functional groups for a PFAS, or PFAS for a group: the free
   energy of holding the two together in water, another solvent or the gas phase, its parts, the closest contacts and the best pose,

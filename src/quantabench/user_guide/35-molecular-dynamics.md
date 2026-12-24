@@ -196,6 +196,10 @@ with one row per liquid. View > Campaigns shows it.
 5. **The second estimate** by the [test-area method](methods:st-other-routes), where the GPU has double precision. The
    two routes should agree within their errors.
 
+**Structure...** beside it reads the same run's frames and says how the liquid is built: which groups the vapour sees,
+how bent the chains are, how many neighbours a molecule has:
+[How a liquid is built](25-how-do-i-calculate.md#how-a-liquid-is-built).
+
 ### Before you publish the number
 
 - At least two replicas, and the box correction or a larger box, named in the text.

@@ -46,9 +46,10 @@ LR_PURPOSES = ("screen", "reference")
 
 
 def register(msub) -> None:
-    from . import cli_md_bulk, cli_md_ff, cli_md_transport, cli_md_water, cli_md_write_up
+    from . import cli_md_bulk, cli_md_ff, cli_md_structure, cli_md_transport, cli_md_water, cli_md_write_up
 
     cli_md_bulk.register(msub)
+    cli_md_structure.register(msub)
     cli_md_transport.register(msub)
     cli_md_ff.register(msub)
     cli_md_water.register(msub)

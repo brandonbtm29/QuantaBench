@@ -28,6 +28,7 @@ selected molecule, and opens the right place. The same on the command line is `q
 | solvation, Henry's constant, log Kow, log D | [Between air, water and octanol](#between-air-water-and-octanol) | `dG_solv_kcal`, `log_kaw`, `log_kow` |
 | the density, the heat of vaporization, the solubility parameter | [Density and heat of vaporization](#density-and-heat-of-vaporization) | `density_*`, `bulk_properties.md` |
 | the surface tension of a liquid | [Surface tension](#surface-tension) | `surface_tension.md` |
+| the neighbours in a liquid, how bent its chains are, what its surface shows | [How a liquid is built](#how-a-liquid-is-built) | `liquid_structure.md` |
 | the surface pressure of a PFAS film on water, how a surfactant stands there | [A film on water](#a-film-on-water) | `water_slab.md` |
 | the surface excess, the area per molecule or the CMC from measured surface tensions | [Surface tension against concentration](#surface-tension-against-concentration) | the Surface tension isotherm window |
 | the interfacial tension between water and an oil or a perfluorinated liquid | [Water and another liquid](#water-and-another-liquid) | `water_slab.md` |
@@ -232,6 +233,33 @@ It takes about as long as the bulk liquid. Run that one first: a density that is
 Run the bulk liquid first, and read
 [the chapter on MD](35-molecular-dynamics.md#reading-the-report) before you report the number. This is the pure liquid's
 surface tension; for a surfactant at the surface of water take the next recipe.
+
+## How a liquid is built
+
+A finished surface-tension slab knows more than its surface tension. Select it in the Simulate dock's Runs step and press
+**Structure...**, or:
+
+```
+quantabench-cli md structure ftoh-slab
+```
+
+![The structure window: the radial distribution functions of liquid octane and the report](img/structure.png)
+
+It reads the frames the run saved, in about a minute, and gives three things:
+
+- **Neighbours.** How many other molecules each one touches, and the distances at which its atoms meet those of others,
+  as g(r) curves: 1 means no more than chance.
+- **Shape.** The share of the backbone's torsions that are gauche, one by one along the chain, and how long the
+  molecules are.
+- **The surface.** Which groups the vapour sees, against a cut through the middle of the liquid. A ratio of 1.2 for
+  CH3 means that a fifth more of the surface is methyl than chance would put there. Then how wide the surface is,
+  and whether the molecules lie flat in it.
+
+Several folders give one table, to compare liquids or force fields. The curves are in `liquid_structure_*.csv`.
+
+The shape is a test of the force field, because it has been measured. OPLS-AA keeps alkyl chains too straight: about 20 %
+gauche in octane, where X-ray scattering found 45 ± 8 % in alkanes from heptane to eicosane. How it works, and the
+articles: [the Methods guide](methods:md-structure).
 
 ## A film on water
 

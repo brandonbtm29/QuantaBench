@@ -191,6 +191,12 @@ PROPERTIES: tuple[Property, ...] = (
               _build("parachor_sugden, with a density", "Rough: σ goes with the density to the fourth power.", "parachor_sugden",
                      how="Sugden's parachor", time="instant")),
              "sigma gamma interfacial surface energy wetting parachor"),
+    Property("liquid-structure", "Structure of a liquid and its surface", "The neighbours of a molecule, how much of the chains is bent, and "
+             "which groups the surface shows.", "Å, %", "how-a-liquid-is-built",
+             (Route(MD, "The frames of a surface-tension slab", "As good as the force field: OPLS-AA's chains are straighter than real ones.",
+                    "a minute after the slab's night on a GPU", "liquid_structure.md",
+                    'quantabench-cli md setup --template liquid-slab-validated --smiles "{smiles}"', "md:liquid-slab"),),
+             "rdf radial distribution function gauche trans conformers neighbours coordination surface composition orientation order"),
     Property("surface-pressure", "Surface pressure of a film on water", "How much a PFAS or another surfactant lowers the surface "
              "tension of water at a given area per molecule, and how it stands there.", "mN/m", "a-film-on-water",
              (Route(MD, "The molecule on both surfaces of a layer of water, and clean water beside it", "You choose the coverage; the run "

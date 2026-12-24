@@ -397,6 +397,10 @@ R_BUSSI = _ref("Bussi, Donadio, Parrinello", "Canonical sampling through velocit
                "126", "014101", "10.1063/1.2408420")
 R_HESS_VISCOSITY = _ref("Hess", "Determining the shear viscosity of model liquids from molecular dynamics simulations",
                         "J. Chem. Phys.", 2002, "116", "209-217", "10.1063/1.1421362")
+R_HABENSCHUSS = _ref("Habenschuss, Narten", "X-ray diffraction study of some liquid alkanes", "J. Chem. Phys.", 1990, "92",
+                     "5692-5699", "10.1063/1.458500")
+R_THOMAS = _ref("Thomas, Christakis, Jorgensen", "Conformation of alkanes in the gas phase and pure liquids", "J. Phys. Chem. B", 2006,
+                "110", "21198-21204", "10.1021/jp064811m")
 R_GOSLING = _ref("Gosling, McDonald, Singer", "On the calculation by molecular dynamics of the shear viscosity of a simple "
                  "fluid", "Mol. Phys.", 1973, "26", "1475-1484", "10.1080/00268977300102631")
 R_FORCEBALANCE = _ref("Wang, Martinez, Pande", "Building force fields: an automatic, systematic, and reproducible approach",
@@ -2333,6 +2337,26 @@ _ENTRIES: tuple[Entry, ...] = (
         (R_VEGA_SURFACE,),
         aliases=("interfacial tension", "oil-water interface", "liquid-liquid interface", "ift"),
         see_also=("md-water-film", "md-water-ions", "st-other-routes"),
+    ),
+    Entry(
+        "md-structure", "How a liquid and its surface are built", _FAMILY_MDB,
+        "Neighbours, bent and straight chains, and the groups a surface shows, read from the frames of a finished slab.",
+        "The radial distribution function g(r) counts the neighbours at each distance and divides by what an even spread would give: 1 is "
+        "no structure. A torsion of the backbone is trans when |φ| is over 120° and gauche below. What the surface shows is found by "
+        "letting a probe fall straight down on a fine grid: the group of the first atom it meets. The same grid on a cut through the "
+        "middle of the liquid says what no preference would look like, and the ratio is the enrichment.",
+        "Why two liquids differ in density or surface tension, and whether a force field bends its chains as the real ones bend: "
+        "that is measured, by X-ray scattering and vibrational spectra. `md structure`, or Simulate > Runs > Structure...",
+        "OPLS-AA's chains are too straight: in liquid octane this finds 20 % gauche, as Jorgensen's own simulations of heptane and decane "
+        "did (16 to 27 %), where X-ray scattering of heptane to eicosane gave 45 ± 8 %. The centre-of-mass g(r) of a long molecule says "
+        "little; the atoms' g(r) and the count of touching molecules say more. Capillary waves are part of the surface's width, and "
+        "a longer box has more of them.",
+        "About a minute for 200 frames; no new simulation.",
+        "Not affected beyond what the run used.",
+        "Slabs of one kind of molecule, so far without water.",
+        (R_HABENSCHUSS, R_THOMAS, R_BORODIN),
+        aliases=("radial distribution function", "g(r)", "rdf", "gauche fraction", "surface composition"),
+        see_also=("st-slab-size", "oplsaa", "oplsaa-pf", "md-equilibration"),
     ),
     Entry(
         "md-precision", "Arithmetic precision on GPUs: single, mixed, double (FP64)", _FAMILY_MDB,

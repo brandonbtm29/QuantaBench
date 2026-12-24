@@ -2015,6 +2015,38 @@ Phase Equilib. 2014, 377, 76, from ThermoML; the literature's mean for hexane is
 perfluorohexane 55.1 mN/m at 25 °C (pendant drop; Kashimoto et al., Phys. Rev. Lett.
 2008, 101, 076102).
 
+### How a liquid and its surface are built (`md structure`; MD-STRUCT-1)
+
+```
+quantabench-cli md structure RUN [RUN...] [--frames 200] [--r-max 15] [--json]      # or Simulate > Runs > Structure...
+```
+
+`md.liquid_structure` reads the frames a liquid slab saved (`slab.dcd` of OpenMM, `slab.lammpstrj` of LAMMPS), at most `--frames`
+of them spread over the production, and runs nothing. It writes `liquid_structure.md`, `.json` and the curves as CSV files.
+
+**Definitions.** The dividing surfaces stand where the liquid's density inside, times their distance, makes the slab's mass.
+*Inside* is more than 10 Å under them; the g(r) take reference atoms so deep that the sphere of `--r-max` stays inside.
+
+- **g(r)** between molecules' centres of mass and between atoms by element, the molecule's own atoms left out. First peak, first
+  minimum and the neighbours up to it are read from a curve smoothed over 0.7 Å; no peak over 1, no numbers.
+- **Touching:** two molecules touch when any two of their atoms are closer than their van der Waals radii plus 0.6 Å.
+- **Gauche:** |φ| < 120° of a torsion between non-hydrogen atoms along the backbone, as in the isotropy check.
+- **What the vapour sees:** a probe of no size falls along the normal on a 1 Å grid; the group (CF3, CF2, CH2, OH, ...) of the
+  first van der Waals sphere it meets counts. The same from the middle plane of the slab gives the reference; the ratio is the
+  enrichment.
+- **How the molecules lie:** P2 of the angle between the end-to-end vector and the normal, for molecules within 5 Å of a surface.
+- Errors: standard errors from five blocks of frames.
+
+**Checked** (2026-12-24):
+
+- Molecules at random places and angles come back with g(r) = 1, the gauche share they were given and an enrichment of 1.
+- Perfluorohexane with OPLS-AA/PF at 298 K: 7.1 % gauche; Borodin, Smith and Bedrov 2002 (J. Phys. Chem. B 106, 9912) report
+  7.2 % for the same force field, and 15 to 18 % for their own.
+- Octane with OPLS-AA at 298 K: 19.8 % gauche (23, 18 and 18 % from the end to the middle). Thomas, Christakis and Jorgensen
+  2006 (J. Phys. Chem. B 110, 21198) had 16 to 27 % in heptane and decane. Measured, by X-ray scattering of heptane to
+  eicosane: 45 ± 8 % (Habenschuss and Narten 1990, J. Chem. Phys. 92, 5692). OPLS-AA's chains are too straight, which its
+  later versions correct (L-OPLS, OPLS/2020).
+
 ### Gradients, reweighting and fit steps from saved frames (`md ff-gradients`, `md ff-reweight`, `md ff-step`; FF-3)
 
 ```

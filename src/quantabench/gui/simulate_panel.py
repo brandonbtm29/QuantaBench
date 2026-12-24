@@ -55,6 +55,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..md import liquid_structure as LS
 from ..md import live as LIVE
 from ..md import simulate as SIM
 from ..md import templates as TPL
@@ -632,6 +633,13 @@ class SimulatePanel(QWidget):
                                      "(quantabench-cli md write-up)")
         self.write_up_btn.clicked.connect(lambda _c=False: self.write_up())
         srow.addWidget(self.sigma_btn)
+        self.structure_btn = QPushButton("Structure...")
+        self.structure_btn.setObjectName("simulate_structure_btn")
+        self.structure_btn.setToolTip("How this liquid and its surface are built: neighbours, bent and straight chains, and "
+                                      "the groups its surface shows, from the frames the run saved "
+                                      "(quantabench-cli md structure)")
+        self.structure_btn.clicked.connect(lambda _c=False: self.structure())
+        srow.addWidget(self.structure_btn)
         srow.addWidget(self.write_up_btn)
         srow.addWidget(self.sigma_label, 1)
         lay.addLayout(srow)
@@ -1361,6 +1369,7 @@ class SimulatePanel(QWidget):
         self.open_btn.setEnabled(bool(folder))
         how = SIM.ANALYSES.get(SIM.folder_kind(folder)) if folder else None
         self.write_up_btn.setEnabled(bool(folder) and SIM.is_liquid_folder(folder))
+        self.structure_btn.setEnabled(LS.has_frames(folder))
         shown = how or SIM.ANALYSES["liquid-slab"]
         self.sigma_btn.setText(shown.button)
         self.sigma_btn.setToolTip(shown.tip)
@@ -1440,6 +1449,21 @@ class SimulatePanel(QWidget):
             self.sigma_label.setText(html.escape(how.line(result)) + f" (report: {how.file}.md)")
 
         self._start("sigma", how.analyze, done, folder)
+
+    def structure(self):
+        """The structure window on the selected run (``md.liquid_structure``)."""
+        from .liquid_structure_dialog import LiquidStructureDialog
+
+        folder = self.selected_run()
+        if not LS.has_frames(folder):
+            return None
+        dlg = getattr(self, "_structure", None)
+        if dlg is None:
+            dlg = self._structure = LiquidStructureDialog(self.win)
+        dlg.show()
+        dlg.raise_()
+        dlg.open_folder(folder)
+        return dlg
 
     def write_up(self):
         """The write-up window on the listed runs, the selected one and its replicas ticked."""

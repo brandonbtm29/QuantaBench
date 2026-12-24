@@ -221,6 +221,10 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
     def analyze(a: Mapping, call: Call):
         d = desk.inside(a["run"])
         kind = _md_kind(d)
+        if a.get("structure"):
+            if kind != "liquid-slab":
+                raise ToolError("The structure is read from a slab of a pure liquid.")
+            return _cut(desk.cli(["md", "structure", "-q", "--", str(d), *(str(desk.inside(x)) for x in a.get("with_runs", ()))], call, 1800))
         cmd = {"liquid-slab": "surface-tension", "bulk-liquid": "bulk-properties", "liquid-transport": "transport-properties",
                "water-slab": "water-slab-properties"}.get(kind)
         if not cmd:
@@ -359,7 +363,9 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
              {k: v for k, v in setup.items() if k not in ("area_A2", "water", "cation")}, ("template", "smiles")),
         Tool("analyze_md_run", "Analyse an MD run", "The properties a liquid run gives, with errors and checks, also while it still "
              "runs; writes the report into its folder. For a film on water give the clean water's run in with_runs.", analyze,
-             {"run": run, "with_runs": {"type": "array", "items": STR, "maxItems": 20, "description": "more runs of the same kind"}},
+             {"run": run, "with_runs": {"type": "array", "items": STR, "maxItems": 20, "description": "more runs of the same kind"},
+              "structure": {"type": "boolean", "description": "a liquid slab's structure (neighbours, gauche share, the groups its surface shows) "
+                                                              "instead of its surface tension"}},
              ("run",), writes=True),
         Tool("build_molecules", "Build molecules", "Starts a build: conformers, geometries, energies and descriptors of the molecules, "
              "in a new run folder. Returns at once.", build,

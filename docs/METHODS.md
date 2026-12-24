@@ -56,9 +56,9 @@ Edit the data there, not this file (a test checks that the two agree).
   Monte Carlo](#md-thermostats), [Time step and constraints](#md-timestep), [Equilibration: what it is and how
   long](#md-equilibration), [Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range),
   [Viscosity and self-diffusion from a driven flow](#md-transport), [A film on water: surface tension and
-  surface pressure](#md-water-film), [Water and another liquid: interfacial tension](#md-water-oil),
-  [Arithmetic precision on GPUs: single, mixed, double (FP64)](#md-precision), [Block averaging and
-  statistical inefficiency](#md-block-averaging)
+  surface pressure](#md-water-film), [Water and another liquid: interfacial tension](#md-water-oil), [How a
+  liquid and its surface are built](#md-structure), [Arithmetic precision on GPUs: single, mixed, double
+  (FP64)](#md-precision), [Block averaging and statistical inefficiency](#md-block-averaging)
 - **Surface tension from MD:** [Surface tension from MD: overview](#st-overview), [Building the
   slab](#st-slab-build), [Slab size and shape](#st-slab-size), [σ from the pressure tensor
   (Kirkwood-Buff)](#st-pressure-tensor), [Long-range dispersion and σ](#st-long-range), [Why a slab and not a
@@ -2764,6 +2764,41 @@ constant volume.
   - Vega, de Miguel. Surface tension of the most popular models of water by using the test-area simulation
     method. J. Chem. Phys. 126, 154707 (2007). [doi:10.1063/1.2715577](https://doi.org/10.1063/1.2715577)
 - **Also found as:** `interfacial tension`, `oil-water interface`, `liquid-liquid interface`, `ift`
+
+<a id="md-structure"></a>
+
+### How a liquid and its surface are built
+
+> Neighbours, bent and straight chains, and the groups a surface shows, read from the frames of a finished
+> slab.
+
+The radial distribution function g(r) counts the neighbours at each distance and divides by what an even
+spread would give: 1 is no structure. A torsion of the backbone is trans when |φ| is over 120° and gauche
+below. What the surface shows is found by letting a probe fall straight down on a fine grid: the group of the
+first atom it meets. The same grid on a cut through the middle of the liquid says what no preference would
+look like, and the ratio is the enrichment.
+
+- **Good for:** Why two liquids differ in density or surface tension, and whether a force field bends its
+  chains as the real ones bend: that is measured, by X-ray scattering and vibrational spectra. `md structure`,
+  or Simulate \> Runs \> Structure...
+- **Watch out:** OPLS-AA's chains are too straight: in liquid octane this finds 20 % gauche, as Jorgensen's
+  own simulations of heptane and decane did (16 to 27 %), where X-ray scattering of heptane to eicosane gave
+  45 ± 8 %. The centre-of-mass g(r) of a long molecule says little; the atoms' g(r) and the count of touching
+  molecules say more. Capillary waves are part of the surface's width, and a longer box has more of them.
+- **Cost:** About a minute for 200 frames; no new simulation.
+- **Dispersion:** Not affected beyond what the run used.
+- **Solvation:** Slabs of one kind of molecule, so far without water.
+- **See also:** [Slab size and shape](#st-slab-size), [OPLS-AA (oplsaa)](#oplsaa), [OPLS-AA/PF
+  (oplsaa-pf)](#oplsaa-pf), [Equilibration: what it is and how long](#md-equilibration)
+- **References:**
+  - Habenschuss, Narten. X-ray diffraction study of some liquid alkanes. J. Chem. Phys. 92, 5692-5699 (1990).
+    [doi:10.1063/1.458500](https://doi.org/10.1063/1.458500)
+  - Thomas, Christakis, Jorgensen. Conformation of alkanes in the gas phase and pure liquids. J. Phys. Chem. B
+    110, 21198-21204 (2006). [doi:10.1021/jp064811m](https://doi.org/10.1021/jp064811m)
+  - Borodin, Smith, Bedrov. A quantum chemistry based force field for perfluoroalkanes and
+    poly(tetrafluoroethylene). J. Phys. Chem. B 106, 9912-9922 (2002).
+    [doi:10.1021/jp026158i](https://doi.org/10.1021/jp026158i)
+- **Also found as:** `radial distribution function`, `g(r)`, `rdf`, `gauche fraction`, `surface composition`
 
 <a id="md-precision"></a>
 
