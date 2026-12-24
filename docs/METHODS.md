@@ -37,7 +37,7 @@ Edit the data there, not this file (a test checks that the two agree).
   [def2-SVPD](#def2-svpd), [def2-TZVP](#def2-tzvp), [6-31G\*](#6-31gs), [6-31+G\*](#6-31pgs),
   [6-311+G\*\*](#6-311pgss), [aug-cc-pVDZ](#aug-cc-pvdz)
 - **Implicit solvation:** [Implicit solvation](#solvation), [Gas phase](#gas-phase), [ALPB](#alpb),
-  [GBSA](#gbsa), [COSMO](#cosmo), [PCM (IEF-PCM, C-PCM)](#pcm), [SMD](#smd)
+  [GBSA](#gbsa), [COSMO](#cosmo), [PCM (IEF-PCM, C-PCM)](#pcm), [CPCM-X](#cpcm-x), [SMD](#smd)
 - **Optimizers:** [L-BFGS (ASE)](#lbfgs), [FIRE (ASE)](#fire), [Engine's own optimizer](#native-optimizer)
 - **Spartan's levels:** [Spartan B3LYP/6-311+G\*\* (C-PCM water)](#spartan-b3lyp), [Spartan
   ωB97X-D/6-31G\*](#spartan-wb97x-d), [Spartan PM6](#spartan-pm6)
@@ -1268,8 +1268,8 @@ say so.
   polarizabilities (gas-phase optimizations, finite fields).
 - **Dispersion:** Not applicable.
 - **Solvation:** The subject of this family.
-- **See also:** [ALPB](#alpb), [GBSA](#gbsa), [COSMO](#cosmo), [PCM (IEF-PCM, C-PCM)](#pcm), [SMD](#smd), [Gas
-  phase](#gas-phase)
+- **See also:** [ALPB](#alpb), [GBSA](#gbsa), [COSMO](#cosmo), [PCM (IEF-PCM, C-PCM)](#pcm),
+  [CPCM-X](#cpcm-x), [SMD](#smd), [Gas phase](#gas-phase)
 - **References:**
   - Cramer, Truhlar. Implicit solvation models: equilibria, structure, spectra, and dynamics. Chem. Rev. 99,
     2161-2200 (1999). [doi:10.1021/cr960149m](https://doi.org/10.1021/cr960149m)
@@ -1429,6 +1429,44 @@ tblite's CPCM solves it with the ddX library, from the dielectric constant alone
     molecules to proteins. WIREs Comput. Mol. Sci. 14, e1726 (2024).
     [doi:10.1002/wcms.1726](https://doi.org/10.1002/wcms.1726)
 - **Also found as:** `cpcm`, `c-pcm`, `iefpcm`, `ief-pcm`, `ddcosmo`, `pcm water`
+
+<a id="cpcm-x"></a>
+
+### CPCM-X
+
+> Solvation free energies for partition coefficients: a continuum with COSMO-RS-type solvent terms, in xtb.
+
+CPCM-X puts the GFN2-xTB molecule into a conductor-like continuum, then corrects the screening charges to the
+real solvent the way COSMO-RS does (each solvent has its own charge profile) and adds surface terms fitted to
+measured solvation free energies. QuantaBench runs it as single points on GFN2-xTB geometries, over the
+conformers, for log Kaw with Henry's constant, log Kow and log Koa (Tools \> Partition coefficients...,
+`quantabench-cli partition`), and adds a constant per aliphatic OH group and per iodine, fitted to FreeSolv
+(docs/PARTITION.md).
+
+- **Corrects:** Electrostatic screening, the real solvent's deviation from a conductor and fitted surface
+  terms: solvation free energies.
+- **Use for:** Partition coefficients of neutral molecules (air, water, octanol and 20 other solvents).
+- **Avoid for:** Ions; geometry optimizations (no gradients).
+- **Good for:** Air/water partition of neutral molecules, PFAS included: log Kaw of 21 PFAS with an RMSE of
+  0.42 log units (1.19 without the constants; ALPB 2.79). Comparing the members of a series.
+- **Watch out:** Neutral molecules at 25 °C only. Over FreeSolv's 642 molecules the RMSE is 1.2 log units;
+  hydrocarbons and chlorinated molecules come out about 0.9 too low in log Kaw. log Kow of PFAS alcohols is 1
+  to 2 too low: start from a measured relative (`--like`). No gradients: geometries are the gas phase's.
+- **Cost:** Two to three xtb single points per conformer: seconds to a minute per molecule.
+- **Dispersion:** Not applicable.
+- **Solvation:** Yes: 22 solvents in QuantaBench, those of the Minnesota database in xtb.
+- **See also:** [ALPB](#alpb), [SMD](#smd), [Implicit solvation](#solvation), [GFN2-xTB](#gfn2-xtb)
+- **References:**
+  - Stahn, Ehlert, Grimme. Extended conductor-like polarizable continuum solvation model (CPCM-X) for
+    semiempirical methods. J. Phys. Chem. A 127, 7036-7043 (2023).
+    [doi:10.1021/acs.jpca.3c04382](https://doi.org/10.1021/acs.jpca.3c04382)
+  - Duarte Ramos Matos, Kyu, Loeffler, Chodera, Shirts, Mobley. Approaches for calculating solvation free
+    energies and enthalpies demonstrated with an update of the FreeSolv database. J. Chem. Eng. Data 62,
+    1559-1569 (2017). [doi:10.1021/acs.jced.7b00104](https://doi.org/10.1021/acs.jced.7b00104)
+  - Endo, Hammer, Matsuzawa. Experimental determination of air/water partition coefficients for 21 per- and
+    polyfluoroalkyl substances reveals variable performance of property prediction models. Environ. Sci.
+    Technol. 57, 8406-8413 (2023). [doi:10.1021/acs.est.3c02545](https://doi.org/10.1021/acs.est.3c02545)
+- **Also found as:** `cpcmx`, `--cpcmx`, `partition coefficient`, `henry's law constant`, `log kaw`, `log kow`
 
 <a id="smd"></a>
 

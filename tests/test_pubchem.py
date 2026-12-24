@@ -570,3 +570,22 @@ def test_cli_enrich_run_folder(tmp_path, monkeypatch, capsys):
     assert rows[0]["pubchem_match"] == "match" and rows[0]["qb_inchikey"] == "SNGREZUHAYWORS-UHFFFAOYSA-N"
     assert rows[1]["pubchem_query"] == "name:DTXSID8031865" and rows[1]["pubchem_match"] == "no_cas"
     assert cli.main(["pubchem", "enrich", str(tmp_path / "nope.csv"), "--out", str(out)]) == 2
+
+
+@pytest.mark.parametrize("text,heading,want", [
+    ("25 dynes/cm; 0.025 Newtons/meter at 25 °C", "Surface Tension", [(25.0, 25.0)]),
+    ("25.6 dynes/cm = 0.0256 N/m at 20 °C", "Surface Tension", [(25.6, 20.0)]),
+    ("22.3 dyn/cm at 20 °C; 21.1 at 30 °C", "Surface Tension", [(22.3, 20.0), (21.1, 30.0)]),
+    ("Relative density (water = 1): 1.2", "Density", [(1.2, None)]),
+    ("Relative vapor density (air = 1): 2.7", "Density", []),
+    ("Relative density of the vapour/air-mixture at 20 °C (air = 1): 1.2", "Density", []),
+    ("Liquid heat capacity = 0.520 BTU/lb-F at 70 °F; Saturated liquid density = 53.0 lb/cu ft at 70 °F", "Density",
+     [(0.849, 21.11)]),
+    ("0.997 g/mL at 25 °C; 0.998 g/mL at 20 °C", "Density", [(0.997, 25.0), (0.998, 20.0)]),
+    ("6.3 lb/gal", "Density", [(0.755, None)]),
+])
+def test_each_number_with_its_own_unit(text, heading, want):
+    """PUBCHEM-1: the slips of the 2026-11 pull. A repeat in another unit counts once, the bracket's reference is not
+    the value, and another quantity in a Density string is not a density."""
+    got = [(round(v.value_std, 3), v.temperature_c) for v in pc.parse_values(text, heading)]
+    assert got == want

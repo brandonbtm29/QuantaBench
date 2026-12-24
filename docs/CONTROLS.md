@@ -224,6 +224,8 @@ Model Kit's actions (UI-7) and Paste, Copy molecules and Copy as (UI-4) are in t
 | Tools | Keyboard controls... | - | - | window | `tools.controls` |
 | Tools | Hardware report | - | - | window | `tools.hardware_report` |
 | Tools | Monolayer calculator | - | - | window | `tools.monolayer` |
+| Tools | Measured properties | - | - | window | `tools.measured` |
+| Tools | Partition coefficients | - | - | window | `tools.partition` |
 | Help | Search menus and settings... | Ctrl+Shift+P | ⇧⌘P | window | `help.search` |
 | Help | User guide... | - | - | window | `help.user_guide` |
 | Help | Methods guide... | F1\* | ⌥⌘/, F1 | window | `help.methods_guide` |

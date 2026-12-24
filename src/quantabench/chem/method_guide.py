@@ -239,6 +239,14 @@ R_AUG = _ref("Kendall, Dunning, Harrison", "Electron affinities of the first-row
              "sets and wave functions", "J. Chem. Phys.", 1992, "96", "6796-6806", "10.1063/1.462569")
 R_ALPB = _ref("Ehlert, Stahn, Spicher, Grimme", "Robust and efficient implicit solvation model for fast "
               "semiempirical methods", "J. Chem. Theory Comput.", 2021, "17", "4250-4261", "10.1021/acs.jctc.1c00471")
+R_CPCMX = _ref("Stahn, Ehlert, Grimme", "Extended conductor-like polarizable continuum solvation model (CPCM-X) for "
+               "semiempirical methods", "J. Phys. Chem. A", 2023, "127", "7036-7043", "10.1021/acs.jpca.3c04382")
+R_FREESOLV = _ref("Duarte Ramos Matos, Kyu, Loeffler, Chodera, Shirts, Mobley", "Approaches for calculating solvation "
+                  "free energies and enthalpies demonstrated with an update of the FreeSolv database",
+                  "J. Chem. Eng. Data", 2017, "62", "1559-1569", "10.1021/acs.jced.7b00104")
+R_ENDO_KAW = _ref("Endo, Hammer, Matsuzawa", "Experimental determination of air/water partition coefficients for 21 per- "
+                  "and polyfluoroalkyl substances reveals variable performance of property prediction models",
+                  "Environ. Sci. Technol.", 2023, "57", "8406-8413", "10.1021/acs.est.3c02545")
 R_GB = _ref("Still, Tempczyk, Hawley, Hendrickson", "Semianalytical treatment of solvation for molecular mechanics "
             "and dynamics", "J. Am. Chem. Soc.", 1990, "112", "6127-6129", "10.1021/ja00172a038")
 R_COSMO = _ref("Klamt, Schüürmann", "COSMO: a new approach to dielectric screening in solvents with explicit "
@@ -1124,7 +1132,7 @@ _ENTRIES: tuple[Entry, ...] = (
         "The subject of this family.",
         (R_IMPLICIT_REVIEW, R_PCM_REVIEW),
         aliases=("solvent", "implicit solvent", "continuum solvation", "water"),
-        see_also=("alpb", "gbsa", "cosmo", "pcm", "smd", "gas-phase"),
+        see_also=("alpb", "gbsa", "cosmo", "pcm", "cpcm-x", "smd", "gas-phase"),
     ),
     Entry(
         "gas-phase", "Gas phase", _FAMILY_SOLV,
@@ -1220,6 +1228,26 @@ _ENTRIES: tuple[Entry, ...] = (
         (R_PCM_REVIEW, R_CPCM, R_DDX),
         aliases=("cpcm", "c-pcm", "iefpcm", "ief-pcm", "ddcosmo", "pcm water"),
         see_also=("cosmo", "smd", "solvation"),
+    ),
+    Entry(
+        "cpcm-x", "CPCM-X", _FAMILY_SOLV,
+        "Solvation free energies for partition coefficients: a continuum with COSMO-RS-type solvent terms, in xtb.",
+        "CPCM-X puts the GFN2-xTB molecule into a conductor-like continuum, then corrects the screening charges to the real "
+        "solvent the way COSMO-RS does (each solvent has its own charge profile) and adds surface terms fitted to measured "
+        "solvation free energies. QuantaBench runs it as single points on GFN2-xTB geometries, over the conformers, for "
+        "log Kaw with Henry's constant, log Kow and log Koa (Tools > Partition coefficients..., `quantabench-cli "
+        "partition`), and adds a constant per aliphatic OH group and per iodine, fitted to FreeSolv (docs/PARTITION.md).",
+        "Air/water partition of neutral molecules, PFAS included: log Kaw of 21 PFAS with an RMSE of 0.42 log units (1.19 "
+        "without the constants; ALPB 2.79). Comparing the members of a series.",
+        "Neutral molecules at 25 °C only. Over FreeSolv's 642 molecules the RMSE is 1.2 log units; hydrocarbons and "
+        "chlorinated molecules come out about 0.9 too low in log Kaw. log Kow of PFAS alcohols is 1 to 2 too low: start "
+        "from a measured relative (`--like`). No gradients: geometries are the gas phase's.",
+        "Two to three xtb single points per conformer: seconds to a minute per molecule.",
+        "Not applicable.",
+        "Yes: 22 solvents in QuantaBench, those of the Minnesota database in xtb.",
+        (R_CPCMX, R_FREESOLV, R_ENDO_KAW),
+        aliases=("cpcmx", "--cpcmx", "partition coefficient", "henry's law constant", "log kaw", "log kow"),
+        see_also=("alpb", "smd", "solvation", "gfn2-xtb"),
     ),
     Entry(
         "smd", "SMD", _FAMILY_SOLV,
@@ -2620,6 +2648,11 @@ DECISIONS: dict[str, tuple[str, str, str]] = {
     "cosmo": ("Electrostatic screening, as a conductor scaled to the dielectric constant.",
               "Solvated PM7 and PM6-D3H4X energies; COSMO areas and volumes.",
               "Frequencies in solvent (MOPAC's COSMO is not smooth)."),
+    "cpcm-x": (
+        "Electrostatic screening, the real solvent's deviation from a conductor and fitted surface terms: solvation free "
+        "energies.",
+        "Partition coefficients of neutral molecules (air, water, octanol and 20 other solvents).",
+        "Ions; geometry optimizations (no gradients)."),
     "smd": (
         "Electrostatics plus fitted non-electrostatic terms (cavity, dispersion, solvent structure): solvation free "
         "energies.",

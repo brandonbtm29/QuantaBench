@@ -2993,6 +2993,35 @@ Follow-ups (ready):
 - **A DFT polarizability subset of each batch:** `--qm wb97x-d/def2-svpd` on about 50 molecules per batch gives the
   reference α at about 1-5 min per molecule (8 threads), anions included (diffuse basis; finite field in PCM).
 
+### PART-1: Partition coefficients from quantum chemistry · in-PR 2026-12-24 (branch `feat/partition`)
+The review of 2026-12-24 ranked PFAS partitioning first in value: the free tools miss it by 1.3 to 2.2 log units in log
+Kaw, the good one (COSMOtherm, 0.4) is commercial.
+- `chem.partition`, `quantabench-cli partition`, Tools > Partition coefficients...: GFN2-xTB conformers, CPCM-X in water,
+  octanol and 20 other solvents, constants for aliphatic OH and iodine from FreeSolv, relatives, pH, lists.
+  docs/PARTITION.md: RMSE 0.42 in log Kaw for 21 PFAS outside the fit, 1.2 over FreeSolv, 1.0 in log Kow for 12 PFAS.
+- **PART-1b, the rest of the error from FreeSolv itself · idea, needs-Brandon:** a Gaussian process on Tanimoto similarity
+  over the 642 residuals takes the cross-validated RMSE from 1.19 to 0.70-0.77 without hurting the PFAS (0.44) when the
+  similarity is squared, and would give each answer its own error bar. It means shipping FreeSolv's values (CC BY 4.0, about
+  40 kB) and a number that is part measurement.
+- **PART-1c, a blind test on PFAS · ready:** the two groups were picked after seeing the 21 PFAS. Candidates: the ether and
+  thioether alcohols of Licul-Kucera et al. 2025 (10.1021/acs.est.4c11447, log Kaw -2.6 to -1.0; their SMILES are in the
+  SI) and the hexadecane/air values of 64 PFAS (Hammer and Endo 2022, 10.1021/acs.est.2c05804).
+- PART-1d: log Kow of PFAS alcohols is 1 to 2 too low (octanol's acceptor strength for an acidic OH); columns in the
+  Analyze table (`log_kaw`, ...) for a built list.
+
+### DATA-1: Measured properties from outside databases · in-PR 2026-12-24
+- Done: NIST's ThermoML Archive and the compiled tables of `thermo`/`chemicals`: `quantabench-cli measured`, Tools >
+  Measured properties..., `--list` for molecule lists (docs/MEASURED_DATA.md).
+- **DATA-1b, fill the reference fields:** `md bulk-liquid` and `md liquid-slab` take `--density-ref` and `--dhvap-ref` by
+  hand; add `--refs measured` and a "Fill from measured data" button in Simulate > Set up. After the bulk-liquid PR.
+- **DATA-1c, into the Analyze table:** the `--list` columns for the open molecules as posted fields, from the table's
+  menu, so a QSAR target can come from here.
+- **DATA-1d, more sources:** the whole archive as one download (data.nist.gov, mds2-2422, a .tgz) read locally, for lists
+  of thousands of molecules; CompTox by DTXSID (PUBCHEM-1; needs a free key), the CCCBDB for gas-phase geometries and
+  heats of formation (no API: a bundled table if its terms allow), the COD for crystal structures (has an API).
+- **The holdout.** σ values looked up here for the campaign's holdout liquids would open it early: `score_holdout_once.py`
+  stays the only way to score them.
+
 ### PUBCHEM-1: PubChem follow-ups · ready
 - **`build --pubchem-validate`** (not done: it would touch the pipeline's summary row, which other branches are
   changing). Add `pubchem_cid`/`pubchem_match` to each molecule's summary row when online, never failing a
@@ -3025,16 +3054,11 @@ Follow-ups (ready):
   - Next: a list of the 436 `different_structure` molecules by cohort for Brandon (curation decision), the 68
     unclassified surface tensions, and a look at whether the 836 stereo differences matter (most PFAS
     descriptors here are stereo-blind).
-- **Parser slips seen while building the b02 targets (2026-11-11; `pubchem targets` repairs or leaves out the
-  surface-tension ones, the parser itself is unchanged):**
-  - "X dynes/cm = Y N/m" and "X dynes/cm; Y Newtons/meter" strings read as Y with the dyn/cm unit (0.025 for 25);
-    HSDB's CRC values printed as "N/m" for mN/m (x1000 too high); a few plain typos (322.4 for 32.24).
-  - Density: CHRIS strings that list several quantities ("Liquid heat capacity = 0.520 BTU/lb-F ...; Saturated
-    vapor density ...") give a "density" from the first number; "Relative density (water = 1): 0.99" is read as
-    1.0; a refractive index (1.515) filed under Density. `pubchem_density_g_cm3` in the enriched table is
-    therefore unreliable for those; b02 takes the median of plain density records instead (scratch).
-  - Fix in `chem.pubchem`: pair each number with its own unit, skip multi-quantity CHRIS strings for Density, and
-    read "Relative density (water = 1): x" as x.
+- **Parser slips seen while building the b02 targets (2026-11-11): fixed in `chem.pubchem.parse_values`, in-PR 2026-12-24
+  (DATA-1):** a value repeated in another unit counts once, "Relative density (water = 1): x" is x, and a Density
+  string's heat capacities, vapour densities and conductivities are left out. Left: a refractive index (1.515) filed
+  under Density without a word saying so, and HSDB's CRC values printed as "N/m" for mN/m, which `pubchem targets`
+  still repairs. Tables enriched before this keep their old numbers until they are rebuilt from the cache (`--offline`).
 - **CompTox (CTX API):** the same enrichment by DTXSID (batch POSTs of 1,000; free key): TEST's predicted
   surface tension and the experimental physchem values. Check the property names on the workstation first
   (api-ccte.epa.gov is blocked in the cloud environment).

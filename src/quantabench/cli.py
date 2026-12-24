@@ -1503,6 +1503,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_pubchem import register as register_pubchem
 
     register_pubchem(sub)       # pubchem enrich, pubchem lookup (quantabench.cli_pubchem)
+    from .cli_measured import register as register_measured
+
+    register_measured(sub)      # measured: NIST's ThermoML Archive (quantabench.cli_measured)
     from .cli_conformers import register as register_conformers
 
     register_conformers(sub)    # conformers compare (quantabench.chem.conformer_compare)
@@ -1531,6 +1534,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_monolayer import register as register_monolayer
 
     register_monolayer(sub)     # monolayer: area per molecule and Γmax (quantabench.chem.monolayer)
+    from .cli_partition import register as register_partition
+
+    register_partition(sub)     # partition: log Kaw, Kow, Koa from CPCM-X (quantabench.chem.partition)
 
     se = sub.add_parser("settings", help="show settings, or move them (e.g. into a synced folder)")
     se.add_argument("--set-dir", nargs="?", const="", help="new settings folder ('' = default)")

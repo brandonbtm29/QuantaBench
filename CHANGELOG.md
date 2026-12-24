@@ -29,6 +29,29 @@
 - **Changed: an unknown section in the file is an error.** A misspelt section used to be ignored, so the run went on
   with the force field's own parameters.
 
+### Partition coefficients between air, water and octanol (PART-1, 2026-12-24)
+- **Tools > Partition coefficients...** and **`quantabench-cli partition`**: log Kaw with Henry's law constant, log Kow and
+  log Koa of a neutral molecule at 25 °C, and the coefficients with 20 other solvents, from GFN2-xTB conformers and the
+  CPCM-X solvation model (the xtb program, 6.6 or later). From a measured relative with `--like`, at a pH with `--pka`,
+  for a list with `--list` (a second run continues it).
+- Two groups that CPCM-X solvates too weakly, aliphatic OH and iodine, get a constant fitted to the 642 measured hydration
+  free energies of FreeSolv. With it, log Kaw of 21 neutral PFAS that are not in FreeSolv has an RMSE of 0.42 log units
+  (1.19 without it; GFN2-xTB/ALPB 2.79). log Kow of PFAS is less good (1.0). docs/PARTITION.md has every number.
+- The Methods guide has an entry on CPCM-X.
+
+### Measured properties of a compound, from journal articles and handbooks (DATA-1, 2026-12-24)
+- **Tools > Measured properties...** (also in the molecule list's right-click menu) and **`quantabench-cli measured`**:
+  density, surface tension, heat of vaporization, vapour pressure, viscosity and 12 more properties of a pure compound
+  at a temperature, given as a SMILES, a name, a CAS RN or an InChIKey. The articles of NIST's ThermoML Archive (five
+  journals, 2003 to 2019, each value with its uncertainty, sample and DOI) and, with the new `data` extra
+  (`pip install "quantabench[data]"`), what REFPROP, the CRC Handbook, the VDI Heat Atlas, Perry's and others compiled,
+  side by side with the spread between the sources. A plot of every measured point against the temperature, CSV export,
+  and `--list` for a whole molecule list. docs/MEASURED_DATA.md says how an article becomes a number.
+- **PubChem's experimental strings (PUBCHEM-1):** "25 dynes/cm; 0.025 Newtons/meter" is one surface tension of 25, not
+  a second one of 0.025; "Relative density (water = 1): 1.2" is 1.2, not 1.0; a Density string's heat capacities,
+  vapour densities (air = 1) and conductivities are no longer read as densities; lb/cu ft, lb/gal and Newtons/meter are
+  understood. 411 of the 43,382 distinct strings of the November pull read differently now, 398 of them densities.
+
 ### A Campaigns dock, and pausing a campaign's machine (CAMPAIGN-2, 2026-12-19)
 - **View > Campaigns** (Simulate workspace): the MD campaigns in the output folder, each with its slot counts and
   MAE, one row per machine (working, stopping, paused, stopped or idle; its run with ns done and the ETA; its stop
