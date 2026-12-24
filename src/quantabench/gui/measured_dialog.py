@@ -187,7 +187,7 @@ class MeasuredDialog(QDialog):
     def use_answer(self, ans: M.Answer, stopped: bool = False) -> None:
         self.answer = ans
         ids = [ans.inchikey, *([f"CAS {ans.cas}"] if ans.cas and ans.cas != ans.query else [])]
-        n = len(ans.records)
+        n = len(ans.result.records)
         text = f"{ans.query}  ({', '.join(ids)}): " + (
             f"{n} values from {ans.result.articles} articles." if n else "no article has these for the pure compound.")
         notes = (["stopped before every article was read"] if stopped else []) + ans.all_notes()
@@ -201,12 +201,14 @@ class MeasuredDialog(QDialog):
         self.table.setRowCount(0)
         shown = {r.key for r in self.rows}
         for r in self.rows:
-            d = r.prop.digits
             cells = [r.prop.label, r.prop.unit]
-            for e in (r.articles, r.handbooks):
-                cells += ["", "", ""] if e is None else [f"{e.value:.{d}f}", "" if e.error is None else f"{e.error:.{d}f}",
+            for e in (r.articles, r.handbooks or r.databases):
+                cells += ["", "", ""] if e is None else [T.shown(e.value, r.prop), "" if e.error is None else T.shown(e.error, r.prop),
                                                          str(len(e.sources))]
-            self._add([*cells, f"articles: {r.articles.derived}" if r.articles and r.articles.derived else ""], r.key)
+            said = [f"articles: {r.articles.derived}"] if r.articles and r.articles.derived else []
+            if r.databases and not r.handbooks:
+                said.append("from PubChem's records" + (f": {r.databases.derived}" if r.databases.derived else ""))
+            self._add([*cells, "; ".join(said)], r.key)
         for k in self._keys if self.answer else ():      # measured, but not near this temperature
             ts = [m.temperature_K for m in self.answer.records if m.property == k and m.temperature_K is not None]
             if k not in shown and ts:
@@ -246,7 +248,7 @@ class MeasuredDialog(QDialog):
             return
         prop, records = T.PROPERTIES[key], self.answer.records
         row = next((r for r in self.rows if r.key == key), None)
-        est, books = (row.articles, row.handbooks) if row else (None, None)
+        est, books = (row.articles, row.handbooks or row.databases) if row else (None, None)
         plotted = key if any(r.property == key and r.temperature_K is not None for r in records) else \
             T.DERIVED.get(key, key)                      # a derived value: the points it was worked out from
         by_doi: dict[str, list[T.Measurement]] = {}
@@ -257,8 +259,8 @@ class MeasuredDialog(QDialog):
         for s in [*(est.sources if est else ()), *(books.sources if books else ())]:
             r = self.sources.rowCount()
             self.sources.insertRow(r)
-            cells = [s.source, f"{s.value:.{prop.digits}f}", "" if s.uncertainty is None else f"{s.uncertainty:.{prop.digits}f}",
-                     str(s.points) if s.points else "", s.purity, s.method if s.doi else "handbook"]
+            cells = [s.source, T.shown(s.value, prop), "" if s.uncertainty is None else T.shown(s.uncertainty, prop),
+                     str(s.points) if s.points else "", s.purity, s.method if s.doi or s.method else "handbook"]
             for c, text in enumerate(cells):
                 item = QTableWidgetItem(text)
                 item.setData(Qt.ItemDataRole.UserRole, s.doi)

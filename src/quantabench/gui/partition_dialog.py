@@ -4,6 +4,7 @@ relative, and at a pH. The xtb runs are on a worker thread."""
 
 from __future__ import annotations
 
+import contextlib
 import threading
 
 from PySide6.QtCore import Qt, QTimer
@@ -30,6 +31,7 @@ from PySide6.QtWidgets import (
 
 from ..chem import henry as H
 from ..chem import partition as P
+from ..chem import pubchem_measured as D
 
 ACCURACY = ("For the neutral molecule at 25 °C. The error is typically half a log unit to one log unit, by the kind of "
             "molecule; a measured relative makes it smaller.")
@@ -38,23 +40,27 @@ RELATIVE_KEYS = (("log Kaw", "log_kaw"), ("log Kow", "log_kow"), ("log Koa", "lo
 
 
 def work(smiles: str, solvents, relative: str, conformers: int, measured: bool = False, stop: threading.Event | None = None, tick=None):
-    """The worker thread's job: ``(molecule, relative or None, its page of Henry's law constants, None, or why there is none)``."""
+    """The worker thread's job: ``(molecule, relative or None, its page of Henry's law constants, None, or why there is none, its measured
+    log Kow or None)``."""
     n = 2 if relative else 1
     out = []
     for i, s in enumerate([smiles, *([relative] if relative else [])]):
         out.append(P.compute(s, solvents, conformers=conformers, should_stop=stop.is_set if stop else None,
                              progress=(lambda a, b, i=i: tick(i + a / b, n)) if tick else None))
     known: H.Species | str | None = None
+    kow = None
     if measured:
         try:
             known = H.look_up(smiles) or "Sander's compilation has no Henry's law constant for it"
         except H.HenryError as exc:
             known = str(exc)
-    return out[0], out[1] if relative else None, known
+        with contextlib.suppress(D.PubChemError):
+            kow = (D.look_up(smiles, "log_kow") or (None, None))[1]
+    return out[0], out[1] if relative else None, known, kow
 
 
 class PartitionDialog(QDialog):
-    """Modeless. ``compute()`` runs; ``use_result(molecule, relative, known)`` shows."""
+    """Modeless. ``compute()`` runs; ``use_result(molecule, relative, known, kow)`` shows."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -64,6 +70,7 @@ class PartitionDialog(QDialog):
         self.result_: P.Partition | None = None
         self.relative_: P.Partition | None = None
         self.known_: H.Species | None = None
+        self.kow_ = None                                 # the measured log Kow (thermoml.Estimate)
         self._stop: threading.Event | None = None
         self._ticks = (0.0, 1)
 
@@ -103,7 +110,8 @@ class PartitionDialog(QDialog):
         self.find_btn = QPushButton("Look up")
         self.find_btn.setObjectName("partition_find")
         self.find_btn.setAutoDefault(False)
-        self.find_btn.setToolTip("The relative's measured log Kaw from Sander's compilation of Henry's law constants (henrys-law.org)")
+        self.find_btn.setToolTip("The relative's measured value: log Kaw from Sander's compilation of Henry's law constants (henrys-law.org), "
+                                 "log Kow from PubChem's records")
         self.find_btn.clicked.connect(self._find_relative)
         rel.addWidget(self.find_btn)
         tip = ("The method's error is much the same for close relatives (a longer chain, the same head group), so the "
@@ -128,10 +136,11 @@ class PartitionDialog(QDialog):
         ion.addWidget(QLabel("at pH"))
         ion.addWidget(self.ph)
 
-        self.measured = QCheckBox("Compare with measured log Kaw")
+        self.measured = QCheckBox("Compare with measured values")
         self.measured.setObjectName("partition_measured")
-        self.measured.setToolTip("Asks henrys-law.org, Sander's compilation of Henry's law constants, for the values measured for this "
-                                 "molecule. They fill the Measured column; point at it for the sources")
+        self.measured.setToolTip("Asks henrys-law.org, Sander's compilation of Henry's law constants, for the log Kaw values "
+                                 "measured for this molecule, and PubChem for its measured log Kow. They fill the Measured column; "
+                                 "point at it for the sources")
         self.go = QPushButton("Compute")
         self.go.setObjectName("partition_go")
         self.go.setDefault(True)
@@ -242,13 +251,25 @@ class PartitionDialog(QDialog):
                       self.parent() or self, on_done=done, on_failed=failed)
 
     def _find_relative(self) -> None:
-        """The relative's measured log Kaw, into its field."""
+        """The relative's measured value of the chosen coefficient, into its field."""
         smiles = self.rel_smiles.text().strip()
         if not smiles:
             return
         from . import workers
 
+        key = self.rel_key.currentData()
+        if key == "log_koa":
+            self.status.setText("Measured log Koa values are not looked up: type one, or take log Kaw or log Kow.")
+            return
         self.find_btn.setEnabled(False)
+
+        def done_kow(got):
+            self.find_btn.setEnabled(True)
+            if got is None:
+                self.status.setText("PubChem's records have no measured log Kow for this relative.")
+                return
+            self.rel_value.setValue(got[1].value)
+            self.status.setText(f"{got[0]}: measured log Kow {got[1].text()}: {'; '.join(s.source for s in got[1].sources)}.")
 
         def done(species):
             self.find_btn.setEnabled(True)
@@ -264,7 +285,10 @@ class PartitionDialog(QDialog):
             self.find_btn.setEnabled(True)
             self.status.setText(msg.split(": ", 1)[-1].splitlines()[0])
 
-        workers.start(workers.FunctionWorker(H.look_up, smiles), self.parent() or self, on_done=done, on_failed=failed)
+        if key == "log_kow":
+            workers.start(workers.FunctionWorker(D.look_up, smiles, "log_kow"), self.parent() or self, on_done=done_kow, on_failed=failed)
+        else:
+            workers.start(workers.FunctionWorker(H.look_up, smiles), self.parent() or self, on_done=done, on_failed=failed)
 
     def _tick(self) -> None:
         i, n = self._ticks
@@ -273,14 +297,14 @@ class PartitionDialog(QDialog):
     # ------------------------------------------------------------------ showing
     def clear(self) -> None:
         """No result: another molecule's must not stand beside this one's SMILES."""
-        self.result_ = self.relative_ = self.known_ = None
+        self.result_ = self.relative_ = self.known_ = self.kow_ = None
         self.table.setRowCount(0)
         self.copy_btn.setEnabled(False)
         if self.go.isEnabled():
             self.status.setText(ACCURACY)
 
-    def use_result(self, p: P.Partition, relative: P.Partition | None = None, known: H.Species | str | None = None) -> None:
-        self.result_, self.relative_ = p, relative
+    def use_result(self, p: P.Partition, relative: P.Partition | None = None, known: H.Species | str | None = None, kow=None) -> None:
+        self.result_, self.relative_, self.kow_ = p, relative, kow
         self.known_ = known if isinstance(known, H.Species) else None
         said = known if isinstance(known, str) else ""
         if self.known_ is not None and not self.known_.measured():
@@ -310,9 +334,15 @@ class PartitionDialog(QDialog):
                 label, text = "log K", f"{P.SOLVENTS[s][0]}/{other}"
             theirs = rel[0] if rel and key == rel_key else None
             before = raw.get(key) if key in what else None
+            if key == "log_kow" and self.kow_ is not None:
+                n = len(self.kow_.sources)
+                there = f"{self.kow_.value:.2f}" + (f" ({n} values)" if n > 1 else "")
+                hint = "\n".join([*(f"{s.value:.2f}  {s.source}" for s in self.kow_.sources), D.ATTRIBUTION])
+            else:
+                there, hint = (_measured_text(known) if known else "", tip) if key == "log_kaw" else ("", "")
             self._add([label, f"{value:.2f}", "" if before is None else f"{before:.2f}", "" if theirs is None else f"{theirs:.2f}",
                        self._at_ph(key, value if theirs is None else theirs),
-                       _measured_text(known) if known and key == "log_kaw" else "", text], tip if key == "log_kaw" else "")
+                       there, text], hint)
             if key == "log_kaw":
                 self._add(["H", P.henry_text(value), "" if before is None else P.henry_text(before), "" if theirs is None else P.henry_text(theirs), "",
                            P.henry_text(known.value) if known else "", "Henry's law constant, Pa m³/mol"], tip)

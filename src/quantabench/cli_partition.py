@@ -28,10 +28,10 @@ def register(sub) -> None:
                    help=f"also K between this solvent and water, and air; may be repeated. One of {', '.join(P.SOLVENTS)}")
     p.add_argument("--like", action="append", default=[], metavar="SMILES[=VALUE]",
                    help="a relative and its measured coefficient (--of): the answer is then also computed from it; may be "
-                        "repeated (the mean of them). Without a value, its log Kaw is looked up (see --measured)")
+                        "repeated (the mean of them). Without a value, its measured log Kaw or log Kow is looked up (see --measured)")
     p.add_argument("--measured", action="store_true",
-                   help="beside it the measured log Kaw values of Sander's compilation of Henry's law constants (henrys-law.org), with "
-                        "their sources")
+                   help="beside it the measured log Kaw values of Sander's compilation of Henry's law constants (henrys-law.org) and the "
+                        "measured log Kow of PubChem's records, with their sources")
     p.add_argument("--of", default="log_kaw", metavar="KEY",
                    help="the coefficient --like gives: log_kaw (default), log_kow, log_koa or log_k_SOLVENT_water")
     p.add_argument("--pka", type=float, help="pKa of the acid (or, with --base, of the base's conjugate acid): the apparent "
@@ -103,14 +103,22 @@ def _key(text: str) -> str:
 
 
 def _looked_up(relatives, of: str) -> list[tuple[str, str, float]]:
-    """The relatives, those without a value with the measured log Kaw of the compilation of Henry's law constants."""
+    """The relatives, those without a value with the measured one: log Kaw of the compilation of Henry's law constants, log Kow of
+    PubChem's records."""
     from .chem import henry as H
+    from .chem import pubchem_measured as D
 
     out = []
     for name, smiles, value in relatives:
-        if value is None:
+        if value is None and of == "log_kow":
+            got = D.look_up(smiles, "log_kow")
+            if got is None:
+                raise ValueError(f"--like {name or smiles}: no measured log Kow in PubChem's records; give the value")
+            name, value = name or got[0], got[1].value
+            print(f"{name}: measured log Kow {got[1].text()}: {'; '.join(s.source for s in got[1].sources)}", file=sys.stderr)
+        elif value is None:
             if of != "log_kaw":
-                raise ValueError(f"--like {name or smiles} needs its measured value: only log Kaw is looked up")
+                raise ValueError(f"--like {name or smiles} needs its measured value: only log Kaw and log Kow are looked up")
             sp = H.look_up(smiles)
             est = H.estimate(sp)
             if est is None:
@@ -122,22 +130,29 @@ def _looked_up(relatives, of: str) -> list[tuple[str, str, float]]:
 
 
 def _known(args, smiles: str):
-    """The compilation's page of the molecule with --measured; None without it, or when it has none."""
+    """``(the compilation's page, the measured log Kow)`` of the molecule with --measured, each None when there is none."""
     if not args.measured:
-        return None
+        return None, None
     from .chem import henry as H
+    from .chem import pubchem_measured as D
 
+    page = kow = None
     try:
-        return H.look_up(smiles)
+        page = H.look_up(smiles)
     except H.HenryError as exc:
         print(f"partition: {exc}", file=sys.stderr)
-        return None
+    try:
+        kow = (D.look_up(smiles, "log_kow") or (None, None))[1]
+    except D.PubChemError as exc:
+        print(f"partition: no measured log Kow: {exc}", file=sys.stderr)
+    return page, kow
 
 
 def run(args) -> int:
     from .chem import external
     from .chem import partition as P
     from .chem.henry import HenryError
+    from .chem.pubchem import PubChemError
 
     if bool(args.smiles) == bool(args.list):
         print("Give SMILES, or a list with --list.", file=sys.stderr)
@@ -163,7 +178,7 @@ def run(args) -> int:
         for name, smiles in molecules:
             p = _one(args, name, smiles, solvents)
             rows.append((p, P.from_relatives(p, likes, of) if likes else None, _known(args, smiles)))
-    except (ValueError, OSError, external.ExternalProgramError, HenryError) as exc:
+    except (ValueError, OSError, external.ExternalProgramError, HenryError, PubChemError) as exc:
         print(f"partition: {exc}", file=sys.stderr)
         return 2 if isinstance(exc, ValueError) else 1
     flat = [_row(args, p, rel, of, known) for p, rel, known in rows]
@@ -173,7 +188,7 @@ def run(args) -> int:
         print(P.to_json(flat))
         return 0
     for p, rel, known in rows:
-        print("\n".join(report(p, rel, of, args.pka, args.ph, args.base) + (compared(p, known) if args.measured else [])))
+        print("\n".join(report(p, rel, of, args.pka, args.ph, args.base) + (compared(p, *known) if args.measured else [])))
     if args.out:
         print(f"Wrote {len(flat)} molecules to {args.out}")
     return 0
@@ -190,7 +205,7 @@ def _one(args, name: str, smiles: str, solvents):
                      threads=args.threads, progress=tick if args.jobs <= 1 else None)
 
 
-def _row(args, p, rel, of: str, known=None) -> dict:
+def _row(args, p, rel, of: str, known=(None, None)) -> dict:
     from .chem import henry as H
     from .chem import partition as P
 
@@ -202,10 +217,12 @@ def _row(args, p, rel, of: str, known=None) -> dict:
         for key in ("log_kaw", "log_kow"):
             r[f"{key}_pH{args.ph:g}"] = round(P.ionized(r[key], args.ph, args.pka, args.base), 3)
     if args.measured:
+        known, kow = known
         est = H.estimate(known)
         r["log_kaw_measured"] = "" if est is None else round(est.value, 3)
         r["log_kaw_measured_low"], r["log_kaw_measured_high"] = (round(x, 3) for x in H.spread(known.measured())) if est else ("", "")
         r["log_kaw_measured_n"] = len(est.sources) if est else 0
+        r["log_kow_measured"], r["log_kow_measured_n"] = (round(kow.value, 3), len(kow.sources)) if kow else ("", 0)
     return r
 
 
@@ -267,14 +284,20 @@ def _blank(solvents, likes, of):
     return p, P.from_relatives(p, likes, of) if likes else None
 
 
-def compared(p, known) -> list[str]:
-    """The measured log Kaw values beside the computed one."""
+def compared(p, known, kow=None) -> list[str]:
+    """The measured log Kaw values, and the measured log Kow, beside the computed ones."""
     from .chem import henry as H
+    from .chem import pubchem_measured as D
 
+    more = ["  measured: no log Kow in PubChem's records"]
+    if kow is not None:
+        off = p.coefficients()["log_kow"] - kow.value
+        more = [f"  measured log Kow {kow.text()}; the computed one lies {abs(off):.2f} {'above' if off > 0 else 'below'} it",
+                *(f"    {s.value:6.2f}  {s.source}" for s in kow.sources), f"    {D.ATTRIBUTION}"]
     est = H.estimate(known)
     if est is None:
         return ["  measured: no Henry's law constant in Sander's compilation" + (
-            f" ({len(known.predicted())} predictions)" if known is not None and known.predicted() else "")]
+            f" ({len(known.predicted())} predictions)" if known is not None and known.predicted() else ""), *more]
     mine = p.coefficients()["log_kaw"]
     lo, hi = H.spread(known.measured())
     where = "between them" if lo <= mine <= hi else f"{abs(mine - est.value):.2f} {'above' if mine > est.value else 'below'} their median"
@@ -282,7 +305,7 @@ def compared(p, known) -> list[str]:
     out = [f"  measured log Kaw {est.value:.2f}" + (f" (median of {n}, {lo:.2f} to {hi:.2f}); the computed value lies {where}" if n > 1 else
                                                     f" (one value); the computed one lies {abs(mine - est.value):.2f} "
                                                     f"{'above' if mine > est.value else 'below'} it")]
-    return out + ["    " + x for x in H.lines(known)] + [f"    {H.ATTRIBUTION}"]
+    return out + ["    " + x for x in H.lines(known)] + [f"    {H.ATTRIBUTION}"] + more
 
 
 def report(p, rel, of: str, pka=None, ph: float = 7.4, base: bool = False) -> list[str]:

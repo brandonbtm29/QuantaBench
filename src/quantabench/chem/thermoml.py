@@ -87,7 +87,7 @@ class Property:
     log: bool = False                        # smooth in ln y against 1/T
     at_temperature: bool = True              # False: a transition point, one number
     partner: str = ""                        # InChIKey of the other compound of a pair ("" = the pure compound)
-    elsewhere: bool = False                  # not in this archive: from Sander's compilation (chem.henry)
+    elsewhere: str = ""                      # not in this archive: "henry" (Sander's compilation) or "pubchem" (its experimental records)
 
     @property
     def words(self) -> str:
@@ -135,7 +135,10 @@ PROPERTIES: dict[str, Property] = {p.key: p for p in (
     Property("melting_point", "Normal melting point", "K", {"Normal melting temperature, K": 1.0}, 2, "", False, False),
     Property("critical_temperature", "Critical temperature", "K", {"Critical temperature, K": 1.0}, 2, "", False, False),
     Property("critical_pressure", "Critical pressure", "MPa", {"Critical pressure, kPa": 1e-3}, 3, "", False, False),
-    Property("log_kaw", "Air/water partition coefficient (log Kaw)", "", {}, 2, "", elsewhere=True),
+    Property("log_kaw", "Air/water partition coefficient (log Kaw)", "", {}, 2, "", elsewhere="henry"),
+    Property("log_kow", "Octanol/water partition coefficient (log Kow)", "", {}, 2, "", False, False, elsewhere="pubchem"),
+    Property("water_solubility", "Solubility in water", "mg/L", {}, 0, "", log=True, elsewhere="pubchem"),
+    Property("pka", "First acid dissociation constant (pKa)", "", {}, 2, "", False, False, elsewhere="pubchem"),
 )}
 #: what a liquid simulation is compared with
 DEFAULT_KEYS = ("density", "surface_tension", "heat_of_vaporization", "vapor_pressure", "viscosity")
@@ -150,7 +153,8 @@ def property_keys(names: Iterable[str]) -> list[str]:
              "heat_of_vaporization", "vapour_pressure": "vapor_pressure", "bp": "boiling_point", "mp": "melting_point",
              "tc": "critical_temperature", "pc": "critical_pressure", "cp": "heat_capacity", "rho": "density",
              "ift": "interfacial_tension_water", "interfacial_tension": "interfacial_tension_water",
-             "diffusion": "self_diffusion", "kaw": "log_kaw", "henry": "log_kaw", "henrys_law_constant": "log_kaw", "permittivity": "relative_permittivity", "nd": "refractive_index"}
+             "diffusion": "self_diffusion", "kaw": "log_kaw", "henry": "log_kaw", "henrys_law_constant": "log_kaw",
+             "kow": "log_kow", "logkow": "log_kow", "logp": "log_kow", "log_p": "log_kow", "solubility": "water_solubility", "aqueous_solubility": "water_solubility", "permittivity": "relative_permittivity", "nd": "refractive_index"}
     out: list[str] = []
     for n in names:
         k = re.sub(r"[\s-]+", "_", str(n).strip().lower())
@@ -363,11 +367,20 @@ class Estimate:
         return max(got) if got else None
 
     def text(self) -> str:
-        d = PROPERTIES[self.property].digits
-        err = f" ± {self.error:.{d}f}" if self.error is not None else ""
+        prop = PROPERTIES[self.property]
+        err = f" ± {shown(self.error, prop)}" if self.error is not None else ""
         n = len(self.sources)
-        return (f"{self.value:.{d}f}{err}{' ' + self.unit if self.unit else ''} ({n} {self.of}{'s' if n != 1 else ''}"
+        return (f"{shown(self.value, prop)}{err}{' ' + self.unit if self.unit else ''} ({n} {self.of}{'s' if n != 1 else ''}"
                 + (f"; {self.derived}" if self.derived else "") + ")")
+
+
+def shown(value: float, prop: Property, more: int = 0) -> str:
+    """The number with the property's digits; three significant ones where a property spans decades and those would hide it
+    (a vapour pressure of 0.0000324 kPa, a solubility of 0.66 mg/L)."""
+    d = prop.digits
+    if (prop.log or d == 0) and value and abs(value) < 10.0 ** (2 - d):
+        return f"{value:.{3 + more}g}"
+    return f"{value:.{d + more}f}" if d else f"{value:.0f}"
 
 
 def is_ambient(m: Measurement) -> bool:

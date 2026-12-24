@@ -34,6 +34,12 @@ property `log_kaw` (also `henry`), the air/water partition coefficient that `par
 because neither other source has it. One page of the site per compound, asked for by InChIKey, at most one a second, kept on this
 computer for a year. See "Henry's law constants" below.
 
+**PubChem's experimental records** (`chem.pubchem_measured`; https://pubchem.ncbi.nlm.nih.gov). PubChem gathers what other databases say about
+a compound, as short texts with their references: the Hazardous Substances Data Bank, HMDB, the ILO's safety cards, Sangster's log P
+collection, CAMEO, university laboratories. Three properties come only from there: `log_kow`, `water_solubility` and `pka`. The vapour
+pressure, the boiling and the melting point are filled in from there when neither articles nor handbooks have them, which is the rule for
+PFAS. See "PubChem's texts" below.
+
 Neither of the first two has everything. The archive has nothing on 1-fluorobutane; the handbooks have only its vapour pressure. A
 compound without a hit is worth a literature search, not a conclusion that nobody measured it: older data (before
 2003) are only in the handbooks, and newer data (after 2019) in neither.
@@ -84,6 +90,27 @@ dependence B. QuantaBench shows log Kaw = −log₁₀(Hˢᶜᵖ R T), at anothe
 A structure drawn with stereo that neither source knows is asked for again without it, with a note: most measurements
 of, say, perfluorodecalin are of the commercial mixture of isomers.
 
+## PubChem's texts
+
+```
+quantabench-cli measured toluene --property log_kow --property water_solubility --sources
+quantabench-cli measured "OC(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --property vapor_pressure --property pka --sources
+```
+
+A record is a sentence such as "In water, 526 mg/L at 25 °C" or "0.37 ± 0.01 [log Psd at 298.15 K (Pa)]". What counts and what does not:
+
+- **Left out:** estimates and predictions ("(est)", a reference to EPI Suite), bounds ("less than 1 mg/mL"), screening ranges,
+  solubilities in anything but water, values at a pH or of a salt, a boiling point at reduced pressure or with decomposition, a second pKa.
+  "Miscible with water" is a note, not a number.
+- **A vapour pressure needs its temperature.** Several temperatures in one text give a value between them (ln P against 1/T); nothing is
+  extrapolated. For a compound that is solid at the temperature it is the pressure over the solid.
+- **Copies count once.** The databases copy one another, so equal numbers are one source that names them all. Values with a literature
+  reference go before those without; when none has one, the answer says "no literature reference given".
+- The value is the median, ± half the range, as elsewhere. PFOA's pKa is 2.05 ± 0.75 that way, from 1.3 and 2.8: a sign to read
+  the articles, not a result.
+
+Checked on 17 compounds read on 2026-12-24 (toluene, octane, phenol, caffeine, nine PFAS and others) against the texts themselves.
+
 ## An example: perfluorohexane at 298.15 K (2026-12-24)
 
 | Property | Articles | Handbooks |
@@ -108,8 +135,8 @@ sources, a value given by hand stays, and a source that cannot be reached is a n
 
 `--list` takes what `pubchem enrich` takes (a CSV or Excel table with SMILES, CAS RN or name columns, an SD file, a run
 folder) and writes one row per molecule: for each property the value to use, its error and which source it is
-from, then each source's own value and count. The order of preference is an article's measurement, a handbook's value, a
-value derived from articles. `--no-articles` takes the handbooks only and needs no network when the list has SMILES.
+from, then each source's own value and count. The order of preference is an article's measurement, a handbook's value, one from
+PubChem's records, a value derived from articles. `--no-articles` takes the handbooks only and needs no network when the list has SMILES.
 
 **In the window:** the Analyze table's **Columns > Look up measured values...** asks for the molecules the table shows (its filter
 applies), at one temperature, for the properties you tick. Each becomes a column with its unit in the name

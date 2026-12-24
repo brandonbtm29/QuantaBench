@@ -297,9 +297,9 @@ one, another solvent. It needs the xtb program and takes seconds to a minute; **
 
 - **Measured relative:** a close relative's SMILES and its measured value. The method's error is much the same for close
   relatives, so the column **From the relative** is the better answer when there is one. **Look up** finds its log Kaw in Sander's
-  compilation of Henry's law constants.
-- **Compare with measured log Kaw** asks the same compilation (henrys-law.org) for the molecule itself. The **Measured** column shows
-  the median and the range; point at it for every source.
+  compilation of Henry's law constants, or its log Kow in PubChem's records.
+- **Compare with measured values** asks the same two for the molecule itself. The **Measured** column shows the median and the range;
+  point at it for every source.
 - **Ionizes, pKa:** the value at a pH, where only the neutral form leaves the water. Changing the pKa, the pH or the
   measured value needs no new run.
 - **Uncorrected** is the value before the constants that aliphatic OH groups and iodine get.
@@ -323,11 +323,12 @@ On the command line `quantabench-cli bond-strengths SMILES`. [The recipe](25-how
 
 **Tools > Measured properties...**, or the same entry in the Molecules list's right-click menu, looks up what has been
 measured for a pure compound: density, surface tension, heat of vaporization, vapour pressure and viscosity, or with
-**All properties** also heat capacity, thermal conductivity, refractive index, boiling and critical points and more. Type
+**All properties** also heat capacity, refractive index, boiling and critical points, log Kow, solubility in water, pKa and more. Type
 a name, a CAS RN or a SMILES (the selected molecule's is filled in), set the temperature and press **Look up**.
 
 - The table gives each property at that temperature from two kinds of source, side by side: **Articles**, the data of
-  journal articles in NIST's ThermoML Archive, and **Handbooks**, compiled values. **±** is the larger of half the
+  journal articles in NIST's ThermoML Archive, and **Handbooks**, compiled values; where neither has one, values from PubChem's
+  records stand there, and the note says so. **±** is the larger of half the
   sources' range and the measurement's own uncertainty; **No.** is how many sources there are.
 - Select a property to see its sources, with sample purity and method, and a plot of every measured point against the
   temperature. The circle is the articles' value, the square the handbooks'. Double-click an article to open it.

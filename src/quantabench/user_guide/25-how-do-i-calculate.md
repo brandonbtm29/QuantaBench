@@ -34,7 +34,7 @@ selected molecule, and opens the right place. The same on the command line is `q
 | the interfacial tension between water and an oil or a perfluorinated liquid | [Water and another liquid](#water-and-another-liquid) | `water_slab.md` |
 | which functional group of a sorbent holds a PFAS best | [Binding to a functional group](#binding-to-a-functional-group) | the Binding energy window, `binding --out` |
 | how strongly a molecule holds on to graphite, how much fits on a sorbent | [On a surface](#on-a-surface) | `md parse`, the Monolayer calculator |
-| a measured value to compare with | [Measured values](#measured-values) | the Measured properties window |
+| a measured value to compare with, the solubility in water, a pKa | [Measured values](#measured-values) | the Measured properties window |
 | all of it for a list of molecules | [A table for many molecules](#a-table-for-many-molecules) | `descriptors.csv` |
 
 Two habits save most mistakes. Run one molecule you know the answer for before the list. And read the `notes` column
@@ -168,9 +168,10 @@ quantabench-cli partition "OCCC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --of 
 
 ![Partition coefficients of 6:2 FTOH, with the measured value of 4:2 FTOH](img/partition.png)
 
-`--measured`, or **Compare with measured log Kaw** in the window, puts the measured values of Sander's compilation of Henry's law
-constants beside the computed one, each with its source. For a PFAS they can lie two log units apart, so read them before you call
-either side wrong. A relative without its value (`--like SMILES`, or **Look up**) gets it from there.
+`--measured`, or **Compare with measured values** in the window, puts measured values beside the computed ones, each with its
+source: log Kaw from Sander's compilation of Henry's law constants, log Kow from PubChem's records. For a PFAS the log Kaw values
+can lie two units apart, so read them before you call either side wrong. A relative without its value (`--like SMILES`, or
+**Look up**) gets it from there.
 
 For an acid or a base add its pKa and the pH: only the neutral form evaporates or dissolves in octanol, so log D falls by
 one unit per pH unit past the pKa. The method, its accuracy per class of molecule and the PFAS it was tested on are in
@@ -398,6 +399,15 @@ pressure, the viscosity and more from journal articles and handbooks, side by si
 ```
 quantabench-cli measured perfluorohexane --sources
 ```
+
+Three more come from the texts in PubChem's records, where they are gathered from other databases: log Kow, the solubility in
+water and the pKa. So do a PFAS's vapour pressure and its boiling and melting points when no article has them:
+
+```
+quantabench-cli measured "OC(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --property water_solubility --property pka --property vapor_pressure --sources
+```
+
+Estimates in those records are left out, and copies of one number count as one source.
 
 `quantabench-cli pubchem` adds PubChem's identifiers and its experimental notes for a list. When the sources disagree by
 more than your calculation's error, that is worth a sentence in the paper: there is no single "experimental value".

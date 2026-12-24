@@ -106,12 +106,13 @@ mean error above, use it. Several relatives (`--like` again) give the mean and h
 
 **A relative without its value** (`--like SMILES`, or **Look up** in the window) gets the median of its measured log Kaw values from
 Sander's compilation of Henry's law constants ([MEASURED_DATA.md](MEASURED_DATA.md)), printed with every source. Look at the spread first: for
-the fluorotelomer alcohols the measured values lie up to two log units apart, and a relative is only as good as its measurement.
+the fluorotelomer alcohols the measured values lie up to two log units apart, and a relative is only as good as its measurement. With
+`--of log_kow` it is the measured log Kow of PubChem's records.
 
 ## Beside the measured values
 
-`--measured` (in the window: **Compare with measured log Kaw**) lists what that compilation has for the molecule itself, with the source, the
-kind of measurement and the notes, and says where the computed value lies. With `--list` the CSV gets the median, the lowest, the highest
+`--measured` (in the window: **Compare with measured values**) lists what that compilation has for the molecule itself, with the source, the
+kind of measurement and the notes, and says where the computed value lies; below it the same for the log Kow of PubChem's records. With `--list` the CSV gets the median, the lowest, the highest
 and the number of measured values. Predictions in the compilation are left out.
 
 ## What it does not do

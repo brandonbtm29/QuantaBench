@@ -292,12 +292,12 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
              {"chapter": _text("a chapter's number, name or title"), "search": _text("list the sections that contain every word")}),
         Tool("doctor", "What this computer has", "The engines, the GPU and the settings of this computer.", doctor),
         Tool("measured_properties", "Measured properties", "Measured properties of a pure compound from journal articles (NIST "
-             "ThermoML) and handbooks, with the spread between the sources: density, surface tension, heat of vaporization, vapour "
-             "pressure, viscosity and more. Slow for a common solvent.", measured,
+             "ThermoML), handbooks and PubChem's records, with the spread between the sources: density, surface tension, heat of vaporization, "
+             "vapour pressure, viscosity, log Kow, solubility in water, pKa and more. Slow for a common solvent.", measured,
              {"compound": _text("SMILES, InChIKey, CAS number or name"), "temperature_K": _num("temperature (default 298.15)", 50, 1000),
               "properties": {"type": "array", "maxItems": 12, "items": STR,
                              "description": "for example density, surface_tension, heat_of_vaporization, vapor_pressure, viscosity, "
-                                            "boiling_point; or all"}}, ("compound",), network=True),
+                                            "boiling_point, log_kaw, log_kow, water_solubility, pka; or all"}}, ("compound",), network=True),
         Tool("pubchem_lookup", "PubChem", "What PubChem has for a compound: identifiers, computed properties and, on request, its "
              "experimental records.", pubchem,
              {"identifier": _text("CAS number, name, InChIKey, SMILES or CID:number"),
@@ -311,10 +311,10 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
              "and closer still from a relative whose value has been measured.", partition,
              {"smiles": SMILES, "solvents": {"type": "array", "items": STR, "maxItems": 8, "description": "other solvents, such as hexadecane"},
               "relatives": {"type": "array", "maxItems": 5, "description": "close relatives with a measured value of the coefficient; "
-                            "without a value, the measured log Kaw is looked up",
+                            "without a value, its measured log Kaw or log Kow is looked up",
                             "items": {"type": "object", "properties": {"smiles": SMILES, "value": _num("its measured value")},
                                       "required": ["smiles"], "additionalProperties": False}},
-              "measured": {"type": "boolean", "description": "also the measured log Kaw values of the molecule (Sander's compilation), needs the "
+              "measured": {"type": "boolean", "description": "also the molecule's measured log Kaw and log Kow (Sander's compilation, PubChem), needs the "
                                                              "internet"},
               "coefficient": _text("which one the relatives' values are", enum=["log_kaw", "log_kow", "log_koa"])}, ("smiles",)),
         Tool("bond_strengths", "Bond strengths", "The enthalpy at 298 K of breaking each single bond of a molecule, weakest first. "

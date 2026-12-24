@@ -186,7 +186,7 @@ def test_a_relative_without_its_value_is_looked_up(site, monkeypatch, capsys):
     got = capsys.readouterr()
     assert "4:2 FTOH: measured -0.86" in got.out + got.err and "from a measured relative" in got.out
     assert cli.main(["partition", FTOH, "--like", "CCO", "-q"]) == 2 and "no measured Henry" in capsys.readouterr().err
-    assert cli.main(["partition", FTOH, "--like", "CCO", "--of", "log_kow", "-q"]) == 2
+    assert cli.main(["partition", FTOH, "--like", "CCO", "--of", "log_koa", "-q"]) == 2
 
 
 @needs_display

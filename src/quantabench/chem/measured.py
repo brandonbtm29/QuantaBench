@@ -1,4 +1,4 @@
-"""A compound's measured properties from both sources (DATA-1): the articles of NIST's ThermoML Archive
+"""A compound's measured properties from every source (DATA-1): the articles of NIST's ThermoML Archive
 (``chem.thermoml``, online with a cache) and the handbooks' compiled correlations (``chem.compiled``, offline, optional).
 
     look_up(text, keys, ...) -> Answer            # SMILES, InChIKey, name or CAS RN
@@ -7,7 +7,8 @@
     references(smiles, kind, temperature_K)       # the values an MD report compares with (md --refs measured)
 
 The property ``log_kaw`` comes from neither: Sander's compilation of Henry's law constants (``chem.henry``) has it, and its values stand
-in the articles' place, each one measurement of its own.
+in the articles' place, each one measurement of its own. ``log_kow``, ``water_solubility`` and ``pka`` come from PubChem's experimental
+records (``chem.pubchem_measured``), which also fill in the vapour pressure, the boiling and the melting point where the two know nothing.
 
 The two are kept apart, never averaged: an article's value is one measurement with its sample and uncertainty, a
 handbook's is a fit whose data may include that article. A structure drawn with stereo that neither source knows is
@@ -23,7 +24,9 @@ from pathlib import Path
 
 from . import compiled as C
 from . import henry as H
+from . import pubchem_measured as D
 from . import thermoml as T
+from .pubchem import PubChemClient, PubChemError, default_client
 
 
 @dataclass
@@ -36,10 +39,12 @@ class Answer:
     cas: str = ""                                    # what the handbook tables file it under
     notes: list[str] = field(default_factory=list)
     henry: H.Species | None = None                   # the compilation's page, when log_kaw was asked for
+    page: D.Page | None = None                       # PubChem's experimental records, when a property needed them
+    page_keys: tuple[str, ...] = ()                  # the properties they were read for
 
     @property
     def records(self) -> list[T.Measurement]:
-        return [*(self.result.records if self.result is not None else []), *H.measurements(self.henry)]
+        return [*(self.result.records if self.result is not None else []), *H.measurements(self.henry), *D.measurements(self.page, self.page_keys)]
 
     def all_notes(self) -> list[str]:
         return [*self.notes, *(self.result.notes() if self.result is not None else [])]
@@ -50,6 +55,7 @@ class Row:
     key: str
     articles: T.Estimate | None
     handbooks: T.Estimate | None
+    databases: T.Estimate | None = None              # PubChem's records
 
     @property
     def prop(self) -> T.Property:
@@ -57,10 +63,10 @@ class Row:
 
     @property
     def best(self) -> T.Estimate:
-        """A measured article value first, then a handbook's, then one derived from the articles."""
+        """A measured article value first, then a handbook's, a database's, and one derived from the articles last."""
         if self.articles is not None and not self.articles.derived:
             return self.articles
-        return self.handbooks or self.articles
+        return self.handbooks or self.databases or self.articles
 
 
 def _flat(smiles: str) -> tuple[str, str]:
@@ -79,9 +85,11 @@ def _flat(smiles: str) -> tuple[str, str]:
 def look_up(text: str, keys: Sequence[str] = T.DEFAULT_KEYS, *, client: T.ThermoMLClient | None = None,
             offline: bool = False, archive: bool = True, max_articles: int = T.MAX_ARTICLES,
             progress: Callable[[int, int], None] | None = None, should_stop: Callable[[], bool] | None = None,
-            lookup: Callable[[str], dict] | None = None, henry: H.HenryClient | None = None) -> Answer:
-    """Ask both sources (module docstring), and the compilation of Henry's law constants when ``keys`` have log_kaw. ``archive=False`` leaves the articles out. An archive that cannot be
-    reached is a note as long as the handbook tables are there; without them it raises ``ThermoMLError``."""
+            lookup: Callable[[str], dict] | None = None, henry: H.HenryClient | None = None,
+            pubchem: PubChemClient | None = None) -> Answer:
+    """Ask the sources (module docstring): the compilation of Henry's law constants when ``keys`` have log_kaw, PubChem's records for its
+    own properties and for those the others lack. ``archive=False`` leaves everything online out. An archive that cannot be reached is
+    a note as long as the handbook tables are there; without them it raises ``ThermoMLError``."""
     inchikey, smiles, how = T.identify(text, lookup)
     have, why = C.available()
     own = archive and client is None and any(not T.PROPERTIES[k].elsewhere for k in keys)
@@ -99,8 +107,11 @@ def look_up(text: str, keys: Sequence[str] = T.DEFAULT_KEYS, *, client: T.Thermo
     finally:
         if own:
             client.close()
+    offline = offline or getattr(client, "offline", False)
     if archive and "log_kaw" in keys:
-        _ask_henry(ans, henry, offline or (client is not None and client.offline))
+        _ask_henry(ans, henry, offline)
+    if archive:
+        _ask_pubchem(ans, keys, pubchem, offline)
     if not have and any(not T.PROPERTIES[k].elsewhere for k in keys):
         ans.notes.append(f"no handbook values: {why}")
     return ans
@@ -132,6 +143,32 @@ def _ask_henry(ans: Answer, client: H.HenryClient | None, offline: bool) -> None
         ans.notes.append(f"log Kaw: the measured values lie between {sp[0]:.1f} and {sp[1]:.1f}; look at how each was measured")
 
 
+def _ask_pubchem(ans: Answer, keys: Sequence[str], client: PubChemClient | None, offline: bool) -> None:
+    """PubChem's page, for its own properties and for those neither the articles nor the handbooks measured at all."""
+    have = {r.property for r in ans.records} | {e.property for e in (C.estimates(ans.inchikey, keys) if ans.cas else [])}
+    want = tuple(k for k in keys if k in D.OWN or (k in D.FILLS and k not in have))
+    if not want:
+        return
+    if client is None:
+        client = PubChemClient(offline=True) if offline else default_client()
+    try:
+        page = D.fetch(ans.inchikey, client)
+        if not any(D.values(page, k) for k in want) and (key := _flat(ans.smiles)[0]):
+            if (flat := D.fetch(key, client)) is not None and any(D.values(flat, k) for k in want):
+                page = flat
+                ans.notes.append("PubChem's records: nothing for this stereoisomer; the values are for the compound without stereo")
+    except PubChemError as exc:
+        ans.notes.append(f"no records from PubChem: {exc}")
+        return
+    ans.page, ans.page_keys = page, want
+    if "water_solubility" in want and D.says_miscible(page):
+        ans.notes.append("solubility in water: it mixes with water in every proportion")
+    for k in D.OWN:
+        e = D.estimate(page, k) if k in want else None
+        if e is not None and k != "water_solubility" and (e.spread or 0.0) > 0.5:
+            ans.notes.append(f"{T.PROPERTIES[k].words}: the sources lie between {e.sources[0].value:.1f} and {e.sources[-1].value:.1f}")
+
+
 def _ask(text, inchikey, smiles, how, keys, client, max_articles, progress, should_stop, have) -> Answer:
     ans = Answer(text, inchikey, smiles, how, T.Result(inchikey), C.cas_of(inchikey) if have else "")
     if client is not None:
@@ -146,13 +183,16 @@ def _ask(text, inchikey, smiles, how, keys, client, max_articles, progress, shou
 
 
 def rows(ans: Answer, keys: Sequence[str] = T.DEFAULT_KEYS, temperature_K: float = 298.15) -> list[Row]:
-    """The properties either source has at the temperature, in the order asked."""
+    """The properties any source has at the temperature, in the order asked."""
     books = {e.property: e for e in C.estimates(ans.inchikey, keys, temperature_K)} if ans.cas else {}
     out = []
+    archive = ans.result.records if ans.result is not None else []
     for k in keys:
-        a = H.estimate(ans.henry, temperature_K) if T.PROPERTIES[k].elsewhere else T.estimate(ans.records, k, temperature_K)
-        if a is not None or k in books:
-            out.append(Row(k, a, books.get(k)))
+        own = T.PROPERTIES[k].elsewhere
+        a = H.estimate(ans.henry, temperature_K) if own == "henry" else None if own else T.estimate(archive, k, temperature_K)
+        d = D.estimate(ans.page, k, temperature_K) if k in ans.page_keys else None
+        if a is not None or d is not None or k in books:
+            out.append(Row(k, a, books.get(k), d))
     return out
 
 
@@ -228,14 +268,14 @@ def table(queries: Iterable, keys: Sequence[str] = T.DEFAULT_KEYS, temperature_K
             break
         row.update(inchikey=ans.inchikey, cas=q.cas or ans.cas, smiles=q.smiles or ans.smiles, note="; ".join(ans.notes))
         for r in rows(ans, keys, temperature_K):
-            d, best = r.prop.digits + 1, r.best
-            row[r.key] = f"{best.value:.{d}f}"
-            row[f"{r.key}_error"] = "" if best.error is None else f"{best.error:.{d}f}"
-            row[f"{r.key}_source"] = "compilation" if r.prop.elsewhere else (
+            best = r.best
+            row[r.key] = T.shown(best.value, r.prop, 1)
+            row[f"{r.key}_error"] = "" if best.error is None else T.shown(best.error, r.prop, 1)
+            row[f"{r.key}_source"] = "compilation" if r.prop.elsewhere == "henry" else "databases" if best is r.databases else (
                 "articles, derived" if best.derived else "articles") if best is r.articles else "handbooks"
             for name, e in (("articles", r.articles), ("handbooks", r.handbooks)):
                 if e is not None:
-                    row[f"{r.key}_{name}"], row[f"{r.key}_n_{name}"] = f"{e.value:.{d}f}", str(len(e.sources))
+                    row[f"{r.key}_{name}"], row[f"{r.key}_n_{name}"] = T.shown(e.value, r.prop, 1), str(len(e.sources))
     if henry is not None:
         henry.close()
     return out, table_columns(keys)

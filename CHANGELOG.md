@@ -2,6 +2,12 @@
 
 ## Unreleased (after 0.3.0)
 
+### Measured log Kow, solubility in water and pKa (DATA-3, 2026-12-24)
+- **`quantabench-cli measured COMPOUND --property log_kow`** (also `water_solubility`, `pka`) and Tools > Measured properties... read them from
+  the experimental records PubChem gathers, each with its source. Estimates are left out and copies count once.
+- A vapour pressure, a boiling or a melting point that no article and no handbook has comes from there too, which covers many PFAS.
+- **`partition --measured`** also shows the measured log Kow, and `--of log_kow --like SMILES`, or **Look up**, finds a relative's.
+
 ### How a simulated liquid and its surface are built (MD-STRUCT-1, 2026-12-24)
 - **Simulate > Runs > Structure...** and **`quantabench-cli md structure RUN...`** read the frames a finished surface-tension slab saved:
   how many molecules each one touches and the g(r) curves, the gauche share of every backbone torsion, the groups the surface
