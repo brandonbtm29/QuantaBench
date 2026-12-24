@@ -2,6 +2,9 @@
 
 ## Unreleased (after 0.3.0)
 
+### A new README (2026-12-24)
+- What QuantaBench does today, with pictures, a short list of commands and the way into the guides. What it said about every button is in the User guide.
+
 ### More columns for a table (COL-1, 2026-12-24)
 - **Analyze > Columns > Compute more columns...** and **`quantabench-cli columns RUN --add pka,partition,bonds`** compute the pKa of the strongest acid and
   base with the ionized share at a pH, log Kaw, log Kow and log Koa, or the weakest bond, for every molecule of a run or a list: descriptors for a
