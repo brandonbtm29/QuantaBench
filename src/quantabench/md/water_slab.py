@@ -1,4 +1,4 @@
-"""Water with a vacuum on both sides, clean or with a film of a molecule on each surface (MD-WATER-1).
+"""Water with a vacuum or another liquid on both sides, clean or with a film of a molecule on each surface (MD-WATER-1).
 
 ``write_water_slab`` writes a run folder with one part, **slab**: a layer of rigid water (``md.water``), on each of its two
 surfaces the same number of molecules with their heads in the water and their tails out, and for an ion the counter-ions
@@ -20,6 +20,12 @@ hold a rigid molecule together. The two routes agree for rigid water when each i
 box, the water's oxygen included. Sulfonates, fluorotelomer alcohols and other molecules with a published head are typed;
 the force field refuses the rest with its reason. Counter-ions: OPLS-AA's Li⁺, Na⁺, K⁺.
 
+**Another liquid instead of the vacuum** (``oil``; SIM-6): the same layer of water with a liquid that does not mix with it beyond
+both surfaces, so the box holds two interfaces and no vapour. The result is the interfacial tension, by the same test area, and
+with a film how much the molecule lowers it. The box keeps its width and breathes along z at the pressure (a barostat that
+scales z alone and moves molecules as wholes), because the liquid starts loosely packed and must find its own density. What
+dissolves into the other liquid in the run is what the force fields make of it; nothing is held back.
+
 The engine is OpenMM: four-site water, rigid molecules and the test area in one run. Full long-range dispersion (LJ-PME)
 always, which a surface needs. X-H bonds of the molecules are held rigid too, so the time step is 2 fs.
 """
@@ -40,6 +46,7 @@ from . import liquid as L
 from . import sim
 from . import water as W
 from .forcefield import ForceFieldError, TypedMolecule, choice_lines, type_molecule
+from .openmm_run import WARMUP_Z_ATM
 
 KIND = "water-slab"
 PART = "slab"
@@ -49,7 +56,8 @@ WARMUP_PS = 20.0
 #: a fluorocarbon chain standing upright covers about this much surface (Å²): a denser film cannot stay flat
 CHAIN_AREA = 28.0
 HEAD_ELEMENTS = ("O", "N", "S", "P")
-ROLES = ("film", "ion", "water")
+ROLES = ("film", "ion", "water", "oil")
+OIL_GAP = 2.4                              # Å between the packed molecules of the other liquid, and to what lies next to it
 
 
 @dataclass
@@ -62,7 +70,9 @@ class WaterSlabConfig:
     area: float | None = None
     lateral: float = 40.0
     thickness: float = 50.0                  # of the water
-    vacuum: float = 40.0                     # beyond the film, on each side
+    vacuum: float = 40.0                     # beyond the film, on each side; not used with another liquid there
+    oil_thickness: float = 40.0              # of the other liquid, at its own density
+    pressure_atm: float = 1.0                # with another liquid: along z
     cation: str = "Na"
     timestep: float = 2.0
     cutoff: float = 12.0
@@ -71,13 +81,16 @@ class WaterSlabConfig:
     frames_ps: float = 10.0
     test_area_fs: float = 200.0
     seed: int = 20261224
+    # what the report compares the tension of the clean interface with (mN/m); None: for clean water the measured one
+    reference_tension: float | None = None
+    reference_note: str = ""
 
     def check(self) -> None:
         W.model(self.water)
         if self.per_side < 0 or (self.area is not None and self.area <= 0):
             raise ValueError("molecules per side: 0 (clean water) or more; an area per molecule above 0")
         for name in ("temperature", "lateral", "thickness", "vacuum", "timestep", "cutoff", "settle_ns", "production_ns",
-                     "frames_ps", "test_area_fs"):
+                     "frames_ps", "test_area_fs", "oil_thickness"):
             if not float(getattr(self, name)) > 0:
                 raise ValueError(f"{name} must be more than 0")
         if self.lateral <= 2.0 * self.cutoff + 1.0:
@@ -95,7 +108,7 @@ class WaterSlabConfig:
 class Component:
     """One kind of molecule in the box: ``count`` copies, one after the other, from atom ``first`` on."""
 
-    role: str                                # film | ion | water
+    role: str                                # film | ion | water | oil
     tm: TypedMolecule
     count: int
     first: int = 0
@@ -257,6 +270,39 @@ def _upright(tm: TypedMolecule, x: np.ndarray | None = None) -> np.ndarray:
     return p @ (np.eye(3) + s * cross + (1.0 - c) * cross @ cross).T
 
 
+def pack_oil(tm: TypedMolecule, count: int, lx: float, rng: np.random.Generator, seed: int) -> tuple[np.ndarray, float]:
+    """``count`` molecules standing on a square grid in as many layers as they need, each turned about its long axis and half of them
+    upside down: (positions with z from 0, the height they take). Looser than the liquid; the barostat closes it up."""
+    x = slim(tm, seed)
+    heavy = [i for i, e in enumerate(tm.elements) if e != "H"]
+    x = x - x[heavy].mean(axis=0)
+    if tm.n_atoms > 1:                                                 # the longest axis along z
+        _u, _s, vt = np.linalg.svd(x, full_matrices=False)
+        x = x @ vt.T[:, [1, 2, 0]] if len(vt) == 3 else x
+        if np.linalg.det(vt) < 0:
+            x = x * np.array([-1.0, 1.0, 1.0])
+    x = x - np.array([*(0.5 * (x[:, :2].min(axis=0) + x[:, :2].max(axis=0))), x[:, 2].min()])
+    wide = 2.0 * float(np.linalg.norm(x[:, :2], axis=1).max()) + OIL_GAP
+    tall = float(x[:, 2].max()) + OIL_GAP
+    side = int(lx // wide)
+    if side < 1:
+        raise ValueError(f"the other liquid's molecule is wider than the box ({wide:.0f} Å): a wider box")
+    layers = math.ceil(count / side**2)
+    sites = np.array([((i + 0.5) * lx / side, (j + 0.5) * lx / side, k * tall) for k in range(layers) for j in range(side)
+                      for i in range(side)])
+    top = sites[:, 2] == (layers - 1) * tall                           # the last layer is not full: its places spread out
+    keep = np.concatenate([np.flatnonzero(~top), rng.permutation(np.flatnonzero(top))[:count - int((~top).sum())]])
+    out = []
+    for p in sites[np.sort(keep)]:
+        a = rng.uniform(0, 2 * math.pi)
+        r = np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1.0]])
+        y = x @ r.T
+        if rng.random() < 0.5:                                         # upside down, a half turn about x: the hand is kept
+            y = y * np.array([1.0, -1.0, -1.0]) + (0.0, 0.0, tall - OIL_GAP)
+        out.append(y + p)
+    return np.concatenate(out), layers * tall
+
+
 def _sites(n: int, width: float) -> np.ndarray:
     """``n`` places in a square of ``width`` x ``width``, evenly spread in staggered rows: (n, 2)."""
     rows = max(1, round(math.sqrt(n * 2.0 / math.sqrt(3.0))))
@@ -334,6 +380,11 @@ def build(comps: Sequence[Component], model: W.WaterModel, cfg: WaterSlabConfig)
     water.count = len(grid)
     pos = np.concatenate(parts)
     lz = 2.0 * (reach + float(cfg.vacuum))
+    oil = next((c for c in comps if c.role == "oil"), None)
+    if oil is not None:                                             # from the top of the film round the boundary to its bottom
+        more, tall = pack_oil(oil.tm, oil.count, lx, rng, int(cfg.seed))
+        lz = 2.0 * (reach + OIL_GAP) + tall
+        pos = np.concatenate([pos, more + (0.0, 0.0, reach + OIL_GAP)])
     at = 0
     for c in comps:
         c.first = at
@@ -358,7 +409,7 @@ def _min_image(d: np.ndarray, lx: float) -> np.ndarray:
 
 
 # ------------------------------------------------------------------------------------------------ the run record
-def slab_config(cfg: WaterSlabConfig) -> L.LiquidSlabConfig:
+def slab_config(cfg: WaterSlabConfig, oil: bool = False) -> L.LiquidSlabConfig:
     """The ``LiquidSlabConfig`` whose settings the OpenMM slab part reads."""
     dt = float(cfg.timestep)
     base = L.LiquidSlabConfig(engine="openmm", temperature=float(cfg.temperature), dispersion="ewald", cutoff=float(cfg.cutoff),
@@ -368,29 +419,41 @@ def slab_config(cfg: WaterSlabConfig) -> L.LiquidSlabConfig:
     out = L.at_timestep(base, dt) if dt != 1.0 else base
     frame = int(out.profile_freq) * max(1, round(float(cfg.frames_ps) * 1000.0 / dt / int(out.profile_freq)))
     ta = max(1, round(float(cfg.test_area_fs) / dt))
-    return L.replace(out, frame_every=frame, ta_every=ta, pause_every=None).resolved()
+    return L.replace(out, frame_every=frame, ta_every=ta, pause_every=None,
+                     **({"pressure_atm": float(cfg.pressure_atm)} if oil else {})).resolved()
 
 
-def protocol_for(c: L.LiquidSlabConfig) -> sim.Protocol:
+def warmup_ps(oil: float = 0.0) -> float:
+    """The warm-up for ``oil`` Å of another liquid (0: none). Its start is about 2.5 times too loose: the molecules turn freely there,
+    so the liquid does not remember how they were stacked, and the box closes up by a little under 1 Å per ps."""
+    return max(WARMUP_PS, 3.0 * float(oil))
+
+
+def protocol_for(c: L.LiquidSlabConfig, oil: float = 0.0) -> sim.Protocol:
+    """``oil``: Å of another liquid beyond the water (0: a vacuum)."""
     dt = float(c.timestep)
-    warm = L._steps(WARMUP_PS * 1000.0 / dt)
+    warm_ps = warmup_ps(oil)
+    what = f"constant area, {c.pressure_atm:g} atm along z" if oil else "NVT"
+    warm = L._steps(warm_ps * 1000.0 / dt)
     end = L._steps(float(c.settle_ns) * 1e6 / dt) + L._steps(float(c.production_ns) * 1e6 / dt)
     part = sim.Part(PART, "liquid_setup.json", "log.slab", stages=[
         sim.Stage("minimize", "minimize", 0, 0, dt, "the packed start"),
-        sim.Stage("warmup", "nvt", 0, warm, dt, f"NVT {WARMUP_PS:g} ps, tightly thermostatted"),
-        sim.Stage("nvt", "production", warm, end, dt, f"NVT: {c.settle_ns:g} ns to settle (the warm-up included), "
+        sim.Stage("warmup", "nvt", 0, warm, dt, f"{f'Constant area, {WARMUP_Z_ATM:g} atm along z to close the gaps' if oil else 'NVT'}: "
+                                                f"{warm_ps:g} ps, tightly thermostatted"),
+        sim.Stage("nvt", "production", warm, end, dt, f"{what[0].upper()}{what[1:]}: {c.settle_ns:g} ns to settle (the warm-up included), "
                                                       f"{c.production_ns:g} ns of production")],
         outputs=[sim.OutputFile("test_area.txt", "ave/time", int(c.ta_every), rewrites_start=True),
                  sim.OutputFile("density_profile.txt", "ave/chunk", int(c.profile_freq), rewrites_start=False),
                  sim.OutputFile("slab.dcd", "dcd", int(c.frame_every), rewrites_start=True)],
         restart_files=["slab.state.a.xml", "slab.state.b.xml"], done_tag="QB_SLAB done", product="slab_final.data",
         needs=[START_DATA, "ff.params"])
-    return sim.Protocol(KIND, "Water with a film on both surfaces: surface tension", [part], dispersion="ewald",
+    title = "Water and another liquid: interfacial tension" if oil else "Water with a film on both surfaces: surface tension"
+    return sim.Protocol(KIND, title, [part], dispersion="ewald",
                         restart_every=int(c.restart_every), pause_every=int(c.pause_every), guard=c.guard_record)
 
 
 def run_record(comps: Sequence[Component], c: L.LiquidSlabConfig, meta: Mapping) -> sim.Run:
-    film = next((x for x in comps if x.role == "film"), None)
+    film, oil = (next((x for x in comps if x.role == r), None) for r in ("film", "oil"))
     name = meta["name"]
     system = sim.System(name=name, kind=KIND, n_atoms=int(meta["n_atoms"]),
                         components=[{"name": x.tm.name, "smiles": x.tm.smiles, "count": x.count, "role": x.role,
@@ -417,7 +480,10 @@ def run_record(comps: Sequence[Component], c: L.LiquidSlabConfig, meta: Mapping)
     notes = [f"{meta['water']['label']} water, rigid"]
     if film is not None:
         notes.append(f"{film.count // 2} {film.tm.name} on each surface: {meta['area_per_molecule_A2']:.1f} Å² each")
-    return sim.Run(KIND, name=name, system=system, parameterization=par, protocol=protocol_for(c), engine="openmm", notes=notes)
+    if oil is not None:
+        notes.append(f"{oil.count} {oil.tm.name} beyond both surfaces instead of a vacuum")
+    return sim.Run(KIND, name=name, system=system, parameterization=par, protocol=protocol_for(c, float(meta["choices"]["oil_thickness"]) if oil else 0.0), engine="openmm",
+                   notes=notes)
 
 
 # ------------------------------------------------------------------------------------------------ the folder
@@ -450,6 +516,26 @@ def type_film(smiles: str, name: str = "", ff: str | None = None, **kw) -> Typed
     return tm
 
 
+def type_oil(smiles: str, name: str = "", ff: str | None = None, *, density: float | None = None, **kw) -> Oil:
+    """The other liquid, typed as ``type_film`` types a film; without a ``density``, an estimate (the run finds its own). A liquid
+    with O-H or N-H groups is refused: it mixes with water or takes much of it up."""
+    from .forcefield import estimate_density, prepare_molecule
+
+    mol = kw.pop("mol", None) or prepare_molecule(smiles, seed=42)
+    rho, how = (float(density), "given") if density else estimate_density(mol)
+    tm = type_molecule(smiles, name, ff or "oplsaa-pf", mol=mol, **kw)
+    polar = {tm.elements[a] for i, j, _t in tm.bonds for a, b in ((i, j), (j, i)) if tm.elements[b] == "H"} & {"O", "N"}
+    if polar:
+        raise ForceFieldError(f"{tm.name} has {' and '.join(sorted(polar))}-H groups: such a liquid mixes with water or takes much of "
+                              "it up, and two flat layers do not describe that")
+    return Oil(tm, float(rho), how)
+
+
+def oil_count(tm: TypedMolecule, cfg: WaterSlabConfig, density: float) -> int:
+    mass = sum(tm.lj_types[t].mass for t in tm.atom_types)
+    return max(1, round(density * 0.602214076 * float(cfg.lateral) ** 2 * float(cfg.oil_thickness) / mass))
+
+
 def components(film: TypedMolecule | None, cfg: WaterSlabConfig) -> list[Component]:
     out = []
     n = cfg.count()
@@ -464,21 +550,28 @@ def components(film: TypedMolecule | None, cfg: WaterSlabConfig) -> list[Compone
 
 def _readme(s: WaterSlabSetup, meta: Mapping) -> str:
     c, ch = s.config, s.choices
-    film = next((x for x in s.components if x.role == "film"), None)
+    film, oil = (next((x for x in s.components if x.role == r), None) for r in ("film", "oil"))
     m = W.model(ch.water)
     out = [f"QuantaBench {__version__}: {meta['name']}", "=" * 60, "", "WHAT THIS SIMULATES",
            f"  A {c.slab_thickness:g} A layer of {m.label} water in a {s.box[0]:g} x {s.box[1]:g} x {s.box[2]:.1f} A box, with "
-           "vacuum on both sides."]
+           + (f"{oil.tm.name} instead of a vacuum: two interfaces." if oil else "vacuum on both sides.")]
     if film is not None:
         out += [f"  {film.count // 2} {film.tm.name} ({film.tm.smiles}) on each surface: {s.area:.1f} A2 per molecule."]
     out += [f"  {x.count} {x.tm.name}" + (f" ({x.tm.smiles})" if x.role != "water" else "") for x in s.components]
-    out += [f"  NVT at {c.temperature:g} K, {c.timestep:g} fs: {c.settle_ns:g} ns to settle, {c.production_ns:g} ns of production.",
+    how = f"{c.pressure_atm:g} atm along z at a constant area," if oil else "NVT"
+    out += [f"  {how} at {c.temperature:g} K, {c.timestep:g} fs: {c.settle_ns:g} ns to settle, {c.production_ns:g} ns of production.",
             "  Full long-range dispersion (LJ-PME) and particle-mesh Ewald.", "",
-            "WHAT IT GIVES (quantabench-cli md water-slab-properties .)",
-            "  The surface tension (test area, molecules moved as wholes); beside a clean slab of the same water, the surface",
-            "  pressure. Profiles of water, heads, tails and ions; how many molecules left the surface; how upright they stand.",
-            "", "WHAT IT LEAVES OUT", "  The number of molecules on the surface is set, not found from a concentration in the water.",
-            f"  The water model's own surface tension is {m.surface}.", "", "FORCE FIELDS"]
+            "WHAT IT GIVES (quantabench-cli md water-slab-properties .)"]
+    if oil:
+        out += ["  The interfacial tension between water and " + oil.tm.name + " (test area, molecules moved as wholes), the",
+                "  density of each liquid away from the interface, and the profiles across it."]
+    else:
+        out += ["  The surface tension (test area, molecules moved as wholes); beside a clean slab of the same water, the surface",
+                "  pressure. Profiles of water, heads, tails and ions; how many molecules left the surface; how upright they stand."]
+    out += ["", "WHAT IT LEAVES OUT"]
+    if film is not None or oil is None:
+        out.append("  The number of molecules on the surface is set, not found from a concentration in the water.")
+    out += [f"  The water model's own surface tension is {m.surface}.", "", "FORCE FIELDS"]
     for x in s.components:
         out += [f"  {x.tm.name}: {x.tm.label}", *(f"    {t}" for t in choice_lines(x.tm))]
     mix = meta["molecule"]
@@ -505,8 +598,18 @@ class Plan:
     run: sim.Run
 
 
-def plan(film: TypedMolecule | None, ch: WaterSlabConfig) -> Plan:
-    """The start built and the records made: ``film`` on both surfaces of the water, or clean water (None)."""
+@dataclass
+class Oil:
+    """The other liquid: its molecule, the density (g/cm³) its layer is filled at, and where that is from."""
+
+    tm: TypedMolecule
+    density: float
+    source: str = "given"
+
+
+def plan(film: TypedMolecule | None, ch: WaterSlabConfig, oil: Oil | None = None) -> Plan:
+    """The start built and the records made: ``film`` on both surfaces of the water, or clean water (None); ``oil``: another
+    liquid beyond them instead of a vacuum."""
     ch.check()
     if film is not None and not ch.count():
         raise ValueError("how many molecules? --per-side N, or --area Å² per molecule")
@@ -516,22 +619,39 @@ def plan(film: TypedMolecule | None, ch: WaterSlabConfig) -> Plan:
     comps = components(film, ch)
     if film is not None:
         film.check()
+    if oil is not None:
+        oil.tm.check()
+        if not float(oil.density) > 0:
+            raise ValueError("the other liquid's density must be more than 0")
+        if 1000.0 * float(ch.settle_ns) <= warmup_ps(ch.oil_thickness):
+            raise ValueError(f"the settling time has to be longer than the warm-up of {warmup_ps(ch.oil_thickness):g} ps")
+        if film is not None:
+            rules = [(t.mixing, tuple(t.special_lj), tuple(t.special_coul)) for t in (film, oil.tm)]
+            if rules[0] != rules[1]:
+                raise ForceFieldError(f"{film.name} ({film.label}) and {oil.tm.name} ({oil.tm.label}) follow different mixing or 1-4 "
+                                      "rules: one force field for both")
+        comps.append(Component("oil", oil.tm, oil_count(oil.tm, ch, float(oil.density))))
     pos, box = build(comps, m, ch)
-    cfg = slab_config(ch)
+    cfg = slab_config(ch, oil is not None)
     n = ch.count() if film is not None else 0
     area = ch.lateral**2 / n if n else None
     notes = list(film.notes) if film is not None else []
     if area is not None and area < CHAIN_AREA:
         notes.append(f"{area:.1f} Å² per molecule is less than an upright fluorocarbon chain covers (about {CHAIN_AREA:g} Å²): "
                      "the film will buckle or push molecules out")
-    main = film.to_dict() if film is not None else comps[-1].tm.to_dict()
-    if film is None:
+    main = (film if film is not None else oil.tm if oil is not None else comps[-1].tm).to_dict()
+    if film is None and oil is None:
         main["mixing"] = "arithmetic"                      # one Lennard-Jones type: the rule changes nothing, and runs faster
     name = f"{film.name} on {m.label} water" if film is not None else f"{m.label} water"
+    if oil is not None:
+        name = f"{film.name} between {m.label} water and {oil.tm.name}" if film is not None else f"{m.label} water and {oil.tm.name}"
+        notes += [n for n in oil.tm.notes if n not in notes]
     meta = {"generator": f"QuantaBench {__version__}", "created": datetime.now().isoformat(timespec="seconds"), "kind": KIND,
             "name": name, "n_molecules": sum(c.count for c in comps), "n_atoms": len(pos), "box_target_A": [float(x) for x in box],
             "box_packed_A": [float(x) for x in box], "config": asdict(cfg), "choices": asdict(ch),
             "water": {"key": m.key, "label": m.label, "sites": m.sites, "surface_tension": m.surface},
+            "oil": None if oil is None else {"name": oil.tm.name, "smiles": oil.tm.smiles, "count": comps[-1].count,
+                                             "density_g_cm3": float(oil.density), "density_source": oil.source},
             "per_side": n, "area_per_molecule_A2": area, "components": [c.record() for c in comps],
             "rigid": rigid_record(comps, m), "long_range": dict(cfg.long_range), "molecule": main, "notes": notes,
             "packing": "grid"}
@@ -539,13 +659,13 @@ def plan(film: TypedMolecule | None, ch: WaterSlabConfig) -> Plan:
 
 
 def write_water_slab(film: TypedMolecule | None, out_dir: str | Path, config: WaterSlabConfig | None = None, *,
-                     force: bool = False) -> WaterSlabSetup:
-    """Write a runnable folder: ``film`` on both surfaces of the water, or clean water (None). The pre-flight checks run
-    before anything is written."""
+                     oil: Oil | None = None, force: bool = False) -> WaterSlabSetup:
+    """Write a runnable folder: ``film`` on both surfaces of the water, or clean water (None), and ``oil`` beyond them or a
+    vacuum. The pre-flight checks run before anything is written."""
     from . import preflight as PF
 
     ch = config or WaterSlabConfig()
-    p = plan(film, ch)
+    p = plan(film, ch, oil)
     findings = PF.check(p.run.system, p.run.parameterization, p.run.protocol, molecules=[c.tm for c in p.components],
                         config=asdict(p.config), setup=p.meta, engine="openmm", folder=out_dir, template=KIND)
     PF.refuse(findings, force)

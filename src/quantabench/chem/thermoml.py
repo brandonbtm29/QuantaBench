@@ -17,9 +17,10 @@ How it asks. ``/ThermoML-API/objects?query=...&ids`` finds the articles that nam
 and, per property, the property's own phrase; ``/ThermoML/<doi>.json`` is an article's data. A common solvent is in
 hundreds of articles, so each property reads at most ``max_articles`` and the result says how many there were.
 
-What it keeps. Only data sets of the pure compound, in their stated phase, in the unit ``PROPERTIES`` gives, with the
+What it keeps. Only data sets of the pure compound (or, for the interfacial tension against water, of the compound and water
+alone, with nothing dissolved in either), in their stated phase, in the unit ``PROPERTIES`` gives, with the
 temperature, the pressure (none: along the saturation line), the standard uncertainty (the archive's expanded one, at
-95 %, halved), the sample's purity, the method and the article. Mixture data are left out.
+95 %, halved), the sample's purity, the method and the article. Other mixture data are left out.
 
 One value at T (``estimate``). Each article gives its own: at the temperature when it was measured there (0.2 K), else
 from a line through its points within ``WINDOW_K`` (against 1/T and in logarithms for the vapour pressure and the
@@ -85,6 +86,7 @@ class Property:
     phase: str = "Liquid"                    # "" = any (a transition temperature)
     log: bool = False                        # smooth in ln y against 1/T
     at_temperature: bool = True              # False: a transition point, one number
+    partner: str = ""                        # InChIKey of the other compound of a pair ("" = the pure compound)
 
     @property
     def words(self) -> str:
@@ -97,6 +99,9 @@ class Property:
         return next(iter(self.names)).rsplit(",", 1)[0]
 
 
+WATER = "XLYOFNOQVPJJNP-UHFFFAOYSA-N"
+
+
 def _per_mole(v: float, m: float | None) -> float | None:            # molar volume, m³/mol -> g/cm³
     return m / (v * 1e6) if m and v else None
 
@@ -106,6 +111,8 @@ PROPERTIES: dict[str, Property] = {p.key: p for p in (
                                              "Molar volume, m3/mol": _per_mole,
                                              "Amount density, mol/m3": lambda v, m: v * m * 1e-6 if m else None}, 4),
     Property("surface_tension", "Surface tension", "mN/m", {"Surface tension liquid-gas, N/m": 1e3}, 2),
+    Property("interfacial_tension_water", "Interfacial tension against water", "mN/m", {"Interfacial tension, N/m": 1e3}, 2,
+             partner=WATER),
     Property("heat_of_vaporization", "Heat of vaporization", "kJ/mol",
              {"Molar enthalpy of vaporization or sublimation, kJ/mol": 1.0}, 2),
     Property("vapor_pressure", "Vapour pressure", "kPa", {"Vapor or sublimation pressure, kPa": 1.0}, 3, log=True),
@@ -140,6 +147,7 @@ def property_keys(names: Iterable[str]) -> list[str]:
     alias = {"sigma": "surface_tension", "st": "surface_tension", "dhvap": "heat_of_vaporization", "hvap":
              "heat_of_vaporization", "vapour_pressure": "vapor_pressure", "bp": "boiling_point", "mp": "melting_point",
              "tc": "critical_temperature", "pc": "critical_pressure", "cp": "heat_capacity", "rho": "density",
+             "ift": "interfacial_tension_water", "interfacial_tension": "interfacial_tension_water",
              "diffusion": "self_diffusion", "permittivity": "relative_permittivity", "nd": "refractive_index"}
     out: list[str] = []
     for n in names:
@@ -235,12 +243,14 @@ def molar_mass(formula: str) -> float | None:
 
 
 def parse_article(doc: dict, inchikey: str) -> list[Measurement]:
-    """Every value of ``PROPERTIES`` that the article ``doc`` (the archive's JSON) gives for the pure compound."""
+    """Every value of ``PROPERTIES`` that the article ``doc`` (the archive's JSON) gives for the pure compound, or for it and
+    the property's ``partner``."""
     cit = doc.get("Citation") or {}
     comp = next((c for c in doc.get("Compound") or [] if c.get("sStandardInChIKey") == inchikey), None)
     if comp is None:
         return []
     org = (comp.get("RegNum") or {}).get("nOrgNum")
+    key_of = {(c.get("RegNum") or {}).get("nOrgNum"): str(c.get("sStandardInChIKey") or "") for c in doc.get("Compound") or []}
     mass = molar_mass(str(comp.get("sFormulaMolec") or ""))
     common = comp.get("sCommonName") or [""]
     name = common if isinstance(common, str) else str(common[0])
@@ -250,14 +260,16 @@ def parse_article(doc: dict, inchikey: str) -> list[Measurement]:
     out: list[Measurement] = []
     for data in doc.get("PureOrMixtureData") or []:
         comps = data.get("Component") or []
-        if len(comps) != 1 or (comps[0].get("RegNum") or {}).get("nOrgNum") != org:
+        own = next((c for c in comps if (c.get("RegNum") or {}).get("nOrgNum") == org), None)
+        if own is None or len(comps) > 2:
             continue
-        purity = _purity(comp, comps[0].get("nSampleNm"))
+        partner = next((key_of.get((c.get("RegNum") or {}).get("nOrgNum"), "?") for c in comps if c is not own), "")
+        purity = _purity(comp, own.get("nSampleNm"))
         props = {}
         for p in data.get("Property") or []:
             group = _first((p.get("Property-MethodID") or {}).get("PropertyGroup")) or {}
             hit = _BY_NAME.get(str(group.get("ePropName")))
-            if hit and str(p.get("ePresentation") or "Direct value, X").startswith("Direct value"):
+            if hit and hit[0].partner == partner and str(p.get("ePresentation") or "Direct value, X").startswith("Direct value"):
                 phase = str((p.get("PropPhaseID") or {}).get("ePropPhase") or "")
                 props[p.get("nPropNumber")] = (*hit, phase, _method(group))
         if not props:
@@ -267,6 +279,8 @@ def parse_article(doc: dict, inchikey: str) -> list[Measurement]:
             fixed[str(_first((c.get("ConstraintID") or {}).get("ConstraintType")))] = c.get("nConstraintValue")
         for v in data.get("Variable") or []:
             variables[v.get("nVarNumber")] = str(_first((v.get("VariableID") or {}).get("VariableType")))
+        if partner and {*fixed, *variables.values()} - {"Temperature, K", "Pressure, kPa"}:
+            continue                                         # a pair at a composition of its own: not the two liquids at rest
         for row in data.get("NumValues") or []:
             state = dict(fixed)
             for v in row.get("VariableValue") or []:
@@ -540,9 +554,9 @@ class ThermoMLClient:
                 self.limiter.pause(2.0 ** (attempt + 1))
         raise ThermoMLError(f"the ThermoML Archive cannot be reached ({last})")
 
-    def search(self, inchikey: str, phrase: str = "", limit: int = MAX_ARTICLES) -> tuple[list[str], int]:
-        """(DOIs of at most ``limit`` articles, how many there are) that name the compound and the phrase."""
-        q = f'"{inchikey}"' + (f' AND "{phrase}"' if phrase else "")
+    def search(self, inchikey: str, phrase: str = "", limit: int = MAX_ARTICLES, partner: str = "") -> tuple[list[str], int]:
+        """(DOIs of at most ``limit`` articles, how many there are) that name the compound, the phrase and the ``partner``."""
+        q = " AND ".join(f'"{x}"' for x in (inchikey, phrase, partner) if x)
         d = self.get_json(f"{API}?query={urllib.parse.quote(q)}&ids&pageNum=0&pageSize={int(limit)}") or {}
         ids = [str(x) for x in d.get("results") or []]
         return [x.removeprefix(PREFIX) for x in ids], int(d.get("size") or 0)
@@ -562,7 +576,7 @@ class ThermoMLClient:
             for name in PROPERTIES[k].names:
                 if total >= ENOUGH_ARTICLES:            # the other ways to write it (a molar volume) add little then
                     break
-                got, n = self.search(inchikey, name.rsplit(",", 1)[0], max_articles)
+                got, n = self.search(inchikey, name.rsplit(",", 1)[0], max_articles, PROPERTIES[k].partner)
                 dois.update(dict.fromkeys(got))
                 total, seen = total + n, seen + len(got)
             if k in keys or total:

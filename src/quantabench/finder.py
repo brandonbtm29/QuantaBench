@@ -186,6 +186,13 @@ PROPERTIES: tuple[Property, ...] = (
                     "does not say which concentration makes it.", "a few hours each on a GPU", "water_slab.md",
                     'quantabench-cli md water-slab --smiles "{smiles}" --area 60 --out film', "md:water-slab"),),
              "surfactant monolayer isotherm langmuir film air water interface cmc surface activity pfas foam tilt"),
+    Property("interfacial-tension", "Interfacial tension against water", "An oil or a perfluorinated liquid next to water.", "mN/m",
+             "water-and-another-liquid",
+             (_measured("interfacial_tension_water"),
+              Route(MD, "A layer of water and a layer of the liquid in one box, at 1 atm", "As good as the two force fields and the rule "
+                    "that mixes them; test the liquid's own density first.", "a few hours on a GPU", "water_slab.md",
+                    'quantabench-cli md water-slab --oil "{smiles}" --out interface', "md:water-liquid")),
+             "ift oil water liquid-liquid interface emulsion two phases immiscible"),
     Property("adsorption", "Adhesion to graphite", "How strongly a molecule holds on: the force and work to pull it off.", "pN, kcal/mol",
              "on-a-surface",
              (Route(MD, "A pull with a moving spring", "In vacuum, with the molecule rigid: for comparing molecules, not a binding free "

@@ -105,6 +105,7 @@ AMU_A3_TO_G_CM3 = 1.66053906660        # g/mol per Å³ -> g/cm³
 KJ_MOL_NM3_TO_ATM = 16.6053906660 / 1.01325    # kJ/mol/nm³ -> bar -> atm
 KCAL_MOL_A2_TO_MN_M = 4184.0 / 6.02214076e23 / 1e-20 * 1e3
 WARMUP_FRICTION = 20.0                 # 1/ps (50 fs) for the warm-up and the compression
+WARMUP_Z_ATM = 500.0                      # atm along z while two liquids warm up (md.water_slab): water shrinks by 2 %, a gap closes
 PAUSE_XML = "{part}.pause.xml"
 STATE_XML = ("{part}.state.a.xml", "{part}.state.b.xml")
 FINAL_XML = "{part}_final.xml"
@@ -235,7 +236,7 @@ class Engine:
 
     def __init__(self, model: OE.LammpsModel, phys: OE.Physics, cfg: dict, *, platform: str, precision: str,
                  device: str | None, threads: int | None, box_A: Sequence[float], barostat: bool,
-                 shift: bool = False, mts: bool = False, flow: dict | None = None):
+                 shift: bool = False, mts: bool = False, flow: dict | None = None, z_only: bool = False):
         import openmm as mm
 
         self.mm = mm
@@ -253,10 +254,15 @@ class Engine:
         self.system.addForce(mm.CMMotionRemover(max(1, int(cfg.get("momentum_every") or 1000) // self.mts_every)))
         T = float(cfg.get("temperature", 298.15))
         self.T = T
-        self.barostat = None
+        self.barostat, self.z_pressure = None, None
         if barostat:
             p_bar = float(cfg.get("pressure_atm", 1.0)) * OE.ATM_TO_BAR
-            self.barostat = mm.MonteCarloBarostat(p_bar, T, int(cfg.get("barostat_every") or 25))
+            every = int(cfg.get("barostat_every") or 25)
+            self.z_pressure = p_bar if z_only else None
+            if z_only:                               # md.water_slab with another liquid: the interface's area stays
+                self.barostat = mm.MonteCarloAnisotropicBarostat(mm.Vec3(p_bar, p_bar, p_bar), T, False, False, True, every)
+            else:
+                self.barostat = mm.MonteCarloBarostat(p_bar, T, every)
             self.barostat.setRandomNumberSeed(int(cfg.get("seed", 1)) % 2**31)
             self.system.addForce(self.barostat)
         self.dt_fs = float(cfg.get("timestep", 1.0))
@@ -598,11 +604,11 @@ class Runner:
         return plat, prec
 
     def engine(self, model: OE.LammpsModel, stage: str, box: Sequence[float], barostat: bool,
-               shift: bool = False, mts: bool = False, flow: dict | None = None) -> Engine:
+               shift: bool = False, mts: bool = False, flow: dict | None = None, z_only: bool = False) -> Engine:
         phys = OE.physics_from_setup(self.meta, stage)
         return Engine(model, phys, self.cfg, platform=self.platform, precision=self.precision, device=self.device,
                       threads=self.threads, box_A=box, barostat=barostat, shift=shift, mts=mts,
-                      flow=flow)
+                      flow=flow, z_only=z_only)
 
     def sigma_mode(self) -> str:
         """Where this segment's σ samples are evaluated: "double" (a second double-precision context) or "run" (the
@@ -735,6 +741,9 @@ class Runner:
         # minimized lattice turns kinetic energy into potential; the NPT and production use ``friction``
         self.stage_name = stage.name
         warm = stage.name in ("warmup", "compress")
+        if eng.z_pressure is not None:               # the loosely packed layer of the other liquid closes up under pressure
+            eng.context.setParameter(eng.barostat.PressureZ(), max(WARMUP_Z_ATM * OE.ATM_TO_BAR, eng.z_pressure) if warm
+                                     else eng.z_pressure)
         eng.integrator.setFriction(WARMUP_FRICTION if warm else float(self.cfg.get("friction") or 1.0))
         # the thermostat's temperature: the run's, except in the melt-and-cool (SLAB-START-1), where the anneal holds
         # anneal_temperature and the cool's ramp (``Cool``, among the outputs) sets it from the step
@@ -878,9 +887,10 @@ class Runner:
         fresh = start is None
         ta = self.ta_setting(fresh)                  # TA-DEFAULT: before test_area.txt is (re)written below
         te = int(ta["every"])
-        eng = self.engine(model, "slab", box, barostat=False,
-                          shift=bool(int(cfg.get("kb_every") or 0) or te), mts=True)
-        self.header(eng, f"liquid-vapour slab, {model.n_atoms} atoms")
+        oil = water and any(c.get("role") == "oil" for c in self.meta.get("components") or [])   # another liquid, no vacuum
+        eng = self.engine(model, "slab", box, barostat=oil, z_only=oil,
+                          shift=bool(int(cfg.get("kb_every") or 0) or te), mts=not oil)
+        self.header(eng, f"{'two liquids' if oil else 'liquid-vapour slab'}, {model.n_atoms} atoms")
         if mts_text(cfg):
             self.log.line(f"QB_MTS {mts_text(cfg)}")
         settle = settle_steps(cfg)
@@ -1224,8 +1234,12 @@ class Profile(Output):
         mass = np.bincount(k, weights=self.model.masses, minlength=nb)
         cnt = np.bincount(k, minlength=nb).astype(float)
         dens = mass / (box[0] * box[1] * self.bin) * AMU_A3_TO_G_CM3
-        if self.sum is None or len(self.sum) != nb:
+        if self.sum is None:
             self.sum, self.cnt, self.n = np.zeros(nb), np.zeros(nb), 0
+        elif len(self.sum) != nb:                    # a box that breathes along z: as many slices as its longest needs
+            nb = max(nb, len(self.sum))
+            self.sum, self.cnt = (np.pad(a, (0, nb - len(a))) for a in (self.sum, self.cnt))
+            dens, cnt = (np.pad(a, (0, nb - len(a))) for a in (dens, cnt))
         self.sum += dens
         self.cnt += cnt
         self.n += 1

@@ -352,6 +352,45 @@ def test_measured_values_are_looked_up_on_request(tmp_path):
         _close(app, w)
 
 
+def test_water_beside_another_liquid_kind(tmp_path):
+    """SIM-6: the molecule becomes the liquid beside the water: no film rows, its thickness and density instead of a vacuum."""
+    from quantabench.md import sim
+    from quantabench.md.liquid import read_setup
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        p.set_molecule("CCCCCC", "hexane")
+        _select(p.kind, "water-liquid")
+        ch = p.read_form()
+        assert ch.beside_water and p.template_box.currentData() == "water-liquid" and (ch.thickness, ch.vacuum) == (50.0, 40.0)
+        form = p.system_form
+        assert all(form.isRowVisible(r) for r in (p.water_box, p.vacuum, p.density_row)) and p.protocol_form.isRowVisible(p.refs_on)
+        assert not any(form.isRowVisible(r) for r in (p.film_row, p.cation_box, p.packing, p.orientation))
+        assert form.labelForField(p.vacuum).text() == "The liquid" and p.vacuum.suffix() == " Å"
+        assert "40 Å beside it" in p.sec_system.summary.text() and "Å²" not in p.sec_system.summary.text()
+        assert "Water and another liquid" in p.sec_protocol.summary.text()
+        _select(p.size_box, "custom")
+        p.lateral.setValue(26.0)
+        p.thickness.setValue(20.0)
+        p.vacuum.setValue(20.0)
+        p.run_review()
+        assert _wait(app, lambda: not p.busy and p.review is not None)
+        assert not p.review.errors and "20 Å of it beyond the water" in p.review_text.text()
+        p.steps.open("system")
+        _shot(p, tmp_path / "pair_system.png")
+        folder = tmp_path / "pair"
+        p.folder_edit.setText(str(folder))
+        p.write_folder(run=False)
+        assert _wait(app, lambda: not p.busy and (folder / "run.json").is_file())
+        assert read_setup(folder)["oil"]["name"] == "hexane" and sim.Run.load(folder).template == "water-slab"
+        _select(p.kind, "water-slab")                                        # back to a film: a vacuum again
+        assert form.labelForField(p.vacuum).text() == "Vacuum" and p.vacuum.suffix() == " Å per side" and form.isRowVisible(p.film_row)
+    finally:
+        _close(app, w)
+
+
 def test_film_on_water_kind_sets_up_checks_writes_and_reports(tmp_path):
     """MD-WATER-1: Set up > Film on water shows its own rows, takes clean water without a molecule, reviews and writes an
     md.water_slab folder, and the Runs step's button gives the surface tension."""

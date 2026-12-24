@@ -317,3 +317,119 @@ def test_cli_writes_a_film_and_clean_water(tmp_path, capsys):
     capsys.readouterr()
     assert cli.main(["md", "water-slab", "--smiles", "CC(=O)[O-]", "-o", str(tmp_path / "n"), "--per-side", "4", *a]) == 2
     assert "Refused: OPLS-AA/PF" in capsys.readouterr().err
+
+
+# ------------------------------------------------------------------------------------------------ another liquid (SIM-6)
+@pytest.fixture(scope="module")
+def hexane():
+    return WS.type_oil("CCCCCC", "hexane")
+
+
+@pytest.fixture(scope="module")
+def pair(hexane, tmp_path_factory):
+    cfg = WS.WaterSlabConfig(**SMALL, oil_thickness=16, reference_tension=50.0, reference_note="made up")
+    return WS.write_water_slab(None, tmp_path_factory.mktemp("pair") / "pair", cfg, oil=hexane, force=True)
+
+
+def test_another_liquid_fills_the_box_beyond_the_water(pair, hexane):
+    oil = pair.components[-1]
+    assert [c.role for c in pair.components] == ["water", "oil"] and oil.first == pair.components[0].count * 4
+    rho = oil.count * 86.177 / 0.602214076 / (SMALL["lateral"] ** 2 * 16)
+    assert rho == pytest.approx(hexane.density, rel=0.02) and hexane.density == pytest.approx(0.66, abs=0.04)
+    meta = OE.read_setup(pair.out_dir)
+    assert meta["oil"]["count"] == oil.count and meta["per_side"] == 0 and meta["molecule"]["mixing"] == "geometric"
+    m = OE.load_model(pair.out_dir / WS.START_DATA)
+    x, box = m.positions - m.box_lo, m.box_len
+    wet, dry = x[:oil.first], x[oil.first:].copy()
+    middle = box[2] / 2
+    assert np.abs(wet[:, 2] - middle).max() < SMALL["thickness"] / 2 + 2.5
+    from scipy.spatial import cKDTree
+
+    mol = np.arange(len(dry)) // oil.tm.n_atoms
+    tree = cKDTree(dry % box, boxsize=box)
+    near = tree.query_pairs(1.9, output_type="ndarray")
+    assert not np.any(mol[near[:, 0]] != mol[near[:, 1]])                     # no two of its molecules touch
+    assert cKDTree(wet % box, boxsize=box).query(dry % box)[0].min() > 1.4    # nor the water's
+    warm, run = pair_stages(pair)
+    assert "500 atm" in warm.description and "1 atm along z" in run.description
+    assert "hexane instead of a vacuum" in (pair.out_dir / "README.txt").read_text(encoding="utf-8")
+
+
+def pair_stages(s):
+    from quantabench.md import sim
+
+    part = sim.Run.load(s.out_dir).protocol.parts[0]
+    return [x for x in part.stages if x.steps]
+
+
+def test_the_interfacial_tension_and_both_densities_come_back(pair, tmp_path, capsys):
+    import shutil
+
+    d = tmp_path / "pair"
+    shutil.copytree(pair.out_dir, d)
+    _fake_run(d, 48.5)
+    r = A.analyze(d)
+    assert r["sigma_mN_m"] == pytest.approx(48.5, abs=0.2) and r["oil"]["name"] == "hexane" and r["measured_mN_m"] == 50.0
+    s = r["structure"]
+    assert s["oil"]["order_P2"] > 0.9 and any("point one way" in n for n in r["notes"])       # they still stand as they were stacked
+    assert s["film"] is None and 0.9 < s["water_density_g_cm3"] < 1.2 and s["oil"]["water_in_it_g_cm3"] < 0.01
+    lz = pair.box[2]                                                          # the start is loose: its density is what it was packed at
+    loose = r["oil"]["count"] * 86.177 / 0.602214076 / (SMALL["lateral"] ** 2 * (lz - SMALL["thickness"]))
+    assert s["oil"]["density_g_cm3"] == pytest.approx(loose, rel=0.35)
+    assert cli.main(["md", "water-slab-properties", str(d)]) == 0
+    out = capsys.readouterr().out
+    assert "Interfacial tension (mN/m)" in out and "measured: 50.00" in out and "hexane density away from the water" in out
+    from quantabench.md import write_up as WU
+
+    with pytest.raises(WU.WriteUpError, match="another liquid"):
+        WU.read(d)
+
+
+def test_a_film_is_compared_with_the_same_liquid_beside_it():
+    base = {"water": {"key": "tip4p2005"}, "temperature_K": 298.15, "sigma_se": 0.3}
+    clean = {**base, "per_side": 0, "oil": None, "sigma_mN_m": 69.0, "folder": "clean"}
+    oil = {**base, "per_side": 0, "oil": {"smiles": "CCCCCC"}, "sigma_mN_m": 50.0, "folder": "oil"}
+    film = {**base, "per_side": 9, "oil": {"smiles": "CCCCCC"}, "sigma_mN_m": 30.0, "folder": "film"}
+    A.add_pressure([clean, oil, film])
+    assert film["pressure_mN_m"] == pytest.approx(20.0) and film["clean"] == "oil" and "pressure_mN_m" not in oil
+
+
+def test_liquids_that_mix_with_water_are_refused():
+    from quantabench.md.forcefield import ForceFieldError
+
+    with pytest.raises(ForceFieldError, match="O-H groups"):
+        WS.type_oil("CCCCCCCCO", "octanol")
+
+
+def test_cli_and_template_write_water_beside_a_liquid(tmp_path, capsys):
+    from quantabench.md import simulate as SIM
+    from quantabench.md import templates as TPL
+
+    assert cli.main(["md", "water-slab", "--oil", "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F", "--oil-name", "C6F14", "--oil-density", "1.68",
+                 "--lateral", "26", "--thickness", "20", "--oil-thickness", "20", "--force", "-o", str(tmp_path / "a")]) == 0
+    assert "Beyond the water: " in capsys.readouterr().out
+    ch = SIM.replace(TPL.apply("water-liquid", SIM.SlabChoices(smiles="CCCCCC", name="hexane")), lateral=26.0, thickness=20.0, vacuum=20.0)
+    assert ch.on_water and ch.beside_water and ch.needs_molecule and SIM.folder_name(ch).startswith("md-hexane_water-")
+    rv = SIM.review(ch, estimate=False)
+    assert "20 Å of it beyond the water" in "\n".join(rv.lines()) and not rv.errors
+    s = SIM.write(ch, tmp_path / "b", force=True)
+    assert OE.read_setup(s.out_dir)["oil"]["name"] == "hexane" and SIM.folder_kind(s.out_dir) == "water-slab"
+    assert [r["ns"] for r in SIM.bulk_stage_rows(ch)][-1] == pytest.approx(9.94)
+
+
+def test_the_box_breathes_across_the_layers_only(pair):
+    pytest.importorskip("openmm")
+    from quantabench.md import openmm_run as R
+
+    meta = OE.read_setup(pair.out_dir)
+    m = OE.rigid_model(OE.load_model(pair.out_dir / WS.START_DATA, pair.out_dir / "ff.params"), meta["rigid"])
+    e = R.Engine(m, OE.physics_from_setup(meta, "slab"), {**meta["config"], "barostat_every": 1}, platform="CPU",
+                 precision="mixed", device=None, threads=1, box_A=m.box_len, barostat=True, z_only=True)
+    OE.set_state(e.context, m, velocities=False)
+    e.context.setVelocitiesToTemperature(300.0, 1)
+    assert e.z_pressure == pytest.approx(1.01325)
+    e.context.setParameter(e.barostat.PressureZ(), 500.0)
+    e.timestep(0.05)
+    e.step(20)
+    box = e.box_A(e.state(positions=True))
+    assert box[:2] == pytest.approx(m.box_len[:2]) and box[2] != pytest.approx(m.box_len[2])

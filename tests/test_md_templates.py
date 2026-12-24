@@ -32,7 +32,7 @@ def test_the_templates_are_well_formed():
                 T.apply(t)
     assert [t.key for t in T.TEMPLATES if t.ready] == ["liquid-slab", "liquid-slab-validated", "liquid-slab-2fs",
                                                        "liquid-slab-reference", "rigid-pull", "bulk-liquid",
-                                                       "liquid-transport", "water-slab"]
+                                                       "liquid-transport", "water-slab", "water-liquid"]
     with pytest.raises(ValueError):
         T.apply("rigid-pull")                                 # the Surface builder's
     with pytest.raises(KeyError):

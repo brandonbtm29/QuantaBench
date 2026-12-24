@@ -1793,6 +1793,7 @@ quantabench-cli md setup --template liquid-slab-validated --smiles "FC(F)(F)..."
 | `liquid-slab-reference` | LAMMPS, converged pppm/disp on the CPU, purpose reference | The pilots' reference protocol (A-fine); slow, no tail approximation |
 | `rigid-pull` | (the Surface builder) | The rigid pull off graphite, as before |
 | `bulk-liquid` | a bulk liquid with its gas phase: 0.5 + 5 ns of NPT, 64 gas copies x 1 ns, LJ-PME on OpenMM, 12 Å + tail on LAMMPS | Density, ΔHvap, solubility parameter, thermal expansion, compressibility: "The bulk liquid", below |
+| `water-slab`, `water-liquid` | a film on water, or water beside another liquid: 2 + 8 ns at 2 fs, OpenMM, LJ-PME | "A film on water" and "Water beside another liquid", below |
 | `solvation-box`, `polymer-melt`, `liquid-liquid` | planned | Listed with what they will measure; not selectable yet |
 
 The slab templates' help describes the **box-size trade-off** without choosing: in the C8F18 controls the 40 Å box
@@ -1982,6 +1983,37 @@ the chains and the order parameter.
 - A small PFBS film ran end to end on a CPU, with the temperature at its target.
 - **Not yet:** clean water against each model's published surface tension, and a film against a measured isotherm, on a GPU
   (BACKLOG MD-WATER-1).
+
+### Water beside another liquid (`md water-slab --oil`; SIM-6)
+
+```
+quantabench-cli md water-slab --oil CCCCCC --oil-name hexane --refs measured -o hexane-water [--oil-thickness 40] [--pressure 1]
+quantabench-cli md water-slab --oil CCCCCC --smiles 'OCCC(F)(F)C(F)(F)C(F)(F)C(F)(F)F' --name 4:2-FTOH --area 60 -o film-between
+quantabench-cli md water-slab-properties hexane-water film-between
+```
+
+The same layer of rigid water, with another liquid beyond both surfaces instead of a vacuum. The kind of folder is still
+`water-slab`; `liquid_setup.json` has an `oil` record, and the component's role is `oil`.
+
+- **The start.** The other liquid's molecules stand on a square grid, turned at random and half of them upside down, which is
+  much looser than the liquid. The number of molecules fills `--oil-thickness` at `--oil-density` (an estimate without it).
+- **The pressure.** `MonteCarloAnisotropicBarostat` on z alone, with molecules moved as wholes: the area of the interface stays.
+  500 atm during the warm-up (3 ps per Å of the liquid) closes the gaps of the start (water shrinks by about 2 %), then 1 atm. At 1 atm alone
+  the gaps would close by diffusion of the box length, over a nanosecond.
+- **The interfacial tension** is σ from the test area over the two interfaces, as for a film.
+- **The profiles** are averaged from the middle of the water out, up to half of the shortest box. The report's density of the other
+  liquid is that of its outer half.
+- **The mixing rule** is the other liquid's, and a film has to follow the same one.
+- **Refused:** a liquid with O-H or N-H groups.
+
+**Checked** (2026-12-24): a small box (390 waters and 43 hexanes, 25.5 Å wide) on a CPU. The start closed from 54 to 32.5 Å in 40 ps at
+500 atm and then held at 33.6 Å at 1 atm, against 32.4 Å from the two liquids' measured densities, at 298.4 ± 1.5 K. Runs made up
+with a known tension and known densities come back as they went in. **Not yet:** a full run against the measured values, on a GPU.
+
+Measured values to test with: hexane 50.0 ± 0.3 and heptane 50.6 ± 0.3 mN/m at 298.15 K (capillary rise; Ghatee and Ghazipour, Fluid
+Phase Equilib. 2014, 377, 76, from ThermoML; the literature's mean for hexane is 50.6, Peychev et al., Molecules 2024, 29, 1421),
+perfluorohexane 55.1 mN/m at 25 °C (pendant drop; Kashimoto et al., Phys. Rev. Lett.
+2008, 101, 076102).
 
 ### Gradients, reweighting and fit steps from saved frames (`md ff-gradients`, `md ff-reweight`, `md ff-step`; FF-3)
 

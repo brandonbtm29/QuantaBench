@@ -36,6 +36,8 @@ compound without a hit is worth a literature search, not a conclusion that nobod
 
 - **Only the pure compound.** A data set of one component, in the property's phase (a liquid's density, not its
   vapour's), given as the value itself. Differences from a reference state and mixtures are left out.
+- **One pair: the interfacial tension against water** (`--property interfacial_tension_water`, or `ift`). The data set has to be of the
+  compound and water alone: with a third component or at a stated composition it is left out. Articles only; the handbooks have none.
 - **Units.** Density in g/cm³ (also from a specific volume, or from a molar volume or amount density through the molar
   mass), surface tension in mN/m, heats in kJ/mol, pressures in kPa, viscosity in mPa·s. `chem.thermoml.PROPERTIES`
   is the list.

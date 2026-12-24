@@ -12,6 +12,10 @@
 * **How the molecules stand**: the angle between the surface's normal and the line from the head to the tail's end, for the
   film's molecules.
 
+With **another liquid** beyond the water instead of a vacuum (``oil``) the tension is the interfacial one, the measured value to
+compare with is that of the pair, and the profiles and the density far from the interface include that liquid. A clean slab counts
+as the reference of a film only with the same liquid beside it.
+
 Several folders make a table by area per molecule, and with the clean slab among them the Π-A isotherm.
 """
 
@@ -21,6 +25,7 @@ import csv
 import io
 import json
 import math
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -39,7 +44,7 @@ BIN = 0.5                                  # Å
 FILM_DEPTH = 6.0                           # Å under the dividing surface that still count as the film
 MIN_SAMPLES = 40
 AMU_A3 = 1.66053906660                     # g/mol per Å³ -> g/cm³
-SPECIES = ("water", "head", "tail", "ion")
+SPECIES = ("water", "head", "tail", "ion", "oil")
 
 
 class WaterSlabAnalysisError(ValueError):
@@ -48,7 +53,7 @@ class WaterSlabAnalysisError(ValueError):
 
 def _groups(meta: Mapping) -> dict:
     """The atoms of each species, the film's molecules as (n, atoms), and their heads and tail ends."""
-    masses, species, film = [], [], None
+    masses, species, film, oil = [], [], None, None
     for c in meta["components"]:
         tm = TypedMolecule.from_dict(c["molecule"])
         m = np.array([tm.lj_types[t].mass for t in tm.atom_types])
@@ -60,10 +65,13 @@ def _groups(meta: Mapping) -> dict:
             film = {"first": int(c["first_atom"]), "count": n, "atoms": tm.n_atoms, "head": head, "end": tail_end(tm, head),
                     "masses": m}
         else:
-            kind = np.full(tm.n_atoms, SPECIES.index("water" if c["role"] == "water" else "ion"))
+            kind = np.full(tm.n_atoms, SPECIES.index(c["role"]))
+            if c["role"] == "oil" and tm.n_atoms > 4:                         # its two ends, for whether the liquid is isotropic
+                a = tail_end(tm, [0])
+                oil = {"first": int(c["first_atom"]), "count": n, "atoms": tm.n_atoms, "ends": (a, tail_end(tm, [a]))}
         masses.append(np.tile(m, n))
         species.append(np.tile(kind, n))
-    return {"masses": np.concatenate(masses), "species": np.concatenate(species), "film": film}
+    return {"masses": np.concatenate(masses), "species": np.concatenate(species), "film": film, "oil": oil}
 
 
 def _centre(z: np.ndarray, m: np.ndarray, lz: float) -> float:
@@ -88,10 +96,13 @@ def structure(folder: Path, meta: Mapping, first_step: int) -> dict | None:
     frames = list(dcd.read_frames(path, after=first_step - 1))
     if not frames:
         return None
-    lx, ly, lz = frames[0][2]
-    nb = int(lz / 2.0 / BIN)
+    lx, ly = frames[0][2][:2]
+    lz = float(np.mean([f[2][2] for f in frames]))
+    nb = int(min(f[2][2] for f in frames) / 2.0 / BIN)                       # another liquid: the box breathes along z
     prof = np.zeros((len(SPECIES), nb))
     head_z, cos_t = [], []
+    oil = g["oil"]
+    turn: list[float] = []                                                    # P2 of the other liquid's molecules far from the water
     for _step, x, box in frames:
         z = x[:, 2] - _centre(x[wet, 2], m[wet], box[2])
         z -= np.round(z / box[2]) * box[2]
@@ -100,6 +111,13 @@ def structure(folder: Path, meta: Mapping, first_step: int) -> dict | None:
         for s in range(len(SPECIES)):
             q = ok & (sp == s)
             prof[s] += np.bincount(k[q], weights=m[q], minlength=nb)
+        if oil:
+            o = slice(oil["first"], oil["first"] + oil["count"] * oil["atoms"])
+            p = x[o].reshape(oil["count"], oil["atoms"], 3)
+            v = p[:, oil["ends"][1]] - p[:, oil["ends"][0]]
+            far = np.abs(z[o].reshape(oil["count"], -1).mean(axis=1)) > 0.75 * nb * BIN
+            c2 = v[far, 2] ** 2 / np.maximum((v[far] ** 2).sum(axis=1), 1e-9)
+            turn += (1.5 * c2 - 0.5).tolist()
         if film:
             f = slice(film["first"], film["first"] + film["count"] * film["atoms"])
             p = x[f].reshape(film["count"], film["atoms"], 3)
@@ -116,10 +134,18 @@ def structure(folder: Path, meta: Mapping, first_step: int) -> dict | None:
     plateau = float(water[r < max(6.0, 0.25 * r[water > 0.5 * water.max()].max())].mean())
     gibbs = float(water.sum() * BIN / plateau)
     out = {"frames": len(frames), "z_A": r.tolist(), "profile_g_cm3": {s: prof[i].tolist() for i, s in enumerate(SPECIES)},
-           "water_density_g_cm3": plateau, "dividing_surface_A": gibbs, "film": None}
+           "water_density_g_cm3": plateau, "dividing_surface_A": gibbs, "box_z_A": lz, "film": None}
+    if (sp == SPECIES.index("oil")).any():
+        far = r > gibbs + 0.5 * (nb * BIN - gibbs)                            # the outer half of the other liquid
+        out["oil"] = {"density_g_cm3": float(prof[SPECIES.index("oil")][far].mean()),
+                      "water_in_it_g_cm3": float(water[far].mean()),
+                      "in_the_water_g_cm3": float(prof[SPECIES.index("oil")][r < 0.5 * gibbs].mean()),
+                      "order_P2": float(np.mean(turn)) if turn else None}
     if film:
         hz, ct = np.abs(np.array(head_z)), np.array(cos_t)
         at = hz > gibbs - FILM_DEPTH
+        if "oil" in out:                                                      # deep in the other liquid is not the film either
+            at &= hz < gibbs + FILM_DEPTH
         n = at.sum(axis=1) / 2.0                                              # per surface
         tilt = np.degrees(np.arccos(np.clip(ct[at], -1, 1))) if at.any() else np.array([math.nan])
         half = len(n) // 2
@@ -162,27 +188,43 @@ def analyze(folder: str | Path, *, block_ns: float = 1.0) -> dict:
         notes.append(f"σ from the larger and from the smaller area differ by {ta['diff_mN_m']:+.2f} mN/m")
     out = {"kind": KIND, "folder": folder.resolve().name, "name": meta["name"], "temperature_K": T, "water": meta["water"],
            "per_side": meta["per_side"], "area_per_molecule_A2": meta["area_per_molecule_A2"],
-           "forcefield": meta["components"][0]["molecule"]["label"], "smiles": meta["components"][0]["smiles"] if meta["per_side"]
-           else "O", "production_ns": len(rows) * every_ns, "finished": bool(run.part_done("slab")),
+           "oil": meta.get("oil"), "forcefield": meta["molecule"]["label"], "smiles": meta["components"][0]["smiles"] if meta["per_side"]
+           else (meta.get("oil") or {}).get("smiles", "O"), "production_ns": len(rows) * every_ns, "finished": bool(run.part_done("slab")),
            "sigma_mN_m": ta["mean_mN_m"], "sigma_se": ta["sem_mN_m"], "sigma": ta, "halves_mN_m": [a, b],
            "measured_water_mN_m": W.surface_tension(T), "notes": notes}
+    own = meta.get("choices") or {}
+    if own.get("reference_tension") is not None:
+        out["measured_mN_m"], out["measured_note"] = float(own["reference_tension"]), str(own.get("reference_note") or "")
     s = structure(folder, meta, first)
     if s:
         out["structure"] = s
+        o = s.get("oil")
+        if o and o["order_P2"] is not None and abs(o["order_P2"]) > 0.1:
+            notes.append(f"the molecules of {out['oil']['name']} far from the water still point one way (P2 = {o['order_P2']:.2f}, 0 in a "
+                         "liquid): its start has not melted, so a longer settling time or a warmer start")
+        if o and out["oil"]["density_source"] == "given" and abs(o["density_g_cm3"] / out["oil"]["density_g_cm3"] - 1.0) > 0.05:
+            notes.append(f"{out['oil']['name']} settled at {o['density_g_cm3']:.3f} g/cm³, more than 5 % from the density given")
         f = s["film"]
         if f and f["share_in_film"] < 0.98:
-            notes.append(f"{100 * (1 - f['share_in_film']):.0f} % of the molecules are in the water, not in the film: the area per "
+            notes.append(f"{100 * (1 - f['share_in_film']):.0f} % of the molecules are in the "
+                         f"{'liquids' if out['oil'] else 'water'}, not in the film: the area per "
                          f"molecule in the film is {f['area_per_molecule_A2']:.1f} Å²")
         if f and f["first_half_per_side"] and abs(f["second_half_per_side"] / f["first_half_per_side"] - 1.0) > 0.03:
             notes.append("the number of molecules in the film still changes: a longer run")
     return out
 
 
+def _beside(r: Mapping) -> tuple:
+    """What a film's clean slab has to share with it: the water, the temperature and the liquid beyond it."""
+    return r["water"]["key"], r["temperature_K"], (r.get("oil") or {}).get("smiles")
+
+
 def add_pressure(results: Sequence[dict]) -> list[dict]:
-    """Π = σ(clean) − σ for every film that has a clean slab of the same water and temperature among ``results``."""
-    clean = {(r["water"]["key"], r["temperature_K"]): r for r in results if not r["per_side"]}
+    """Π = σ(clean) − σ for every film that has a clean slab of the same water and temperature (and the same other liquid)
+    among ``results``."""
+    clean = {_beside(r): r for r in results if not r["per_side"]}
     for r in results:
-        c = clean.get((r["water"]["key"], r["temperature_K"]))
+        c = clean.get(_beside(r))
         if c is not None and r["per_side"]:
             r["pressure_mN_m"] = c["sigma_mN_m"] - r["sigma_mN_m"]
             r["pressure_se"] = math.hypot(c["sigma_se"], r["sigma_se"])
@@ -192,13 +234,15 @@ def add_pressure(results: Sequence[dict]) -> list[dict]:
 
 # ------------------------------------------------------------------------------------------------ the reports
 def format_report(r: Mapping) -> str:
-    film = r["per_side"] > 0
+    film, oil = r["per_side"] > 0, r.get("oil")
     out = [f"# {r['name']} at {r['temperature_K']:g} K", ""]
     out.append(f"{r['production_ns']:.2f} ns of production" + ("" if r["finished"] else " (the run is not finished)")
-               + (f", {r['per_side']} molecules on each surface. {r['forcefield']}." if film else "."))
+               + (f", {r['per_side']} molecules on each surface. {r['forcefield']}." if film else
+                  f", {oil['count']} {oil['name']} beside the water. {r['forcefield']}." if oil else "."))
     out += ["", "| Property | Simulated | |", "|---|---|---|",
-            f"| Surface tension (mN/m) | {_pm(r['sigma_mN_m'], r['sigma_se'], 2)} | "
-            + (f"measured, clean water: {r['measured_water_mN_m']:.2f}" if not film else "") + " |"]
+            f"| {'Interfacial' if oil else 'Surface'} tension (mN/m) | {_pm(r['sigma_mN_m'], r['sigma_se'], 2)} | "
+            + ("" if film else f"measured: {r['measured_mN_m']:.2f}" if r.get("measured_mN_m") is not None else
+               "" if oil else f"measured, clean water: {r['measured_water_mN_m']:.2f}") + " |"]
     if "pressure_mN_m" in r:
         out.append(f"| Surface pressure (mN/m) | {_pm(r['pressure_mN_m'], r['pressure_se'], 2)} | against `{r['clean']}` |")
     if film:
@@ -213,10 +257,15 @@ def format_report(r: Mapping) -> str:
                     f"| Tilt from upright (degrees) | {f['tilt_deg']:.0f} | order S = {f['order_S']:.2f} |",
                     f"| Heads below the water's surface (Å) | {f['head_depth_A']:.1f} | |"]
         out.append(f"| Water density in the middle (g/cm³) | {s['water_density_g_cm3']:.3f} | |")
+        if s.get("oil"):
+            out.append(f"| {oil['name']} density away from the water (g/cm³) | {s['oil']['density_g_cm3']:.3f} | "
+                       f"filled at {oil['density_g_cm3']:.3f} ({oil['density_source']}) |")
     out += ["", "± is one standard error. The surface of the water is its Gibbs dividing surface. The water model's own surface "
             f"tension is {r['water']['surface_tension']}."]
     if film and "pressure_mN_m" not in r:
         out.append("Give the folder of a clean slab of the same water as well, and the surface pressure is worked out.")
+    if r.get("measured_note"):
+        out.append(f"The measured value: {r['measured_note']}.")
     if r["notes"]:
         out += ["", *(f"- {n}" for n in r["notes"])]
     return "\n".join(out) + "\n"
@@ -235,7 +284,7 @@ def write_report(folder: str | Path, r: Mapping) -> tuple[Path, Path]:
     return folder / REPORT_NAME, folder / JSON_NAME
 
 
-COLUMNS = ("run", "molecule", "water", "temperature_K", "area_set_A2", "area_film_A2", "surface_excess_umol_m2", "sigma_mN_m",
+COLUMNS = ("run", "molecule", "water", "other_liquid", "temperature_K", "area_set_A2", "area_film_A2", "surface_excess_umol_m2", "sigma_mN_m",
            "sigma_se", "pressure_mN_m", "pressure_se", "tilt_deg", "in_film")
 
 
@@ -244,7 +293,8 @@ def table(results: Sequence[Mapping]) -> list[dict]:
     rows = []
     for r in results:
         f = (r.get("structure") or {}).get("film") or {}
-        rows.append({"run": r["folder"], "molecule": r["name"].split(" on ")[0] if r["per_side"] else "", "water": r["water"]["label"],
+        rows.append({"run": r["folder"], "molecule": re.split(" on | between ", r["name"])[0] if r["per_side"] else "",
+                     "water": r["water"]["label"], "other_liquid": (r.get("oil") or {}).get("name"),
                      "temperature_K": r["temperature_K"], "area_set_A2": r["area_per_molecule_A2"],
                      "area_film_A2": f.get("area_per_molecule_A2"), "surface_excess_umol_m2": f.get("surface_excess_umol_m2"),
                      "sigma_mN_m": r["sigma_mN_m"], "sigma_se": r["sigma_se"], "pressure_mN_m": r.get("pressure_mN_m"),
@@ -256,7 +306,8 @@ def table_text(rows: Sequence[Mapping]) -> str:
     out = ["| Run | Molecule | Area in the film (Å²) | σ (mN/m) | Π (mN/m) | Tilt (°) |", "|---|---|---|---|---|---|"]
     for r in rows:
         area = r["area_film_A2"] or r["area_set_A2"]
-        out.append(f"| {r['run']} | {r['molecule'] or 'clean ' + r['water']} | {'' if area is None else f'{area:.1f}'} | "
+        what = (r["molecule"] or "clean " + r["water"]) + (f", {r['other_liquid']} beside it" if r["other_liquid"] else "")
+        out.append(f"| {r['run']} | {what} | {'' if area is None else f'{area:.1f}'} | "
                    f"{_pm(r['sigma_mN_m'], r['sigma_se'], 2)} | "
                    f"{'' if r['pressure_mN_m'] is None else _pm(r['pressure_mN_m'], r['pressure_se'], 2)} | "
                    f"{'' if r['tilt_deg'] is None else f'''{r['tilt_deg']:.0f}'''} |")

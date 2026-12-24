@@ -29,6 +29,7 @@ selected molecule, and opens the right place. The same on the command line is `q
 | the density, the heat of vaporization, the solubility parameter | [Density and heat of vaporization](#density-and-heat-of-vaporization) | `density_*`, `bulk_properties.md` |
 | the surface tension of a liquid | [Surface tension](#surface-tension) | `surface_tension.md` |
 | the surface pressure of a PFAS film on water, how a surfactant stands there | [A film on water](#a-film-on-water) | `water_slab.md` |
+| the interfacial tension between water and an oil or a perfluorinated liquid | [Water and another liquid](#water-and-another-liquid) | `water_slab.md` |
 | how strongly a molecule holds on to graphite, how much fits on a sorbent | [On a surface](#on-a-surface) | `md parse`, the Monolayer calculator |
 | a measured value to compare with | [Measured values](#measured-values) | the Measured properties window |
 | all of it for a list of molecules | [A table for many molecules](#a-table-for-many-molecules) | `descriptors.csv` |
@@ -253,6 +254,35 @@ Three things to know:
 
 A fluorocarbon chain standing upright covers about 28 Å², which is the densest film to try. How it works:
 [the Methods guide](methods:md-water-film).
+
+## Water and another liquid
+
+The interfacial tension between water and a liquid that does not mix with it, such as an alkane or a perfluoroalkane. First
+look for a measured one:
+
+```
+quantabench-cli measured hexane --property interfacial_tension_water
+```
+
+For a simulated one, a layer of water and a layer of the liquid share one box, so there are two flat interfaces and no vapour:
+
+```
+quantabench-cli md water-slab --oil CCCCCC --oil-name hexane --refs measured -o hexane-water
+quantabench-cli md run hexane-water
+quantabench-cli md water-slab-properties hexane-water
+```
+
+or **Water and another liquid** in the Simulate dock. The report gives the interfacial tension beside the measured one, the
+density of each liquid away from the interface, and the profiles across it.
+
+- **The box breathes across the layers** at 1 atm and keeps its width, so each liquid finds its own density. When the other
+  liquid's density is off by more than about 2 %, its force field is the first thing to look at.
+- **Which liquids:** any neutral molecule OPLS-AA/PF types, without O-H or N-H groups. Those mix with water or take much of it up, and
+  are refused.
+- **A film between the two:** add `--smiles` and `--area` as for a film on water. The clean interface with the same liquid is then
+  what the film is compared with.
+
+It takes a few hours on a GPU and needs OpenMM. How it works: [the Methods guide](methods:md-water-oil).
 
 ## On a surface
 

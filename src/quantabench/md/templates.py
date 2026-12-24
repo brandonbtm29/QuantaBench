@@ -172,6 +172,17 @@ TEMPLATES: tuple[SetupTemplate, ...] = (
          "cutoff": None, "film": True, "film_area": 60.0, "water": "tip4p2005", "cation": "Na", "size": "pilot",
          "lateral": None, "molecules": None}),
     SetupTemplate(
+        "water-liquid", "Water and another liquid: interfacial tension", "water",
+        "A layer of water and a layer of a liquid that does not mix with it, in one periodic box: two flat interfaces and no vapour",
+        "the interfacial tension, the density of each liquid away from the interface, and the profiles across it",
+        "For an oil, a perfluoroalkane or another liquid next to water. The box keeps its width and breathes along z at 1 atm, so "
+        "each liquid finds its own density. 40 x 40 Å, 50 Å of water and 40 Å of the other liquid, about 13,000 atoms, 2 ns to "
+        "settle and 8 ns of production at 2 fs, rigid TIP4P/2005 water. The interfacial tension comes from the test area, so a GPU "
+        "with FP64 is the place to run it. A liquid with O-H or N-H groups is refused, because it mixes with water or takes much of "
+        "it up. A film between the two liquids: md water-slab with --smiles and --oil. OpenMM only.",
+        {"kind": "water-liquid", "settle_ns": 2.0, "production_ns": 8.0, "vacuum": 40.0, "thickness": 50.0, "timestep": 2.0,
+         "cutoff": None, "water": "tip4p2005", "size": "pilot", "lateral": None, "molecules": None}),
+    SetupTemplate(
         "solvation-box", "Solvation box: a solute in water (planned)", "solvation",
         "A solute (any charge) in a box of water or another solvent, with counter-ions",
         "solute-solvent RDFs and coordination numbers, the first-shell water count, the solute's conformers",
@@ -185,11 +196,11 @@ TEMPLATES: tuple[SetupTemplate, ...] = (
         "About 20 chains of 40 repeat units (at least ~5,000 atoms), annealed from well above Tg; it waits for a "
         "polymer builder and a typing route for polymers.", status="planned"),
     SetupTemplate(
-        "liquid-liquid", "Liquid-liquid interface (planned)", "interface",
+        "liquid-liquid", "Interface between two liquids, neither of them water (planned)", "interface",
         "Two immiscible liquids stacked along z, periodic, no vacuum",
         "the interfacial tension (Kirkwood-Buff, two interfaces), each liquid's density profile, the interface width",
         "40 x 40 Å, 50 Å of each liquid; NPT with the barostat on z only (a fixed area); one combining rule for both "
-        "liquids or explicit cross terms. It waits for mixtures in the MD code.", status="planned"),
+        "liquids or explicit cross terms. Water and another liquid is ready (water-liquid).", status="planned"),
 )
 BY_KEY = {t.key: t for t in TEMPLATES}
 DEFAULT = "liquid-slab"

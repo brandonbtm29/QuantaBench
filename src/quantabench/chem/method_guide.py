@@ -2266,6 +2266,25 @@ _ENTRIES: tuple[Entry, ...] = (
         see_also=("md-water-ions", "st-other-routes", "oplsaa-pf"),
     ),
     Entry(
+        "md-water-oil", "Water and another liquid: interfacial tension", _FAMILY_MDB,
+        "A layer of water and a layer of a liquid that does not mix with it, in one box: the tension of the interface.",
+        "Both liquids fill one periodic box, so there are two flat interfaces and no vapour. The box keeps its width and breathes "
+        "across the layers at 1 atm, so each liquid finds its own density. The interfacial tension comes from the test area, "
+        "with molecules moved as wholes: the work of making the interface a little larger at a constant volume.",
+        "How strongly an oil or a perfluorinated liquid and water avoid each other, and with a film between them, how far a "
+        "surfactant lowers that. `md water-slab --oil`, or Simulate > Set up > Water and another liquid.",
+        "The value tests the attraction between unlike molecules, which the mixing rule makes up from two force fields that never "
+        "saw each other. Look at both liquids alone first: the water model's surface tension ([[md-water-ions]]) and the other "
+        "liquid's density and surface tension. Liquids with O-H or N-H groups are refused. What dissolves in the "
+        "other liquid at 40 Å and 10 ns is too little to give a solubility.",
+        "About 13,000 atoms, 2 + 8 ns at 2 fs: somewhat longer than a film on water.",
+        "Full long-range dispersion always, as for every surface ([[st-long-range]]).",
+        "Explicit rigid water: TIP4P/2005 by default.",
+        (R_VEGA_SURFACE,),
+        aliases=("interfacial tension", "oil-water interface", "liquid-liquid interface", "ift"),
+        see_also=("md-water-film", "md-water-ions", "st-other-routes"),
+    ),
+    Entry(
         "md-precision", "Arithmetic precision on GPUs: single, mixed, double (FP64)", _FAMILY_MDB,
         "GPUs run MD in mixed or single precision, which is fine for the dynamics; σ's pressure samples need double (FP64).",
         "Floating-point numbers carry about 7 significant digits in single precision (FP32) and 16 in double (FP64). "

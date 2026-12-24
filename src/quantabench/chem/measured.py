@@ -127,6 +127,7 @@ def rows(ans: Answer, keys: Sequence[str] = T.DEFAULT_KEYS, temperature_K: float
 #: kind of MD folder -> what its report compares with: the field of ``md.simulate.SlabChoices`` and the property
 MD_REFERENCES: dict[str, dict[str, str]] = {
     "liquid-slab": {"sigma_ref": "surface_tension", "density_ref": "density"},
+    "water-liquid": {"sigma_ref": "interfacial_tension_water"},
     "bulk-liquid": {"density_ref": "density", "dhvap_ref": "heat_of_vaporization"},
     "liquid-transport": {"viscosity_ref": "viscosity", "diffusion_ref": "self_diffusion", "density_ref": "density"},
 }

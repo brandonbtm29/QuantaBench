@@ -1290,9 +1290,12 @@ Brandon (2026-11-23): "For the MD, I would like to eventually have some default 
   stages in a cube and a gas part of copies that do not interact, on both engines), `md.bulk_analysis` (density, ΔHvap,
   cohesive energy density, solubility parameter, αP, κT), `md bulk-liquid` / `md bulk-properties`, the panel's third
   kind and the template. Tests: `tests/test_md_bulk.py`. Its validation runs (hexane, C6F14 against FF-2's gate) wait for the GPU.
-  - **Left:** those validation runs; ΔHvap's corrections as an option; the solvation box (MD-WATER-1, item 5), the polymer melt (a polymer builder), the liquid-liquid
-    interface (mixtures, a z-only barostat); the smoke runs under `md run` per template; SIM-3's checks for those
+  - **Left:** those validation runs; ΔHvap's corrections as an option; the solvation box (MD-WATER-1, item 5), the polymer melt (a polymer builder); the smoke runs under `md run` per template; SIM-3's checks for those
     geometries (counter-ions, water models with their ion sets, the z-only barostat).
+- **PR 3 (in-PR 2026-12-24, branch `feat/liquid-liquid`):** water beside another liquid (`md water-slab --oil`,
+  template `water-liquid`, a kind in the panel): the z-only barostat (`openmm_run.Engine`, `z_only`), the interfacial tension from
+  the test area, profiles and densities of both liquids; `measured --property interfacial_tension_water` and `--refs measured`.
+  - **Left:** hexane and perfluorohexane against 50.0 and 55.1 mN/m on a GPU; two liquids that are both not water; the write-up.
 
 ## SIM-4: What a run has measured so far, live · in-PR 2026-12-24 (branch `feat/live-results`)
 - `md.live.Reader`: σ in 0.25-ns blocks (OpenMM's `sigma_kb.txt` or LAMMPS' `pressure_tensor.txt`), the running mean and

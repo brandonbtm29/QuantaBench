@@ -309,7 +309,7 @@ def test_entry_figures_render_everywhere():
 MDFF_KEYS = ("mdff-overview", "oplsaa", "oplsaa-pf", "openff-sage", "gaff2", "md-ff-fit", "md-rigid-uff",
              "md-water-ions")
 MDB_KEYS = ("md-ensembles", "md-thermostats", "md-timestep", "md-equilibration", "md-long-range", "md-transport", "md-water-film",
-            "md-precision",
+            "md-water-oil", "md-precision",
             "md-block-averaging")
 
 

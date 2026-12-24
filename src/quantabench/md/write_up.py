@@ -123,6 +123,8 @@ def read(folder: str | Path) -> Facts:
     if kind not in RESULTS:
         raise WriteUpError(f"{folder}: a {kind} run; the write-up covers liquid slabs, bulk liquids, transport "
                            "runs and films on water")
+    if meta.get("oil"):
+        raise WriteUpError(f"{folder}: water beside another liquid; the write-up covers water with a vacuum above it")
     try:
         run = sim.Run.load(folder)
     except (sim.RunError, OSError, KeyError, TypeError) as exc:

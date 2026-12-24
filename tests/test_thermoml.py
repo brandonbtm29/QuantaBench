@@ -120,6 +120,29 @@ def test_an_article_becomes_measurements_in_standard_units():
     assert T.parse_article(ARTICLES["10.1/b"], "not in it") == []
 
 
+def test_the_interfacial_tension_against_water_is_of_the_two_liquids_alone():
+    ift = "Interfacial tension, N/m"
+    a = article("10.1/w", 2014, ["Ghatee, M. H."],
+                dataset(ift, "RefractionSurfaceTensionSoundSpeed", [(298.15, 0.0551, 0.0006), (308.15, 0.0544, 0.0006)], comps=(1, 7)),
+                dataset(ift, "RefractionSurfaceTensionSoundSpeed", [(298.15, 0.031, 0.0006)], comps=(1, 2)),       # another partner
+                dataset(ift, "RefractionSurfaceTensionSoundSpeed", [(298.15, 0.012, 0.0006)], comps=(1, 7, 2)),    # something dissolved
+                dataset("Mass density, kg/m3", "VolumetricProp", [(298.15, 1200.0, 1.0)], comps=(1, 7)))           # a mixture's density
+    mixed = dataset(ift, "RefractionSurfaceTensionSoundSpeed", [(298.15, 0.02, 0.0006)], comps=(1, 7))
+    mixed["Constraint"].append({"ConstraintID": {"ConstraintType": {"eComponentComposition": "Mole fraction"}}, "nConstraintValue": 0.1})
+    a["PureOrMixtureData"].append(mixed)
+    a["Compound"].append({"RegNum": {"nOrgNum": 7}, "sStandardInChIKey": T.WATER, "sCommonName": ["water"], "sFormulaMolec": "H2O"})
+    got = T.parse_article(a, KEY)
+    assert [(m.property, round(m.value, 2), m.unit) for m in got] == [("interfacial_tension_water", 55.1, "mN/m"),
+                                                                     ("interfacial_tension_water", 54.4, "mN/m")]
+    assert got[0].uncertainty == pytest.approx(0.3) and T.property_keys(["ift"]) == ["interfacial_tension_water"]
+
+
+def test_a_pair_is_searched_with_its_partner(client):
+    client.measurements(KEY, ["interfacial_tension_water"])
+    q = urllib.parse.unquote(client.transport.urls[0])
+    assert f'"{KEY}" AND "Interfacial tension" AND "{T.WATER}"' in q
+
+
 def test_one_value_at_a_temperature_from_every_article():
     recs = [m for a in ARTICLES.values() for m in T.parse_article(a, KEY)]
     d = T.estimate(recs, "density", 298.15)

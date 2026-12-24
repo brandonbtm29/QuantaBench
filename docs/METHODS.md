@@ -54,8 +54,9 @@ Edit the data there, not this file (a test checks that the two agree).
   Monte Carlo](#md-thermostats), [Time step and constraints](#md-timestep), [Equilibration: what it is and how
   long](#md-equilibration), [Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range),
   [Viscosity and self-diffusion from a driven flow](#md-transport), [A film on water: surface tension and
-  surface pressure](#md-water-film), [Arithmetic precision on GPUs: single, mixed, double
-  (FP64)](#md-precision), [Block averaging and statistical inefficiency](#md-block-averaging)
+  surface pressure](#md-water-film), [Water and another liquid: interfacial tension](#md-water-oil),
+  [Arithmetic precision on GPUs: single, mixed, double (FP64)](#md-precision), [Block averaging and
+  statistical inefficiency](#md-block-averaging)
 - **Surface tension from MD:** [Surface tension from MD: overview](#st-overview), [Building the
   slab](#st-slab-build), [Slab size and shape](#st-slab-size), [σ from the pressure tensor
   (Kirkwood-Buff)](#st-pressure-tensor), [Long-range dispersion and σ](#st-long-range), [Why a slab and not a
@@ -2655,6 +2656,37 @@ the Π-A isotherm.
     [doi:10.1021/acs.jctc.1c00951](https://doi.org/10.1021/acs.jctc.1c00951)
 - **Also found as:** `surface pressure`, `film on water`, `water slab`, `langmuir film`, `surfactant`,
   `pressure-area isotherm`, `air-water interface`
+
+<a id="md-water-oil"></a>
+
+### Water and another liquid: interfacial tension
+
+> A layer of water and a layer of a liquid that does not mix with it, in one box: the tension of the
+> interface.
+
+Both liquids fill one periodic box, so there are two flat interfaces and no vapour. The box keeps its width
+and breathes across the layers at 1 atm, so each liquid finds its own density. The interfacial tension comes
+from the test area, with molecules moved as wholes: the work of making the interface a little larger at a
+constant volume.
+
+- **Good for:** How strongly an oil or a perfluorinated liquid and water avoid each other, and with a film
+  between them, how far a surfactant lowers that. `md water-slab --oil`, or Simulate \> Set up \> Water and
+  another liquid.
+- **Watch out:** The value tests the attraction between unlike molecules, which the mixing rule makes up from
+  two force fields that never saw each other. Look at both liquids alone first: the water model's surface
+  tension ([Water and ion models](#md-water-ions)) and the other liquid's density and surface tension. Liquids
+  with O-H or N-H groups are refused. What dissolves in the other liquid at 40 Å and 10 ns is too little to
+  give a solubility.
+- **Cost:** About 13,000 atoms, 2 + 8 ns at 2 fs: somewhat longer than a film on water.
+- **Dispersion:** Full long-range dispersion always, as for every surface ([Long-range dispersion and
+  σ](#st-long-range)).
+- **Solvation:** Explicit rigid water: TIP4P/2005 by default.
+- **See also:** [A film on water: surface tension and surface pressure](#md-water-film), [Water and ion
+  models](#md-water-ions), [Pressure tensor, steered pull or test-area](#st-other-routes)
+- **References:**
+  - Vega, de Miguel. Surface tension of the most popular models of water by using the test-area simulation
+    method. J. Chem. Phys. 126, 154707 (2007). [doi:10.1063/1.2715577](https://doi.org/10.1063/1.2715577)
+- **Also found as:** `interfacial tension`, `oil-water interface`, `liquid-liquid interface`, `ift`
 
 <a id="md-precision"></a>
 

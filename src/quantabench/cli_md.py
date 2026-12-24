@@ -438,7 +438,7 @@ def _md_setup(args) -> int:
     print(f"Wrote {', '.join(p.name for p in s.files)} to {s.out_dir}")
     print(f"  Run: quantabench-cli md run {s.out_dir} [--detach]   (or Simulate > Run MD folder...)")
     then = {"bulk-liquid": "bulk-properties", "liquid-transport": "transport-properties",
-            "water-slab": "water-slab-properties"}.get(ch.kind, "surface-tension")
+            "water-slab": "water-slab-properties", "water-liquid": "water-slab-properties"}.get(ch.kind, "surface-tension")
     print(f"  Then: quantabench-cli md {then} {s.out_dir}")
     return 0
 

@@ -1,5 +1,5 @@
-"""``quantabench-cli md water-slab`` and ``md water-slab-properties``: water with a film of a molecule on both surfaces
-(``md.water_slab``, ``md.water_slab_analysis``; MD-WATER-1)."""
+"""``quantabench-cli md water-slab`` and ``md water-slab-properties``: water with a film of a molecule on both surfaces, and a
+vacuum or another liquid beyond them (``md.water_slab``, ``md.water_slab_analysis``; MD-WATER-1, SIM-6)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,8 @@ def register(msub) -> None:
     from .md import water as W
 
     w = msub.add_parser("water-slab", help="water with a film of a molecule (a PFAS, a surfactant) on both surfaces, or clean "
-                                           "water: the surface tension at an area per molecule")
+                                           "water: the surface tension at an area per molecule; with --oil, the interfacial "
+                                           "tension against another liquid")
     w.add_argument("--smiles", help="the film's molecule, neutral or an anion, for example '[O-]S(=O)(=O)C(F)(F)C(F)(F)C(F)(F)C"
                                     "(F)(F)F'; leave it out for clean water")
     w.add_argument("--name", default="", help="a short name for files and reports")
@@ -30,6 +31,18 @@ def register(msub) -> None:
     w.add_argument("--lateral", type=float, default=40.0, help="width of the box, Å (default 40)")
     w.add_argument("--thickness", type=float, default=50.0, help="thickness of the water, Å (default 50)")
     w.add_argument("--vacuum", type=float, default=40.0, help="vacuum beyond the film on each side, Å (default 40)")
+    w.add_argument("--oil", metavar="SMILES", help="another liquid beyond both surfaces instead of a vacuum, one that does not mix "
+                                                   "with water (an alkane, a perfluoroalkane): the interfacial tension")
+    w.add_argument("--oil-name", default="", metavar="NAME", help="its short name")
+    w.add_argument("--oil-thickness", type=float, default=40.0, metavar="Å", help="thickness of the other liquid (default 40)")
+    w.add_argument("--oil-density", type=float, metavar="G_CM3", help="density it is filled at (default: an estimate; the run finds "
+                                                                      "its own at --pressure)")
+    w.add_argument("--pressure", type=float, default=1.0, help="with --oil: atm along z (default 1)")
+    w.add_argument("--reference-tension", type=float, metavar="MN_M", help="with --oil: the measured interfacial tension, for the "
+                                                                            "report")
+    w.add_argument("--reference-note", default="", metavar="TEXT", help="where it is from")
+    w.add_argument("--refs", choices=["measured"], help="with --oil: look the measured interfacial tension up in NIST's ThermoML "
+                                                         "Archive")
     w.add_argument("--cutoff", type=float, default=12.0, help="cutoff of the direct space, Å (default 12)")
     w.add_argument("--settle-ns", type=float, default=2.0, help="ns before the production (default 2)")
     w.add_argument("--production-ns", type=float, default=8.0, help="ns of production (default 8)")
@@ -53,16 +66,27 @@ def _water_slab(args) -> int:
     from .md import preflight as PF
     from .md import water_slab as WS
 
+    ref, note = args.reference_tension, args.reference_note
+    if args.oil and args.refs and ref is None:
+        from .md import simulate as SIM
+
+        got = SIM.with_references(SIM.SlabChoices(smiles=args.oil, kind="water-liquid", temperature=args.temperature, refs="measured",
+                                                  ref_note=note))
+        ref, note = got.sigma_ref, got.ref_note
+        print(f"Measured value to compare with: {note}")
     ch = WS.WaterSlabConfig(temperature=args.temperature, water=args.water, per_side=args.per_side or 0, area=args.area,
                             lateral=args.lateral, thickness=args.thickness, vacuum=args.vacuum, cation=args.cation,
                             timestep=args.timestep, cutoff=args.cutoff, settle_ns=args.settle_ns,
-                            production_ns=args.production_ns, frames_ps=args.frames_ps, seed=args.seed)
+                            production_ns=args.production_ns, frames_ps=args.frames_ps, seed=args.seed,
+                            oil_thickness=args.oil_thickness, pressure_atm=args.pressure, reference_tension=ref, reference_note=note)
     try:
         film = None
         if args.smiles:
             film = WS.type_film(args.smiles, args.name, args.ff, overrides=_read_overrides(args.overrides),
                                 fccf_torsion=args.fccf_torsion)
-        s = WS.write_water_slab(film, args.out, ch, force=args.force)
+        oil = WS.type_oil(args.oil, args.oil_name, args.ff, density=args.oil_density, fccf_torsion=args.fccf_torsion) if args.oil \
+            else None
+        s = WS.write_water_slab(film, args.out, ch, oil=oil, force=args.force)
     except (F.ForceFieldError, ValueError, RuntimeError, ImportError, OSError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)
         return 2
@@ -84,6 +108,7 @@ def setup_lines(s) -> list[str]:
     out += [f"  Water: {next(c.count for c in s.components if c.role == 'water')} {m.label}, a {s.config.slab_thickness:g} A layer; "
             f"its own surface tension is {m.surface}",
             *(f"  Counter-ions: {c.count} {c.tm.name}" for c in s.components if c.role == "ion"),
+            *(f"  Beyond the water: {c.count} {c.tm.name}. {c.tm.label}" for c in s.components if c.role == "oil"),
             f"  Box: {s.box[0]:g} x {s.box[1]:g} x {s.box[2]:.1f} A, {s.n_atoms} atoms",
             f"  Run: {s.config.settle_ns:g} ns to settle + {s.config.production_ns:g} ns at {s.config.timestep:g} fs, OpenMM",
             *(f"  note: {n}" for n in s.notes),

@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### Water beside another liquid: the interfacial tension (SIM-6, 2026-12-24)
+- **`quantabench-cli md water-slab --oil SMILES`** and **Simulate > Set up > Water and another liquid** put an alkane, a
+  perfluoroalkane or another liquid that does not mix with water beside it, at 1 atm and a constant area, and give the
+  interfacial tension, the density of each liquid and the profiles. With `--smiles`, a film between the two.
+- **`quantabench-cli measured COMPOUND --property interfacial_tension_water`** finds the measured one in NIST's ThermoML Archive, and
+  `--refs measured` puts it in the run's report. Find a property knows both.
+
 ### Measured values in an MD report by themselves (DATA-1b, 2026-12-24)
 - **`--refs measured`** on `md setup`, `md liquid-slab`, `md bulk-liquid` and `md transport`, and a box in the Simulate dock's
   Protocol step, look up the measured density, surface tension, heat of vaporization, viscosity or self-diffusion coefficient at
