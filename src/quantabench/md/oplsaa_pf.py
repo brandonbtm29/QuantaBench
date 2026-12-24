@@ -1,4 +1,4 @@
-"""OPLS-AA/PF (FF-1): OPLS-AA for fluorinated liquids and PFAS, from published parameters only.
+"""OPLS-AA/PF (FF-1): OPLS-AA for fluorinated liquids and PFAS, from published parameters (one labelled exception).
 
 ``md.oplsaa`` types alkanes, perfluoroalkanes and (fluoro)benzenes. This module types a wider set of fluorinated
 molecules with the same force field family (OPLS-AA: geometric mixing, 1-4 scaling 0.5/0.5, the Watkins & Jorgensen
@@ -23,7 +23,10 @@ What it covers (the design note, docs/FORCEFIELDS.md, has the reasons and the va
 * dialkyl ethers (OPLS-AA), and hydrofluoroethers R-O-CFn (HFE-7000 to HFE-7500): OPLS-AA's ether on one side of the O, Black et al.'s
   perfluoroether on the other, with the terms across the O fitted to quantum chemistry (``HFE_RULE``, ``HFE_DIHEDRALS``);
 * perfluoroalkanesulfonate anions (CF3SO3-, CnF2n+1SO3-) and trifluoroacetate from CL&P (Canongia Lopes & Pádua),
-  and the OPLS-AA (Åqvist) cations Li+, Na+, K+ as counter-ions. Liquid slabs are for neutral molecules only.
+  and the OPLS-AA (Åqvist) cations Li+, Na+, K+ as counter-ions. Liquid slabs are for neutral molecules only;
+* longer perfluoroalkanoate anions (PFBA to PFOA and on): the one exception to "published parameters only". Their head is
+  CL&P's trifluoroacetate with one F replaced by the chain (``PFCA_RULE``) and three torsions fitted here to quantum chemistry
+  (``PFCA_DIHEDRALS``). Such a molecule is always ``transferred``, with a note that says so.
 
 Everything else is refused with the atom and the reason (``PFTypingError``), never typed by guess: CHF2 and other
 partly fluorinated carbons, gem-difluorides, CF2 bonded to C=O, an ester's O, N or S(=O)2N, chlorine, ... (the coverage
@@ -266,6 +269,17 @@ TYPES[SILVA_CF2] = PFType(SILVA_CF2, "C", 12.011, None, 3.25, 0.259408, "CT", "C
                           "CF2 of a 1H,1H-perfluoroalcohol's -CF2CH2OH (opls_161's LJ)",
                           "GROMACS oplsaa.ff/ffnonbonded.itp line 172 (LJ); charge " + SILVA_RULE, "silva2016")
 
+#: The head of a longer perfluoroalkanoate (PFBA, PFHxA, PFOA, ...). No paper found gives OPLS-AA/CL&P parameters for the CF2
+#: beside the carboxylate, so this is a labelled transfer: CL&P's trifluoroacetate, with one F replaced by the neutral rest of
+#: the chain. The carbon's charge takes that F's with it: 0.40 - 0.20 = 0.20 e. CL&P does the same between its triflate and its
+#: perfluoroalkanesulfonyl head (0.35 - 0.16 = 0.19 e). Three torsions and one angle that trifluoroacetate does not have are in
+#: ``PFCA_DIHEDRALS`` and ``PFCA_ANGLES``.
+PFCA_RULE = ("CL&P's trifluoroacetate CF3 (+0.40 e) with one F (-0.20 e) replaced by the neutral perfluoroalkyl chain, as CL&P's "
+             "triflate CF3 (+0.35 e) becomes its CF2 next to S (+0.19 e)")
+PFCA_CF2 = "pfca_CF2"
+TYPES[PFCA_CF2] = PFType(PFCA_CF2, "C", 12.011, 0.20, 3.50, 0.27614, "CT", "CF", "carboxylate",
+                         "CF2 next to a perfluoroalkanoate's CO2-", "CL&P il.ff line 166 (LJ); charge: " + PFCA_RULE, "clp_tfa")
+
 PERFLUORO_CARBONS = O.PERFLUORO_CARBONS
 PFPE_CARBONS = frozenset({"pfpe_181", "pfpe_189", "pfpe_139", "pfpe_141", "pfpe_161"})
 #: carbons that take Watkins & Jorgensen's own C-C-C-C torsion when four of them form a dihedral
@@ -447,6 +461,18 @@ HFE_WHY = ("a hydrofluoroether has no published OPLS-AA parameters of its own: O
            "on the other, which share the O's charge; the O's size is the mean of the two, and the C-O-C angle and the torsions about the O's two bonds "
            "were fitted to quantum chemistry")
 HFE_QM = "relaxed scans of CH3OCF2CF3, CH3OCF(CF3)2, C2H5OCF2CF3 and CH3OCF3 at wB97X-D3(BJ)/def2-TZVPP//r2SCAN-D3(BJ)/def2-SVP"
+
+#: The perfluoroalkanoate head's own terms (see ``PFCA_RULE``), kJ/mol as CL&P's: the C-C-C angle is CL&P's perfluoroalkyl one;
+#: the torsions were fitted to ``PFCA_QM`` (docs/FORCEFIELDS.md).
+PFCA_ANGLES: dict[tuple[str, str, str], tuple[float, float]] = {("CF", "CF", "CO"): (112.7, 488.3)}
+PFCA_DIHEDRALS: dict[tuple[str, str, str, str], tuple[float, float, float, float]] = {
+    ("CF", "CF", "CO", "O2"): (0.0, 2.02, 0.0, 0.0),
+    ("F", "CF", "CF", "CO"): (0.0, 0.0, 0.0, 0.0),         # the fit gives V3 = 0.007: the nonbonded terms are the barrier
+    ("CF", "CF", "CF", "CO"): (40.20, 0.64, -4.90, -4.19), # W&J's own CF-CF-CF-CF is (27.71, 3.97, -5.81, -8.86)
+}
+PFCA_WHY = ("a perfluoroalkanoate's CF2-CO2- head has no published OPLS-AA parameters: CL&P's trifluoroacetate with one F "
+            "replaced by the chain, the C-C-C angle of a perfluoroalkyl chain, and three torsions fitted to quantum chemistry")
+PFCA_QM = "relaxed scans of C2F5CO2- and C3F7CO2- at wB97X-D3(BJ)/def2-TZVPD//B3LYP-D3(BJ)/def2-SVPD"
 
 #: Black et al. 2017, PFE.xml <HarmonicBondForce>: (length nm, k kJ mol-1 nm-2, line); V = ½ k (r - r0)²
 PFE_BONDS: dict[tuple[str, str], tuple[float, float, int]] = {
@@ -658,14 +684,16 @@ def assign(mol: Chem.Mol) -> PFAssignment:
                     types[f.GetIdx()] = "clp_F1"
         elif a.GetSymbol() == "C" and _carboxylate_c(a):
             c = next(x for x in a.GetNeighbors() if x.GetSymbol() == "C") if _n(a, "C") == 1 else None
-            if c is None or not (_is_sp3_c(c) and _n(c, "F") == 3):
-                raise _refuse(a, "is a carboxylate not on a CF3 group (CL&P has trifluoroacetate only; a longer "
-                                 "perfluoroalkanoate's alpha-CF2 has no published type)")
+            chain = [x for x in c.GetNeighbors() if x.GetSymbol() == "C" and x.GetIdx() != a.GetIdx()] if c is not None else []
+            longer = c is not None and _is_sp3_c(c) and _n(c, "F") == 2 and len(chain) == 1 and _perfluoro_c(chain[0])
+            if not longer and (c is None or not (_is_sp3_c(c) and _n(c, "F") == 3)):
+                raise _refuse(a, "is a carboxylate on something other than CF3 or a perfluoroalkyl chain's CF2 (CL&P's "
+                                 "trifluoroacetate and its extension to perfluoroalkanoates only)")
             types[a.GetIdx()] = "clp_CO2"
             for o in a.GetNeighbors():
                 if o.GetSymbol() == "O":
                     types[o.GetIdx()] = "clp_O2F"
-            types[c.GetIdx()] = "clp_CFA"
+            types[c.GetIdx()] = PFCA_CF2 if longer else "clp_CFA"
             for f in c.GetNeighbors():
                 if f.GetSymbol() == "F":
                     types[f.GetIdx()] = "clp_FFA"
@@ -852,7 +880,7 @@ def assign(mol: Chem.Mol) -> PFAssignment:
                 types[a.GetIdx()] = "opls_725"
                 continue
             raise _refuse(a, "is a fluorinated carbon on a benzene ring other than CF3")
-        pf_nbrs = [x for x in carbons if _perfluoro_c(x) or types[x.GetIdx()] in ("clp_C1F", "clp_CBT", "clp_CFA",
+        pf_nbrs = [x for x in carbons if _perfluoro_c(x) or types[x.GetIdx()] in (PFCA_CF2, "clp_C1F", "clp_CBT", "clp_CFA",
                                                                                      "opls_161", SILVA_CF2,
                                                                                      *PFPE_CARBONS)]
         if nf in (1, 2) and not pf_nbrs:
@@ -960,6 +988,8 @@ RECIPES: list[tuple[frozenset[str], bool | None, str, tuple[str, ...]]] = [
      "perfluoroalkanesulfonyl head (the combination Damião et al. 2023 describe; their own files not checked)",
      ("watkins2001", "shimizu2010", "clp2004")),
     (frozenset({"carboxylate"}), False, "CL&P trifluoroacetate anion", ("clp_tfa",)),
+    (frozenset({"carboxylate", "perfluoroalkane"}), False, "perfluoroalkanoate anion: W&J chain + CL&P's trifluoroacetate head, "
+     "with one F replaced by the chain (this module's transfer)", ("watkins2001", "clp_tfa")),
     (frozenset({"ion"}), False, "OPLS-AA monatomic cation (Åqvist 1990)", ("aqvist1990",)),
 ]
 
@@ -1010,7 +1040,7 @@ def _lookup(table: dict, key: tuple[str, ...], wildcards: bool = False):
 
 
 def _touches_clp(types: tuple[str, ...]) -> bool:
-    return any(t.startswith("clp_") for t in types)
+    return any(t.startswith("clp_") or t == PFCA_CF2 for t in types)
 
 
 def _touches_pfe(types: tuple[str, ...]) -> bool:
@@ -1098,6 +1128,11 @@ def angle_parameters(a: str, b: str, c: str) -> Term:
         if k:
             th, kk, line = CLP_ANGLES[k]
             return Term("harmonic", (kk / 2.0 / KJ_PER_KCAL, th), "clp " + "-".join(k), f"CL&P il.ff line {line}")
+        k = _lookup(PFCA_ANGLES, (_clp(a), _clp(b), _clp(c)))
+        if k and PFCA_CF2 in (a, b, c):
+            th, kk = PFCA_ANGLES[k]
+            return Term("harmonic", (kk / 2.0 / KJ_PER_KCAL, th), "pfca " + "-".join(k), "CL&P il.ff line 322 (CF-CF-CF)",
+                        transfer=PFCA_WHY)
     k = _lookup(GMX_ANGLES, (_gmx_bt(a), _gmx_bt(b), _gmx_bt(c)))
     if k:
         th, kk, line, cm = GMX_ANGLES[k]
@@ -1153,6 +1188,10 @@ def dihedral_parameters(a: str, b: str, c: str, d: str, fccf: str = O.FCCF_DEFAU
         if k:
             v, line = CLP_DIHEDRALS[k]
             return Term("opls", _opls(v), "clp " + "-".join(k), f"CL&P il.ff line {line}")
+        k = _lookup(PFCA_DIHEDRALS, tuple(_clp(t) for t in tt))
+        if k and PFCA_CF2 in tt:
+            return Term("opls", _opls(PFCA_DIHEDRALS[k]), "pfca " + "-".join(k), f"fitted by QuantaBench to {PFCA_QM}",
+                        transfer=PFCA_WHY)
     if set(tt) <= WJ_CCCC:
         label, v, src = O.dihedral_parameters(*(("opls_962" if t not in PERFLUORO_CARBONS else t) for t in tt))
         return Term("opls", tuple(v), label, src)

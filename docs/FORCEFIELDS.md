@@ -197,8 +197,39 @@ both refuse is refused with both reasons.
    Black et al.'s own molecules (perfluorodiglyme, -triglyme, Krytox, Zdol) have no chain C-C-C-C; through an O-bonded
    carbon it takes W&J's perfluoro torsion here.
 7. **Anions**: the PFSA combination (W&J chain + CL&P's perfluoroalkanesulfonyl head) is what Damião et al. describe
-   for PFSAs in water (per the 2026-11-22 literature review; their own files not checked); longer perfluoroalkanoates
-   (PFOA-) are refused because CL&P has trifluoroacetate only and the α-CF2 has no published type.
+   for PFSAs in water (per the 2026-11-22 literature review; their own files not checked).
+8. **Perfluoroalkanoates (PFBA to PFOA and on) have a head of our own**, the one exception to "published parameters only"
+   (next section). They are always `transferred`, and the pre-flight check warns.
+
+### The perfluoroalkanoate head (FF-1e, 2026-12-24)
+
+CL&P has trifluoroacetate, and nothing in OPLS-AA, GROMACS' files or CL&P has the CF₂ between a carboxylate and a
+perfluoroalkyl chain. What `oplsaa-pf` does for it:
+
+- **Charges and Lennard-Jones:** CL&P's trifluoroacetate, with one F (−0.20 e) replaced by the neutral chain, so the α carbon
+  has 0.40 − 0.20 = +0.20 e. CL&P itself does this between triflate and its perfluoroalkanesulfonyl head (+0.35 to
+  +0.19). The rest of the chain is W&J's, every CF₂ and CF₃ neutral.
+- **C-C-C angle at the α carbon:** CL&P's perfluoroalkyl one (112.7°, 488.3 kJ/mol). In the scans below it opens to 113 to
+  116°, quantum chemistry's to 114 to 117°. The C-CO₂ bond keeps CL&P's 1.55 Å; quantum chemistry has 1.59.
+- **Three torsions** that trifluoroacetate does not have, fitted to relaxed scans of C₂F₅CO₂⁻ and C₃F₇CO₂⁻ at
+  ωB97X-D3(BJ)/def2-TZVPD on B3LYP-D3(BJ)/def2-SVPD geometries (PySCF), in OPLS form, kJ/mol:
+
+| torsion | V1 | V2 | V3 | V4 | what the scan shows |
+|---|---|---|---|---|---|
+| O₂-CO-CF₂-CF | 0 | 2.02 | 0 | 0 | a nearly free rotor: 0.24 kcal/mol over the whole turn, lowest with a C-C-C-O of 0°. Without the term the model prefers 90° by 0.65 |
+| F-CF-CF₂-CO | 0 | 0 | 0 | 0 | a barrier of 3.2 kcal/mol, which the other terms already give (3.2) |
+| CF-CF-CF₂-CO | 40.20 | 0.64 | −4.90 | −4.19 | the chain beside the head: lowest bent at 60°, 0.4 kcal/mol higher in the chain's own helix at 165°, 2.7 between them at 120°. The fit follows it within 0.16 kcal/mol from 30 to 180°, and gives the point at 15°, which it did not see, within 0.1 |
+
+W&J's own torsion inside the chain has the same shape (V1 = 27.7), and there the straight helix is lowest. Beside the carboxylate the
+bent form gains, so the first bond of the tail is bent more often than the others.
+
+**Not tested yet: a film or a solution.** The check is known: sodium perfluorooctanoate at its critical micelle concentration has
+41 ± 2 Å² per molecule by neutron reflection and 40 ± 2 by tensiometry, and 22.6 mN/m (Hill et al. 2018,
+[10.1016/j.jcis.2018.07.023](https://doi.org/10.1016/j.jcis.2018.07.023)); `md water-slab-properties` prints it beside a PFOA film.
+
+**A published alternative, not compared yet:** Barbosa, Tavares and Striolo (J. Chem. Theory Comput. 2024, 20, 7300,
+[10.1021/acs.jctc.4c00459](https://doi.org/10.1021/acs.jctc.4c00459)) fitted force fields for perfluoroalkyl carboxylic and sulfonic
+acids to ab initio calculations and give them as GROMACS files. Others take PFOA from LigParGen.
 
 ## Hydrofluoroethers (FF-1f, 2026-12-24)
 
@@ -325,7 +356,8 @@ What this shows:
 3. CHF2 and HFC groups: the same way as the hydrofluoroethers, or from the class-specific force fields above. The
    hydrofluoroethers still need density, ΔHvap and σ of HFE-7000, -7300 and -7500 from full-length runs.
 4. The H-F cross term (pair-specific `pair_coeff i j`) for semifluorinated molecules.
-5. Aqueous PFAS: films on water are in (`md water-slab`, MD-WATER-1). Left: PFCA heads, and ions fitted with the water used.
+5. Aqueous PFAS: films on water are in (`md water-slab`, MD-WATER-1). Left: the test of the PFCA head on a PFOA film, and ions fitted
+   with the water used.
 
 ## References (checked against Crossref, 2026-11-28)
 

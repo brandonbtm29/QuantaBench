@@ -102,6 +102,9 @@ CASES = {
     "[O-]S(=O)(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F": ({"clp_C1F", "clp_F1", "clp_SBT", "opls_962", "opls_965"}, -1,
                                                    "published"),
     "[O-]C(=O)C(F)(F)F": ({"clp_CFA", "clp_FFA", "clp_CO2", "clp_O2F"}, -1, "published"),
+    "[O-]C(=O)C(F)(F)C(F)(F)F": ({PF.PFCA_CF2, "clp_FFA", "clp_CO2", "clp_O2F", "opls_961"}, -1, "transferred"),
+    "[O-]C(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F": ({PF.PFCA_CF2, "clp_CO2", "opls_962", "opls_961"}, -1,
+                                                                   "transferred"),
     "[Na+]": ({"opls_407"}, 1, "published"),
     "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)OC(F)(F)C(F)(F)C(F)(F)C(F)(F)F": ({"pfpe_180", "pfpe_139", "pfpe_965", "opls_962",
                                                                     "opls_961"}, 0, "published"),
@@ -177,7 +180,9 @@ def test_semifluorinated_junction_uses_padua_torsions():
     ("COc1ccccc1", "O outside"),
     ("CCCCOC(=O)C(F)(F)C(F)(F)C(F)(F)F", "O outside"),
     ("FC(F)(Cl)C(F)(Cl)Cl", "not C, H, F, O, S or Br"),
-    ("[O-]C(=O)C(F)(F)C(F)(F)C(F)(F)F", "carboxylate not on a CF3"),
+    ("[O-]C(=O)C(F)(F)C(F)F", "CHF2"),
+    ("[O-]C(=O)C(F)(F)CCC", "something other than CF3 or a perfluoroalkyl chain"),
+    ("[O-]C(=O)C(F)(C(F)(F)F)C(F)(F)F", "something other than CF3 or a perfluoroalkyl chain"),
     ("CCC(C)(F)F", "no perfluorinated carbon neighbour"),
     ("Fc1c(F)c(F)c(C(F)(F)F)c(F)c1F", r"ring C\(F\) next to"),
     ("FC(F)(F)C(F)(F)N(C(F)(F)C(F)(F)F)C(F)(F)C(F)(F)F", "not C, H, F, O, S or Br"),
@@ -190,6 +195,27 @@ def test_semifluorinated_junction_uses_padua_torsions():
 def test_refuses_what_no_source_covers(smiles, why):
     with pytest.raises(F.ForceFieldError, match=why):
         typed(smiles)
+
+
+PFBA = "[O-]C(=O)C(F)(F)C(F)(F)C(F)(F)F"
+
+
+def test_perfluoroalkanoate_head_is_a_labelled_transfer():
+    """PFCA_RULE: CL&P's trifluoroacetate with one F replaced by the neutral chain; the torsions from this project's fit."""
+    tm = typed(PFBA)
+    i = tm.atom_types.index(PF.PFCA_CF2)
+    tfa = PF.TYPES["clp_CFA"].charge + PF.TYPES["clp_FFA"].charge
+    assert tm.charges[i] == pytest.approx(tfa) == pytest.approx(0.20)
+    head = [k for k, t in enumerate(tm.atom_types) if t.startswith("clp_") or t == PF.PFCA_CF2]
+    assert sum(tm.charges[k] for k in head) == pytest.approx(-1.0) and len(head) == 6      # the chain is neutral
+    fitted = {k: t for k, t in tm.dihedral_types.items() if k.startswith("pfca")}
+    assert set(fitted) == {"pfca " + "-".join(k) for k in PF.PFCA_DIHEDRALS}
+    assert all("fitted by QuantaBench" in t.source and "TRANSFER" in t.source for t in fitted.values())
+    angle = tm.angle_types["pfca CF-CF-CO"]
+    assert angle.coeffs[1] == 112.7 and "TRANSFER" in angle.source
+    assert "this module's transfer" in tm.recipe and any("no published OPLS-AA parameters" in n for n in tm.notes)
+    # the chain itself is W&J's, as in every other perfluoroalkyl molecule
+    assert "perfluoro CT-CT-CT-CT" in typed("[O-]C(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F").dihedral_types
 
 
 def test_liquid_slab_refuses_ions_but_typing_allows_them():

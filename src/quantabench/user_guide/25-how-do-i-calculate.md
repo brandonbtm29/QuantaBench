@@ -322,7 +322,9 @@ Three things to know:
 - **One clean layer serves every film** with the same water model, temperature and box. It takes as long as a film: a liquid
   slab's time, so a few hours on a GPU. It needs OpenMM.
 - **What can be typed:** sulfonates such as PFBS and PFOS, fluorotelomer alcohols and other neutral molecules of OPLS-AA/PF.
-  PFOA and the other perfluorocarboxylates have no published head group there and are refused.
+  PFOA and the other perfluorocarboxylates work too, but their head is QuantaBench's own estimate, not a published one, and the
+  report says so. The report of a PFOA film also gives the measured values to compare with: 41 Å² and 22.6 mN/m at its critical
+  micelle concentration.
 
 A fluorocarbon chain standing upright covers about 28 Å², which is the densest film to try. How it works:
 [the Methods guide](methods:md-water-film).

@@ -55,6 +55,12 @@
   base with the ionized share at a pH, log Kaw, log Kow and log Koa, or the weakest bond, for every molecule of a run or a list: descriptors for a
   property model that a build does not make. Several molecules at a time; Stop keeps what is done, and the command goes on where it stopped.
 
+### Perfluorooctanoate and its relatives in films on water (FF-1e, 2026-12-24)
+- **`md water-slab`** now types PFBA, PFHxA, PFOA and the other perfluoroalkanoate anions with OPLS-AA/PF. Nobody has published
+  parameters for the CF₂ next to their carboxylate, so that head is QuantaBench's own: CL&P's trifluoroacetate with one F replaced by the
+  chain, and three torsions fitted to quantum chemistry (docs/FORCEFIELDS.md). The molecule is marked as a transfer everywhere.
+- The report of a PFOA film gives the measured area per molecule and surface tension at the critical micelle concentration.
+
 ### Free energy of solvation from a simulation (MD-FEP-1, 2026-12-24)
 - **`quantabench-cli md solvation`** and Simulate > Set up > One molecule in water or another liquid switch a molecule off step by step in water, another
   liquid or its own, and **`md solvation-energy`** gives the free energy with its error (MBAR), log Kaw, the partition coefficient between two

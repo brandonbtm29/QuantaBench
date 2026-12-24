@@ -45,6 +45,11 @@ FILM_DEPTH = 6.0                           # Å under the dividing surface that 
 MIN_SAMPLES = 40
 AMU_A3 = 1.66053906660                     # g/mol per Å³ -> g/cm³
 SPECIES = ("water", "head", "tail", "ion", "oil")
+#: measured films to compare with, by the InChIKey's first block (the same for every salt): area per molecule and surface tension at the
+#: critical micelle concentration at 25 °C. Only where two methods agree on the area
+MEASURED = {"SNGREZUHAYWORS": {"what": "sodium perfluorooctanoate at its critical micelle concentration", "area_A2": 41.0, "area_se": 2.0,
+                               "sigma_mN_m": 22.6, "how": "neutron reflection and tensiometry",
+                               "source": "Hill et al., J. Colloid Interface Sci. 2018, doi:10.1016/j.jcis.2018.07.023"}}
 
 
 class WaterSlabAnalysisError(ValueError):
@@ -219,6 +224,16 @@ def _beside(r: Mapping) -> tuple:
     return r["water"]["key"], r["temperature_K"], (r.get("oil") or {}).get("smiles")
 
 
+def measured_film(smiles: str) -> dict | None:
+    """The measured film of ``MEASURED`` for a molecule or its ion."""
+    from rdkit import Chem
+
+    mol = Chem.MolFromSmiles(smiles) if smiles else None
+    if mol is None:
+        return None
+    return MEASURED.get(Chem.MolToInchiKey(mol).split("-")[0])
+
+
 def add_pressure(results: Sequence[dict]) -> list[dict]:
     """Π = σ(clean) − σ for every film that has a clean slab of the same water and temperature (and the same other liquid)
     among ``results``."""
@@ -266,6 +281,11 @@ def format_report(r: Mapping) -> str:
         out.append("Give the folder of a clean slab of the same water as well, and the surface pressure is worked out.")
     if r.get("measured_note"):
         out.append(f"The measured value: {r['measured_note']}.")
+    ref = measured_film(r["smiles"]) if film and not r.get("oil") else None
+    if ref:
+        out.append(f"Measured, {ref['what']}: {ref['area_A2']:.0f} ± {ref['area_se']:.0f} Å² per molecule and a surface tension of "
+                   f"{ref['sigma_mN_m']:.1f} mN/m, so a surface pressure of about {W.surface_tension(298.15) - ref['sigma_mN_m']:.0f} mN/m "
+                   f"({ref['how']}; {ref['source']}).")
     if r["notes"]:
         out += ["", *(f"- {n}" for n in r["notes"])]
     return "\n".join(out) + "\n"

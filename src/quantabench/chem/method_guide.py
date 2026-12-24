@@ -1979,7 +1979,7 @@ _ENTRIES: tuple[Entry, ...] = (
     ),
     Entry(
         "oplsaa-pf", "OPLS-AA/PF (oplsaa-pf)", _FAMILY_MDFF,
-        "OPLS-AA for fluorinated liquids from published group parameters only: types what oplsaa refuses, or says why not.",
+        "OPLS-AA for fluorinated liquids from published group parameters: types what oplsaa refuses, or says why not.",
         "QuantaBench's OPLS-AA for fluorinated liquids and PFAS (FF-1, `md.oplsaa_pf`): the same family, with "
         "[[oplsaa|W&J's perfluoroalkyl types]], extended only with published, OPLS-AA-compatible groups: GROMACS' "
         "other fluorine types (hexafluoro- and difluorobenzene, benzotrifluoride, monoalkyl fluorides, "
@@ -1991,9 +1991,11 @@ _ENTRIES: tuple[Entry, ...] = (
         "(OPLS-AA's ether on one side of the O, Black et al.'s on the other: both give the O the same charge); the ions are typed for "
         "films on water ([[md-water-film]]; the liquid slab takes neutral molecules). Charges are never redistributed: each atom "
         "carries its type's published charge, and they must add up to the molecule's formal charge, with one value "
-        "derived by Silva et al.'s published rule. Each molecule is labelled with its tier: `published` (it follows a "
-        "published recipe), `composed` (published groups that no paper combined) or `transferred` (one labelled "
-        "transfer).",
+        "derived by Silva et al.'s published rule. The one head that is QuantaBench's own is the longer perfluoroalkanoates' "
+        "(PFBA to PFOA and on): CL&P's trifluoroacetate with one F replaced by the chain, and three torsions fitted to DFT "
+        "scans (docs/FORCEFIELDS.md); it has not been tested on a film yet. Each molecule is labelled with its tier: `published` (it "
+        "follows a published recipe), `composed` (published groups that no paper combined) or `transferred` (a labelled transfer, "
+        "such as that head).",
         "The default's fallback: without `--ff`, a molecule `oplsaa` refuses but `oplsaa-pf` types gets `oplsaa-pf`, "
         "with a NOTE, and the force field asked for, the one used and why go into README.txt, `liquid_setup.json`, "
         "`run.json` and `ff.params`; `--ff oplsaa` keeps the strict behaviour. Coverage: 32 of the 93 "
@@ -2015,8 +2017,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "charges) for the carbon next to the group, and FF-1's rule is to use published parameters as published, "
         "never to guess a type or redistribute a charge. So it refuses, with the atom and the reason, CHF2 and other "
         "partly fluorinated carbons, a CF2 next to an ester O, a C=O, an N or a sulfonamide, ring and aryl ethers and "
-        "ethers with a CHF or CH2CF3 group at the O, perfluoroalkanoates longer than trifluoroacetate (the α-CF2 has no published "
-        "type), chlorine, iodine, P and Si. In the PFAS set the most common first refusals are N (1,153 molecules), O "
+        "ethers with a CHF or CH2CF3 group at the O, partly fluorinated carboxylates, chlorine, iodine, P and Si. In the PFAS set the most common "
+        "first refusals are N (1,153 molecules), O "
         "in ethers, esters, carbonyls and acids (827), I (234), S outside a sulfonate (231) and Cl (212). A "
         "per-molecule charge route inside OPLS-AA (1.14·CM1A-LBCC or 1.2·CM5) is the planned next step. No H-F cross "
         "term: semifluorinated molecules use plain geometric mixing, so their density and σ may come out high. GROMACS "
@@ -2026,7 +2028,7 @@ _ENTRIES: tuple[Entry, ...] = (
         "fourier` (their torsions have phase angles), which both engines read.",
         "As [[oplsaa]]: Lennard-Jones 12-6, geometric mixing; a slab needs full long-range dispersion "
         "([[st-long-range]]).",
-        "Li⁺, Na⁺, K⁺ (OPLS-AA's, from Åqvist) and the sulfonate and trifluoroacetate anions, for films on explicit "
+        "Li⁺, Na⁺, K⁺ (OPLS-AA's, from Åqvist) and the sulfonate and perfluoroalkanoate anions, for films on explicit "
         "water ([[md-water-film]], [[md-water-ions]]).",
         (R_PADUA, R_SILVA2016, R_BLACK2017),
         aliases=("opls-aa/pf", "oplsaa/pf", "opls-pf", "ff-1", "fccf-torsion", "F-C-C-F torsion", "pfas force field"),
