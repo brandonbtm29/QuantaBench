@@ -21,6 +21,8 @@ One row per molecule of the Molecules dock, the same rows in the same order (unt
 - **Join columns from a CSV file** brings in columns by id (measured surface tensions or densities, ``pubchem
   targets`` output): the file, its id column and the columns are part of the table's state, read again at the next
   start.
+- **Look up measured values** (DATA-1c, ``gui.measured_columns_dialog``) asks NIST's ThermoML Archive and handbooks for the
+  molecules shown and joins the answers, written as a CSV file.
 - **Model a property** (QSAR-4, ``gui.model_dialog``) fits a property model of a column on other columns (ridge
   regression, or elastic net, random forest, gradient boosting with scikit-learn), cross-validated by k-fold,
   leave-one-group-out and a holdout column, and joins its predictions (``<name>_pred``, ``<name>_oof``) back as a
@@ -913,6 +915,9 @@ class TablePanel(QWidget):
                              "log, exp, sqrt, ...)", lambda: self.edit_formula(), "table_formula")
         self.a_join = act("Join columns from a CSV file...", "Bring in columns of a CSV file by id: measured surface "
                           "tensions, densities, `pubchem targets` output", lambda: self.join_dialog(), "table_join")
+        self.a_measured = act("Look up measured values...", "Measured densities, surface tensions and more of the molecules shown, "
+                              "from journal articles (NIST ThermoML) and handbooks, as columns with their errors and sources",
+                              lambda: self.measured_dialog(), "table_measured")
         self.a_fit = act("Fit a formula...", "Fit the parameters of a formula to a column (least squares), e.g. the "
                          "quantum parachor ((a*alpha + b*mu**2 + c)/Vm)**4", lambda: self.open_fit(), "table_fit")
         self.a_model = act("Model a property...", "Fit a property model (ridge, elastic net, random forest, gradient "
@@ -920,10 +925,11 @@ class TablePanel(QWidget):
                            lambda: self.model_dialog(), "table_model")
         self.columns_btn = menu_button("Columns", "table_columns_menu", "Show or hide columns, formula columns, "
                                        "columns joined from a CSV file", [self.a_columns, self.a_formula, None,
-                                                                         self.a_join])
+                                                                         self.a_join, self.a_measured])
         self.models_btn = menu_button("Models", "table_models_menu", "Fit a formula's parameters, or a cross-validated "
                                       "property model", [self.a_fit, self.a_model])
         self._model_dlg = None
+        self._measured_dlg = None
         self.features_btn = QToolButton()
         self.features_btn.setObjectName("table_features")
         self.features_btn.setText("Features")
@@ -1320,6 +1326,19 @@ class TablePanel(QWidget):
         return self._model_dlg
 
     # ------------------------------------------------------------------ joined files
+    def measured_dialog(self, show: bool = True):
+        """Look up measured values... (non-modal, one per window)."""
+        from .measured_columns_dialog import MeasuredColumnsDialog
+
+        if self._measured_dlg is None:
+            self._measured_dlg = MeasuredColumnsDialog(self)
+        self._measured_dlg.fill()
+        if show:
+            self._measured_dlg.show()
+            self._measured_dlg.raise_()
+            self._measured_dlg.activateWindow()
+        return self._measured_dlg
+
     def join_dialog(self, path: str | None = None, modal: bool = True):
         from .table_dialogs import JoinDialog
 

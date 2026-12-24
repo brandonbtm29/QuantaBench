@@ -249,7 +249,7 @@ right (Plot in front); Table, Results and Spectra at the bottom (Table in front)
 
 - **Table:** one row per molecule of the list and a column per property: the list's own fields, the data fields a
   file brought, and every summary value and descriptor of the built molecules. Its toolbar has **Columns** (show or
-  hide columns, a new formula column, join columns from a CSV file), **Features** (ready-made formula columns),
+  hide columns, a new formula column, join columns from a CSV file, look up measured values), **Features** (ready-made formula columns),
   **Models** (fit a formula, model a property) and **Export** (CSV, or an Excel workbook). Click a header to sort,
   type in its filter box to filter, and select a row to select the molecule. Ctrl+C copies the selected cells,
   Ctrl+Shift+C with the column titles.

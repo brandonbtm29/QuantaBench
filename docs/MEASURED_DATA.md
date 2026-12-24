@@ -86,6 +86,12 @@ folder) and writes one row per molecule: for each property the value to use, its
 from, then each source's own value and count. The order of preference is an article's measurement, a handbook's value, a
 value derived from articles. `--no-articles` takes the handbooks only and needs no network when the list has SMILES.
 
+**In the window:** the Analyze table's **Columns > Look up measured values...** asks for the molecules the table shows (its filter
+applies), at one temperature, for the properties you tick. Each becomes a column with its unit in the name
+(`surface_tension_exp_mN_m`), beside its error and its source, ready to plot, to export or as the target of a model. The file goes
+to the project's measured/ folder, or to measured/ in the output folder, and is joined to the table like any CSV file. Stop keeps
+the molecules read so far.
+
 ## Citing it
 
 The archive asks to be cited (Riccardi et al., "Towards improved FAIRness of the ThermoML Archive", J. Comput. Chem.

@@ -315,7 +315,8 @@ quantabench-cli measured --list molecules.csv --out measured.csv
 ```
 
 `my-batch/descriptors.csv` has one row per molecule and is the start of a property model: the Analyze workspace opens it,
-joins your measured column (**Columns > Join**), and fits models with cross-validation (**Models**). A batch that stops
+joins your measured column (**Columns > Join**, or **Columns > Look up measured values...** to fetch one from the
+literature), and fits models with cross-validation (**Models**). A batch that stops
 goes on where it was with the same command. [Running jobs](30-running-jobs.md) and
 [Your computers](40-your-computers.md) say how to spread a long one.
 

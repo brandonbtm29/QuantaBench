@@ -166,11 +166,15 @@ def table_columns(keys: Sequence[str]) -> list[str]:
 
 def table(queries: Iterable, keys: Sequence[str] = T.DEFAULT_KEYS, temperature_K: float = 298.15, *,
           client: T.ThermoMLClient | None = None, archive: bool = True, max_articles: int = T.MAX_ARTICLES,
-          progress: Callable[[int, str], None] | None = None) -> tuple[list[dict], list[str]]:
+          progress: Callable[[int, str], None] | None = None, should_stop: Callable[[], bool] | None = None
+          ) -> tuple[list[dict], list[str]]:
     """One row per molecule of a list (``chem.pubchem_enrich.Query``): each property's best value (``Row.best``) with its
-    error and source, and both sources' own columns. A molecule that fails gets a note, never an exception."""
+    error and source, and both sources' own columns. A molecule that fails gets a note, never an exception. ``should_stop``
+    ends it before the next molecule; the one being read then is left out."""
     out = []
     for i, q in enumerate(queries):
+        if should_stop is not None and should_stop():
+            break
         if progress is not None:
             progress(i, q.id)
         row = {"id": q.id, "name": q.name, "cas": q.cas, "smiles": q.smiles, "temperature_K": f"{temperature_K:g}"}
@@ -180,10 +184,13 @@ def table(queries: Iterable, keys: Sequence[str] = T.DEFAULT_KEYS, temperature_K
             row["note"] = "no SMILES, InChIKey, CAS RN or name"
             continue
         try:
-            ans = look_up(text, keys, client=client, archive=archive, max_articles=max_articles)
+            ans = look_up(text, keys, client=client, archive=archive, max_articles=max_articles, should_stop=should_stop)
         except (ValueError, T.ThermoMLError) as exc:
             row["note"] = str(exc)
             continue
+        if should_stop is not None and should_stop():          # stopped while its articles were read: half an answer
+            out.pop()
+            break
         row.update(inchikey=ans.inchikey, cas=q.cas or ans.cas, smiles=q.smiles or ans.smiles, note="; ".join(ans.notes))
         for r in rows(ans, keys, temperature_K):
             d, best = r.prop.digits + 1, r.best

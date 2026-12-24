@@ -2,6 +2,11 @@
 
 ## Unreleased (after 0.3.0)
 
+### Measured values as columns of the Analyze table (DATA-1c, 2026-12-24)
+- **Columns > Look up measured values...** finds the measured density, surface tension or any other property of Measured
+  properties for every molecule the table shows, and adds each as a column with its unit, its error and its source: a target for a
+  property model, or the measured axis of a plot. The values are written to a CSV file and stay with the project.
+
 ### Water beside another liquid: the interfacial tension (SIM-6, 2026-12-24)
 - **`quantabench-cli md water-slab --oil SMILES`** and **Simulate > Set up > Water and another liquid** put an alkane, a
   perfluoroalkane or another liquid that does not mix with water beside it, at 1 atm and a constant area, and give the

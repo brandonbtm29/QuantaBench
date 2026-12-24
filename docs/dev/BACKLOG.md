@@ -3088,8 +3088,9 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
 - **DATA-1b, fill the reference fields · in-PR 2026-12-24 (branch `feat/measured-refs`):** `--refs measured` on `md setup`,
   `md liquid-slab`, `md bulk-liquid` and `md transport`, and the box "Look up measured values to compare with" in the Simulate
   dock's Protocol step (`chem.measured.references`, `simulate.with_references`).
-- **DATA-1c, into the Analyze table:** the `--list` columns for the open molecules as posted fields, from the table's
-  menu, so a QSAR target can come from here.
+- **DATA-1c, into the Analyze table · in-PR 2026-12-24 (branch `feat/measured-columns`):** Columns > Look up measured values...
+  (`gui.measured_columns_dialog`): the values of the molecules shown, written to measured/ and joined, so a QSAR target can come
+  from here.
 - **DATA-1d, more sources:** the whole archive as one download (data.nist.gov, mds2-2422, a .tgz) read locally, for lists
   of thousands of molecules; CompTox by DTXSID (PUBCHEM-1; needs a free key), the CCCBDB for gas-phase geometries and
   heats of formation (no API: a bundled table if its terms allow), the COD for crystal structures (has an API).
