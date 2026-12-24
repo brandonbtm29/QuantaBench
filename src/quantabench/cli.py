@@ -54,6 +54,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import socket
 import sys
 from dataclasses import asdict, replace
@@ -1597,11 +1598,25 @@ def safe_console_streams(streams=None) -> None:
             s.reconfigure(errors="replace")
 
 
+def run_quietly(fn) -> int:
+    """``fn()``'s exit code; when what reads the output has gone (``... | head``, a pager that was quit), 1 and no
+    traceback. The standard streams then go nowhere, so that Python's own flush at the exit does not complain either."""
+    try:
+        code = fn()
+        sys.stdout.flush()
+        return code
+    except BrokenPipeError:
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            nowhere = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(nowhere, sys.stdout.fileno())
+        return 1
+
+
 def entry() -> None:
     """Console-script entry point (``quantabench-cli``): ``main`` plus a hard exit where the GPU runtime
     would hang at shutdown (``resources.hard_exit_if_needed``). Tests call ``main`` directly."""
     safe_console_streams()
-    code = main()
+    code = run_quietly(main)
     resources.hard_exit_if_needed(code)
     raise SystemExit(code)
 

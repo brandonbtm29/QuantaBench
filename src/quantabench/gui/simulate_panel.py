@@ -57,6 +57,7 @@ from ..md import simulate as SIM
 from ..md import templates as TPL
 from . import workers
 from .collapsible import Accordion, InfoButton, InfoLabel, Section, with_info
+from .elided_label import ElidedLabel
 
 SEVERITY_COLORS = {"error": "#c0392b", "warning": "#d35400", "note": "#2471a3", "ok": "#1e8449"}
 SEVERITY_MARKS = {"error": "✗", "warning": "⚠", "note": "ⓘ", "ok": "✓"}
@@ -236,7 +237,8 @@ class SimulatePanel(QWidget):
         form = QFormLayout(w)
         form.setContentsMargins(4, 2, 4, 4)
         mol = QHBoxLayout()
-        self.mol_label = _label("No molecule: select one in the Molecules dock", "simulate_molecule")
+        self.mol_label = ElidedLabel("No molecule: select one in the Molecules dock")
+        self.mol_label.setObjectName("simulate_molecule")
         self.use_btn = QPushButton("Use selected")
         self.use_btn.setObjectName("simulate_use_selected")
         self.use_btn.setToolTip("The molecule selected in the Molecules dock")
@@ -582,7 +584,7 @@ class SimulatePanel(QWidget):
 
     def set_molecule(self, smiles: str, name: str = "") -> None:
         self.choices = replace(self.choices, smiles=smiles, name=name)
-        self.mol_label.setText(html.escape(f"{name} · {smiles}" if name else smiles))
+        self.mol_label.setText(f"{name} · {smiles}" if name else smiles)
         self.mol_label.setToolTip(smiles)
         self.component.setText(html.escape(name or smiles))
         self._changed()

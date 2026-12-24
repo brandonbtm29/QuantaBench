@@ -206,6 +206,11 @@ file; optional notifications and per-machine bars.
   folder and the workers' jobs have the live counts); molecules moved to another machine by work sharing still count
   in a batch's ETA until it ends.
 
+## FIX-12: Small fixes 2026-12-24 · in-PR (branch `fix/small-ui-2026-12-24`)
+Found while taking the User guide's pictures: ΔE of identical conformers (`units.EnergyDisplay.text`: a relative energy
+below a hundredth of the last decimal is 0), `gui.elided_label.ElidedLabel` (playback bar, Simulate's molecule), the
+Machines table's height, and `cli.run_quietly` (a closed pipe). Tests: `tests/test_small_ui_fixes.py`.
+
 ## FIX-11: Small fixes 2026-12-15 · in-PR (branch `fix/small-fixes-2026-12-15`)
 Found 2026-12-08 to 12-14 (the project notes):
 - `quantabench-cli update --restart-worker` on the MacBook said no worker from this checkout ran, while the

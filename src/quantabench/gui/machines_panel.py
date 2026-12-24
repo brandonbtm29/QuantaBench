@@ -804,6 +804,7 @@ class MachinesPanel(QWidget):
         finally:
             self._filling = False
         self._show_progress()
+        self._fit_table()
         self._update_md_notice(profiles, s)
         if selected in names:
             self.select(selected)
@@ -825,6 +826,13 @@ class MachinesPanel(QWidget):
         self.progress = dict(by_machine)
         self.progress_on = bool(on)
         self._show_progress()
+
+    def _fit_table(self) -> None:
+        """Room for the header and up to four machines: in a low dock the budget form below used to leave one row."""
+        t = self.table
+        rows = sum(t.rowHeight(r) for r in range(min(4, t.rowCount())))
+        t.setMinimumHeight(t.horizontalHeader().sizeHint().height() + rows + t.horizontalScrollBar().sizeHint().height()
+                           + 2 * t.frameWidth())
 
     def _show_progress(self) -> None:
         from ..dist import plan

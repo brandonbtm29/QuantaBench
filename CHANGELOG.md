@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### Small fixes (FIX-12, 2026-12-24)
+- Two conformers that are the same to rounding read ΔE 0.00, not 2.82e-08.
+- The playback bar's text and the Simulate dock's molecule end in "..." when they are too long for their place, with the
+  whole text in the tooltip, instead of being cut in the middle of a word.
+- The Machines dock's table keeps room for up to four computers in a low dock (it could shrink to one row).
+- `quantabench-cli ... | head` ends quietly instead of with a traceback.
+
 ### A Campaigns dock, and pausing a campaign's machine (CAMPAIGN-2, 2026-12-19)
 - **View > Campaigns** (Simulate workspace): the MD campaigns in the output folder, each with its slot counts and
   MAE, one row per machine (working, stopping, paused, stopped or idle; its run with ns done and the ETA; its stop
