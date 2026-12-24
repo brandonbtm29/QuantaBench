@@ -184,6 +184,7 @@ SPECS: tuple[ActionSpec, ...] = (
     ActionSpec("tools.measured", "Measured properties", "Tools"),
     ActionSpec("tools.partition", "Partition coefficients", "Tools"),
     ActionSpec("tools.bond_strengths", "Bond strengths", "Tools"),
+    ActionSpec("tools.pka", "pKa", "Tools"),
     ActionSpec("tools.binding", "Binding energy", "Tools"),
     ActionSpec("tools.isotherm", "Surface tension isotherm", "Tools"),
     # Help > Search (UI-10): the menus, Settings, keys and the Methods guide; VS Code's Command Palette key

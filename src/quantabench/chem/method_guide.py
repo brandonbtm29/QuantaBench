@@ -413,6 +413,10 @@ R_TEMPRA = _ref("Tempra, Ollila, Javanainen", "Accurate simulations of lipid mon
                 "surface tension", "J. Chem. Theory Comput.", 2022, "18", "1862-1869", "10.1021/acs.jctc.1c00951")
 R_LEMAY = _ref("Lemay, Bourg", "Interactions between per- and polyfluoroalkyl substances (PFAS) at the water-air interface",
                "Environ. Sci. Technol.", 2025, "59", "2201-2210", "10.1021/acs.est.4c08285")
+R_PRACHT_PKA = _ref("Pracht, Grimme", "Efficient quantum-chemical calculations of acid dissociation constants from free-energy relationships",
+                    "J. Phys. Chem. A", 2021, "125", "5681-5692", "10.1021/acs.jpca.1c03463")
+R_BALASURYIA = _ref("Balasuryia, Queral-Beltran, Vick et al.", "Experimental determination of pKa for 10 PFAS, mono-, di-, and trifluoroacetic "
+                    "acid by 19F-NMR", "Environ. Sci. Technol. Lett.", 2025, "12", "1238-1246", "10.1021/acs.estlett.5c00688")
 R_WACLAWEK = _ref("Wacławek, Hobbs, Konopáčová et al.", "Chemical accuracy in computational prediction of PFAS-cyclodextrin binding: a "
                   "multilevel SQM/QM study with experimental validation", "ChemPlusChem", 2026, "91", "e70228", "10.1002/cplu.70228")
 R_DEBIEC = _ref("Debiec, Gronenborn, Chong", "Evaluating the strength of salt bridges: a comparison of current biomolecular force fields",
@@ -1800,6 +1804,22 @@ _ENTRIES: tuple[Entry, ...] = (
         aliases=("projected area", "proj_area", "cross-section", "footprint", "monolayer", "surface excess",
                  "gamma max", "area per molecule"),
         see_also=("surface-isotherm", "liquid-groups", "boltzmann"),
+    ),
+    Entry(
+        "computed-pka", "pKa from GFN2-xTB energies on fitted lines", _FAMILY_EST,
+        "The energy of losing a proton in water, turned into a pKa by a line fitted to measured values.",
+        "pKa = a [E(without the proton) − E(with it)] + b. Both forms' three lowest conformers are relaxed with GFN2-xTB in water (ALPB). Each kind "
+        "of group (carboxylic acids, phenols, anilines, primary amines, ...) has its own a and b, fitted to IUPAC's critically graded values. With "
+        "a measured relative only the difference to it is computed. docs/PKA.md has the lines and their errors.",
+        "Whether a molecule is charged at a pH, and which of two acids is stronger. Tools > pKa, or `pka`.",
+        "One group at a time, the rest of the molecule neutral. A kind of group without measured values gets no number, and one outside the "
+        "range of its line is marked. Values in water at 25 °C only.",
+        "Seconds a molecule.",
+        "D4 in GFN2-xTB.",
+        "ALPB water; the line takes up its error for ions.",
+        (R_PRACHT_PKA, R_BALASURYIA),
+        aliases=("acid dissociation constant", "computed pka", "acidity", "basicity", "linear free energy relationship"),
+        see_also=("protonation", "alpb", "gfn2-xtb", "cpcm-x"),
     ),
     Entry(
         "binding-energy", "Binding free energy of a 1:1 complex", _FAMILY_EST,

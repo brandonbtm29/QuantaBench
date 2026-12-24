@@ -905,6 +905,8 @@ class MainWindow(QMainWindow):
         t.addAction(act("tools.bond_strengths", "Bond strengths...", self.show_bond_strengths,
                         "Bond dissociation enthalpies: how strong each bond of the selected molecule is and which one "
                         "breaks first, from a density functional or g-xTB"))
+        t.addAction(act("tools.pka", "pKa...", self.show_pka,
+                        "The pKa of the selected molecule's acids and bases, and how much of each is charged at a pH"))
         t.addAction(act("tools.binding", "Binding energy...", self.show_binding_energy,
                         "How strongly the selected molecule holds on to a sorbent's functional groups, or to another "
                         "molecule, in water or another solvent"))
@@ -1586,6 +1588,13 @@ class MainWindow(QMainWindow):
 
         ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
         bond_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "")
+
+    def show_pka(self, _checked=False) -> None:
+        """Tools > pKa... (``gui.pka_dialog``, PKA-1), with the selected molecule's SMILES."""
+        from . import lookup_menu, pka_dialog
+
+        ident = self.mol_list.current_id() if hasattr(self.mol_list, "current_id") else ""
+        pka_dialog.show_for(self, str(lookup_menu.molecule_values(self, ident).get("smiles") or "") if ident else "")
 
     def show_binding_energy(self, _checked=False) -> None:
         """Tools > Binding energy... (``gui.binding_dialog``, BIND-1), with the selected molecule's SMILES."""

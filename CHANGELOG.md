@@ -2,6 +2,12 @@
 
 ## Unreleased (after 0.3.0)
 
+### pKa of acids and bases (PKA-1, 2026-12-24)
+- **Tools > pKa...** and **`quantabench-cli pka`** compute the pKa of every acidic hydrogen and every basic nitrogen of a molecule in seconds,
+  each with the mean error for its kind of group and the share that is charged at a pH: GFN2-xTB energies in water with and without the proton,
+  on straight lines fitted to IUPAC's values. For carboxylic acids the mean error is 0.42, and 0.33 for ten PFAS acids that the line
+  never saw. `--like SMILES=VALUE` goes by a measured relative, `--measured` shows the measured value beside it, `--list` does a table.
+
 ### Measured pKa values from IUPAC's tables (DATA-4, 2026-12-24)
 - **`quantabench-cli measured COMPOUND --property pka`**, and `pkah` for how strong a base is (the pKa of its conjugate acid), read IUPAC's
   digitized tables: 24,000 graded values in water for more than 9,000 compounds, at the temperature asked for. In Tools > Measured properties..., the Analyze

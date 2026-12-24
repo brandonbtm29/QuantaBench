@@ -1541,6 +1541,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_bonds import register as register_bonds
 
     register_bonds(sub)         # bond-strengths: bond dissociation enthalpies (quantabench.chem.bond_strength)
+    from .cli_pka import register as register_pka
+
+    register_pka(sub)           # pka: the acids and bases of a molecule (quantabench.chem.pka)
     from .cli_binding import register as register_binding
 
     register_binding(sub)       # binding: how strongly a molecule holds on to a group (quantabench.chem.binding)

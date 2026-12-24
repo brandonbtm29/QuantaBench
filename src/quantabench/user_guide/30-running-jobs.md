@@ -216,7 +216,7 @@ prints what to put in the assistant's settings on this computer. After that the 
 |---|---|
 | read both guides, the engines of this computer, the MD templates | `methods_guide`, `user_guide`, `doctor`, `md_templates` |
 | look up measured values and PubChem | `measured_properties`, `pubchem_lookup` |
-| draw a molecule, review a list before a build, estimate partition coefficients, bond strengths, binding energies and the area of a molecule, fit a surface tension isotherm | `draw_molecule`, `review_molecules`, `partition_coefficients`, `bond_strengths`, `binding_energy`, `monolayer`, `surface_tension_isotherm` |
+| draw a molecule, review a list before a build, estimate partition coefficients, pKa, bond strengths, binding energies and the area of a molecule, fit a surface tension isotherm | `draw_molecule`, `review_molecules`, `partition_coefficients`, `pka`, `bond_strengths`, `binding_energy`, `monolayer`, `surface_tension_isotherm` |
 | see the runs, how far they are, their reports and tables | `list_runs`, `run_status`, `read_report`, `read_table` |
 | start a build; check, write, start, pause and analyse an MD run | `build_molecules`, `check_md_setup`, `set_up_md`, `start_md_run`, `pause_md_run`, `analyze_md_run` |
 

@@ -46,8 +46,9 @@ Edit the data there, not this file (a test checks that the two agree).
   molar-refractivity polarizability](#polarizability-crippen), [D4-model polarizability](#polarizability-d4),
   [xTB response polarizability (GFN1, GFN2)](#polarizability-xtb), [Sugden parachor](#parachor-sugden),
   [Dimensionless liquid-state groups](#liquid-groups), [Projected area and monolayer
-  packing](#projected-area), [Binding free energy of a 1:1 complex](#binding-energy), [Surface tension against
-  concentration: Langmuir, Volmer, Frumkin](#surface-isotherm)
+  packing](#projected-area), [pKa from GFN2-xTB energies on fitted lines](#computed-pka), [Binding free energy
+  of a 1:1 complex](#binding-energy), [Surface tension against concentration: Langmuir, Volmer,
+  Frumkin](#surface-isotherm)
 - **MD force fields:** [MD force fields: which one, and the rules](#mdff-overview), [OPLS-AA
   (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [OpenFF Sage (openff)](#openff-sage), [GAFF2
   (gaff2)](#gaff2), [Which parameter, and which way: gradients and reweighting](#md-ff-fit), [UFF, rigid (the
@@ -1950,6 +1951,36 @@ surface holds.
     [doi:10.1016/0022-5193(80)90358-6](https://doi.org/10.1016/0022-5193%2880%2990358-6)
 - **Also found as:** `projected area`, `proj_area`, `cross-section`, `footprint`, `monolayer`, `surface
   excess`, `gamma max`, `area per molecule`
+
+<a id="computed-pka"></a>
+
+### pKa from GFN2-xTB energies on fitted lines
+
+> The energy of losing a proton in water, turned into a pKa by a line fitted to measured values.
+
+pKa = a \[E(without the proton) − E(with it)\] + b. Both forms' three lowest conformers are relaxed with
+GFN2-xTB in water (ALPB). Each kind of group (carboxylic acids, phenols, anilines, primary amines, ...) has
+its own a and b, fitted to IUPAC's critically graded values. With a measured relative only the difference to
+it is computed. docs/PKA.md has the lines and their errors.
+
+- **Good for:** Whether a molecule is charged at a pH, and which of two acids is stronger. Tools \> pKa, or
+  `pka`.
+- **Watch out:** One group at a time, the rest of the molecule neutral. A kind of group without measured
+  values gets no number, and one outside the range of its line is marked. Values in water at 25 °C only.
+- **Cost:** Seconds a molecule.
+- **Dispersion:** D4 in GFN2-xTB.
+- **Solvation:** ALPB water; the line takes up its error for ions.
+- **See also:** [Protonation state at pH](#protonation), [ALPB](#alpb), [GFN2-xTB](#gfn2-xtb),
+  [CPCM-X](#cpcm-x)
+- **References:**
+  - Pracht, Grimme. Efficient quantum-chemical calculations of acid dissociation constants from free-energy
+    relationships. J. Phys. Chem. A 125, 5681-5692 (2021).
+    [doi:10.1021/acs.jpca.1c03463](https://doi.org/10.1021/acs.jpca.1c03463)
+  - Balasuryia, Queral-Beltran, Vick et al. Experimental determination of pKa for 10 PFAS, mono-, di-, and
+    trifluoroacetic acid by 19F-NMR. Environ. Sci. Technol. Lett. 12, 1238-1246 (2025).
+    [doi:10.1021/acs.estlett.5c00688](https://doi.org/10.1021/acs.estlett.5c00688)
+- **Also found as:** `acid dissociation constant`, `computed pka`, `acidity`, `basicity`, `linear free energy
+  relationship`
 
 <a id="binding-energy"></a>
 

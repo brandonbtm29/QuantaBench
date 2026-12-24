@@ -135,6 +135,12 @@ class PartitionDialog(QDialog):
         ion.addWidget(self.kind, 1)
         ion.addWidget(QLabel("at pH"))
         ion.addWidget(self.ph)
+        self.pka_btn = QPushButton("Compute pKa")
+        self.pka_btn.setObjectName("partition_pka")
+        self.pka_btn.setAutoDefault(False)
+        self.pka_btn.setToolTip("The molecule's pKa from Tools > pKa..., of the group that is charged most at the pH, into these fields")
+        self.pka_btn.clicked.connect(self._find_pka)
+        ion.addWidget(self.pka_btn)
 
         self.measured = QCheckBox("Compare with measured values")
         self.measured.setObjectName("partition_measured")
@@ -289,6 +295,37 @@ class PartitionDialog(QDialog):
             workers.start(workers.FunctionWorker(D.look_up, smiles, "log_kow"), self.parent() or self, on_done=done_kow, on_failed=failed)
         else:
             workers.start(workers.FunctionWorker(H.look_up, smiles), self.parent() or self, on_done=done, on_failed=failed)
+
+    def _find_pka(self) -> None:
+        """The computed pKa of the group that is charged most at the pH, into the fields."""
+        from ..chem import pka as X
+        from . import workers
+
+        smiles = self.smiles.text().strip()
+        if not smiles:
+            return
+        self.pka_btn.setEnabled(False)
+
+        def done(r):
+            self.pka_btn.setEnabled(True)
+            ph = self.ph.value()
+            if strong := next((s for s in r.sites if s.strong), None):
+                self.status.setText(f"Its {strong.label} is an ion at every pH, so the neutral molecule's numbers describe none of it.")
+                return
+            s = max((s for s in r.sites if s.best is not None), key=lambda s: X.charged(s.best, ph, s.acid), default=None)
+            if s is None:
+                self.status.setText("Its " + ", ".join(f"{s.label}: {s.note}" for s in r.sites) + ".")
+                return
+            self.pka.setValue(s.best)
+            self.kind.setCurrentIndex(self.kind.findData(not s.acid))
+            self.ionizes.setChecked(True)
+            self.status.setText(f"Computed pKa of the {s.label}: {X.shown(s)} ({X.share_text(X.charged(s.best, ph, s.acid))} charged at pH {ph:g}).")
+
+        def failed(msg):
+            self.pka_btn.setEnabled(True)
+            self.status.setText(msg.split(": ", 1)[-1].splitlines()[0])
+
+        workers.start(workers.FunctionWorker(X.compute, smiles), self.parent() or self, on_done=done, on_failed=failed)
 
     def _tick(self) -> None:
         i, n = self._ticks

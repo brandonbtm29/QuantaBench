@@ -3125,6 +3125,10 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
   solubility in water and pKa as measured properties, and the vapour pressure, boiling and melting point where the others have none.
   Tests: `tests/test_pubchem_measured.py`. **Left:** log Koc and bioconcentration (PubChem's environmental sections); EPA's PHYSPROP data as
   its own source; the pKa found there offered in the Partition window's "Ionizes" fields.
+- **PKA-1, computed pKa · in-PR 2026-12-24 (branch `feat/pka`):** `chem.pka`, `quantabench-cli pka`, Tools > pKa... (docs/PKA.md). **Left:** the macroscopic
+  pKa values and the species of a molecule with several groups at a pH; amidines and guanidines, phosphonic acids and hydroperoxides (no usable line yet: few or
+  scattered values); the sulfonamide line, whose IUPAC values include doubtful ones and which reads N-aryl trifluoromethanesulfonamides 1.2 to 2.1 too high;
+  the build's protonation rule (`chem.standardize`) asking this instead of a typical pKa near the pH; `docs/VALIDATION.md` entry.
 - **DATA-4, IUPAC's pKa tables · in-PR 2026-12-24 (branch `feat/iupac-pka`):** `chem.iupac_pka`: the properties `pka` and `pkah`. Tests:
   `tests/test_iupac_pka.py`. **Left:** second and third dissociations; the standard state of values at an ionic strength (now the books' own).
 - **DATA-1d, more sources:** the whole archive as one download (data.nist.gov, mds2-2422, a .tgz) read locally, for lists

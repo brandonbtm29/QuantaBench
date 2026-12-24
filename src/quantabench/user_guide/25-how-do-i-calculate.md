@@ -1,7 +1,7 @@
 ---
 title: How do I calculate ...?
 order: 25
-keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, surface excess, cmc, critical micelle concentration, langmuir, frumkin, szyszkowski, adsorption, binding energy, sorbent, functional group, amine, quaternary ammonium, host guest, association constant, qsar, descriptors, measured value
+keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, surface excess, cmc, critical micelle concentration, langmuir, frumkin, szyszkowski, adsorption, binding energy, sorbent, functional group, amine, quaternary ammonium, host guest, association constant, qsar, descriptors, measured value, acid, base, acidity, basicity, ionization
 ---
 
 Find the property, follow its recipe. Each one says where the button is, the same thing as a command, the column or
@@ -34,7 +34,8 @@ selected molecule, and opens the right place. The same on the command line is `q
 | the interfacial tension between water and an oil or a perfluorinated liquid | [Water and another liquid](#water-and-another-liquid) | `water_slab.md` |
 | which functional group of a sorbent holds a PFAS best | [Binding to a functional group](#binding-to-a-functional-group) | the Binding energy window, `binding --out` |
 | how strongly a molecule holds on to graphite, how much fits on a sorbent | [On a surface](#on-a-surface) | `md parse`, the Monolayer calculator |
-| a measured value to compare with, the solubility in water, a pKa | [Measured values](#measured-values) | the Measured properties window |
+| the pKa of an acid or a base, how much of it is charged | [How acidic, how basic](#how-acidic-how-basic) | the pKa window, `pka --out` |
+| a measured value to compare with, the solubility in water | [Measured values](#measured-values) | the Measured properties window |
 | all of it for a list of molecules | [A table for many molecules](#a-table-for-many-molecules) | `descriptors.csv` |
 
 Two habits save most mistakes. Run one molecule you know the answer for before the list. And read the `notes` column
@@ -173,7 +174,7 @@ source: log Kaw from Sander's compilation of Henry's law constants, log Kow from
 can lie two units apart, so read them before you call either side wrong. A relative without its value (`--like SMILES`, or
 **Look up**) gets it from there.
 
-For an acid or a base add its pKa and the pH: only the neutral form evaporates or dissolves in octanol, so log D falls by
+For an acid or a base add its [pKa](#how-acidic-how-basic) and the pH: only the neutral form evaporates or dissolves in octanol, so log D falls by
 one unit per pH unit past the pKa. The method, its accuracy per class of molecule and the PFAS it was tested on are in
 [docs/PARTITION.md](../../../docs/PARTITION.md).
 
@@ -183,6 +184,35 @@ the [ALPB](methods:alpb) model, which is fine for geometries and shifts but make
 for PFAS take the partition recipe.
 
 `logp_crippen` in every build's descriptors is a group-contribution log Kow: instant, and unreliable for PFAS.
+
+## How acidic, how basic
+
+Whether a molecule is charged decides most of what it does in water: whether it evaporates, how it holds on to a resin, whether it
+gathers at the surface. Select it and open **Tools > pKa...**, or:
+
+```
+quantabench-cli pka "OC(=O)C(F)(C(F)(F)F)OC(F)(F)C(F)(F)C(F)(F)F" --ph 7.4
+```
+
+Every acidic hydrogen gets its pKa and every basic nitrogen the pKa of its cation, each with the mean error for that kind of group, and
+the share that is charged at your pH. It takes seconds: the energies are GFN2-xTB's, and a straight line for each kind of group, fitted to
+IUPAC's measured values, turns them into pKa.
+
+![The pKa of an amino acid with a perfluoroalkyl chain](img/pka.png)
+
+The error depends on the group: about 0.4 for carboxylic acids and phenols, 0.8 for amines, 1.2 for alcohols. Ten perfluorinated and
+fluorotelomer acids that the line never saw came out within 0.3 of their measured values on average.
+
+Three things to know. Each number is for its own group with the rest of the molecule neutral, so the second proton of a diacid is harder to
+lose than its number says. A strong acid (sulfonic, or an N-H between two sulfonyls) gets no number: it is an anion at every pH you will meet.
+And a pKa from the line should be looked at beside a measured one, which `--measured`, or **Compare with measured values**, fetches. With a
+measured relative (`--like SMILES=VALUE`) only the difference between the two is computed:
+
+```
+quantabench-cli pka "OC(=O)C(F)(F)OC(F)(F)C(F)(F)OC(F)(F)F" --like "OC(=O)C(F)(F)F=0.03"
+```
+
+The method, the lines and the tests are in [docs/PKA.md](../../../docs/PKA.md).
 
 ## Density and heat of vaporization
 

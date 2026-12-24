@@ -6,7 +6,7 @@ that makes it, and the ``action`` that opens the right place in the window:
 
     pipeline[:freq|:qm]      the Pipeline dock, with that step ticked
     dialog:NAME              the Tools menu's Monolayer calculator, Measured properties, Partition coefficients, Bond strengths,
-                             Binding energy, Surface tension isotherm
+                             Binding energy, pKa, Surface tension isotherm
     md:KIND                  the Simulate dock, set to that kind of run (``md.simulate.KINDS``)
     dock:NAME                a dock
 
@@ -66,6 +66,9 @@ def _measured(name: str, good: str = "Each article's value and the spread betwee
                  "Tools > Measured properties...", f'quantabench-cli measured "{{smiles}}" --property {name}', "dialog:measured")
 
 
+_PKA = Route(QUANTUM, "GFN2-xTB energies with and without the proton, on a line fitted to measured values",
+             "The mean error is 0.4 units for carboxylic acids, 0.8 for amines and 1.2 for alcohols; it stands beside every number.",
+             "seconds", "Tools > pKa...", 'quantabench-cli pka "{smiles}"', "dialog:pka")
 _QM = " --qm wb97x-d/def2-tzvp"
 _BULK = Route(MD, "A bulk liquid in a box, with a gas phase beside it", "Density within 1 to 2 % where the force field was fitted, "
               "worse for fluorine beside hydrogen. Compare it with a measured value first.", "about an hour on a GPU",
@@ -166,13 +169,13 @@ PROPERTIES: tuple[Property, ...] = (
     Property("water-solubility", "Solubility in water", "How much of a compound dissolves in water.", "mg/L", "measured-values",
              (_measured("water_solubility", "One or two values for a common compound. A PFAS acid's depends on pH, salt and foam.",
                         "PubChem's records, gathered from HSDB and others"),), "solubility aqueous dissolves saturation concentration"),
-    Property("pka", "pKa of an acid", "The pH at which half of an acid has given up its proton.", "", "measured-values",
+    Property("pka", "pKa of an acid", "The pH at which half of an acid has given up its proton.", "", "how-acidic-how-basic",
              (_measured("pka", "IUPAC graded every value. Few PFAS, and their published values span several units: look at each source.",
-                        "IUPAC's critically compiled tables (9,000 compounds), then PubChem's records"),),
+                        "IUPAC's critically compiled tables (9,000 compounds), then PubChem's records"), _PKA),
              "acid dissociation constant ionization acidity ka"),
     Property("base-strength", "Strength of a base (pKa of its conjugate acid)", "The pH at which half of an amine carries its proton: whether a "
-             "sorbent's amine is charged.", "", "measured-values",
-             (_measured("pkah", "IUPAC graded every value.", "IUPAC's critically compiled tables (9,000 compounds)"),),
+             "sorbent's amine is charged.", "", "how-acidic-how-basic",
+             (_measured("pkah", "IUPAC graded every value.", "IUPAC's critically compiled tables (9,000 compounds)"), _PKA),
              "amine basicity pkb pkah conjugate acid protonation ammonium base"),
     Property("solvation", "Solvation free energy", "The free energy of moving a molecule from the gas into a solvent.", "kcal/mol",
              "between-air-water-and-octanol",

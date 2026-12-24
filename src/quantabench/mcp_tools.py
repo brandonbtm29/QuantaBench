@@ -181,6 +181,13 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
                 *(f"--bond={b}" for b in a.get("bonds", ()))]
         return desk.json([*argv, "--", a["smiles"]], call, 7200)
 
+    def pka(a: Mapping, call: Call):
+        argv = ["pka", "--json", "-q", f"--ph={float(a.get('ph', 7.4))}",
+                *(f"--like={r['smiles']}" + (f"={r['value']}" if "value" in r else "") for r in a.get("relatives", ()))]
+        if a.get("measured"):
+            argv.append("--measured")
+        return desk.json([*argv, "--", a["smiles"]], call, 1800)
+
     def binding(a: Mapping, call: Call):
         argv = ["binding", "--json", "-q", f"--solvent={a.get('solvent', 'water')}", *(f"--to={t}" for t in a["to"]),
                 *([f"--level={a['level']}"] if a.get("level") else []), *([f"--poses={int(a['poses'])}"] if a.get("poses") else [])]
@@ -323,6 +330,16 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
              {"smiles": SMILES, "level": _text("gxtb, or functional/basis such as m06-2x/def2-tzvp"),
               "bonds": {"type": "array", "items": STR, "maxItems": 20,
                         "description": "only these bonds (C2-C3, numbered as in the SMILES) or kinds (C-F)"}}, ("smiles",)),
+        Tool("pka", "pKa", "The pKa of every acidic hydrogen and every basic nitrogen (for a base that of its cation) of a molecule in water at "
+             "25 °C, from GFN2-xTB energies on lines fitted to measured values, with the mean error of each kind of group and the range the line "
+             "is good for. Seconds.", pka,
+             {"smiles": SMILES, "ph": _num("for the share of each group that is charged, default 7.4"),
+              "relatives": {"type": "array", "maxItems": 5, "description": "relatives with the same kind of group and a measured pKa; without a "
+                            "value, the measured one is looked up",
+                            "items": {"type": "object", "properties": {"smiles": SMILES, "value": _num("its measured pKa")},
+                                      "required": ["smiles"], "additionalProperties": False}},
+              "measured": {"type": "boolean", "description": "also the molecule's own measured pKa (IUPAC's tables, PubChem), needs the internet"}},
+             ("smiles",)),
         Tool("binding_energy", "Binding energy", "How strongly a molecule holds on to functional groups of a sorbent or to other molecules, as "
              "1:1 pairs at 298 K and 1 mol/L: free energy, its parts, the closest contacts and the best pose. Minutes a pair. For ranking: "
              "the absolute numbers are several kcal/mol uncertain.", binding,
