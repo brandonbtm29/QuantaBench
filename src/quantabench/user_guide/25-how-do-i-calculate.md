@@ -1,0 +1,221 @@
+---
+title: How do I calculate ...?
+order: 25
+keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, adsorption, qsar, descriptors, measured value
+---
+
+Find the property, follow its recipe. Each one says where the button is, the same thing as a command, the column or
+file the number lands in, and what to watch out for. The commands use a small fluorotelomer alcohol, `OCCC(F)(F)C(F)(F)F`;
+put your own SMILES, name or file in its place.
+
+## At a glance
+
+| You want | Recipe | The number is in |
+|---|---|---|
+| the 3D structure and the conformers | [Structure and conformers](#structure-and-conformers) | `<id>.xyz`, `<id>_conformers.sdf` |
+| the form a molecule has at a pH | [Charge at a pH](#charge-at-a-ph) | `charge`, `smiles` |
+| the dipole, the HOMO-LUMO gap, the polarizability | [Electronic properties](#electronic-properties) | `dipole_debye_boltz`, `gfn2_gap_ev`, `qm_*` |
+| the volume, the surface area, how a molecule packs | [Size, shape and monolayers](#size-shape-and-monolayers) | `vdw_volume_A3_boltz`, `proj_area_*` |
+| the infrared spectrum, the free energy | [Infrared spectrum and thermochemistry](#infrared-spectrum-and-thermochemistry) | `<id>_ir.csv`, `vib_*` |
+| where a molecule is positive or negative | [Electrostatic potential](#electrostatic-potential) | the Surfaces dock, `qm_surf_*` |
+| solvation, Henry's constant, log Kow, log D | [Between air, water and octanol](#between-air-water-and-octanol) | `dG_solv_kcal`, `log_kaw`, `log_kow` |
+| the density, the heat of vaporization, the solubility parameter | [Density and heat of vaporization](#density-and-heat-of-vaporization) | `density_*`, `bulk_properties.md` |
+| the surface tension of a liquid | [Surface tension](#surface-tension) | `surface_tension.md` |
+| how strongly a molecule holds on to graphite, how much fits on a sorbent | [On a surface](#on-a-surface) | `md parse`, the Monolayer calculator |
+| a measured value to compare with | [Measured values](#measured-values) | the Measured properties window |
+| all of it for a list of molecules | [A table for many molecules](#a-table-for-many-molecules) | `descriptors.csv` |
+
+Two habits save most mistakes. Run one molecule you know the answer for before the list. And read the `notes` column
+of `summary.csv`: it says when a step fell back to another method or was skipped.
+
+## Structure and conformers
+
+Type the molecule in the Molecules dock, leave the Pipeline on its defaults and press **Run all** (F5).
+
+```
+quantabench-cli build "OCCC(F)(F)C(F)(F)F ftoh"
+```
+
+The Results dock lists the conformers with their relative energies and Boltzmann weights; the lowest is in `<id>.xyz`,
+all of them in `<id>_conformers.sdf`. For a flexible molecule (nine or more rotatable bonds) set Conformer search to
+**Auto**, which adds a CREST search: it finds shapes that random embedding misses. Which method ranks conformers
+best depends on the molecule and the phase, so the default lets the rank step choose
+([how, and how well](methods:conformer-ranking)).
+
+**Watch out:** relative energies below about 0.5 kcal/mol are within the methods' error. Report the ensemble, not one
+winner.
+
+## Charge at a pH
+
+In the Pipeline's Standardize & protonate section choose the pH. On the command line:
+
+```
+quantabench-cli build "OC(=O)C(F)(F)C(F)(F)F pfpra" --ph 7.4
+```
+
+`charge` and `smiles` in `summary.csv` are the form that was built. The rules know that perfluorinated acids and
+sulfonic acids are strong; for a molecule near its pKa check the result, and build both forms if both matter
+(`--no-protonate` keeps the molecule as you drew it).
+
+## Electronic properties
+
+Every build gives the dipole. With an xTB refinement it also gives the HOMO-LUMO gap. For numbers to publish, add the QM
+(DFT) stage: it recomputes the lowest conformers with Psi4.
+
+```
+quantabench-cli build "OCCC(F)(F)C(F)(F)F ftoh" --qm wb97x-d/def2-tzvp --qm-polarizability
+```
+
+| Column | What |
+|---|---|
+| `dipole_debye_best`, `dipole_debye_boltz` | the dipole of the best conformer and the Boltzmann average, D |
+| `gfn2_gap_ev` | the xTB gap: for trends within one kind of molecule, not to compare with a DFT gap |
+| `qm_homo_ev`, `qm_lumo_ev`, `qm_gap_ev`, `qm_dipole_debye` | the DFT values |
+| `qm_polarizability_iso_A3` | the DFT polarizability; `polarizability_bosque_A3` is an instant estimate for every molecule |
+
+**Watch out:** the conformers of a flexible molecule can have very different dipoles, so use the Boltzmann average. A gap
+belongs to its method; never compare gaps from two methods.
+
+## Size, shape and monolayers
+
+Also in every build: van der Waals volume and area, solvent-accessible area, radius of gyration, and the projected areas
+(the molecule's shadow standing up, lying down and averaged). Tools > **Monolayer calculator...** turns a projected area
+into the area per molecule and the most a surface can hold.
+
+```
+quantabench-cli monolayer "OCCC(F)(F)C(F)(F)F" --orientation all --surface-m2 1000
+```
+
+![The Monolayer calculator on perfluorobutanoic acid](img/monolayer.png)
+
+With a sorbent's BET area as the surface, the answer is an upper bound of its capacity per gram. The radii set (Settings
+> Surfaces & radii) changes these numbers by several percent: keep one set through a study.
+
+## Infrared spectrum and thermochemistry
+
+Tick **Frequencies + thermochemistry** in the Pipeline's Properties, or:
+
+```
+quantabench-cli freq "OCCC(F)(F)C(F)(F)F ftoh" --method gfn2-xtb
+```
+
+![The infrared spectrum of phenol in the Analyze workspace](img/spectrum.png)
+
+The Spectra dock shows the spectrum, plays each vibration in the 3D view and overlays a measured one. `vib_gibbs_kcal`,
+`vib_enthalpy_kcal`, `vib_entropy_cal_molK` and `vib_zpe_kcal` are the thermochemistry at 298.15 K and 1 atm.
+
+**Watch out:** `vib_n_imaginary` must be 0, else the structure is not a minimum. The frequencies are unscaled: DFT's are a
+few percent high. For a reaction, both sides need the same method.
+
+## Electrostatic potential
+
+Surfaces dock > **Show surface**. Without a DFT density it colours a van der Waals surface by the atomic charges, which is
+a sketch. For the real one, run the QM stage with cube files (`--qm wb97x-d/def2-svp --cubes`): the surface is then the
+electron density's, and `qm_surf_*` holds its statistics (the most positive and negative values, the balance between
+them), which are useful in QSAR models.
+
+## Between air, water and octanol
+
+**Tools > Partition coefficients...** gives log Kaw with Henry's constant, log Kow and log Koa of the selected molecule in
+a minute or so (it needs the xtb program):
+
+```
+quantabench-cli partition "OCCC(F)(F)C(F)(F)F"
+```
+
+How good it is depends on the molecule. For neutral PFAS log Kaw is within about 0.4 log units of the measured values,
+over all kinds of molecules within about 1.2, and log Kow of PFAS comes out about a unit too low. When a close relative
+has been measured, give it as well: the two share most of the error, so the answer is better, for a homologue about
+0.4 log units.
+
+```
+quantabench-cli partition "OCCC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --of log_kow --like "OCCC(F)(F)C(F)(F)C(F)(F)C(F)(F)F=3.30"
+```
+
+![Partition coefficients of 6:2 FTOH, with the measured value of 4:2 FTOH](img/partition.png)
+
+For an acid or a base add its pKa and the pH: only the neutral form evaporates or dissolves in octanol, so log D falls by
+one unit per pH unit past the pKa. The method, its accuracy per class of molecule and the PFAS it was tested on are in
+[docs/PARTITION.md](../../../docs/PARTITION.md).
+
+The **solvation free energy** of many molecules, conformers optimized in each phase, comes from a build in two phases:
+`--phases gas,water` writes `paired.csv` with `dG_solv_kcal` and every other property's shift between the phases. It uses
+the [ALPB](methods:alpb) model, which is fine for geometries and shifts but makes perfluoroalkyl chains far too soluble:
+for PFAS take the partition recipe.
+
+`logp_crippen` in every build's descriptors is a group-contribution log Kow: instant, and unreliable for PFAS.
+
+## Density and heat of vaporization
+
+- **An estimate, at once:** every build has `density_girolami_g_cm3` and `density_packing_g_cm3`, good to about 5 %
+  for ordinary organic liquids.
+- **From molecular dynamics:** set up a **Bulk liquid** in the Simulate dock, or:
+
+  ```
+  quantabench-cli md bulk-liquid --smiles "OCCC(F)(F)C(F)(F)F" --name ftoh -o ftoh-bulk
+  quantabench-cli md run ftoh-bulk
+  quantabench-cli md bulk-properties ftoh-bulk
+  ```
+
+  It gives the density, the heat of vaporization, the solubility parameter, the thermal expansion and the
+  compressibility with their errors, in about an hour on a GPU.
+
+[Molecular dynamics, from a molecule to a number](35-molecular-dynamics.md#start-with-the-bulk-liquid) goes through it.
+
+## Surface tension
+
+- **An estimate:** `parachor_sugden` with a density gives σ ≈ (P ρ / M)⁴ ([Sugden's parachor](methods:parachor-sugden)):
+  rough, and as good as the density.
+- **From molecular dynamics:** a liquid slab, about a night on a GPU.
+
+  ```
+  quantabench-cli md setup --template liquid-slab-validated --smiles "OCCC(F)(F)C(F)(F)F" --name ftoh -o ftoh-slab
+  quantabench-cli md run ftoh-slab
+  quantabench-cli md surface-tension ftoh-slab
+  ```
+
+Run the bulk liquid first, and read
+[the chapter on MD](35-molecular-dynamics.md#reading-the-report) before you report the number. This is the pure liquid's
+surface tension; QuantaBench cannot yet give that of a surfactant in water.
+
+## On a surface
+
+- **How much fits:** the Monolayer calculator, above.
+- **How strongly it holds:** Build > Surface builder... puts the molecule on graphite and writes a pulling run; the work of
+  detachment compares molecules ([with these cautions](35-molecular-dynamics.md#a-molecule-pulled-off-a-surface)).
+
+## Measured values
+
+Tools > **Measured properties...** collects the density, the surface tension, the heat of vaporization, the vapour
+pressure, the viscosity and more from journal articles and handbooks, side by side:
+
+![Measured properties of perfluorohexane: six articles' densities and a handbook's](img/measured.png)
+
+```
+quantabench-cli measured perfluorohexane --sources
+```
+
+`quantabench-cli pubchem` adds PubChem's identifiers and its experimental notes for a list. When the sources disagree by
+more than your calculation's error, that is worth a sentence in the paper: there is no single "experimental value".
+
+## A table for many molecules
+
+Open a CSV or Excel file with a SMILES column (File > Open), check the **Review** (F6), and run. Or:
+
+```
+quantabench-cli build --file molecules.csv --run-dir my-batch
+quantabench-cli partition --list molecules.csv --out partition.csv --jobs 4
+quantabench-cli measured --list molecules.csv --out measured.csv
+```
+
+`my-batch/descriptors.csv` has one row per molecule and is the start of a property model: the Analyze workspace opens it,
+joins your measured column (**Columns > Join**), and fits models with cross-validation (**Models**). A batch that stops
+goes on where it was with the same command. [Running jobs](30-running-jobs.md) and
+[Your computers](40-your-computers.md) say how to spread a long one.
+
+## How good is the number?
+
+Every method's entry in the Methods guide (Help > Methods guide...) has a "Watch out" and, where QuantaBench measured it,
+an accuracy. [docs/VALIDATION.md](../../../docs/VALIDATION.md) has the comparisons themselves. Three questions to ask of
+any computed property: is there a measured value for a similar molecule, does the same recipe reproduce it, and is the
+difference you care about larger than that error?

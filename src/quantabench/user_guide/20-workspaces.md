@@ -154,6 +154,8 @@ shown.
 
 ## Calculate: setting up and running builds
 
+![The Calculate workspace after a run of six molecules](img/calculate.png)
+
 **Calculate** (Alt+2) is where molecules are built. Its docks: Molecules on the left; the Pipeline, Machines and
 Appearance on the right (the Pipeline in front); Results and Jobs at the bottom (Results in front).
 
@@ -229,6 +231,8 @@ Every MD run is a job in the Jobs dock, with its ns, ns/day and time left, pause
 it running, and the next window follows it again.
 
 ## Analyze: tables, plots, spectra and surfaces
+
+![The Analyze workspace: the table, a plot of two columns and the selected molecule](img/analyze.png)
 
 **Analyze** (Alt+4) is for looking at results. Its docks: Molecules on the left; Plot, Surfaces and Appearance on the
 right (Plot in front); Table, Results and Spectra at the bottom (Table in front).

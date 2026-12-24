@@ -1962,8 +1962,9 @@ Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields
   `md-equilibration` (the start reruns), `md-precision` (single-precision frame-check offsets), `md-block-averaging`
   (the replicas). Next: `md-water-ions` when an aqueous setup lands.
 
-## USER-GUIDE-1: A task-oriented User guide in Help · in progress (the format, the viewer and chapters 00 and 10: PR #84; chapter 60: PR #83; chapter 40: PR #81; chapter 30: PR #89; chapter 70: PR #92; all merged 2026-11-30; chapters 20 and 50: PR #96, 2026-12-02; left: pictures)
-- **Brandon, 2026-12-02:** screenshots in chapters 20 and 40, once the app's windows settle (#81 Q4, #84 Q3);
+## USER-GUIDE-1: A task-oriented User guide in Help · in progress (the format, the viewer and chapters 00 and 10: PR #84; chapter 60: PR #83; chapter 40: PR #81; chapter 30: PR #89; chapter 70: PR #92; all merged 2026-11-30; chapters 20 and 50: PR #96, 2026-12-02; chapters 25 (recipes) and 35 (molecular dynamics) and the pictures: in-PR 2026-12-24, branch `docs/user-guide-recipes`)
+- **Brandon, 2026-12-02:** screenshots in chapters 20 and 40, once the app's windows settle (#81 Q4, #84 Q3): done
+  2026-12-24, by a script (`scripts/user_guide_shots.py`; run it again when a dock changes and look at every picture);
   chapter 60 names GitHub issues and links the developer documents (done, the 2026-12-02 follow-ups).
 Brandon (2026-11-29) agreed to a User guide beside the Methods guide (DOC-1): the Methods guide says what the methods
 are, the User guide how to use the app.
@@ -1992,7 +1993,7 @@ are, the User guide how to use the app.
     Follow-up (2026-11-30): chapter 10's Where files live links to it, and `test_public_text.py` keeps home folders
     with a name in them and Tailscale addresses out of every chapter (Brandon: no exact paths of his system in the
     guide; the chapters give each OS's own locations, `%APPDATA%` and `~`).
-- Left for later: pictures (screenshots of each workspace under `img/`, taken offscreen); a default key for Help > User
+- Left for later: a default key for Help > User
   guide... (needs-Brandon: F1 stays the Methods guide's).
 
 ## ENG-3: Engine follow-ups · ready (the robustness part done 2026-11-22: PR #41, and ENG-3b PR #49)

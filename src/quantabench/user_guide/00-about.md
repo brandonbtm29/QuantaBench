@@ -26,6 +26,7 @@ folder, which open on GitHub in your web browser.
 ## Finding your way
 
 - The list on the left is the table of contents: the chapters in order, each with its sections.
+- After a value? [How do I calculate ...?](25-how-do-i-calculate.md) has one recipe per property.
 - **Search** (the box above the list) looks through every chapter's title, keywords and text. The list keeps the
   chapters and sections that match, the page lists them with a line of their text, and Enter opens the first.
 - **Find in page** is the bar under the page: Ctrl+F (⌘F on macOS) puts the cursor there, Enter goes to the next

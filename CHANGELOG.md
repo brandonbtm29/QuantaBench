@@ -2,6 +2,16 @@
 
 ## Unreleased (after 0.3.0)
 
+### The User guide: recipes, molecular dynamics and pictures (USER-GUIDE-1, 2026-12-24)
+- **"How do I calculate ...?"** (chapter 25): one recipe per property, from conformers and spectra to partition
+  coefficients, densities, surface tensions and tables for thousands of molecules, each with the button, the command, the
+  column the number lands in and what to watch out for.
+- **"Molecular dynamics, from a molecule to a number"** (chapter 35): which run answers which question, testing a force
+  field on the bulk liquid first, setting a slab up, reading the report, and what to do before the number is published.
+- **Pictures** in chapters 20, 25, 35 and 40, taken by `scripts/user_guide_shots.py`; the guide's window fits them to its
+  width.
+- docs/VISION.md's comparison with other tools is up to date again.
+
 ### What a run has measured so far (SIM-4, 2026-12-24)
 - **Simulate > Runs plots the result while the run goes on:** a slab's surface tension (blocks of 0.25 ns, the running mean
   with its standard error from the end of the settling time on, and the measured value when the folder has one), the bulk

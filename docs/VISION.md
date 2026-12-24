@@ -45,11 +45,11 @@ engines into one reproducible pipeline and keeps them busy on all of your hardwa
    - QSAR descriptors that matter for fluorinated surfactants: CF2/CF3 counts, F/C ratio, and
      Boltzmann-averaged volume, SASA, and radius of gyration, plus xTB polarizability and dipole
      (the inputs to the "quantum parachor").
-4. **A bridge to molecular dynamics.** Optimized geometry plus atomic charges are exported to a
-   LAMMPS data file. A surface builder makes correct AB-stacked graphite and places the molecule at a
-   controlled gap with an overlap check. Phase 2 adds automatic force-field typing and LAMMPS inputs
-   that build in the fail-safes learned the hard way (`fix nve/limit`, `extra/special/per/atom`,
-   anchored slab layers).
+4. **From a molecule to a liquid's measured property.** Automatic force-field typing (OPLS-AA with
+   published fluorinated groups, OpenFF, GAFF2), then a density, a heat of vaporization or a surface
+   tension from LAMMPS or OpenMM, each with its error bar, its checks and the measured value beside
+   it. Fail-safes learned the hard way are built in: pre-flight checks, a blow-up guard, pause and
+   resume, replicas over several computers. A surface builder makes AB-stacked graphite for pulls.
 5. **Use the whole machine, under your control.** One setting caps threads for RDKit, BLAS, and
    PyTorch. GPU use can be set to auto, on, or off, with a device picker and a memory cap.
    `quantabench-cli doctor --bench` reports which engines actually run on your GPU and how fast.
@@ -85,8 +85,6 @@ DFT subset (Spartan, or later PySCF) stays as the accuracy anchor.
 3. Export to LAMMPS, run steered MD on the GPU (OpenCL package on native Windows), and view the
    trajectory in OVITO.
 
-Phase 2 automates the force field (OpenFF/GAFF2/OPLS-AA) and generates the input script.
-
 ### 3. Teaching and quick exploration
 
 Type a name, see the molecule, its conformers, and their populations, and compare methods
@@ -94,15 +92,23 @@ Type a name, see the molecule, its conformers, and their populations, and compar
 
 ## How it compares
 
+From the tools' own pages, December 2026 (Avogadro 2.0 of April 2026 changed the picture most). A feature that a
+page does not mention may still exist; Materials Studio was not checked again.
+
 | | Spartan '26 | Avogadro 2 | OVITO | Materials Studio | SEAMM | **QuantaBench** |
 |---|---|---|---|---|---|---|
-| Open source | no | yes | Basic only | no | yes | **yes (MIT)** |
+| Open source | no | yes (BSD) | Basic only | no | yes (BSD) | **yes (MIT)** |
 | Own GUI | yes | yes | yes | yes | yes | **yes (PySide6)** |
 | Conformer search + Boltzmann | yes | limited | no | yes | via plugins | **yes** |
-| ML potentials | proprietary NN estimates | plugin scripts | no | yes (licensed) | limited | **AIMNet2, xTB, more planned** |
-| Consumer GPU (incl. AMD on Windows) | no | no | rendering only | limited | no | **yes, via PyTorch** |
-| Batch thousands headless | awkward | no | scripting (Pro) | scripting | workflows | **CLI and same pipeline** |
-| MD setup bridge | no | partial | analysis only | yes | yes | **surfaces now, force fields next** |
+| ML potentials | proprietary NN estimates | plugins since 2.0 | no | yes (licensed) | limited | **AIMNet2** |
+| Consumer GPU (incl. AMD on Windows) | no | no | rendering only | limited | no | **yes, via PyTorch and OpenMM** |
+| Batch thousands headless | awkward | not listed | scripting (Pro) | scripting | workflows | **CLI and same pipeline** |
+| Charges and slabs for MD | no | AM1-BCC, ABCG2, slabs | analysis only | yes | yes | **force-field typing and run folders** |
+| Liquid properties from MD | no | not listed | no | yes | viscosity, diffusion and more | **density, ΔHvap, surface tension, with errors** |
+| Measured values beside the computed | not listed | not listed | no | not listed | not listed | **NIST ThermoML, handbooks, PubChem** |
+
+What follows from it: building and viewing molecules is well served elsewhere. QuantaBench's own ground is the way from
+a molecule to a property somebody can trust, fluorinated molecules first.
 
 ## Out of scope (on purpose)
 

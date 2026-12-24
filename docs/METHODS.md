@@ -2652,8 +2652,8 @@ experiment](#st-vs-experiment).
   other molecules ([Comparing with experiment, and what a reviewer asks](#st-vs-experiment)). QuantaBench's
   OPLS-AA/PF slabs in the default 40 Å box read 2.4 % (C6F14) to 13.5 % (perfluoromethylcyclohexane) above the
   measured σ, and part of that is the box: for C8F18 the 40 Å box adds about 1 mN/m ([Slab size and
-  shape](#st-slab-size)). GAFF2 put C6F14's σ 2.6 times too high (docs/ENGINES.md). No page of the app sets up
-  a slab yet: write the folder on the command line.
+  shape](#st-slab-size)). GAFF2 put C6F14's σ 2.6 times too high (docs/ENGINES.md). Set it up in the Simulate
+  dock or with md setup, and test the force field on the bulk liquid first (md bulk-liquid).
 - **Cost:** About 13 ns of MD for about 10,000 atoms: about 5 h on a GPU with FP64 (OpenMM, LJ-PME: a C8F18
   slab took 4.6 h on a Radeon RX 9060 XT with double-precision σ samples, 5.1 h with the test area on as
   well), about 2 days on 8 CPU threads (LAMMPS, pppm/disp, 5.85 ns/day; docs/ENGINES.md).
