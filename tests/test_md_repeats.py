@@ -346,7 +346,7 @@ def _campaign(tmp_path, pentanes):
         d = json.loads((folder / "surface_tension.json").read_text())
         s = d["sigma"]
         runs.append(C.RunObs(name=name, **C.parse_run_name(name), state="done", sigma=s["mean_mN_m"], se=s["sem_mN_m"], area=1.0,
-                             density=d["bulk"]["density_g_cm3"], finished=1.0 + k, changed=1.0, folder=str(folder)))
+                             density=d["bulk"]["density_g_cm3"], finished=1.79e9 + k, changed=1.79e9, folder=str(folder)))
     return spec, runs
 
 
