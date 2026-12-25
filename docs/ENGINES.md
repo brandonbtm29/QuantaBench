@@ -1428,9 +1428,69 @@ conformers and their molecules, the start's S; the protocol's stages) and README
 | option | what | default |
 |---|---|---|
 | `--orientation random\|aligned` | lattice start: `random` turns every molecule by its own rotation, uniform over SO(3), in cubic cells of the molecule's diameter (twice its largest atom distance from its centre) + the 2 Å tolerance, so no turn can bring two molecules closer than 2 Å; the start is isotropic but less dense (C8F18: 0.34 g/cm³ against 1.33 aligned, before the same 50 ps compression to 1.74). `aligned`: every molecule on its principal axes, as every build before SLAB-START-1 (the same positions and box, number for number). Packmol starts (where Packmol is found) are random anyway and unchanged | `random` |
-| `--conformers N`, `--conformer-window KCAL` | up to N distinct low-energy conformers within the window (QuantaBench's own search, `chem.conformers`: the same 30 ETKDGv3 embeddings and seed as the single-conformer start, MMFF94s, RMSD 0.5 Å), Boltzmann-weighted at the run's temperature, the molecules per conformer rounded from the weights and assigned at random (`md.liquid.conformer_ensemble`). MMFF94s ranks them, not the liquid's force field: for perfluoroalkanes it favours gauche-rich chains, which OPLS-AA relaxes to ~6 % gauche within the bulk NPT (the C8F18 controls, 2026-11-29), so the ensemble diversifies the start (C8F18: helices of both hands, different gauche patterns) rather than fixing a population. A rigid molecule (C6F6) has one conformer | 1 (the lowest everywhere), 3 kcal/mol |
+| `--conformers auto\|N`, `--conformer-window KCAL` | up to N distinct low-energy conformers within the window (QuantaBench's own search, `chem.conformers`: the same 30 ETKDGv3 embeddings and seed as the single-conformer start, MMFF94s, RMSD 0.5 Å), Boltzmann-weighted at the run's temperature, the molecules per conformer rounded from the weights and assigned at random (`md.liquid.conformer_ensemble`). MMFF94s ranks them, not the liquid's force field: for perfluoroalkanes it favours gauche-rich chains, which OPLS-AA relaxes to ~6 % gauche within the bulk NPT (the C8F18 controls, 2026-11-29), so the ensemble diversifies the start (C8F18: helices of both hands, different gauche patterns) rather than fixing a population. A rigid molecule (C6F6) has one conformer | `auto` since 2026-12-24 (CONF-START-1, below: up to 8 with a backbone torsion, else 1); 1 = the lowest everywhere, the default before; 3 kcal/mol |
 | `--conformers-from RUN_FOLDER` | the conformers and relative energies of a QuantaBench run folder's molecule with the same structure (`<id>_summary.json` + `<id>_conformers.sdf`, `QB_RelEnergy_kcal`, refined by that run's method, e.g. GFN2-xTB), matched to the typed molecule's atoms by their bonds (equivalent atoms may come back relabelled: the same geometry) | none |
 | `--anneal-temperature K`, `--anneal-ps`, `--cool-ps` | melt-and-cool: after the warm-up (and a lattice start's compression), NVT at K at the liquid density for `--anneal-ps`, then a linear cool to the run's temperature over `--cool-ps`, then the bulk NPT as before. In both engines: `in.bulk`'s `fix nvt temp ${T_anneal} ${T}` with `run ... upto start ${anneal_end} stop ${cool_end}` (a resumed segment continues the ramp), and `md.openmm_run`'s `Cool` (the Langevin thermostat's temperature from the step); `run.json` has the stages `anneal` and `cool` (kind `nvt`), so pauses, resumes and the ETA know them | off; 200 ps + 200 ps |
+
+**Conformers by default: `auto` (CONF-START-1, 2026-12-24).** Until then every liquid started from one conformer,
+the lowest MMFF94s one of a search that used the run's seed. Two finished builds of perfluorodibutyl ether showed what
+that can do. Their seeds gave different conformers: one had a C-C-C-O torsion near 53°, the other had both near 170°.
+That torsion (`pfe OS-CF-CF-CF` in OPLS-AA/PF) did not change state in any of the 371 molecules over 13 ns at 298 K.
+So the two "repeats" were two different liquids, and their densities differed. The C-C-C-C torsions did relax.
+
+- **What `auto` does.** A molecule with a backbone torsion starts from up to 8 distinct conformers within the window,
+  Boltzmann-weighted by their MMFF94s energies at the run's temperature and assigned at random. A molecule without
+  one (propane, C3F8, a ring with CF3 groups) starts from one conformer, as before. A backbone torsion is a bond that
+  is not in a ring, between two atoms that each carry another atom that is not a chain end. Hydrogens, fluorines and
+  other atoms with one bond are chain ends.
+- **The same conformers for every seed.** The search behind `auto` uses one fixed seed (42), so every build of a
+  liquid starts from the same set. The seed of the run still decides where each molecule sits, how it is turned and
+  which conformer it gets. Copies of one conformer that differ only by a turned CF3 or CH3 group are left out.
+- **It is a hedge, not an equilibrium start.** MMFF94s energies are not the populations of the run's force field. For
+  perfluoroalkanes MMFF94s favours gauche-rich chains that OPLS-AA relaxes. A torsion that cannot cross its barrier
+  in the run keeps MMFF94s' mix instead. What the default buys is that two builds of a liquid no longer differ by
+  the luck of one conformer, and that the report can see a stuck torsion (the check below).
+- **What the earlier test says.** On C8F18, whose torsions relax, an 8-conformer start moved σ by +0.45 ± 0.80 mN/m,
+  which is nothing, and cost about 8 % more run time. So liquids whose torsions relax should not change.
+- **`--conformers 1`** gives the start from one conformer. `--conformers N` asks for up to N with the run's seed, as
+  before. The choice and its reason are in `liquid_setup.json` (`start.conformers`: `requested`, `why`, the energies
+  and the molecules per conformer), run.json and README.txt. Bulk-liquid and viscosity folders take the same options.
+- **Folders that exist** keep their start. Ring puckers are not covered: an axial and an equatorial chair are not
+  mixed on purpose, and the check does not look at ring bonds.
+
+**Stereo the SMILES leaves open (STEREO-1, 2026-12-24).** The SMILES of perfluoro-4-isopropyl-1-methylcyclohexane
+without `@` marks does not say whether the two groups are cis or trans. The conformer search then gave whichever
+isomer its seed led to: of three finished builds two were trans and one was cis, and their surface tensions differed.
+Now:
+
+- **The build says so.** A stereocentre, a double bond or a ring's cis/trans that the SMILES leaves open gives a
+  warning: in the command's output, as a pre-flight finding (`stereo`, so Simulate's Review shows it), in README.txt
+  and in the folder's notes. It names the open centres (`C5, C13`) and the isomer that was built.
+- **The isomer is the same for every seed.** Mirror images count as one. Of the others the one with the lowest
+  MMFF94s energy is built, from a conformer search with a fixed seed. The warning lists the candidates and their
+  energies. More than 8 distinct isomers are not compared: the first in SMILES order is built.
+- **It is recorded.** `liquid_setup.json` has the isomeric SMILES of what was built (`start.stereo.built_smiles`, and
+  `molecule.stereo`), also when nothing was open. run.json has it under `system.packing`.
+- **Write the stereo to choose.** MMFF94s decides which isomer is built, not which one is in the bottle. A commercial
+  liquid may be a mixture of isomers, which is not built. Put `@`, `@@`, `/` and `\` in the SMILES for the isomer you
+  mean. `--stereo error` stops instead of warning.
+- When only mirror images are open (one stereocentre), the finding is a note: either hand is the same liquid in
+  these force fields.
+
+**Did the backbone torsions move? (CONF-CHECK-1, 2026-12-24).** `md surface-tension` compares the state of every
+backbone torsion in every molecule between the start (`system.data`) and the end of the slab (`slab_final.data`).
+The states are cis (|angle| below 30°), gauche (30 to 120°) and trans (above 120°). One torsion is taken per central
+bond. At a branch the widest of the bond's angles counts. It warns for a torsion when:
+
+- every molecule started in one state that is not trans, and at least 99 % are still in it; or
+- the molecules started in a mix of states, and fewer than 1 % changed theirs.
+
+The warning names the torsion by its atom types and atoms, e.g. `pfe OS-CF-CF-CF (atoms 5-8-11-14)`, and says that
+the run may not be at conformational equilibrium. `surface_tension.json` has the table (`torsion_states`).
+`md bulk-properties` adds the same warning to its notes, from `bulk_final.data`. A torsion that sits in trans from
+start to end does not warn, because a stiff torsion with one populated state looks the same. So no warning is not
+proof: a build that started all trans and is stuck there passes. Compare a second build (`--conformers`), or melt
+and cool (`--anneal-temperature`), when it matters.
 
 **Which anneal temperature.** High enough that the liquid forgets its start in 200 ps, well below its critical
 temperature so that the NVT box at liquid density stays one liquid phase (it is a compressed liquid there, at a

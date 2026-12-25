@@ -89,6 +89,8 @@ class SlabChoices:
     density: float | None = None            # g/cm³ to pack at; None: QuantaBench's estimate
     packing: str = "auto"                   # auto | packmol | lattice
     orientation: str = "random"             # lattice start: random | aligned
+    conformers: int | str = "auto"          # the start's conformers (CONF-START-1): auto | N; 1 = one conformer
+    stereo: str = "warn"                    # stereo the SMILES leaves open (STEREO-1): warn | error
     # protocol
     bulk_ns: float = 1.0
     settle_ns: float = 2.0
@@ -322,7 +324,8 @@ def base_config(ch: SlabChoices, engine: str):
                              reference_sigma=ch.sigma_ref, reference_density=ch.density_ref,
                              reference_note=ch.ref_note, orientation=ch.orientation, engine=engine,
                              mts_every=int(ch.mts_every or 1), mts_split=ch.mts_split or "nonbonded",
-                             mts_source=ch.mts_source or "", mts_why=ch.mts_why or "")
+                             mts_source=ch.mts_source or "", mts_why=ch.mts_why or "",
+                             conformers=ch.conformers, stereo=ch.stereo or "warn")
     if float(ch.timestep) != float(cfg.timestep):
         cfg = L.at_timestep(cfg, float(ch.timestep))
     return cfg
@@ -345,7 +348,8 @@ def bulk_config(ch: SlabChoices, engine: str):
                               production_ns=float(ch.production_ns), timestep=float(ch.timestep), engine=engine,
                               long_range=ch.long_range or "auto", cutoff=float(ch.cutoff or 12.0), density=ch.density,
                               packing=ch.packing, seed=int(ch.seed), gas=bool(ch.gas), gas_ns=float(ch.gas_ns),
-                              reference_density=ch.density_ref, reference_dhvap=ch.dhvap_ref, reference_note=ch.ref_note)
+                              reference_density=ch.density_ref, reference_dhvap=ch.dhvap_ref, reference_note=ch.ref_note,
+                              conformers=ch.conformers, stereo=ch.stereo or "warn")
 
 
 def transport_config(ch: SlabChoices, engine: str):
@@ -357,7 +361,8 @@ def transport_config(ch: SlabChoices, engine: str):
                               timestep=float(ch.timestep), engine=engine, long_range=ch.long_range or "auto",
                               cutoff=float(ch.cutoff or 12.0), density=ch.density, packing=ch.packing, seed=int(ch.seed),
                               reference_viscosity=ch.viscosity_ref, reference_diffusion=ch.diffusion_ref,
-                              reference_density=ch.density_ref, reference_note=ch.ref_note)
+                              reference_density=ch.density_ref, reference_note=ch.ref_note,
+                              conformers=ch.conformers, stereo=ch.stereo or "warn")
 
 
 def water_config(ch: SlabChoices):
@@ -498,8 +503,17 @@ class Review:
         return [f"{tm.name}: {tm.label}",
                 f"{self.n_molecules} molecules ({self.n_atoms:,} atoms) packed at {self.density:.3f} g/cm³ "
                 f"({self.density_source}) in a {self.box[0]:.1f} Å cube; {gas}",
-                f"engine {self.engine} ({self.engine_why}); time step {float(cfg.timestep):g} fs",
+                f"engine {self.engine} ({self.engine_why}); time step {float(cfg.timestep):g} fs", self._start_line(),
                 self.long_range["recommendation"]["summary"]]
+
+    def _start_line(self) -> str:
+        """The conformers the molecules will start in (CONF-START-1), as the writer will choose them."""
+        from . import liquid as L
+
+        asked = L.conformers_requested(self.choices.conformers)
+        if asked is None:
+            return "start: conformers " + L.conformers_auto(self.typed.tm)[1]
+        return f"start: {'one conformer in every molecule' if asked == 1 else f'up to {asked} conformers'}, as set"
 
     def lines(self) -> list[str]:
         """The review in plain lines (the panel's text and its tests)."""
@@ -520,6 +534,7 @@ class Review:
                self.long_range["recommendation"]["summary"]]
         if self.engine == "openmm" and (int(cfg.mts_every) > 1 or cfg.mts_source):
             out.insert(3, f"multiple time stepping: {cfg.mts_text()}")
+        out.insert(3, self._start_line())
         from . import long_range as LR
 
         chosen = LR.settings_of(cfg)

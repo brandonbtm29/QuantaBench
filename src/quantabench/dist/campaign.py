@@ -153,6 +153,9 @@ class Spec:
     # at 2 fs), except that a liquid with a run built without it in this campaign keeps its runs alike (``mts_for``);
     # "off" = every force every step in every run
     mts: str = "auto"
+    # CONF-START-1: the conformers every run starts from, as md setup --conformers: "auto" (up to 8 for a molecule with
+    # a backbone torsion, else one) or a number; 1 = one conformer in every molecule, the start before 2026-12-24
+    conformers: int | str = "auto"
     note: str = ""
 
     # -------------------------------------------------------------------------------------- read and check
@@ -229,6 +232,8 @@ class Spec:
             raise CampaignError("max_attempts: at least 1")
         if str(self.mts) not in ("auto", "off"):
             raise CampaignError(f"mts {self.mts!r} (auto or off)")
+        if str(self.conformers) != "auto" and not (str(self.conformers).isdigit() and int(self.conformers) >= 1):
+            raise CampaignError(f"conformers {self.conformers!r} (auto, or 1 or more)")
         bc = self.box_correction
         if bc is not None and not {"b", "b_se"} <= set(bc):
             raise CampaignError("box_correction needs b and b_se")
@@ -707,6 +712,7 @@ def choices_for(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int, fold
     if spec.production_ns:
         upd["production_ns"] = float(spec.production_ns)
     upd.update(mts_for(spec, liq, folder))
+    upd["conformers"] = "auto" if str(spec.conformers) == "auto" else int(spec.conformers)
     return replace(ch, **upd)
 
 

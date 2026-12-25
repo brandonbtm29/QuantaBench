@@ -198,6 +198,15 @@ What it sets, and when to change it:
   show a shift under about 2 mN/m, so the density is the sharper check. To turn it off choose Off under Multiple time
   stepping in the Protocol step, or give `--mts off`. The Review and the folder's README.txt say what was chosen and
   why. A folder that already exists runs as it was written.
+- **The conformers the molecules start in: auto.** A molecule with a backbone torsion (a chain it can bend) starts
+  from up to 8 low-energy conformers, mixed by their MMFF94s energies. A rigid one starts from one. Before 2026-12-24
+  every molecule started in the same conformer, and a torsion that cannot cross its barrier during the run then kept
+  it: two builds of perfluorodibutyl ether were two different liquids. The mix is a hedge, not the liquid's own
+  populations, because MMFF94s is not the force field of the run. `--conformers 1` gives the old start. The report
+  checks whether the backbone torsions moved ([Reading the report](#reading-the-report)).
+- **Stereo.** If the SMILES leaves a stereocentre or a ring's cis/trans open, the build warns, names the isomer it
+  built and builds the same one for every seed. Write `@` and `@@` into the SMILES to choose
+  ([Troubleshooting](60-troubleshooting.md#md-runs)).
 - **The length:** 1 ns of bulk liquid, 2 ns for the slab to settle, 10 ns of production. Below 7 ns of production the
   report warns.
 - **Long-range dispersion: LJ-PME**, not a cutoff. With a 12 Å cutoff perfluorohexane's σ came out 31 % lower, even
@@ -236,6 +245,8 @@ with one row per liquid. View > Campaigns shows it.
 
 1. **The checks.** Every line should say ok. A `warn` names what to look at; the table in
    [Troubleshooting](60-troubleshooting.md#md-runs) says what each one means.
+   One of them, **backbone torsions moved**, compares every molecule's chain torsions at the start and at the end. A
+   warning there means the liquid may have kept the conformers it started from, and the number may depend on the start.
 2. **The density in the middle of the slab** against the bulk run's and the measured one. If the density is off, the
    surface tension is too, for the same reason.
 3. **σ ± its error.** The error is statistical: how much the mean would move if you ran the same model again. It does not

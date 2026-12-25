@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def register(msub) -> None:
-    from .cli_md import add_refs_flag
+    from .cli_md import add_refs_flag, add_start_flags
 
     b = msub.add_parser("transport", help="the viscosity and the self-diffusion coefficient of a liquid: NPT for its "
                                           "volume, then NVT under a weak wave-shaped force")
@@ -34,6 +34,7 @@ def register(msub) -> None:
     b.add_argument("--volume-ns", type=float, default=1.0, help="NPT for the mean volume, ns (default 1)")
     b.add_argument("--density", type=float, help="g/cm3 to pack at (default: QuantaBench's estimate)")
     b.add_argument("--packing", choices=["auto", "packmol", "lattice"], default="auto")
+    add_start_flags(b)
     b.add_argument("--timestep", type=float, default=1.0, help="fs (default 1; 2 only for molecules without hydrogen)")
     b.add_argument("--long-range", choices=["auto", "ewald", "cutoff"], default="auto",
                    help="ewald (full long-range dispersion), cutoff (LJ cutoff + homogeneous tail), or auto (default): "
@@ -61,7 +62,7 @@ def _floats(text: str) -> tuple[float, ...]:
 
 
 def _transport(args) -> int:
-    from .cli_md import _read_overrides, default_engine, fill_refs
+    from .cli_md import _read_overrides, default_engine, fill_refs, start_choice
     from .md import forcefield as F
     from .md import preflight as PF
     from .md import transport as TR
@@ -79,7 +80,8 @@ def _transport(args) -> int:
         equil_ns=args.equil_ns, volume_ns=args.volume_ns, settle_ps=args.settle_ps, flow_ns=args.flow_ns,
         timestep=args.timestep, engine=engine, long_range=args.long_range, cutoff=args.cutoff, density=args.density,
         packing=args.packing, seed=args.seed, reference_viscosity=args.viscosity_ref,
-        reference_diffusion=args.diffusion_ref, reference_density=args.density_ref, reference_note=args.ref_note, **more)
+        reference_diffusion=args.diffusion_ref, reference_density=args.density_ref, reference_note=args.ref_note, **more,
+        **start_choice(args))
     try:
         mol = F.prepare_molecule(args.smiles, seed=args.seed)
         rho, how = F.estimate_density(mol)

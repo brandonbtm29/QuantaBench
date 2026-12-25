@@ -1683,6 +1683,42 @@ docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, 
     for semifluorinated molecules (`pair_coeff i j` in the writers and OpenMM).
   - Aqueous PFAS: a water model matched to the ions; PFCA anion heads beyond TFA.
 
+## CONF-START-1: A flexible molecule's liquid starts from several conformers · in-PR 2026-12-24
+Found 2026-12-24 in finished runs: two builds of perfluorodibutyl ether had started from different single conformers
+(a C-C-C-O torsion near 53° in one, near 170° in the other), and that torsion (`pfe OS-CF-CF-CF`) never changed state
+in 371 molecules over 13 ns at 298 K. The repeats were different liquids.
+- **Built:** `conformers` "auto" is the default (`md.liquid.conformers_auto`): up to 8 distinct conformers within
+  `conformer_window` when the molecule has a backbone torsion, Boltzmann-weighted by MMFF94s at T, from a search with
+  a fixed seed, with turned-end-group copies left out; one conformer otherwise. `--conformers 1` is the old start.
+  Slabs, bulk liquids, viscosity runs, `md setup`, campaigns (`conformers` in campaign.json). Recorded with its reason.
+- **Honest limits:** MMFF94s energies are not the run's force field's populations. For the ether, MMFF94s puts part of
+  the molecules in gauche C-C-O-C states that the finished builds never had; whether those relax is not tested.
+  Ring puckers are not mixed. SLAB-START-1's test (+0.45 ± 0.80 mN/m on C8F18) was on a liquid whose torsions relax.
+- **Open:** rebuild the two affected liquids or not (Brandon). Equal weights instead of MMFF94s Boltzmann weights. A
+  short high-temperature stage for liquids the check flags (the melt-and-cool exists: `--anneal-temperature`). Weights
+  from the run's own force field (a gas-phase run of the typed molecule) would make the start closer to equilibrium.
+
+## STEREO-1: Stereo that the SMILES leaves open is named and built the same for every seed · in-PR 2026-12-24
+Found 2026-12-24: perfluoro-4-isopropyl-1-methylcyclohexane's SMILES had no stereo marks, and of three builds two
+were trans and one cis, by the luck of the conformer search.
+- **Built:** `forcefield.choose_stereoisomer` (RDKit's `FindPotentialStereo`, which also finds a ring's cis/trans):
+  mirror images count as one, the lowest MMFF94s energy of the others wins (fixed seed), more than 8 go by SMILES
+  order. `TypedMolecule.stereo`, `start.stereo.built_smiles` in liquid_setup.json, a pre-flight finding (`stereo`), a
+  warning in the CLI and README.txt, `--stereo warn|error`. The conformer ensemble is of the built isomer only.
+- **Open:** a mixture of isomers in one box (the isomers share their topology and types, so the conformer machinery
+  could place them); the same warning in the `build` pipeline for QSAR runs; check the SMILES of the liquids already
+  run (a decalin written without marks is cis or trans by the same luck).
+
+## CONF-CHECK-1: The report says when a backbone torsion never moved · in-PR 2026-12-24
+- **Built:** `md.torsion_states`: one torsion per central bond that is not in a ring, between atoms that are not chain
+  ends; trans, gauche or cis by |angle| (120° and 30°); `system.data` against `slab_final.data` in
+  `md surface-tension`'s checks ("backbone torsions moved") and against `bulk_final.data` in `md bulk-properties`'
+  notes. Warns when every molecule started in one state that is not trans and 99 % stayed, or a mixed start changed in
+  fewer than 1 % of the molecules.
+- **Open:** a start that is all trans and stuck passes, since it looks like a stiff torsion (only a second build or a
+  barrier estimate can tell). The check runs on finished slabs only; a running slab's last frame could be used. A
+  transition rate from the frames would be a better measure than two snapshots. Ring puckers.
+
 ## SLAB-START-1: The liquid slab's start: random orientations, a conformer ensemble, melt-and-cool, isotropy checks · done 2026-11-30 (PR #77)
 Brandon (2026-11-29): "Let's make those improvements and do a few reruns to see how the answer compares." Why: every
 lattice start copied one conformer (the lowest MMFF94s of ≤ 30) onto aligned sites (no Packmol on the workstation or

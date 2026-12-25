@@ -838,6 +838,16 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
     # --- isotropy (SLAB-START-1): the bulk's order after its NPT, the slab's per production block ---
     if isotropy:
         _isotropy(folder, out, main, checks, notes, skip_steps=skip_steps, dt=dt, bulk_lz=box.get("bulk_lz"))
+    # --- did the backbone torsions move (CONF-CHECK-1)? the start against the end of the slab ---
+    try:
+        from . import torsion_states as TS
+
+        ts = TS.folder_check(folder)
+        if ts:
+            out["torsion_states"] = ts
+            checks.extend(TS.check_lines(ts))
+    except Exception as exc:  # noqa: BLE001 - a check never stops the analysis
+        notes.append(f"backbone torsions not compared ({type(exc).__name__}: {exc})")
     # --- references and cost ---
     ref_s, ref_d = cfg.get("reference_sigma"), cfg.get("reference_density")
     if ref_s:

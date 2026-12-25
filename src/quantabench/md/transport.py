@@ -78,6 +78,8 @@ class TransportConfig:
     density: float | None = None             # g/cm³ to pack at; None: the estimate
     packing: str = "auto"
     seed: int = 20261224
+    conformers: int | str = "auto"           # the start's conformers, as md.liquid.LiquidSlabConfig (CONF-START-1)
+    stereo: str = "warn"                     # stereo the SMILES leaves open: warn | error (STEREO-1)
     # measured values the report compares with (optional)
     reference_viscosity: float | None = None     # mPa·s
     reference_diffusion: float | None = None     # 1e-9 m²/s
@@ -125,7 +127,8 @@ def liquid_config(cfg: TransportConfig) -> L.LiquidSlabConfig:
                              dispersion=cfg.dispersion, cutoff=float(cfg.cutoff), lateral=w, slab_thickness=z,
                              density=cfg.density, packing=cfg.packing, seed=int(cfg.seed), engine=cfg.engine,
                              bulk_ns=float(cfg.equil_ns) + float(cfg.volume_ns), dump_every=0, frame_every=0, kb_every=0,
-                             ta_every=0, reference_density=cfg.reference_density, reference_note=cfg.reference_note)
+                             ta_every=0, reference_density=cfg.reference_density, reference_note=cfg.reference_note, conformers=cfg.conformers,
+                             stereo=cfg.stereo)
     if float(cfg.timestep) != float(out.timestep):
         out = L.at_timestep(out, float(cfg.timestep))
     return out

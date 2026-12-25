@@ -32,6 +32,8 @@ The checks (``id``: what it looks at; severity):
 ``guessed-parameters``   parameters a backend transferred by analogy, marked guessed (parmchk2's ATTN) or matched by a
                          fully generic SMIRKS (warning); a composed OPLS-AA/PF recipe or an automatic force-field
                          switch (note)
+``stereo``               stereo the SMILES leaves open (STEREO-1): isomers that are different liquids (warning; an
+                         error with ``stereo`` "error"), only mirror images (note). The isomer built is named
 ``net-charge``           each molecule's charges sum to its formal charge within 1e-4 e; a liquid is neutral; the
                          rigid pull's cell has an integral charge (error), a charged cell (warning)
 ``charge-symmetry``      symmetry-equivalent atoms (same element and environment) within 0.01 e (warning)
@@ -95,6 +97,7 @@ TITLES = {
     "kspace": "k-space accuracy and mesh",
     "timestep": "Time step against bond vibrations",
     "mts": "Multiple time stepping",
+    "stereo": "Stereoisomer",
     "slab-geometry": "Vacuum and slab thickness",
     "thermostat": "Thermostat and barostat",
     "combining-rules": "Combining rule and 1-4 scaling",
@@ -374,7 +377,8 @@ def check(system: sim.System, parameterization: sim.Parameterization, protocol: 
 
 
 #: the setup checks ``check`` runs, in order: (finding id, function)
-SETUP_CHECKS = (("forcefield-coverage", "_coverage"), ("guessed-parameters", "_guessed"), ("net-charge", "_net_charge"),
+SETUP_CHECKS = (("forcefield-coverage", "_coverage"), ("guessed-parameters", "_guessed"), ("stereo", "_stereo"),
+                ("net-charge", "_net_charge"),
                 ("charge-symmetry", "_charge_symmetry"), ("cutoff-box", "_cutoff_box"), ("overlap", "_overlap"),
                 ("kspace", "_kspace"), ("timestep", "_timestep"), ("mts", "_mts"), ("slab-geometry", "_slab_geometry"),
                 ("thermostat", "_thermostat"), ("combining-rules", "_combining"), ("units", "_units"),
@@ -539,6 +543,30 @@ def _generic_smirks(source: str) -> bool:
         return False
     atoms = re.findall(r"\[([^\]]*?):\d+\]", m.group(1))
     return bool(atoms) and all(a.strip() in ("*", "#*") for a in atoms)
+
+
+def _stereo(ctx: _Ctx) -> list[Finding]:
+    """STEREO-1: a molecule whose SMILES leaves a stereocentre, a double bond or a ring's cis/trans open. One isomer
+    was built (``forcefield.choose_stereoisomer``: the same for every seed); the finding names the open centres and
+    the isomer. Different liquids: a warning. Only mirror images: a note. ``stereo`` "error" in the config refuses
+    either."""
+    from .forcefield import stereo_text
+
+    fid = "stereo"
+    out = []
+    for m, _n in ctx.molecules:
+        st = m.get("stereo") or {}
+        if not st.get("open"):
+            continue
+        distinct = int(st.get("distinct") or 1) > 1
+        sev = "error" if str(ctx.c("stereo", "warn")) == "error" else "warning" if distinct else "note"
+        fix = (f"write the stereo in the SMILES, e.g. the isomer built: {st.get('built_smiles', '')}"
+               + ("" if sev != "error" else "; or build with --stereo warn"))
+        out.append(Finding(fid, sev, f"{_molname(m)}: {stereo_text(st)}", fix,
+                           values={"molecule": _molname(m), "open": [f.get("label") for f in st["open"]],
+                                   "built_smiles": st.get("built_smiles", ""), "isomers": st.get("isomers"),
+                                   "distinct": st.get("distinct")}))
+    return out
 
 
 def _guessed(ctx: _Ctx) -> list[Finding]:

@@ -152,6 +152,17 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None) -> dict:
                  "finished": bool(run.part_done("bulk")),
                  "density_g_cm3": rho, "density_se": rho_se, "molar_volume_cm3": vm, "molar_volume_se": vm * rho_se / rho,
                  "U_liquid_kJ_mol": u_liq * KCAL, "U_liquid_se": u_liq_se * KCAL, "notes": notes}
+    try:                                      # CONF-CHECK-1: did the backbone torsions move during the NPT?
+        from . import torsion_states as TS
+
+        ts = TS.folder_check(folder)
+        if ts:
+            out["torsion_states"] = ts
+            line = TS.check_lines(ts)[0]
+            if not line["ok"]:
+                notes.append("warning, " + line["check"] + ": " + line["detail"])
+    except Exception as exc:  # noqa: BLE001 - a check never stops the analysis
+        notes.append(f"backbone torsions not compared ({type(exc).__name__}: {exc})")
     th = _thermo(folder, run, "bulk")
     if th and "Density" in th and "PotEng" in th:
         keep = (th["Step"] - npt.start) * dt * 1e-6 > start

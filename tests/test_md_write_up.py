@@ -86,6 +86,9 @@ def test_replicas_are_pooled_and_time_steps_told_apart(hexane, perfluoropentane,
     # MTS-2: the film without hydrogen ran at 4/2 fs by default; one paragraph still, and it says which films
     assert len(w.groups) == 1 and "multiple time steps" not in w.groups[0][0]
     assert "In the films of the molecules without hydrogen the nonbonded forces were evaluated every 4 fs" in text
+    # CONF-START-1: both chains have backbone torsions, so the boxes started from several conformers, and it says so
+    assert "low-energy conformers of an MMFF94s conformer search" in text and "MMFF94s Boltzmann factors" in text
+    assert "in the lowest-energy conformer" not in text
     assert "simulated one to two times from independent starts" in text and "Each box held" in text
     rows = {r["liquid"]: r for r in w.rows}
     assert rows["hexane"]["runs"] == 2 and rows["hexane"]["sigma"] == pytest.approx(17.5)

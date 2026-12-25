@@ -10,7 +10,7 @@ LAMMPS and their surface tension.
         [--size pilot|full] [--molecules N] [--sigma-ref 12.23 --density-ref 1.67] [--run]
         [--engine lammps|openmm] [--frame-every N] [--kb-every N] [--ta-every auto|N] (OPENMM-1, TA-DEFAULT)
         [--sigma-precision auto|double|run] [--kb-every-double N] (GPU-SCREEN-2)
-        [--orientation random|aligned] [--conformers N] [--conformer-window KCAL] [--conformers-from RUN_FOLDER]
+        [--orientation random|aligned] [--conformers auto|N] [--stereo warn|error] [--conformer-window KCAL] [--conformers-from RUN_FOLDER]
         [--anneal-temperature K] [--anneal-ps PS] [--cool-ps PS] (the start: SLAB-START-1)
         [--no-guard] [--guard-temperature LO HI] [--guard-energy KT] [--guard-bulk-temperature LO HI]
         [--guard-bulk-density LO HI] [--guard-bulk-plateau TOL] (the blow-up guard, both engines)
@@ -175,9 +175,7 @@ def register(msub) -> None:
     sg.add_argument("--orientation", choices=["random", "aligned"], default="random",
                     help="lattice start: random (default: each molecule turned by its own random rotation, in cells "
                          "that clear any turn) or aligned (every molecule on its principal axes, as before SLAB-START-1)")
-    sg.add_argument("--conformers", type=int, default=1, metavar="N",
-                    help="seed up to N distinct low-energy conformers, Boltzmann-weighted at the temperature and "
-                         "assigned at random to the molecules (default 1: the lowest MMFF94s conformer everywhere)")
+    add_start_flags(sg)
     sg.add_argument("--conformer-window", type=float, default=3.0, metavar="KCAL",
                     help="with --conformers: kcal/mol above the lowest conformer the ensemble may take (default 3)")
     sg.add_argument("--conformers-from", metavar="RUN_FOLDER",
@@ -342,6 +340,7 @@ def register(msub) -> None:
                     help="can the engine use a GPU on the machine that runs the folder (default: the template's)")
     su.add_argument("--seed", type=int, help="random seed (default 20261120)")
     add_refs_flag(su)
+    add_start_flags(su)
     su.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER|off",
                     help="openmm: multiple time stepping in the slab, INNER the template's time step (e.g. 4/2 with "
                          "liquid-slab-2fs), or off. Default (MTS-2): 4/2 for a liquid slab of a molecule without "
@@ -425,7 +424,7 @@ def _md_setup(args) -> int:
     over = {k: v for k, v in (("lateral", args.lateral), ("molecules", args.molecules), ("thickness", args.thickness),
                               ("temperature", args.temperature), ("production_ns", args.production_ns),
                               ("engine", args.engine), ("gpu", args.gpu), ("seed", args.seed)) if v is not None}
-    ch = replace(ch, **over, **_mts_kwargs(args, ch.timestep), refs=args.refs or "")
+    ch = replace(ch, **over, **_mts_kwargs(args, ch.timestep), **start_choice(args), refs=args.refs or "")
     out = args.out
     if not out:
         from . import settings as settings_mod
@@ -613,6 +612,11 @@ def _liquid_slab(args) -> int:
                "The choice is recorded in run.json, liquid_setup.json and README.txt.")
         print(msg)
         print(msg, file=sys.stderr)
+    if F.stereo_text(tm.stereo):              # STEREO-1: said before anything is built, on stdout and stderr
+        msg = ("WARNING: " + F.stereo_text(tm.stereo) + ". Recorded in liquid_setup.json (start.stereo) and "
+               "README.txt.")
+        print(msg)
+        print(msg, file=sys.stderr)
     fill_refs(args, "liquid-slab")
     cfg = L.LiquidSlabConfig(temperature=args.temperature, size=args.size,
                              lateral=args.lateral, slab_thickness=args.thickness, n_molecules=args.molecules,
@@ -706,10 +710,46 @@ def default_engine(with_reason: bool = False):
     return out if with_reason else out[0]
 
 
+CONFORMERS_HELP = ("the conformers the molecules start in: auto (default, CONF-START-1: up to 8 distinct low-energy "
+                   "conformers when the molecule has a backbone torsion, one otherwise), or N: up to N, 1 = the "
+                   "lowest MMFF94s conformer in every molecule (the default before 2026-12-24). Several are "
+                   "Boltzmann-weighted by their MMFF94s energies at the temperature and assigned at random: a hedge "
+                   "against a start from one conformer, not the liquid's own populations")
+STEREO_HELP = ("a stereocentre or a ring's cis/trans that the SMILES leaves open: warn (default: build the isomer "
+               "QuantaBench picks, the same for every seed, and say which) or error (stop)")
+
+
+def _conformers_arg(text: str):
+    """``--conformers``: "auto" or a whole number of 1 or more."""
+    import argparse
+
+    t = str(text).strip().lower()
+    if t == "auto":
+        return "auto"
+    try:
+        n = int(t)
+    except ValueError:
+        n = 0
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"{text!r}: auto, or 1 or more")
+    return n
+
+
+def add_start_flags(p) -> None:
+    """``--conformers`` and ``--stereo`` of every command that packs a liquid (CONF-START-1, STEREO-1)."""
+    p.add_argument("--conformers", type=_conformers_arg, default=None, metavar="auto|N", help=CONFORMERS_HELP)
+    p.add_argument("--stereo", choices=["warn", "error"], default=None, help=STEREO_HELP)
+
+
+def start_choice(args) -> dict:
+    """``--conformers`` and ``--stereo`` as config fields (only what was given)."""
+    return {k: getattr(args, k) for k in ("conformers", "stereo") if getattr(args, k, None) is not None}
+
+
 def _start_kwargs(args) -> dict:
     """The LiquidSlabConfig fields of the start (SLAB-START-1)."""
     out: dict = {}
-    for key in ("orientation", "conformers", "conformer_window", "anneal_temperature", "anneal_ps", "cool_ps"):
+    for key in ("orientation", "conformers", "stereo", "conformer_window", "anneal_temperature", "anneal_ps", "cool_ps"):
         v = getattr(args, key, None)
         if v is not None:
             out[key] = v
@@ -739,10 +779,13 @@ def _start_lines(s) -> list[str]:
     out = [f"start: {where}" + (f"; order S = {iso['S']:.3f} (isotropic {b.get('mean', 0):.3f}, 99th percentile "
                                 f"{b.get('p99', 0):.3f} for {iso['n']} molecules)" if iso else "")]
     conf = st.get("conformers") or {}
+    why = f"; {conf['why']}" if conf.get("requested") == "auto" and conf.get("why") else ""
     if int(conf.get("n") or 1) > 1 or conf.get("source"):
         out.append(f"conformers: {conf['n']} ({conf.get('method', '')}), molecules "
                    + " / ".join(str(m) for m in conf.get("molecules") or [])
-                   + " at +" + " / ".join(f"{e:.2f}" for e in conf.get("energies_kcal") or []) + " kcal/mol")
+                   + " at +" + " / ".join(f"{e:.2f}" for e in conf.get("energies_kcal") or []) + " kcal/mol" + why)
+    elif why:
+        out.append("conformers: one in every molecule" + why)
     if cfg.anneal:
         out.append(f"melt-and-cool: {cfg.anneal_ps:g} ps NVT at {float(cfg.anneal_temperature):g} K, then a "
                    f"{cfg.cool_ps:g} ps linear cool to {cfg.temperature:g} K, before the bulk NPT")

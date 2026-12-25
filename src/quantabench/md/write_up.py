@@ -483,6 +483,21 @@ def _overrides(f: Facts, limit: int = 4) -> str:
     return _list(out) if len(out) <= limit else _list([*out[:limit], f"{_n(len(out) - limit)} more"])
 
 
+def _n_conformers(f: Facts) -> int:
+    """The conformers the box started from (``liquid_setup.json``'s ``start``); 1 for a folder without the record."""
+    conf = ((f.meta.get("start") or {}).get("conformers") or {})
+    try:
+        return max(1, int(conf.get("n") or 1))
+    except (TypeError, ValueError):
+        return 1
+
+
+def _stereo_built(f: Facts) -> str:
+    """The isomer built when the SMILES left stereo open with isomers that are different liquids, else ""."""
+    st = (f.meta.get("start") or {}).get("stereo") or (f.meta.get("molecule") or {}).get("stereo") or {}
+    return str(st.get("built_smiles") or "") if st.get("open") and int(st.get("distinct") or 1) > 1 else ""
+
+
 def _start(runs: Sequence[Facts], G) -> str:
     slab = runs[0].kind == SLAB
     n = _span([f.meta.get("n_molecules") for f in runs])
@@ -493,10 +508,18 @@ def _start(runs: Sequence[Facts], G) -> str:
     s = f"{'Each box' if len(runs) > 1 else 'The box'} held {n} molecules ({atoms} atoms)"
     if pack:
         s += ", " + _list([how.get(p, f"packed by {p}") for p in pack], "or")
-    s += (" in the lowest-energy conformer of an MMFF94s conformer search" + _cite(G.R_MMFF94S, G.R_ETKDG3)
-          if all(int(f.cfg.get("conformers") or 1) == 1 for f in runs) else " in several low-energy conformers, weighted by "
-          "their Boltzmann factors")
+    nconf = [_n_conformers(f) for f in runs]
+    if max(nconf) == 1:
+        s += " in the lowest-energy conformer of an MMFF94s conformer search" + _cite(G.R_MMFF94S, G.R_ETKDG3)
+    else:                                       # CONF-START-1: what was built, not what was asked for
+        many = sorted(_distinct(n for n in nconf if n > 1))
+        s += (f" in {_span(many)} low-energy conformers of an MMFF94s conformer search" + _cite(G.R_MMFF94S, G.R_ETKDG3)
+              + ", assigned at random with the weights of their MMFF94s Boltzmann factors")
+        if min(nconf) == 1:
+            s += " (one conformer for the molecules without a backbone torsion)"
     s += ". "
+    for name, built in _distinct((f.name, _stereo_built(f)) for f in runs if _stereo_built(f)):     # STEREO-1
+        s += f"The stereochemistry of {name} was not given, and the isomer {built} was built. "
     warm = _span([f.cfg.get("warmup_ps") for f in runs], "ps")
     s += f"After an energy minimization and {warm} of dynamics at constant volume with half the time step"
     comp = [f for f in runs if f.stage("bulk", "compress")]

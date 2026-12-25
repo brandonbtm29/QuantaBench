@@ -62,6 +62,12 @@ machine works it out from the spec and the synced files, and two machines with t
   hydrogen at 2 fs, off otherwise. A liquid that already has a run built without it in this campaign keeps its later
   runs without it, so a campaign that was under way when the default changed does not mix the two within one liquid.
   `"mts": "off"` turns it off for every run. Each run's `liquid_setup.json` says what it used and why.
+- **Conformers** (`conformers`, CONF-START-1): `auto` (the default) starts a molecule with a backbone torsion from up
+  to 8 conformers, the same set for every seed, and any other molecule from one. A number is used as given, and 1 is
+  the start from one conformer that campaigns before 2026-12-24 had. Runs built before keep their start, so a campaign
+  that was under way has runs of both kinds: their `liquid_setup.json` says which (`start.conformers`).
+- **Stereo.** A liquid whose SMILES leaves a stereocentre or a ring's cis/trans open is built as one isomer, the same
+  in every run, with a warning. Write the stereo in the SMILES to choose the isomer (docs/ENGINES.md, "The start").
 - **Seeds.** `seed + 1000 x the liquid's place + 100 x the size's place + 10 x (replica - 1) + (attempt - 1)`: every
   run of the campaign has its own.
 - **Machines** are named as `quantabench-cli machines` names them (`supervisor.machine_name()`). `max_area` (in

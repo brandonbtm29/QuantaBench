@@ -784,8 +784,9 @@ def prepare_system(size: str, lammps: LammpsInfo, threads: int, *, log: Callable
         tm = F.type_molecule(SMILES, MOLECULE, FORCEFIELD, mol=mol)
         # orientation "aligned": the benchmark box stays the one every earlier benchmark measured (SLAB-START-1 made
         # random orientations the default for liquid slabs)
+        # ... and conformers 1: one conformer in every molecule, as before CONF-START-1 made "auto" the default
         cfg = L.LiquidSlabConfig(dispersion="cutoff12", packing="auto", seed=SEED, orientation="aligned",
-                                 **SYSTEMS[size]["config"])
+                                 conformers=1, **SYSTEMS[size]["config"])
         setup = L.write_liquid_slab(tm, tmp, cfg, density_estimate=rho, density_source=how,
                                     force=True)    # a box to time, not a run: SIM-3's checks do not apply
         for name in ("in.bulk", "in.slab", "in.run", "README.txt"):

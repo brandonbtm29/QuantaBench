@@ -46,6 +46,26 @@ A walk through every window and dock added on 2026-12-24, on macOS and on Linux,
 - Fixed: in the Machines dock on macOS the Split list showed its text twice, one over the other.
 - The plots of Simulate > Runs > Structure... are in the window's colours before the first result too, not black.
 - Build > Model Kit (Build mode) is spelled like the dock. Tooltips on a dozen fields that said little by themselves.
+### Liquids start from several conformers, open stereo is named, and stuck torsions are reported (CONF-START-1, STEREO-1, CONF-CHECK-1, 2026-12-24)
+- **Why.** Every liquid started from one conformer, picked with the run's seed. In two finished builds of
+  perfluorodibutyl ether the seeds picked different conformers, and the C-C-C-O torsion never changed state in any of
+  371 molecules over 13 ns, so the two repeats were different liquids. And a SMILES of
+  perfluoro-4-isopropyl-1-methylcyclohexane without stereo marks was built cis or trans by chance.
+- **`--conformers auto` is the default** for liquid slabs, bulk liquids and viscosity runs: a molecule with a backbone
+  torsion starts from up to 8 distinct conformers within 3 kcal/mol, weighted by their MMFF94s energies, the same set
+  for every seed. A molecule without one starts from one conformer. `--conformers 1` gives the old start. MMFF94s
+  energies are not the populations of the run's force field, so this is a hedge, not an equilibrium start. On C8F18,
+  whose torsions relax, an 8-conformer start had moved σ by +0.45 ± 0.80 mN/m, which is nothing.
+- **Open stereo gives a warning and one isomer for every seed.** A stereocentre, a double bond or a ring's cis/trans
+  that the SMILES leaves open is named in the command's output, in the pre-flight findings (so in Simulate's Review),
+  in README.txt and in the notes. The isomer with the lowest MMFF94s energy is built, and its SMILES is written to
+  `liquid_setup.json` (`start.stereo.built_smiles`). `--stereo error` stops instead. Write `@` and `@@` to choose.
+- **`md surface-tension` checks whether the backbone torsions moved** between the start and the end of the slab
+  (trans, gauche or cis per molecule). It warns, with the torsion's atom types, when all molecules started in a state
+  that is not trans and at least 99 % stayed, or when a mixed start changed in fewer than 1 % of the molecules.
+  `md bulk-properties` notes the same. A torsion that stays trans does not warn.
+- Folders that exist keep their start. `conformers` in campaign.json sets it for a campaign.
+
 ### Multiple time stepping is the default for liquids without hydrogen (MTS-2, 2026-12-24)
 - **An OpenMM liquid slab of a molecule without hydrogen at the 2 fs time step now runs at 4/2 fs by default:** the
   nonbonded forces every 4 fs, the bonded forces and the thermostat every 2 fs. This applies to

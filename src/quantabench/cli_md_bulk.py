@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def register(msub) -> None:
-    from .cli_md import add_refs_flag
+    from .cli_md import add_refs_flag, add_start_flags
 
     b = msub.add_parser("bulk-liquid", help="a bulk liquid (NPT) and the same molecule in the gas phase: density, heat "
                                             "of vaporization, solubility parameter, thermal expansion, compressibility")
@@ -27,6 +27,7 @@ def register(msub) -> None:
                                                  "twice the cutoff by 6 Å)")
     b.add_argument("--density", type=float, help="g/cm3 to pack at (default: QuantaBench's estimate)")
     b.add_argument("--packing", choices=["auto", "packmol", "lattice"], default="auto")
+    add_start_flags(b)
     b.add_argument("--equil-ns", type=float, default=0.5, help="NPT before the production, ns (default 0.5)")
     b.add_argument("--production-ns", type=float, default=5.0, help="NPT production, ns (default 5)")
     b.add_argument("--timestep", type=float, default=1.0, help="fs (default 1; 2 only for molecules without hydrogen)")
@@ -60,7 +61,7 @@ def register(msub) -> None:
 
 
 def _bulk_liquid(args) -> int:
-    from .cli_md import _read_overrides, default_engine, fill_refs
+    from .cli_md import _read_overrides, default_engine, fill_refs, start_choice
     from .md import bulk as B
     from .md import forcefield as F
     from .md import preflight as PF
@@ -77,7 +78,7 @@ def _bulk_liquid(args) -> int:
         production_ns=args.production_ns, timestep=args.timestep, engine=engine, long_range=args.long_range,
         cutoff=args.cutoff, density=args.density, packing=args.packing, seed=args.seed, gas=not args.no_gas,
         gas_copies=args.gas_copies, gas_ns=args.gas_ns, frames_ps=args.frames_ps, reference_density=args.density_ref,
-        reference_dhvap=args.dhvap_ref, reference_note=args.ref_note)
+        reference_dhvap=args.dhvap_ref, reference_note=args.ref_note, **start_choice(args))
     try:
         mol = F.prepare_molecule(args.smiles, seed=args.seed)
         rho, how = F.estimate_density(mol)

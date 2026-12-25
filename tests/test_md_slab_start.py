@@ -100,8 +100,9 @@ def test_random_lattice_turns_every_molecule(c6f14):
 
 
 def test_folder_records_the_start(c6f14, tmp_path):
-    cfg = L.LiquidSlabConfig(lateral=34.0, slab_thickness=24.0, packing="lattice")
-    assert cfg.orientation == "random" and cfg.conformers == 1 and cfg.anneal_temperature is None
+    assert L.LiquidSlabConfig().conformers == "auto"                   # CONF-START-1; 1 is the start before it
+    cfg = L.LiquidSlabConfig(lateral=34.0, slab_thickness=24.0, packing="lattice", conformers=1)
+    assert cfg.orientation == "random" and cfg.anneal_temperature is None
     s = L.write_liquid_slab(c6f14, tmp_path / "r", cfg, density_estimate=1.67)
     meta = json.loads((tmp_path / "r" / "liquid_setup.json").read_text(encoding="utf-8"))
     st = meta["start"]
@@ -113,7 +114,7 @@ def test_folder_records_the_start(c6f14, tmp_path):
     readme = (tmp_path / "r" / "README.txt").read_text(encoding="utf-8")
     assert "THE START (SLAB-START-1)" in readme and "random orientations" in readme and "Melt-and-cool: none" in readme
     assert s.start == st
-    a = L.write_liquid_slab(c6f14, tmp_path / "a", L.LiquidSlabConfig(lateral=34.0, slab_thickness=24.0,
+    a = L.write_liquid_slab(c6f14, tmp_path / "a", L.LiquidSlabConfig(lateral=34.0, slab_thickness=24.0, conformers=1,
                                                                      packing="lattice", orientation="aligned"),
                             density_estimate=1.67)
     assert a.start["isotropy"]["S"] == pytest.approx(1.0) and not a.start["isotropy"]["ok"]

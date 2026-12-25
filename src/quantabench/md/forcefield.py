@@ -170,6 +170,9 @@ class TypedMolecule:
     ff_choice: dict = field(default_factory=dict)
     #: force-field options (FF-1b): {"fccf_torsion": "gromacs" | "wj2001", "fccf_dihedrals": n} for the OPLS backends
     options: dict = field(default_factory=dict)
+    #: the stereoisomer that was built (STEREO-1, ``stereo_record``): {"open": [...], "built_smiles": ..,
+    #: "isomers": n, "distinct": n, "rule": .., "candidates": [...]}; empty for molecules typed before STEREO-1
+    stereo: dict = field(default_factory=dict)
 
     @property
     def n_atoms(self) -> int:
@@ -354,10 +357,167 @@ class TypedMolecule:
 
 
 # ------------------------------------------------------------------------------------------- the molecule
+#: STEREO-1 (2026-12-24): how the isomer is chosen when the SMILES leaves stereo open. The choice must not depend on
+#: the run's seed (two builds of perfluoro-4-isopropyl-1-methylcyclohexane with different seeds were cis and trans).
+STEREO_PROP = "_QB_stereo"
+STEREO_SEED = 42                      # the conformer searches that compare the isomers: fixed, never the run's seed
+STEREO_MAX_SEARCHED = 8               # distinct isomers (mirror images counted once) compared by energy; more: the
+                                      # first in SMILES order
+STEREO_TIE_KCAL = 0.05                # isomers this close in MMFF94s energy count as equal: SMILES order decides
+
+
+def open_stereo(mol: Chem.Mol) -> list[dict]:
+    """The stereo the molecule's SMILES leaves open: stereocentres, double bonds, and the ring atoms whose
+    substituents can be cis or trans to each other (1,4-disubstituted cyclohexanes: RDKit's para-stereocentres).
+    Each: {"kind": "atom" | "bond", "atoms": [index, ...], "label": "C5", "ring": bool}. Hydrogens may be implicit."""
+    work = Chem.Mol(mol)
+    out = []
+    for si in Chem.FindPotentialStereo(work, cleanIt=True, flagPossible=True):
+        if si.specified != Chem.StereoSpecified.Unspecified:
+            continue
+        if si.type == Chem.StereoType.Atom_Tetrahedral:
+            a = work.GetAtomWithIdx(int(si.centeredOn))
+            out.append({"kind": "atom", "atoms": [a.GetIdx()], "label": f"{a.GetSymbol()}{a.GetIdx() + 1}",
+                        "ring": bool(a.IsInRing())})
+        elif si.type == Chem.StereoType.Bond_Double:
+            b = work.GetBondWithIdx(int(si.centeredOn))
+            i, j = b.GetBeginAtom(), b.GetEndAtom()
+            out.append({"kind": "bond", "atoms": [i.GetIdx(), j.GetIdx()], "ring": bool(b.IsInRing()),
+                        "label": f"{i.GetSymbol()}{i.GetIdx() + 1}={j.GetSymbol()}{j.GetIdx() + 1}"})
+    return out
+
+
+def _stereoisomers(mol: Chem.Mol, limit: int = 64) -> list[Chem.Mol]:
+    """The stereoisomers of ``mol`` (its open centres filled every way, the written ones kept), atoms in ``mol``'s
+    order, sorted by their isomeric SMILES."""
+    try:
+        from rdkit.Chem import rdEnumerateStereoisomers as ES
+
+        opts = ES.StereoEnumerationOptions()
+        opts.unique, opts.onlyUnassigned, opts.maxIsomers = True, True, int(limit)
+        en, out = ES.StereoisomerEnumerator(mol, opts), []
+        while len(out) < limit:
+            iso = en.next()
+            if iso is None:
+                break
+            out.append(iso)
+    except ImportError:                       # RDKit before 2025.03
+        from rdkit.Chem.EnumerateStereoisomers import EnumerateStereoisomers, StereoEnumerationOptions
+
+        out = list(EnumerateStereoisomers(mol, options=StereoEnumerationOptions(unique=True, onlyUnassigned=True,
+                                                                                maxIsomers=int(limit))))
+    return sorted(out, key=lambda m: Chem.MolToSmiles(m))
+
+
+def _mirror_smiles(mol: Chem.Mol) -> str:
+    c = Chem.Mol(mol)
+    for a in c.GetAtoms():
+        a.InvertChirality()
+    return Chem.MolToSmiles(c)
+
+
+def smiles_from_3d(mol: Chem.Mol, conf_id: int = -1) -> str:
+    """The isomeric SMILES of the structure as its coordinates have it (hydrogens removed)."""
+    m3 = Chem.Mol(mol)
+    Chem.AssignStereochemistryFrom3D(m3, confId=conf_id, replaceExistingTags=True)
+    return Chem.MolToSmiles(Chem.RemoveHs(m3))
+
+
+def choose_stereoisomer(mol: Chem.Mol) -> tuple[Chem.Mol, dict]:
+    """(``mol`` with every stereocentre set, the record) for a molecule without hydrogens added (STEREO-1).
+
+    Nothing open: ``mol`` itself and ``{"open": []}``. Otherwise one isomer, by a rule that does not use the run's
+    seed: mirror images count as one (they are the same liquid in these force fields, and the first of a pair in
+    SMILES order is built); of the distinct ones the lowest MMFF94s energy from QuantaBench's conformer search at a
+    fixed seed wins (``STEREO_SEED``; ties within ``STEREO_TIE_KCAL`` and more than ``STEREO_MAX_SEARCHED`` isomers go
+    by SMILES order). The energies are MMFF94s': they say which isomer is built, not which one is in the bottle."""
+    found = open_stereo(mol)
+    if not found:
+        return mol, {"open": []}
+    isomers = _stereoisomers(mol)
+    classes: dict[str, Chem.Mol] = {}
+    for iso in isomers:
+        smi = Chem.MolToSmiles(iso)
+        key = min(smi, _mirror_smiles(iso))
+        classes.setdefault(key, iso)
+    reps = sorted(classes.values(), key=lambda m: Chem.MolToSmiles(m))
+    rec: dict = {"open": found, "isomers": len(isomers), "distinct": len(reps)}
+    if len(reps) == 1:
+        rec["rule"] = "only mirror images are open: the first in SMILES order"
+        return reps[0], rec
+    if len(reps) > STEREO_MAX_SEARCHED:
+        rec["rule"] = (f"{len(reps)} isomers, too many to compare ({STEREO_MAX_SEARCHED} at most): the first in "
+                       "SMILES order")
+        rec["candidates"] = [{"smiles": Chem.MolToSmiles(m)} for m in reps[:STEREO_MAX_SEARCHED]]
+        return reps[0], rec
+    from ..chem import conformers
+
+    rows = []
+    for iso in reps:
+        cs = conformers.generate(Chem.AddHs(iso), max_conformers=30, seed=STEREO_SEED, timeout_s=0)
+        rows.append((float(cs.energies_kcal[0]), Chem.MolToSmiles(iso), iso))
+    low = min(r[0] for r in rows)
+    best = min((r for r in rows if r[0] - low <= STEREO_TIE_KCAL), key=lambda r: r[1])
+    rec["rule"] = (f"the lowest MMFF94s energy of the {len(reps)} isomers (QuantaBench's conformer search, seed "
+                   f"{STEREO_SEED}, the same for every build)")
+    rec["candidates"] = [{"smiles": smi, "mmff94s_kcal": round(e - low, 3)} for e, smi, _m in rows]
+    return best[2], rec
+
+
+def stereo_record(smiles: str, mol: Chem.Mol) -> dict:
+    """What ``TypedMolecule.stereo`` holds for ``mol`` (explicit H, one conformer) built from ``smiles``:
+    ``prepare_molecule``'s record when the molecule came from it, else what the SMILES leaves open; and always
+    ``built_smiles``, the isomeric SMILES of the coordinates that were built."""
+    import json
+
+    rec: dict = {}
+    if mol.HasProp(STEREO_PROP):
+        rec = json.loads(mol.GetProp(STEREO_PROP))
+    else:
+        ref = Chem.MolFromSmiles(smiles) if smiles else None
+        rec = {"open": open_stereo(ref) if ref is not None else []}
+        if rec["open"]:
+            rec["rule"] = "the coordinates that were given"
+    try:
+        rec["built_smiles"] = smiles_from_3d(mol)
+    except Exception:  # noqa: BLE001 - a record, never a reason to refuse the molecule
+        rec["built_smiles"] = ""
+    return rec
+
+
+def stereo_text(stereo: dict) -> str:
+    """One sentence on the open stereo and the isomer built; "" when the SMILES leaves nothing open."""
+    found = (stereo or {}).get("open") or []
+    if not found:
+        return ""
+    labels = ", ".join(f["label"] for f in found)
+    ring = any(f.get("ring") for f in found)
+    what = "stereocentre" + ("s" if len(found) != 1 else "")
+    s = (f"the SMILES leaves {len(found)} {what} open ({labels}{'; in a ring: cis or trans' if ring else ''}). "
+         f"Built: {stereo.get('built_smiles') or 'one isomer'}")
+    if stereo.get("rule"):
+        s += f", chosen by {stereo['rule']}"
+    cands = [c for c in stereo.get("candidates") or [] if "mmff94s_kcal" in c]
+    if cands:
+        s += " (" + "; ".join(f"{c['smiles']} +{c['mmff94s_kcal']:.2f} kcal/mol" for c in cands) + ")"
+    if int(stereo.get("distinct") or 1) > 1:
+        s += (". The isomers are different liquids: write the stereo in the SMILES (@, @@, / and \\) to build the "
+              "one you mean; a mixture of isomers is not built")
+    else:
+        s += ". Only mirror images are open, which are the same liquid here"
+    return s
+
+
 def prepare_molecule(smiles: str, seed: int = 42) -> Chem.Mol:
     """The molecule of ``smiles`` with explicit hydrogens and its lowest MMFF94s conformer (QuantaBench's own
     conformer search, ``chem.conformers``: ETKDGv3 + MMFF94s, up to 30 conformers). No protonation step: a
-    pure liquid is the neutral molecule as written."""
+    pure liquid is the neutral molecule as written.
+
+    Stereo the SMILES leaves open is set first (``choose_stereoisomer``, STEREO-1), by a rule without the seed, so
+    every build of one SMILES is the same isomer; the record travels in the molecule's ``_QB_stereo`` property
+    (``stereo_record`` reads it into ``TypedMolecule.stereo``)."""
+    import json
+
     from ..chem import conformers
 
     mol = Chem.MolFromSmiles(smiles)
@@ -365,12 +525,14 @@ def prepare_molecule(smiles: str, seed: int = 42) -> Chem.Mol:
         raise ForceFieldError(f"cannot parse SMILES {smiles!r}")
     if len(Chem.GetMolFrags(mol)) != 1:
         raise ForceFieldError("one molecule per liquid: the SMILES has several fragments")
+    mol, stereo = choose_stereoisomer(mol)
     mol = Chem.AddHs(mol)
     cs = conformers.generate(mol, max_conformers=30, seed=seed, timeout_s=0)
     best = cs.mol.GetConformer(cs.conf_ids[0])
     out = Chem.Mol(cs.mol)
     out.RemoveAllConformers()
     out.AddConformer(Chem.Conformer(best), assignId=True)
+    out.SetProp(STEREO_PROP, json.dumps(stereo))
     return out
 
 
@@ -700,6 +862,7 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
         tm = _type_external(mol, name, smiles, ff, offxml)
         choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
     tm.ff_choice = choice
+    tm.stereo = stereo_record(smiles, mol)          # STEREO-1: what the SMILES left open, and the isomer built
     if overrides:
         tm.apply_overrides(overrides)
     tm.check()

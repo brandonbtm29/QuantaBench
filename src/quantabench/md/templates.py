@@ -59,8 +59,9 @@ VALIDATED_HELP = (
     "fs. On a GPU without FP64 (Apple) the samples are single precision: run md surface-tension's frame check (the "
     "double-precision rerun of the saved frames), since one MacBook run read 0.50 ± 0.09 mN/m low in single precision. "
     "The setup changes tried on C8F18 (an 8-conformer Boltzmann start, melt-and-cool, random against aligned "
-    "orientations) did not change σ and cost 8-15 % more per run, so the recipe starts from one conformer without "
-    "an anneal.")
+    "orientations) did not change σ and cost 8-15 % more per run, so the recipe has no anneal. Since 2026-12-24 a "
+    "molecule with a backbone torsion starts from up to 8 conformers (--conformers auto), because a torsion that "
+    "cannot cross its barrier keeps the conformer it started in; a rigid molecule still starts from one.")
 
 
 @dataclass(frozen=True)
