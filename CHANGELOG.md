@@ -17,6 +17,17 @@
 - **Fixed: `quantabench-cli find pKa` ended with "pKa: not in QuantaBench"**, under the two ways it had just listed. That line and the one that
   said no interfacial tension of two liquids were from before both were built. Three numbers in the finder that no document has are gone (IUPAC's
   tables have 24,000 values for 10,600 compounds, as docs/MEASURED_DATA.md says).
+### Binding energies: the cyclodextrin test failed, and the texts say what was tested (BIND-1f, 2026-12-25)
+- The benchmark's cyclodextrin set has run: five perfluorocarboxylates in β-cyclodextrin come out in the reverse of the measured order with GFN2-xTB and CPCM-X
+  (rank correlation −0.90, n = 5), and 2 to 9 kcal/mol too strongly bound. Do not use `binding` for cyclodextrins yet. docs/BINDING.md has the table and the reason:
+  the ring alone is not searched as well as the ring in a pair, so up to 15 kcal/mol of the ring's own energy is counted as binding.
+- **A result now says when this happens.** Every pose records what its shape in the pair costs each molecule (`strain_kcal` in `--json` output and the benchmark's
+  file). A molecule that is more than 2 kcal/mol lower in the pair's shape than alone gets a note with the amount, in the table, the CSV file and the window.
+  The fault itself is not fixed (BIND-1f).
+- docs/BINDING.md, the user guide, the Methods guide, the window and the command's help now claim what the benchmark measured: sulfonate against carboxylate on one
+  site comes out right, the length of a perfluoroalkyl chain for the most part (rank correlation 0.72 for nine PFAS, with a mean absolute error larger than that of
+  calling all nine equal), the chains on a quaternary nitrogen and the cyclodextrin do not, and the kind of group has not been tested against measurements.
+- Reference 4 of docs/BINDING.md is in *Water Research* 2025, volume 268, not 2024.
 
 ### A dialog closed at the wrong moment, and how good binding energies are (FIX-13, BIND-1, 2026-12-24)
 - Fixed: a dialog that was closed in the moment its background thread ended could take the whole program down ("QThread: Destroyed while thread is still

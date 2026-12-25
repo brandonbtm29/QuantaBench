@@ -355,8 +355,9 @@ def tools(desk: Desk, read_only: bool = False) -> list[Tool]:
               "measured": {"type": "boolean", "description": "also the molecule's own measured pKa (IUPAC's tables, PubChem), needs the internet"}},
              ("smiles",)),
         Tool("binding_energy", "Binding energy", "How strongly a molecule holds on to functional groups of a sorbent or to other molecules, as "
-             "1:1 pairs at 298 K and 1 mol/L: free energy, its parts, the closest contacts and the best pose. Minutes a pair. For ranking: "
-             "the absolute numbers are several kcal/mol uncertain.", binding,
+             "1:1 pairs at 298 K and 1 mol/L: free energy, its parts, the closest contacts and the best pose. Minutes a pair. A first guess at "
+             "the order: differences below 2 kcal/mol are none, the absolute numbers are several kcal/mol uncertain, and cyclodextrins are "
+             "not ranked rightly yet (docs/BINDING.md).", binding,
              {"smiles": _text("the molecule in the form it has at the pH: PFOA as its anion"),
               "to": {"type": "array", "items": STR, "minItems": 1, "maxItems": 20,
                      "description": "built-in groups (" + ", ".join(_binding_groups()) + ") or SMILES"},

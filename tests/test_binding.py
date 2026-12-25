@@ -111,6 +111,24 @@ def test_the_parts_add_up(engines):
     assert lines[0] == str(len(b.numbers)) and "charge 0" in lines[1] and len(lines) == len(b.numbers) + 2
 
 
+def test_a_molecule_that_is_lower_in_the_pair_than_alone_gets_a_note(engines):
+    """The β-cyclodextrin benchmark (2026-12-25): the ring cut out of the best poses was up to 15 kcal/mol below the ring alone."""
+    s = X._checked(X.Setup(level="gfn2", poses=12, keep=3, refine=2))
+    host, guest = (X._alone(*X.group(x), s, None) for x in ("primary-ammonium", f"TFA={TFA}"))
+    b = X._bind(host, guest, s, lambda *a: None, None)
+    assert b.best.strain_kcal == pytest.approx((0.0, 0.0), abs=1e-9) and not b.notes       # the fake engines leave every shape as it is
+    assert b.to_dict()["poses"][0]["strain_kcal"] == pytest.approx([0.0, 0.0], abs=1e-9)
+    host.energy_ev += 5.0 / X.KCAL_PER_EV                                                   # a host whose search alone missed 5 kcal/mol
+    worse = X._bind(host, guest, s, lambda *a: None, None)
+    assert worse.best.strain_kcal == pytest.approx((-5.0, 0.0), abs=1e-6)
+    assert worse.best.energy_kcal == pytest.approx(b.best.energy_kcal - 5.0, abs=1e-6)      # and that much is counted as binding
+    assert len(worse.notes) == 1 and worse.notes[0].startswith("primary ammonium (protonated amine) alone is not in its lowest shape")
+    assert "5.0 kcal/mol lower" in worse.notes[0] and "notes" in X.row(worse) and "lowest shape" in X.row(worse)["notes"]
+    host.energy_ev -= 3.5 / X.KCAL_PER_EV                                                   # 1.5 kcal/mol is within what the levels differ by
+    assert not X._bind(host, guest, s, lambda *a: None, None).notes
+    assert X.lower_alone(("a", "b"), None) == [] and len(X.lower_alone(("a", "b"), (-2.1, -9.0))) == 2
+
+
 def test_counterpoise_only_for_a_basis_set(engines, monkeypatch):
     monkeypatch.setattr(X, "choose_level", lambda level="": level)
     plain = X.compute("CO", "O", "m06-2x/def2-svp", solvent="gas", poses=6)
