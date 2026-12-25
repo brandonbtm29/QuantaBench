@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### The run queue keeps to the clock (RUN-QUEUE-2, 2026-12-25)
+- **Times...** in the Run queue dock: the hours the queue may work, a time to pause once and a time to go on once. When it is time, the current run stops with a
+  checkpoint and later goes on from there, or it finishes first if you choose that. The expected end counts the rests.
+- A queue follows its computer's **Time window** from View > Machines unless you give it hours of its own. **If a time window is set there, MD runs in the queue
+  now stop outside it.** Resume lets the queue work anyway until the window ends the next time.
+- `quantabench-cli md queue pause --at 11:00`, `md queue resume --at 23:00`, `md queue hours 22:00-07:00`.
+
 ### Force-field parameters for any organic molecule (FF-PIPE, 2026-12-25)
 - **`quantabench-cli ff build MOLECULE`** gives any organic molecule (a SMILES, a name or a file) OPLS-AA parameters and says where each number comes from. Published
   values are used where they exist. A missing one is taken from the nearest group or a general rule and marked as a fallback. Charges are computed with xtb where no

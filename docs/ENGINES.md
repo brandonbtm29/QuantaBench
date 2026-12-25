@@ -2120,6 +2120,7 @@ of them spread over the production, and runs nothing. It writes `liquid_structur
 quantabench-cli md queue add DIR [DIR...] [--first] [--variant V] [--priority P] [--no-analysis] [--code DIR|none] [--start]
 quantabench-cli md queue                      # the list; also: list [--json] [--log]
 quantabench-cli md queue start [--stay] | pause [--now] | resume | on-failure continue|stop
+quantabench-cli md queue pause --at TIME | resume --at TIME | hours HH:MM-HH:MM|machine|any [--finish-first|--checkpoint]
 quantabench-cli md queue move RUN PLACE | remove RUN... | retry RUN | clear
 ```
 
@@ -2131,7 +2132,7 @@ makes the analysis that Simulate's Runs step makes for that kind of run.
 
 | File | Written by | Holds |
 |---|---|---|
-| `queue.json` | the window and `md queue`, on any computer that shares the settings folder | the runs in order with their options, `paused`, `on_failure`, and `resumes`, a count that goes up with each Resume |
+| `queue.json` | the window and `md queue`, on any computer that shares the settings folder | the runs in order with their options, `paused`, `on_failure`, the times (below), and `resumes`, a count that goes up with each Resume |
 | `state.json` | only the queue's process | per run: state, start, end, starts, error, the result in a line, and its speed; what the process waits for; its pid and heartbeat |
 | `queue.log`, `queue.out` | only the queue's process | what happened when; the output of the process |
 
@@ -2141,6 +2142,14 @@ says so when SyncThing has left a conflict copy. Folders are kept relative to th
 **When it waits.** While `md run`, `md resume` or an OpenMM part of another run goes on this computer (`campaign.gpu_busy`, two free looks 10 s
 apart before the next start); while it is paused; and when it holds. It holds after a run that somebody paused by itself, and after a failed one
 with `on-failure stop`. Resume ends a hold.
+
+**By the clock** (RUN-QUEUE-2; `run_queue.blocked`). `queue.json` holds `hours` ("machine": the computer's time window from Machines, `dist.control`,
+which its worker keeps to as well; "any"; or "HH:MM-HH:MM"), `pause_at` and `resume_at` (each once, in seconds since 1970), `finish_first`, and
+`set_at`, when somebody last pressed Pause or Resume. Whether the queue rests follows from these and the clock alone, so every side sees the same. When a rest
+begins, the queue's process asks the current run to stop at its next pause point (`finish_first`: it lets it end), and resumes it when the rest is over.
+Such a stop does not count against the 6 starts. A Resume that is newer than the last end of the hours holds until they end again; a Pause by hand is never
+lifted by the hours. Hours are in the time of the queue's computer: its process writes `utc_offset` into `state.json` for the others. The expected times count
+the rests.
 
 **What ends a run's turn.** `done`: the analysis, then the next run. `paused`: it keeps its place and is continued first. Cut off (the computer
 restarted, the process was killed): resumed, up to 6 starts, or 2 that ended within 3 minutes. `failed`: marked with the reason and never started

@@ -481,12 +481,23 @@ state = "gui"
 gui = "Run queue dock > Pause after this run"
 ["md queue pause".options]
 "--now" = "control: Pause now"
+"--at" = "control: Times... > Pause once at"
 "--machine" = "control: Computer"
 
 ["md queue resume"]
 state = "gui"
 gui = "Run queue dock > Resume"
 ["md queue resume".options]
+"--at" = "control: Times... > Go on once at"
+"--machine" = "control: Computer"
+
+["md queue hours"]
+state = "gui"
+gui = "Run queue dock > Times..."
+["md queue hours".options]
+"hours" = "control: Works"
+"--finish-first" = "control: Let the current run finish first"
+"--checkpoint" = "control: Let the current run finish first"
 "--machine" = "control: Computer"
 
 ["md compare"]

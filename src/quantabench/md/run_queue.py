@@ -19,6 +19,10 @@ liquid). One MD run at a time: the queue waits while another one goes on this co
 
 * **Pause**: the current run finishes and no other starts. **Pause now** also asks the current run to stop at its next pause point.
   **Resume** goes on, with a paused run first where it stands in the list.
+* **By the clock** (RUN-QUEUE-2): the queue keeps to the hours its computer may work (the Time window in Machines, or hours of its own), and
+  can be told once to pause at a time and to go on at a time. When it is time, the current run stops with a checkpoint (or finishes first,
+  ``finish_first``), and later goes on from there. ``blocked`` works this out from ``queue.json`` and the clock alone, so the window, the
+  command line and the queue's process agree. **Resume** outside the hours holds until they end the next time.
 * A run that somebody pauses by itself (Jobs dock, ``md pause``) holds the queue until Resume: it is not started again behind their back.
 * A run that ends without finishing (the computer was switched off) is resumed, up to ``MAX_STARTS`` times. One that fails or blows up is
   not: the next run starts, or the queue holds when ``on_failure`` is "stop".
@@ -38,6 +42,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field, fields
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import sim
@@ -52,6 +57,7 @@ BEAT_S = 30.0               # how often it writes state.json while nothing chang
 STALE_S = 300.0             # another computer's process is taken for gone when its state.json is older than this
 FREE_CHECKS = 2             # looks that must find no other MD run before the next one starts
 ON_FAILURE = ("continue", "stop")
+HOURS_MACHINE, HOURS_ANY = "machine", "any"     # follow the computer's Time window (Machines) | work at any hour; or "HH:MM-HH:MM"
 #: what a run in the queue can be; "missing": its folder is not here
 STATES = ("waiting", "running", "paused", "done", "failed", "missing")
 FINISHED = ("done", "failed")
@@ -94,6 +100,12 @@ class Queue:
     changed: str = ""                  # who paused or resumed it last, and when
     resumes: int = 0                   # counts Resume; one after a hold lets the queue go on (``Worker``)
     on_failure: str = "continue"
+    # by the clock (RUN-QUEUE-2), times in seconds since 1970
+    hours: str = HOURS_MACHINE         # HOURS_MACHINE | HOURS_ANY | "HH:MM-HH:MM" in the local time of the queue's computer
+    pause_at: float | None = None      # pause once at this time
+    resume_at: float | None = None     # go on once at this time
+    finish_first: bool = False         # when it is time, the current run finishes (False: it stops with a checkpoint)
+    set_at: float = 0.0                # when somebody last pressed Pause or Resume: newer than an hour's end, it wins
 
     def entry(self, key: str) -> Entry:
         """The run with this id, folder name, or number in the list (1 is the first)."""
@@ -164,6 +176,9 @@ def load(machine: str | None = None) -> Queue:
         raise QueueError(f"{path} cannot be read")
     q = Queue(**{**_pick(Queue, d), "machine": machine, "runs": [Entry(**_pick(Entry, e)) for e in d.get("runs") or [] if e.get("folder")]})
     q.on_failure = q.on_failure if q.on_failure in ON_FAILURE else "continue"
+    for key in ("pause_at", "resume_at", "set_at"):
+        with contextlib.suppress(TypeError, ValueError):
+            setattr(q, key, float(getattr(q, key)))
     return q
 
 
@@ -301,7 +316,8 @@ def pause(machine: str | None = None, now: bool = False) -> list[str]:
     from . import supervisor as SV
 
     q = load(machine)
-    q.paused, q.changed = True, f"paused {_stamp()}"
+    q.paused, q.changed, q.set_at = True, f"paused {_stamp()}", time.time()
+    _drop_past(q)
     save(q)
     state = load_state(q.machine)
     cur = next((e for e in q.runs if is_running(e, state, q.machine)), None)
@@ -318,7 +334,8 @@ def pause(machine: str | None = None, now: bool = False) -> list[str]:
 def resume(machine: str | None = None, start_here: bool = True) -> list[str]:
     """Let the queue go on. On this computer its process is started when none runs (``start_here``)."""
     q = load(machine)
-    q.paused, q.resumes, q.changed = False, q.resumes + 1, f"resumed {_stamp()}"
+    q.paused, q.resumes, q.changed, q.set_at = False, q.resumes + 1, f"resumed {_stamp()}", time.time()
+    _drop_past(q)
     save(q)
     if q.machine != machine_name():
         if worker_alive(q.machine):
@@ -327,6 +344,212 @@ def resume(machine: str | None = None, start_here: bool = True) -> list[str]:
     if not start_here or worker_alive():
         return ["The queue goes on."]
     return [start()]
+
+
+# ------------------------------------------------------------------------------------------------ by the clock
+def parse_time(text: str, now: float | None = None) -> float:
+    """"11:00" (the next one), "2027-01-02 08:00" or "+3h" / "+90m" from now, as seconds since 1970, in this computer's local time."""
+    now = time.time() if now is None else now
+    raw = str(text or "").strip()
+    m = re.fullmatch(r"\+\s*(\d+(?:\.\d+)?)\s*(h|m|min)", raw)
+    if m:
+        t = now + float(m.group(1)) * (3600.0 if m.group(2) == "h" else 60.0)
+        if t > now:
+            return t
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", raw)
+    if m and int(m.group(1)) < 24 and int(m.group(2)) < 60:
+        day = datetime.fromtimestamp(now).replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
+        return (day if day.timestamp() > now else day + timedelta(days=1)).timestamp()
+    with contextlib.suppress(ValueError):
+        t = datetime.fromisoformat(raw).timestamp()
+        if ":" in raw:
+            if t <= now:
+                raise QueueError(f"{raw} is over")
+            return t
+    raise QueueError(f"{raw!r} is no time: write 11:00, 2027-01-02 08:00 or +3h")
+
+
+def check_hours(text: str) -> str:
+    """``text`` as the queue keeps it: "machine", "any" or "HH:MM-HH:MM"."""
+    from ..dist import control
+
+    raw = str(text or "").strip().lower()
+    if raw in (HOURS_MACHINE, HOURS_ANY):
+        return raw
+    try:
+        return control.window_text(control.parse_window(raw)) or HOURS_ANY
+    except ValueError as exc:
+        raise QueueError(str(exc)) from exc
+
+
+@dataclass(frozen=True)
+class Hours:
+    """The hours a queue may work: minutes after midnight on its own computer, whose clock is ``offset`` seconds ahead of UTC (None: as here)."""
+
+    start: int
+    end: int
+    offset: float | None = None
+
+    @property
+    def text(self) -> str:
+        from ..dist import control
+
+        there = self.offset is not None and self.offset != utc_offset()
+        return control.window_text((self.start, self.end)) + (" there" if there else "")
+
+    def _day(self, t: float) -> datetime:
+        return datetime.fromtimestamp(t) if self.offset is None else datetime.fromtimestamp(t + self.offset, UTC).replace(tzinfo=None)
+
+    def _time(self, d: datetime) -> float:
+        return d.timestamp() if self.offset is None else d.replace(tzinfo=UTC).timestamp() - self.offset
+
+    def open(self, t: float) -> bool:
+        from ..dist import control
+
+        return control.in_window((self.start, self.end), self._day(t))
+
+    def _at(self, minute: int, t: float, after: bool) -> float:
+        day = self._day(t).replace(hour=minute // 60, minute=minute % 60, second=0, microsecond=0)
+        for shift in (0, 1, 2):
+            x = self._time(day + timedelta(days=shift if after else -shift))
+            if x > t if after else x <= t:
+                return x
+        return t
+
+    def next_start(self, t: float) -> float:
+        return self._at(self.start, t, True)
+
+    def next_end(self, t: float) -> float:
+        return self._at(self.end, t, True)
+
+    def last_end(self, t: float) -> float:
+        return self._at(self.end, t, False)
+
+
+def utc_offset(t: float | None = None) -> float:
+    """How far this computer's clock is ahead of UTC, in seconds."""
+    return float(time.localtime(t).tm_gmtoff or 0)
+
+
+def hours_of(q: Queue, state: Mapping | None = None) -> Hours | None:
+    """The hours this queue may work; None for any hour. Another computer may be in another time zone: its queue's process says so."""
+    from .. import settings
+    from ..dist import control
+
+    text = "" if q.hours == HOURS_ANY else q.hours
+    if q.hours == HOURS_MACHINE:
+        text = ""
+        with contextlib.suppress(Exception):
+            text = settings.load().machine_control_for(q.machine).get("window") or ""
+    try:
+        win = control.parse_window(text)
+    except ValueError:                  # a typing mistake in the settings file: no hours
+        return None
+    if win is None:
+        return None
+    off = None if q.machine == machine_name() else (load_state(q.machine) if state is None else state).get("utc_offset")
+    return Hours(*win, offset=None if off is None else float(off))
+
+
+def blocked(q: Queue, now: float | None = None, hours: Hours | None | str = "") -> dict:
+    """Whether the queue rests at ``now``: {"paused", "why", "until", "by", "since"}. ``by``: "user", "time" (``pause_at``) or "hours";
+    ``until``: when it goes on by itself, None when only Resume does it. ``hours``: ``hours_of(q)``, when the caller has them already."""
+    now = time.time() if now is None else now
+    hours = hours_of(q) if hours == "" else hours
+    paused, by, since = q.paused, "user", q.set_at
+    for t, value in sorted((t, v) for t, v in ((q.pause_at, True), (q.resume_at, False)) if t and q.set_at < t <= now):
+        paused, by, since = value, "time", t
+    if paused:
+        why = (q.changed or "paused") if by == "user" else f"paused at {clock_text(since, now)}, as set"
+        return {"paused": True, "why": why, "until": q.resume_at if q.resume_at and q.resume_at > now else None, "by": by, "since": since}
+    if hours is not None and not hours.open(now) and since <= hours.last_end(now):
+        return {"paused": True, "why": f"outside its hours, {hours.text}", "until": hours.next_start(now), "by": "hours", "since": since}
+    return {"paused": False, "why": "", "until": None, "by": "", "since": since}
+
+
+def next_pause(q: Queue, now: float, hours: Hours | None) -> float | None:
+    """When a queue that works at ``now`` rests the next time by itself."""
+    ends = [q.pause_at] if q.pause_at and q.pause_at > now else []
+    if hours is not None:
+        ends.append(hours.next_end(now))
+    return min(ends, default=None)
+
+
+def opens(q: Queue, t: float, hours: Hours | None) -> float | None:
+    """The first time from ``t`` on when the queue may start a run; None when only Resume lets it."""
+    for _ in range(400):
+        b = blocked(q, t, hours)
+        if not b["paused"]:
+            return t
+        if b["until"] is None:
+            return None
+        t = b["until"]
+    return None
+
+
+def when_done(q: Queue, start: float, seconds: float, hours: Hours | None) -> float | None:
+    """When ``seconds`` of work are done that begin at ``start``, with the rests between them; None when the queue rests until Resume."""
+    t = start
+    for _ in range(400):
+        b = blocked(q, t, hours)
+        if b["paused"]:
+            if b["until"] is None:
+                return None
+            t = b["until"]
+            continue
+        end = next_pause(q, t, hours)
+        if end is None or t + seconds <= end:
+            return t + seconds
+        seconds, t = seconds - (end - t), end
+    return None
+
+
+def _drop_past(q: Queue) -> None:
+    now = time.time()
+    q.pause_at = q.pause_at if q.pause_at and q.pause_at > now else None
+    q.resume_at = q.resume_at if q.resume_at and q.resume_at > now else None
+
+
+def plan(machine: str | None = None, *, pause_at: float | None | str = "", resume_at: float | None | str = "", hours: str | None = None,
+         finish_first: bool | None = None) -> list[str]:
+    """Set the times of the queue ("" for a time, None for ``hours`` and ``finish_first``: as it is; None takes a time away). Returns what it
+    does now, in a line."""
+    q = load(machine)
+    b = blocked(q)
+    q.set_at = b["since"]                                   # what a time that is over has done stays
+    if b["by"] == "time":
+        q.paused, q.changed = True, b["why"]
+    elif not b["paused"] or b["by"] == "hours":
+        q.paused = False
+    _drop_past(q)
+    q.pause_at = q.pause_at if pause_at == "" else pause_at
+    q.resume_at = q.resume_at if resume_at == "" else resume_at
+    if q.pause_at and q.resume_at and q.resume_at <= q.pause_at and not q.paused:
+        raise QueueError("the queue would go on before it pauses: the second time has to be later")
+    if hours is not None:
+        q.hours = check_hours(hours)
+    if finish_first is not None:
+        q.finish_first = bool(finish_first)
+    save(q)
+    return [plan_text(q)]
+
+
+def plan_text(q: Queue, now: float | None = None, hours: Hours | None | str = "") -> str:
+    """The queue's times in a sentence or two."""
+    now = time.time() if now is None else now
+    hours = hours_of(q) if hours == "" else hours
+    if hours is not None:
+        out = [f"It works from {hours.text.replace('-', ' to ', 1)}" + (" (this computer's time window)" if q.hours == HOURS_MACHINE else "")]
+    else:
+        out = ["It works at any hour"]
+    if q.pause_at and q.pause_at > now:
+        out.append(f"pauses at {clock_text(q.pause_at, now)}")
+    if q.resume_at and q.resume_at > now:
+        out.append(f"goes on at {clock_text(q.resume_at, now)}")
+    text = ", ".join(out[:-1]) + (" and " if len(out) > 1 else "") + out[-1] + "."
+    if hours is not None or q.pause_at and q.pause_at > now:
+        text += " When it is time to pause, the current run " + ("finishes first." if q.finish_first else "stops with a checkpoint.")
+    return text
 
 
 # ------------------------------------------------------------------------------------------------ looking at it
@@ -390,7 +613,10 @@ def overview(machine: str | None = None) -> dict:
     state = load_state(q.machine)
     alive = worker_alive(q.machine, state)
     speed = _speed(state)
-    rows, clock = [], time.time()
+    now = time.time()
+    hours = hours_of(q, state)
+    rest = blocked(q, now, hours)
+    rows, clock = [], now
     known = True                            # the ends of all runs before this one are known
     for i, e in enumerate(q.runs):
         s = entry_state(e, state)
@@ -415,30 +641,32 @@ def overview(machine: str | None = None) -> dict:
             eta = prog.get("eta_s")
             known = eta is not None
             if known:
-                clock = time.time() + float(eta)
-                row["end_at"] = clock
+                clock = now + float(eta) if rest["paused"] or q.finish_first else when_done(q, now, float(eta), hours)
+                row["end_at"], known = clock, clock is not None
         elif row["state"] in ("waiting", "paused"):
             if known and speed:
                 with contextlib.suppress(Exception):
                     left, _total, _ns = _work(e.path)
-                    row["start_at"], clock = clock, clock + 3600.0 * left / speed
-                    row["end_at"] = clock
+                    begin, clock = opens(q, clock, hours), when_done(q, clock, 3600.0 * left / speed, hours)
+                    row["start_at"], row["end_at"] = begin, clock
             known = known and row["end_at"] is not None
         rows.append(row)
     waiting = [r for r in rows if r["state"] in ("waiting", "paused")]
     running = next((r for r in rows if r["state"] == "running"), None)
     hold = _hold(q, state)
     if running:
-        what = "pausing" if q.paused else "working"
-    elif q.paused or (hold and waiting):
+        what = "pausing" if rest["paused"] else "working"
+    elif rest["paused"] and (waiting or rest["by"] != "hours") or (hold and waiting):
         what = "paused"
     elif waiting:
         what = "waiting" if alive else "not started"
     else:
         what = "empty" if not rows else "finished"
-    end = clock if known and speed and waiting and not q.paused and not hold and (alive or running) else (running or {}).get("end_at")
+    end = clock if known and speed and waiting and not hold and (alive or running) else (running or {}).get("end_at")
     return {"machine": q.machine, "here": q.machine == machine_name(), "folder": str(queue_dir(q.machine)), "what": what, "alive": alive,
-            "paused": q.paused, "hold": hold, "changed": q.changed, "on_failure": q.on_failure, "doing": state.get("doing") or "", "rows": rows,
+            "paused": rest["paused"], "rest": rest, "hours": q.hours, "machine_hours": hours.text if hours and q.hours == HOURS_MACHINE else "", "pause_at": q.pause_at if (q.pause_at or 0) > now else None,
+            "resume_at": q.resume_at if (q.resume_at or 0) > now else None, "finish_first": q.finish_first, "plan": plan_text(q, now, hours),
+            "next_pause": None if rest["paused"] else next_pause(q, now, hours), "hold": hold, "changed": q.changed, "on_failure": q.on_failure, "doing": state.get("doing") or "", "rows": rows,
             "counts": {s: sum(r["state"] == s for r in rows) for s in STATES}, "end_at": end if waiting or running else None,
             "conflicts": [p.name for p in conflicts(q.machine)]}
 
@@ -472,7 +700,10 @@ def headline(ov: Mapping) -> str:
         if what == "pausing":
             head += ". The queue is paused and stops after it"
     elif what == "paused":
-        head = f"Paused, {waits}" + (f": {ov['hold']}" if ov["hold"] else "")
+        rest = ov.get("rest") or {}
+        head = f"Paused, {waits}" + (f": {ov['hold']}" if ov["hold"] else f": {rest['why']}" if rest.get("by") in ("time", "hours") else "")
+        if rest.get("until"):
+            head += f"; it goes on at {clock_text(rest['until'])}"
     elif what == "waiting":
         head = waits[0].upper() + waits[1:] + (f": {ov['doing']}" if ov["doing"] else "")
     elif what == "not started":
@@ -483,6 +714,8 @@ def headline(ov: Mapping) -> str:
         head = "No run in the queue"
     if c["failed"]:
         head += f"; {c['failed']} failed"
+    if ov.get("next_pause") and what == "working":
+        head += f"; it pauses at {clock_text(ov['next_pause'])}"
     if ov.get("end_at"):
         head += f"; all done about {clock_text(ov['end_at'])}"
     return head + "."
@@ -526,14 +759,15 @@ class Worker:
 
     def __init__(self, *, stay: bool = False, launch: Callable | None = None, busy: Callable[[], bool] | None = None,
                  analysis: Callable[[Path], str] = analyze, clock: Callable[[], float] = time.time,
-                 sleep: Callable[[float], None] = time.sleep, echo: Callable[[str], None] | None = print, poll_s: float = POLL_S):
+                 sleep: Callable[[float], None] = time.sleep, echo: Callable[[str], None] | None = print, poll_s: float = POLL_S,
+                 now: Callable[[], float] = time.time):
         from ..dist import campaign as C
 
         self.machine = machine_name()
         self.dir = queue_dir()
         self.stay, self.poll_s, self.echo = stay, float(poll_s), echo
         self.launch, self.busy, self.analysis = launch or self._launch, busy or C.gpu_busy, analysis
-        self.clock, self.sleep = clock, sleep
+        self.clock, self.sleep, self.now = clock, sleep, now
         self.state = load_state()
         self.state.setdefault("runs", {})
         self._said, self._beat = "", 0.0
@@ -548,7 +782,7 @@ class Worker:
 
     def write(self) -> None:
         self._beat = self.clock()
-        self.state.update(schema=SCHEMA, machine=self.machine, beat=time.time(), updated=sim.now_iso())
+        self.state.update(schema=SCHEMA, machine=self.machine, beat=time.time(), updated=sim.now_iso(), utc_offset=utc_offset())
         with contextlib.suppress(OSError):          # a reader holds it open: the next beat writes it
             sim.write_json_atomic(self.dir / STATE_FILE, self.state)
 
@@ -611,10 +845,12 @@ class Worker:
                 if e is None and not self.stay:
                     break
                 hold = _hold(q, self.state)
+                rest = blocked(q, self.now())
                 if e is None:
                     self.doing("waiting for new runs")
-                elif q.paused:
-                    self.doing(f"paused ({q.changed})" if q.changed else "paused")
+                elif rest["paused"]:
+                    why = f"paused ({rest['why']})" if rest["by"] == "user" and q.changed else rest["why"]
+                    self.doing(why + (f"; goes on at {clock_text(rest['until'])}" if rest["until"] else ""))
                 elif hold:
                     self.doing(f"holding: {hold}")
                 elif self.busy():
@@ -685,8 +921,10 @@ class Worker:
             proc = self.launch(e, resuming)
         except (OSError, QueueError) as exc:
             return self._fail(e, q, f"it did not start: {exc}")
+        asked = False
         while proc.poll() is None:
             self.beat()
+            asked = asked or self._time_is_up(e)
             self.sleep(self.poll_s)
         took = self.clock() - t0
         st = SV.read_status(e.path)
@@ -695,9 +933,9 @@ class Worker:
         if how == "done":
             return self._finish(e, st, took=took, work=left)
         if how == "paused":
-            self.note(e, state="paused")
+            self.note(e, state="paused", starts=starts)          # a run that stops every morning is not one that keeps ending
             now = load()
-            if not now.paused:                       # somebody paused this run, not the queue: ask before it goes on
+            if not asked and not blocked(now, self.now())["paused"]:             # somebody paused this run, not the queue: ask before it goes on
                 self.state["hold"] = {"why": f"{e.name} was paused by itself. Resume continues it", "resumes": now.resumes}
                 self.write()
             return None
@@ -705,6 +943,21 @@ class Worker:
             return self._fail(e, q, self._why(e, st), blew_up=bool(SV.blowup_error(st)))
         self.note(e, state="stopped", quick=quick + 1 if took < QUICK_S else quick)
         return None
+
+    def _time_is_up(self, e: Entry) -> bool:
+        """Ask the current run to stop when the queue rests by the clock. True once it has been asked."""
+        from . import supervisor as SV
+
+        try:
+            q = load()
+            rest = blocked(q, self.now())
+            if not rest["paused"] or rest["by"] not in ("time", "hours") or q.finish_first:
+                return False
+            SV.request_pause(e.path)
+        except (QueueError, sim.RunError, OSError):
+            return False                            # looked at again at the next poll
+        self.log(f"{e.name}: asked to stop with a checkpoint: {rest['why']}")
+        return True
 
     def _why(self, e: Entry, st: Mapping) -> str:
         segs = st.get("segments") or []

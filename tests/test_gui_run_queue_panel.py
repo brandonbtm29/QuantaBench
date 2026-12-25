@@ -152,6 +152,40 @@ def test_the_add_window(panel, runs):  # noqa: F811
     assert (e["variant"], e["priority"], e["analyze"], e["code"]) == ("opencl-single", "normal", False, "")
 
 
+def test_the_times_window(panel, runs):  # noqa: F811
+    from PySide6.QtCore import QDateTime, QTime
+
+    from quantabench import settings
+    from quantabench.gui.run_queue_panel import TimesDialog
+
+    settings.update_machine(Q.machine_name(), window="02:00-08:00")
+    Q.add(runs[:1])
+    panel.refresh(wait=True)
+    dlg = TimesDialog(panel.ov, panel)
+    ok = dlg.box.buttons()[0]
+    assert dlg.hours.currentData() == "machine" and "02:00-08:00" in dlg.hours.currentText() and not dlg.own.isEnabled() and ok.isEnabled()
+    assert dlg.values() == {"hours": "machine", "pause_at": None, "resume_at": None, "finish_first": False}
+    dlg.hours.setCurrentIndex(dlg.hours.findData("own"))
+    dlg.end.setTime(QTime(22, 0))
+    assert dlg.own.isEnabled() and not ok.isEnabled() and "same time" in dlg.note.text()
+    dlg.end.setTime(QTime(6, 30))
+    later = int(time.time()) // 60 * 60 + 7200
+    dlg.pause_on.setChecked(True)
+    dlg.resume_on.setChecked(True)
+    dlg.pause_at.setDateTime(QDateTime.fromSecsSinceEpoch(later))
+    dlg.resume_at.setDateTime(QDateTime.fromSecsSinceEpoch(later - 3600))
+    assert not ok.isEnabled() and "before it pauses" in dlg.note.text()
+    dlg.resume_at.setDateTime(QDateTime.fromSecsSinceEpoch(later + 3600))
+    dlg.finish.setChecked(True)
+    assert ok.isEnabled() and not dlg.note.isVisibleTo(dlg)
+    panel.set_times(wait=True, **dlg.values())
+    q = Q.load()
+    assert (q.hours, q.pause_at, q.resume_at, q.finish_first) == ("22:00-06:30", later, later + 3600, True)
+    assert "from 22:00 to 06:30" in panel.said.text() and "finishes first" in panel.head.toolTip()
+    again = TimesDialog(panel.ov, panel)
+    assert again.values() == {"hours": "22:00-06:30", "pause_at": later, "resume_at": later + 3600, "finish_first": True}
+
+
 def test_simulate_puts_a_run_into_the_queue(tmp_path, runs):  # noqa: F811
     """The window has the dock, Simulate's Runs step the button, and a row leads back to the run."""
     from PySide6.QtWidgets import QApplication

@@ -566,7 +566,7 @@ class MachinesPanel(QWidget):
         self.window_edit = QLineEdit()
         self.window_edit.setPlaceholderText("any hour")
         self.window_edit.setToolTip("The hours it may work, in its own local time: HH:MM-HH:MM (02:00-08:00; "
-                                    "22:00-06:00 wraps midnight). Its worker pauses with drain when the window "
+                                    "22:00-06:00 wraps midnight). Its run queue rests outside them, with a checkpoint. Its worker pauses with drain when the window "
                                     "closes and resumes when it opens. Empty = any hour.")
         form.addRow("Time window", self.window_edit)
         buttons = QHBoxLayout()

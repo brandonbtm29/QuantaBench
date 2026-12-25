@@ -127,7 +127,7 @@ Table when both are done. The pairing is `pair`'s code. Size: one to two days, m
 
 <!-- parity tables: begin (scripts/write_parity_doc.py) -->
 
-quantabench-cli has 110 commands and groups with 1096 options. 37 are in the window in full, 36 in part, 9 not at all, and 28 stay on the command line by choice. Of the 821 options of the commands in the window, 547 have a control, 53 are fixed there, 142 cannot be reached and 79 stay on the command line by choice.
+quantabench-cli has 111 commands and groups with 1102 options. 38 are in the window in full, 36 in part, 9 not at all, and 28 stay on the command line by choice. Of the 827 options of the commands in the window, 553 have a control, 53 are fixed there, 142 cannot be reached and 79 stay on the command line by choice.
 
 ## Every command
 
@@ -185,6 +185,7 @@ quantabench-cli has 110 commands and groups with 1096 options. 37 are in the win
 | `md queue work` | command line by choice | machine set-up: what Start runs in the background |
 | `md queue pause` | in the window | Run queue dock > Pause after this run |
 | `md queue resume` | in the window | Run queue dock > Resume |
+| `md queue hours` | in the window | Run queue dock > Times... |
 | `md test-area` | not in the window | σ by the test-area method on saved frames: an expert cross-check with no button; an OpenMM run already writes its own test-area samples |
 | `update` | in the window, options missing | Help > Check for updates... |
 | `machines` | in the window, options missing | Machines dock |
@@ -1149,6 +1150,7 @@ Run queue dock > Pause after this run.
 |---|---|---|
 | `--machine` | control | Computer |
 | `--now` | control | Pause now |
+| `--at` | control | Times... > Pause once at |
 
 ### `md queue resume`
 
@@ -1157,6 +1159,18 @@ Run queue dock > Resume.
 | Option | In the window | Where, or what instead |
 |---|---|---|
 | `--machine` | control | Computer |
+| `--at` | control | Times... > Go on once at |
+
+### `md queue hours`
+
+Run queue dock > Times....
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `--machine` | control | Computer |
+| `hours` | control | Works |
+| `--finish-first` | control | Let the current run finish first |
+| `--checkpoint` | control | Let the current run finish first |
 
 ### `update`
 

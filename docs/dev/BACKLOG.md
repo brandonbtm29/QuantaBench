@@ -1404,6 +1404,13 @@ panel's fourth kind and the `liquid-transport` template, the live plot, the writ
   dependence on the box's length (one run at twice the length); campaigns of such runs; temperatures other than one per
   folder (an Arrhenius line).
 
+## RUN-QUEUE-2: The run queue keeps to the clock · in-PR 2026-12-25
+Brandon, 2026-12-25: "Did we build a job scheduler on QuantaBench? One that lets us pause when a machine/worker is running jobs and when it starts up again?" The
+worker had it for molecule jobs (DIST-7: a time window per machine, pause and resume); the MD queue had only Pause and Resume by hand.
+`run_queue.blocked`, `Hours`, `plan`, `when_done`; `md queue pause --at`, `resume --at`, `hours`; **Times...** in the dock.
+- **Left:** one switch per computer for all its work (its worker, its run queue and a campaign's agent have a pause each); `worker pause --at`; campaigns do not
+  keep to the time window; "idle" as a condition (nobody at the keyboard) beside the clock.
+
 ## RUN-QUEUE-1: A run queue for MD that goes on when the window is closed · in-PR 2026-12-25
 Brandon approved it on 2026-12-24 ("yes you can do all the above items you recommended"). Until now a night of runs needed a hand-written script per set.
 `md/run_queue.py`, `cli_md_queue.py`, `gui/run_queue_panel.py`, `tests/test_md_run_queue.py`, `tests/test_gui_run_queue_panel.py`.
