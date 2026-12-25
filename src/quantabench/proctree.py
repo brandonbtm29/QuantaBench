@@ -357,13 +357,15 @@ def run_probe(cmd: Sequence[str], timeout: float = 15.0, *, cwd: str | Path | No
               env: Mapping[str, str] | None = None) -> Probe:
     """Run a short program (``xtb --version``, ``python -c "import psi4"``) and return its output within about
     ``timeout`` seconds (plus a few for the kill), whatever its children do with stdout. Never raises for the
-    program: a missing executable comes back as ``Probe(None, error=...)``."""
+    program: a missing executable comes back as ``Probe(None, error=...)``. Without ``cwd`` it runs in an empty folder of
+    its own: ``python -m`` imports from the working directory first, and the shared temporary folder holds whatever other
+    programs leave there (a ``re.py`` in /tmp stopped every OpenMM run of a night, FIX-16)."""
     with tempfile.TemporaryDirectory(prefix="qb_probe_", ignore_cleanup_errors=True) as tmp:
         out_path, err_path = Path(tmp) / "stdout", Path(tmp) / "stderr"
         timed_out = False
         with open(out_path, "wb") as out, open(err_path, "wb") as err:
             kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": out, "stderr": err,
-                            "cwd": str(cwd) if cwd else tempfile.gettempdir(),
+                            "cwd": str(cwd) if cwd else tmp,
                             "env": dict(env) if env is not None else None}
             if IS_WINDOWS:
                 kwargs["creationflags"] = CREATE_NO_WINDOW

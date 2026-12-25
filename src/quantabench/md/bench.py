@@ -640,7 +640,7 @@ def run_openmm_variant(work: Path, v: Variant, threads: int, *, steps: int = MAX
            "--platform", "gpu" if v.accelerator == "openmm-gpu" else "CPU", "--threads", str(n),
            "--steps", str(int(steps)), "--max-seconds", f"{max_seconds:g}"]
     env = external.program_env(n, {k: val for k, val in OE.openmm_env(py, n).items()
-                                   if k in ("PYTHONPATH", "OPENMM_CPU_THREADS")})
+                                   if k in ("PYTHONPATH", "PYTHONSAFEPATH", "OPENMM_CPU_THREADS")})
     try:
         run = external.run_program(cmd, work, threads=n, env=env, log_name=f"out.{v.name}", should_stop=should_stop,
                                    check=False, timeout=2.0 * max_seconds + 300.0)

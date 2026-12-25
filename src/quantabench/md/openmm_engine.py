@@ -1119,7 +1119,8 @@ def find_openmm_python() -> tuple[str | None, str]:
 
 def openmm_env(python: str, threads: int | None = None) -> dict[str, str]:
     """The environment of a process running QuantaBench's OpenMM code in ``python``: QuantaBench's source first on
-    PYTHONPATH (the OpenMM environment has only openmm and numpy), and the CPU platform's thread count."""
+    PYTHONPATH (the OpenMM environment has only openmm and numpy), and the CPU platform's thread count. Nothing is imported from
+    the working directory (PYTHONSAFEPATH, Python 3.11 and later)."""
     src = str(Path(__file__).resolve().parents[2])
     env = dict(os.environ)
     if Path(python).resolve() != Path(sys.executable).resolve() or "PYTHONPATH" in env:
@@ -1127,6 +1128,7 @@ def openmm_env(python: str, threads: int | None = None) -> dict[str, str]:
     if threads:
         env["OPENMM_CPU_THREADS"] = str(int(threads))
     env.setdefault("PYTHONUNBUFFERED", "1")
+    env["PYTHONSAFEPATH"] = "1"
     return env
 
 

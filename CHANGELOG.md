@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### OpenMM is found whatever lies in the temporary folder (FIX-16, 2026-12-25)
+- QuantaBench checked for OpenMM from the computer's shared temporary folder. Python looks for its modules in the current folder first, so a file called `re.py`
+  that another program had left there made the check fail, and with it every OpenMM run. The checks now run in an empty folder of their own, and OpenMM's
+  Python no longer imports anything from the current folder.
+- In the run queue, a paused run that could not be started again was shown as "paused by itself", and the queue waited for Resume. It is now shown as failed, with the reason,
+  and the queue goes on with the next run.
+
 ### The run queue keeps to the clock (RUN-QUEUE-2, 2026-12-25)
 - **Times...** in the Run queue dock: the hours the queue may work, a time to pause once and a time to go on once. When it is time, the current run stops with a
   checkpoint and later goes on from there, or it finishes first if you choose that. The expected end counts the rests.

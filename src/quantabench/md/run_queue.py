@@ -24,6 +24,8 @@ liquid). One MD run at a time: the queue waits while another one goes on this co
   ``finish_first``), and later goes on from there. ``blocked`` works this out from ``queue.json`` and the clock alone, so the window, the
   command line and the queue's process agree. **Resume** outside the hours holds until they end the next time.
 * A run that somebody pauses by itself (Jobs dock, ``md pause``) holds the queue until Resume: it is not started again behind their back.
+* A run that ends before it simulates anything (no OpenMM, a broken setup) has failed, with the program's last line as the reason, also
+  one that was to go on from its checkpoint; Try again lets it wait once more.
 * A run that ends without finishing (the computer was switched off) is resumed, up to ``MAX_STARTS`` times. One that fails or blows up is
   not: the next run starts, or the queue holds when ``on_failure`` is "stop".
 
@@ -907,7 +909,7 @@ class Worker:
             return self._finish(e, st)
         if SV.blowup_error(st):
             return self._fail(e, q, f"it blew up before it came into the queue: {SV.blowup_error(st)}", blew_up=True)
-        starts, quick = int(rec.get("starts") or 0), int(rec.get("quick") or 0)
+        starts, quick, before = int(rec.get("starts") or 0), int(rec.get("quick") or 0), len(st.get("segments") or [])
         if starts >= MAX_STARTS or quick >= 2:
             return self._fail(e, q, f"it ended within minutes {quick} times" if quick >= 2 else f"started {starts} times without finishing")
         resuming = bool(st.get("segments") or st.get("unrecorded"))      # results that run.json does not record: md run refuses them
@@ -932,6 +934,8 @@ class Worker:
         self.log(f"{e.name}: {how} after {took / 3600.0:.2f} h (exit {proc.poll()})")
         if how == "done":
             return self._finish(e, st, took=took, work=left)
+        if proc.poll() not in (0, None) and len(st.get("segments") or []) <= before and not asked:       # it ended before it simulated anything
+            return self._fail(e, q, self._why(e, {}), blew_up=False)
         if how == "paused":
             self.note(e, state="paused", starts=starts)          # a run that stops every morning is not one that keeps ending
             now = load()

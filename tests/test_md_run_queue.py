@@ -181,6 +181,20 @@ def test_a_run_that_never_starts_says_why(runs):
     assert Q.overview()["rows"][0]["error"] == "md run: no OpenMM here"
 
 
+def test_a_paused_run_that_cannot_go_on_has_failed_and_was_not_paused_by_somebody(runs):
+    """FIX-16: the check for OpenMM failed, and the queue held for 7 h because the run "was paused by itself"."""
+    end(runs[0], "paused")
+    Q.add(runs[:2])
+    (runs[0] / sim.SUPERVISOR_LOG).write_text("OpenMM: OpenMM probe failed: no module\n")
+    w = worker({"r1": ["nothing"]})
+    w.work()
+    assert w.seen == [("r1", True), ("r2", False)] and states() == ["failed", "done"]
+    assert Q.overview()["rows"][0]["error"] == "OpenMM: OpenMM probe failed: no module" and not Q.overview()["hold"]
+    Q.retry("r1")
+    worker({}).work()
+    assert states() == ["done", "done"]
+
+
 def test_a_run_paused_by_itself_holds_the_queue(runs):
     Q.add(runs[:2])
     n = [0]
