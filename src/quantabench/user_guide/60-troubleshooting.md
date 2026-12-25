@@ -131,6 +131,11 @@ Every run leaves files you can read afterwards:
 | An MD run folder | `supervisor.log` (what the supervisor did), the engine's logs (`log.bulk`, `log.slab`, then `log.slab.seg2`, ... per segment), each segment's screen output (`screen.slab.seg2.txt`), `run.json` (every segment: machine, engine build, variant, threads, exit, error) and `progress.json`. `quantabench-cli md status DIR` sums them up |
 | An error in the app | a window that says what went wrong, with **Show Details...** for the Python traceback and **Copy details**. Every such error also goes to `errors.log` in the app's log folder (the row above), with the time; the window does not come back for the same error within a minute. The Start Menu shortcut and `QuantaBench.bat` start the app without a console, so to see what it prints, start it from a terminal in the QuantaBench folder: `.venv\Scripts\python -m quantabench` (macOS, Linux: `.venv/bin/python -m quantabench`) |
 
+The error window looks like this. Its first line is what to read; **Copy details** puts the whole traceback on the
+clipboard for a report:
+
+![The window an error in the app gets](img/error-box.png)
+
 To keep everything an external program wrote, tick Settings > Engines > **Keep job folders** and run the molecule
 again. This also turns the scratch clean-up off, so untick it afterwards.
 

@@ -97,12 +97,21 @@ default) shrinks the dock to one row for a molecule with a single conformer, so 
 - **Build:** Review molecules... (F6), Review before each run, New job... (Ctrl+J), Run (F5), Cancel (Shift+Esc),
   Resume run folder, Surface builder..., Sketch a molecule..., Model kit (Build mode), Minimize the Model Kit's
   structure, and Clean up the 2D layout or the 3D structure.
-- **View:** Workspace, Show 2D, Hydrogens in 2D, Mouse mode, a toggle per dock, Pop out panel, Dock all panels,
-  Reset layout and Reset all workspace layouts ([Arranging the docks](#arranging-the-docks)).
-- **Tools:** Settings... (Ctrl+comma), Keyboard controls..., Hardware report, Monolayer calculator... (the
-  close-packed monolayer of the selected molecule, a SMILES or a typed area: see below), Partition coefficients...
-  (between air, water and octanol: see below), Bond strengths... (which bond breaks first: see below) and Measured properties... (what articles and handbooks have for a
-  compound: see below).
+- **View**, in groups: what the views show (Workspace, Show 2D, Hydrogens in 2D, Mouse mode, Open in OVITO viewport);
+  a toggle per dock, in the order of the workspaces (Molecules, Model Kit, Sketch and Appearance; Pipeline, Simulate,
+  Jobs, Machines and Campaigns; Results, Spectra, Table, Plot, Surfaces panel and Library); then the arrangement (Fold
+  Results for one conformer, Pop out panel, Dock all panels, Reset layout and Reset all workspace layouts:
+  [Arranging the docks](#arranging-the-docks)).
+- **Tools**, in four groups:
+  - where to begin: Find a property... (Ctrl+Shift+F), Molecule sheet... and Measured properties...;
+  - one molecule: pKa..., Partition coefficients..., Bond strengths... and Binding energy...;
+  - surfaces: Monolayer calculator... and Surface tension isotherm...;
+  - the app: Settings... (Ctrl+comma), Keyboard controls... and Hardware report.
+
+  ![The Tools menu](img/tools-menu.png)
+
+  Each of the first nine opens a window of its own that stays open beside the main one:
+  [The Tools windows](#the-tools-windows) below.
 - **Help:** a search field at the top (on macOS, Help > Search menus and settings...; Ctrl+Shift+P anywhere in the
   window) that finds menu commands, settings, keys and Methods guide entries; Check for updates..., Create app
   shortcuts..., User guide..., Methods guide... (F1) and About QuantaBench.
@@ -184,8 +193,10 @@ Build > Resume run folder continues the unfinished molecules of a run folder wit
 right; Results and Jobs at the bottom.
 
 The **Simulate** dock is a stepper: choose what to set up (a **liquid slab** for its surface tension, a **bulk liquid**
-for its density and heat of vaporization or for its viscosity, a **film on water** for its surface pressure, or a
-**molecule on a surface**, which opens the Surface builder), then go through six steps. Each step folds away to one
+for its density and heat of vaporization or for its viscosity, a **film on water** for its surface pressure, **water
+and another liquid** for their interfacial tension, **one molecule in water or another liquid** for its free energy of
+solvation, **one molecule through the surface of water** for how strongly it gathers there, or a **molecule on a
+surface**, which opens the Surface builder), then go through six steps. Each step folds away to one
 line that says what it holds, with ✓ when it is done and ⚠ or ✗ when something needs a look.
 
 1. **System:** the molecule selected in the Molecules dock (**Use selected** takes another), the box's lateral edge
@@ -212,7 +223,11 @@ line that says what it holds, with ✓ when it is done and ⚠ or ✗ when somet
    mean with its error, a dashed line the measured value when the folder has one; the settling time before the dotted
    line is left out), the bulk density, or a pull's force against the distance. The temperature, energy, density and
    pressure are in the same list. Then **Run** / **Resume**, **Pause**, **Stop now**, **Open folder** and **Surface
-   tension** (σ with its error bar and checks, and a report in the folder: the number to use).
+   tension** (σ with its error bar and checks, and a report in the folder: the number to use). Beside it, **Write
+   up...** turns finished runs into the methods paragraphs, references and results table of a paper
+   ([the recipe](25-how-do-i-calculate.md#the-methods-section-of-a-paper)), and **Structure...** reads a finished
+   slab's frames for the neighbours, the chains' shape and what the surface shows
+   ([the recipe](25-how-do-i-calculate.md#how-a-liquid-is-built)).
 
 A **bulk liquid** takes the same steps with fewer choices: no vacuum or slab, a box size that is automatic unless you
 give a number of molecules, and the lengths of the equilibration, the production and the **gas phase** (copies of the
@@ -231,9 +246,18 @@ which needs no molecule and which every film is compared with. The Runs step plo
 button is **Film on water**: with a finished run of clean water in the same folder of runs, the report has the surface
 pressure too.
 
+**Water and another liquid (interfacial tension)** puts a layer of the selected liquid next to a layer of water, with no
+vapour ([the recipe](25-how-do-i-calculate.md#water-and-another-liquid)). **One molecule in water or another liquid
+(free energy of solvation)** switches the selected molecule off step by step
+([the recipe](25-how-do-i-calculate.md#a-molecule-in-a-liquid-by-simulation)). **One molecule through the surface of
+water (adsorption K_ia)** holds it at every depth in turn, with 1, 2 or 4 molecules at each surface
+([the recipe](25-how-do-i-calculate.md#how-strongly-it-gathers-at-the-surface-of-water)). For the last two the Runs
+step's last button is **Solvation energy** or **Surface energy**.
+
 Below the steps: **Surface builder...** (also Build > Surface builder...: the selected molecule on a graphite slab,
 moved with the mouse, written out as a LAMMPS steered-MD set-up), **Run MD folder...** (runs any folder written by the
-panel, the Surface builder or `quantabench-cli md liquid-slab` / `md bulk-liquid` / `md transport` / `md water-slab` / `md smd` as a job) and **Open in OVITO viewport**
+panel, the Surface builder or `quantabench-cli md liquid-slab` / `md bulk-liquid` / `md transport` / `md water-slab` /
+`md solvation` / `md water-surface` / `md smd` as a job) and **Open in OVITO viewport**
 (with the `ovito` package installed). The text at the top links the Methods guide's chapters on
 [surface tension from MD](methods:st-overview) and [MD force fields](methods:mdff-overview).
 
@@ -267,6 +291,21 @@ right (Plot in front); Table, Results and Spectra at the bottom (Table in front)
 
 Energies in the table, the plot, the conformers and the surfaces are shown in the units of Settings > Display; the
 files keep their own units.
+
+## The Tools windows
+
+The nine windows of the Tools menu work on the selected molecule or on one you type. None of them needs a build first,
+and each has a command of the same name. The four below are described here; for the others the recipe is the place:
+
+| Window | What it answers | Recipe |
+|---|---|---|
+| Find a property... (Ctrl+Shift+F) | which way leads to a property, how good each is and how long it takes | [How do I calculate ...?](25-how-do-i-calculate.md) |
+| Molecule sheet... | everything about one molecule on a page, computed beside measured | [One page about a molecule](25-how-do-i-calculate.md#one-page-about-a-molecule) |
+| pKa... | the pKa of every acidic and basic group, and the charge at a pH | [How acidic, how basic](25-how-do-i-calculate.md#how-acidic-how-basic) |
+| Binding energy... | which functional group of a sorbent holds a molecule best | [Binding to a functional group](25-how-do-i-calculate.md#binding-to-a-functional-group) |
+| Surface tension isotherm... | the surface excess, the area per molecule and the CMC from measured surface tensions, and an estimate of the curve from the structure | [Surface tension against concentration](25-how-do-i-calculate.md#surface-tension-against-concentration) |
+
+Molecule sheet... and Measured properties... are also on the right-click menu of the Molecules list.
 
 ### Monolayer calculator
 

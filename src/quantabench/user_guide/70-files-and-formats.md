@@ -226,6 +226,14 @@ A **water-slab** folder (`md water-slab --out DIR`) has `slab_start.data` (water
 and shrinks by 0.02 %, every 200 fs). `md water-slab-properties DIR...` writes `water_slab.json`, `water_slab.md` and
 `water_slab_profile.csv` (the densities against the distance from the middle of the water).
 
+A **solvation** folder (`md solvation --out DIR`) has `solvation_start.data` (the molecule in its box of liquid), `ff.params`,
+`liquid_setup.json` and `run.json`. Its run writes `log.solvation` and `solvation.txt` (the energies every window is compared by),
+and `md solvation-energy DIR...` writes `solvation_energy.json` and `solvation_energy.md`.
+
+A **water-surface** folder (`md water-surface --out DIR`) has `surface_start.data` in place of that start file. Its run writes
+`log.surface` and `surface.txt` (the molecule's depth in every window), and `md surface-energy DIR...` writes
+`surface_energy.json`, `surface_energy.md` and `surface_profile.csv` (the free energy against the depth).
+
 `quantabench-cli md structure DIR...` reads a slab's frames and writes `liquid_structure.md`, `liquid_structure.json` and three
 tables of curves, `liquid_structure_rdf.csv`, `_torsions.csv` and `_profile.csv`.
 
