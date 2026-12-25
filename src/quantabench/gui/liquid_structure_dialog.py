@@ -53,6 +53,7 @@ class LiquidStructureDialog(QDialog):
             pi.showGrid(x=True, y=True, alpha=0.15)
             pi.setMenuEnabled(False)
             pi.addLegend(offset=(10, 10) if key == "torsions" else (-10, 10))
+            w.setBackground(self.palette().base().color())      # not pyqtgraph's black while the plot is empty
             self.plots[key] = w
             self.tabs.addTab(w, label)
         self.report = QTextBrowser()
@@ -67,6 +68,7 @@ class LiquidStructureDialog(QDialog):
         self.frames.setValue(L.MAX_FRAMES)
         self.frames.setToolTip("At most this many frames, spread over the production")
         self.go_btn = QPushButton("Read the frames")
+        self.go_btn.setToolTip("Read the run's saved frames and work out the neighbours, the chain shapes and the surface (a minute or two)")
         self.go_btn.setObjectName("structure_go")
         self.go_btn.clicked.connect(self._go)
         self.bar = QProgressBar()

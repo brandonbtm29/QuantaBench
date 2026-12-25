@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 
 from ..chem import binding as X
 from ..chem import partition as P
+from .forms import grow
 from .pose_view import PoseView
 
 WHAT = ("The free energy of holding the molecule against each group as a 1:1 pair, at 25 °C and 1 mol/L; below 0 it binds. Compare the rows "
@@ -85,11 +86,13 @@ class BindingDialog(QDialog):
         self.own.setPlaceholderText("or your own: SMILES, or NAME=SMILES; several with ;")
         self.solvent = QComboBox()
         self.solvent.setObjectName("binding_solvent")
+        self.solvent.setToolTip("The liquid around the pair, as a continuum. Gas phase: the bare pair")
         for key in X.solvent_names():
             self.solvent.addItem(P.SOLVENTS[key][0], key)
         self.solvent.addItem("gas phase", "gas")
         self.level = QComboBox()
         self.level.setObjectName("binding_level")
+        self.level.setToolTip("The method for the energies. The line under the table says what it is good for")
         for label, key in LEVELS:
             self.level.addItem(label, key)
         self.level.setCurrentIndex(max(0, self.level.findData(X.choose_level(""))))
@@ -101,7 +104,7 @@ class BindingDialog(QDialog):
         self.poses.setRange(4, 1000)
         self.poses.setValue(X.POSES)
         self.poses.setToolTip("How many ways the two are brought together at the start. More for large or flexible molecules")
-        form = QFormLayout()
+        form = grow(QFormLayout())
         form.addRow("Molecule", self.smiles)
         form.addRow("Binds to", self.groups)
         form.addRow("", self.own)

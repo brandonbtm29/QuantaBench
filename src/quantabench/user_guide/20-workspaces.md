@@ -95,7 +95,7 @@ default) shrinks the dock to one row for a molecule with a single conformer, so 
 - **Edit:** Undo and Redo (Ctrl+Z and Ctrl+Y, for the Model Kit), Paste (Ctrl+V), Copy molecules (Ctrl+Shift+C),
   Copy as (SMILES, canonical SMILES, InChI, InChIKey, MOL / SDF, XYZ, CDXML) and Find a molecule (Ctrl+F).
 - **Build:** Review molecules... (F6), Review before each run, New job... (Ctrl+J), Run (F5), Cancel (Shift+Esc),
-  Resume run folder, Surface builder..., Sketch a molecule..., Model kit (Build mode), Minimize the Model Kit's
+  Resume run folder, Surface builder..., Sketch a molecule..., Model Kit (Build mode), Minimize the Model Kit's
   structure, and Clean up the 2D layout or the 3D structure.
 - **View**, in groups: what the views show (Workspace, Show 2D, Hydrogens in 2D, Mouse mode, Open in OVITO viewport);
   a toggle per dock, in the order of the workspaces (Molecules, Model Kit, Sketch and Appearance; Pipeline, Simulate,
@@ -141,7 +141,7 @@ Ways to add molecules:
   ([Optional extras](../../../docs/INSTALL.md#optional-extras)), and the first time it offers to download the
   editor's files.
 
-The **Model Kit** dock builds and edits in the 3D view. Build mode (Ctrl+4, or Build > Model kit (Build mode)) starts
+The **Model Kit** dock builds and edits in the 3D view. Build mode (Ctrl+4, or Build > Model Kit (Build mode)) starts
 an edit on the selected molecule, or on an empty model when none is selected (**New** starts an empty one, **Edit
 selected** loads the selected molecule):
 

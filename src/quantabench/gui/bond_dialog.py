@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..chem import bond_strength as B
+from .forms import grow
 
 WHAT = ("The enthalpy at 25 °C of pulling each single bond outside a ring apart into two fragments, in the gas phase. "
         "On the drawing the strengths are in kcal/mol, H is the weakest bond to hydrogen of that atom, and the weakest bond of all "
@@ -55,17 +56,19 @@ class BondDialog(QDialog):
         self.smiles.setPlaceholderText("SMILES of a neutral molecule or a singly charged anion")
         self.level = QComboBox()
         self.level.setObjectName("bond_level")
+        self.level.setToolTip("The method for the energies: the density functionals are the accurate ones and need Psi4, g-xTB is fast and rougher")
         for label, key in LEVELS:
             self.level.addItem(label, key)
         self.hydrogens = QCheckBox("Bonds to hydrogen too")
         self.hydrogens.setChecked(True)
+        self.hydrogens.setToolTip("Off: only the bonds between heavy atoms, which is faster")
         self.go = QPushButton("Compute")
         self.go.setObjectName("bond_go")
         self.go.setDefault(True)
         row = QHBoxLayout()
         row.addWidget(self.level, 1)
         row.addWidget(self.hydrogens)
-        form = QFormLayout()
+        form = grow(QFormLayout())
         form.addRow("Molecule", self.smiles)
         form.addRow("Energies from", row)
         self.bar = QProgressBar()

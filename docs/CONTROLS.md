@@ -167,7 +167,7 @@ Model Kit's actions (UI-7) and Paste, Copy molecules and Copy as (UI-4) are in t
 | Build | Resume run folder | - | - | window | `build.resume` |
 | Build | Sketch a molecule... | - | - | window | `build.sketch` |
 | Build | Surface builder... | - | - | window | `build.surface_builder` |
-| Build | Model kit (Build mode) | - | - | window | `build.model_kit` |
+| Build | Model Kit (Build mode) | - | - | window | `build.model_kit` |
 | Build | Minimize the Model Kit's structure | - | - | window | `kit.minimize` |
 | Build | Clean up the 2D layout | - | - | window | `build.clean_2d` |
 | Build | Clean up the 3D structure | - | - | window | `build.clean_3d` |

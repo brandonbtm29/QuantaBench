@@ -63,6 +63,7 @@ from ..md import water as W
 from . import workers
 from .collapsible import Accordion, InfoButton, InfoLabel, Section, with_info
 from .elided_label import ElidedLabel
+from .forms import grow
 
 SEVERITY_COLORS = {"error": "#c0392b", "warning": "#d35400", "note": "#2471a3", "ok": "#1e8449"}
 SEVERITY_MARKS = {"error": "✗", "warning": "⚠", "note": "ⓘ", "ok": "✓"}
@@ -212,7 +213,8 @@ class SimulatePanel(QWidget):
         tools.addWidget(self.run_md_btn)
         a_ovito = getattr(win, "a_ovito", None)
         if a_ovito is not None:
-            self.ovito_btn = QPushButton(a_ovito.text())
+            self.ovito_btn = QPushButton("OVITO viewport")     # the menu's long text made the dock 480 points wide at least
+            self.ovito_btn.setToolTip(a_ovito.text() + ": the selected structure or run in OVITO's own view")
             self.ovito_btn.setEnabled(a_ovito.isEnabled())
             self.ovito_btn.clicked.connect(lambda _c=False: self.win.open_in_ovito())
             tools.addWidget(self.ovito_btn)
@@ -246,7 +248,7 @@ class SimulatePanel(QWidget):
 
     def _build_system(self) -> QWidget:
         w = QWidget()
-        form = self.system_form = QFormLayout(w)
+        form = self.system_form = grow(QFormLayout(w))
         form.setContentsMargins(4, 2, 4, 4)
         mol = QHBoxLayout()
         self.mol_label = ElidedLabel("No molecule: select one in the Molecules dock")
@@ -338,7 +340,7 @@ class SimulatePanel(QWidget):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(4, 2, 4, 4)
         lay.addWidget(QLabel("<b>Component</b>"))
-        form = QFormLayout()
+        form = grow(QFormLayout())
         self.component = _label("the liquid's molecule", "simulate_component")
         form.addRow("Molecule", self.component)
         self.ff_box = _combo(SIM.FF_LABELS.items(), "simulate_ff")
@@ -356,7 +358,7 @@ class SimulatePanel(QWidget):
         form.addRow("", check)
         lay.addLayout(form)
         lay.addWidget(QLabel("<b>Physics</b>"))
-        pf = self.physics_form = QFormLayout()
+        pf = self.physics_form = grow(QFormLayout())
         self.lr_box = _combo(SIM.LONG_RANGE_LABELS.items(), "simulate_long_range")
         pf.addRow("Van der Waals", self.lr_box)
         self.cutoff_on = QCheckBox("Set")
@@ -389,7 +391,7 @@ class SimulatePanel(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(4, 2, 4, 4)
-        form = self.protocol_form = QFormLayout()
+        form = self.protocol_form = grow(QFormLayout())
         self.template_box = _combo((), "simulate_template")
         model = self.template_box.model()
         for t in TPL.TEMPLATES:              # SIM-2: the setup templates; planned ones listed, not selectable
@@ -462,7 +464,7 @@ class SimulatePanel(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(4, 2, 4, 4)
-        form = QFormLayout()
+        form = grow(QFormLayout())
         self.engine_box = _combo(SIM.ENGINE_LABELS.items(), "simulate_engine")
         ebox = QHBoxLayout()
         ebox.addWidget(self.engine_box, 1)

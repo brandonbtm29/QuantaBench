@@ -66,6 +66,7 @@ class WriteUpDialog(QDialog):
         self.view.setOpenExternalLinks(True)
         self.style_box = QComboBox()
         self.style_box.setObjectName("write_up_style")
+        self.style_box.setToolTip("How the references are cited in the paragraphs")
         for text, key in STYLES:
             self.style_box.addItem(text, key)
         self.style_box.currentIndexChanged.connect(lambda _i: self.refresh())

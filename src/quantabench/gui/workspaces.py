@@ -23,7 +23,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QPropertyAnimation, QSize, Qt, Signal
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPropertyAnimation, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QDockWidget, QMainWindow, QTabBar, QToolBar, QWidget
 
@@ -125,7 +125,7 @@ def icon(key: str, color: str, size: int = 28) -> QIcon:
         pm.fill(Qt.GlobalColor.transparent)
         pm.setDevicePixelRatio(scale)
         p = QPainter(pm)
-        QSvgRenderer(QByteArray(svg.encode())).render(p)
+        QSvgRenderer(QByteArray(svg.encode())).render(p, QRectF(0, 0, size, size))   # in points: the 2x pixmap is 2 x 2 pixels a point
         p.end()
         out.addPixmap(pm)
     return out

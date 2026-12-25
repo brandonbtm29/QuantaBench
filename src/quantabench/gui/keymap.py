@@ -109,7 +109,7 @@ SPECS: tuple[ActionSpec, ...] = (
     ActionSpec("build.resume", "Resume run folder", "Build"),
     ActionSpec("build.sketch", "Sketch a molecule...", "Build"),
     ActionSpec("build.surface_builder", "Surface builder...", "Build"),
-    ActionSpec("build.model_kit", "Model kit (Build mode)", "Build"),
+    ActionSpec("build.model_kit", "Model Kit (Build mode)", "Build"),
     ActionSpec("kit.minimize", "Minimize the Model Kit's structure", "Build"),
     # Clean up (BUILD-CLEAN): no keys by default, as Minimize (docs/CONTROLS.md: no key for rare commands)
     ActionSpec("build.clean_2d", "Clean up the 2D layout", "Build"),

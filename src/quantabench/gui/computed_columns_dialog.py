@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..chem import extra_columns as X
+from .forms import grow
 from .measured_columns_dialog import data_folder, table_queries
 
 FOLDER = "computed"
@@ -81,7 +82,7 @@ class ComputedColumnsDialog(QDialog):
         self.go.clicked.connect(self._go)
         close = QPushButton("Close")
         close.clicked.connect(self.close)
-        form = QFormLayout()
+        form = grow(QFormLayout())
         form.addRow("pH", self.ph)
         form.addRow("At a time", self.jobs)
         buttons = QHBoxLayout()
