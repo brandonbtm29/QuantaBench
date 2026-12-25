@@ -68,7 +68,8 @@ How Run on, workers and the device planner choose a computer:
 
 ### MD runs
 
-**Simulate > Run MD folder...** runs a folder that `quantabench-cli md liquid-slab` or `md smd` wrote. The run
+**Run MD folder...** in the Simulate dock runs a folder that the dock or one of the `quantabench-cli md` set-up commands
+wrote (`md liquid-slab`, `md bulk-liquid`, `md transport`, `md water-slab`, `md solvation`, `md water-surface`, `md smd`). The run
 is a job of its own, run by a supervisor process beside the window: its progress is in ns, with ns/day and the time
 left, and it lists its stages (the bulk liquid, the slab's settle time, the production). One MD job runs at a time on
 this computer, beside the window's builds. Closing the window leaves an MD run going; Run MD folder... on a folder

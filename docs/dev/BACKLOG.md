@@ -2053,6 +2053,14 @@ Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields
 - **Brandon, 2026-12-02:** screenshots in chapters 20 and 40, once the app's windows settle (#81 Q4, #84 Q3): done
   2026-12-24, by a script (`scripts/user_guide_shots.py`; run it again when a dock changes and look at every picture);
   chapter 60 names GitHub issues and links the developer documents (done, the 2026-12-02 follow-ups).
+- **2026-12-25, an audit after the 36 merges of 2026-12-24:** every feature of that day against the guide (a recipe with the
+  window and the command, a picture, the menu paths, an entry in Find a property). The menu paths were read from the built
+  window's actions and all matched; the Tools and View lists of chapter 20 were the old ones. Added: two recipes (a force field
+  that fits, the methods section), six pictures, the Tools windows' table, the hydrofluoroethers, the solvation and
+  water-surface folders' files; one wrong command fixed (`columns --with`). FIND-1: three entries more, two stale "not in
+  QuantaBench" lines gone. **Open:** six pictures have no method in the script (binding, bonds, isotherm, pka, structure,
+  surface-activity); no picture yet of the viscosity plot, of Look up measured values (it needs the network) or of the
+  solvation and water-surface set-ups.
 Brandon (2026-11-29) agreed to a User guide beside the Methods guide (DOC-1): the Methods guide says what the methods
 are, the User guide how to use the app.
 - **Format** (fixed, so chapters can be written in parallel): one Markdown file per chapter in

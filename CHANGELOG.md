@@ -2,6 +2,22 @@
 
 ## Unreleased (after 0.3.0)
 
+### The User guide after a day of new features (USER-GUIDE-1, FIND-1, 2026-12-25)
+- **Two new recipes in "How do I calculate ...?":** "A force field that fits your liquid" (which parameter to change, and an overrides file with
+  charges and torsions, with what the folder then says) and "The methods section of a paper" (`md write-up`).
+- **Chapter 20** lists the View and Tools menus as they are now, in their groups, names all eight kinds of run of the Simulate dock and the Runs
+  step's **Write up...** and **Structure...**, and has a table of the Tools windows.
+- **Chapter 35:** hydrofluoroethers in the force field table, with what `transferred` means; the three sections of an overrides file.
+  **Chapter 70:** the files of `md solvation` and `md water-surface` folders.
+- **Six new pictures** (the molecule sheet, Compute more columns, the Tools menu, the error window, a film on water in the Simulate dock, the
+  write-up window), each with a method in `scripts/user_guide_shots.py`.
+- **Fixed in the guide:** `quantabench-cli columns pfas.csv --with surface` is `--add surface --out FILE`.
+- **Find a property** knows three more things to ask for: a force field that fits a liquid, the methods section for a paper, and a vapour pressure
+  from a simulation; a table's computed and measured columns are routes of "Descriptors for QSAR".
+- **Fixed: `quantabench-cli find pKa` ended with "pKa: not in QuantaBench"**, under the two ways it had just listed. That line and the one that
+  said no interfacial tension of two liquids were from before both were built. Three numbers in the finder that no document has are gone (IUPAC's
+  tables have 24,000 values for 10,600 compounds, as docs/MEASURED_DATA.md says).
+
 ### A dialog closed at the wrong moment, and how good binding energies are (FIX-13, BIND-1, 2026-12-24)
 - Fixed: a dialog that was closed in the moment its background thread ended could take the whole program down ("QThread: Destroyed while thread is still
   running"). It now waits for the thread first. Seen as a rare crash of the tests on macOS.

@@ -1,7 +1,7 @@
 ---
 title: Molecular dynamics, from a molecule to a number
 order: 35
-keywords: molecular dynamics, md, film on water, interfacial tension, oil and water, surface pressure, water model, force field fitting, refit, gradients, reweighting, viscosity, self-diffusion, diffusion coefficient, methods section, references, bibtex, checklist, publish, supporting information, surface tension, liquid slab, bulk liquid, density, heat of vaporization, solubility parameter, thermal expansion, compressibility, force field, oplsaa, opls-aa/pf, lammps, openmm, box size, replica, error bar, campaign, overrides, pull, graphite, desorption, simulate, how long
+keywords: molecular dynamics, md, film on water, interfacial tension, oil and water, surface pressure, water model, force field fitting, refit, gradients, reweighting, viscosity, self-diffusion, diffusion coefficient, methods section, references, bibtex, checklist, publish, supporting information, surface tension, liquid slab, bulk liquid, density, heat of vaporization, solubility parameter, thermal expansion, compressibility, force field, oplsaa, opls-aa/pf, hydrofluoroether, hfe, ether, charges, torsions, lammps, openmm, box size, replica, error bar, campaign, overrides, pull, graphite, desorption, simulate, how long
 ---
 
 This chapter takes one liquid from a SMILES to a surface tension you can put in a table: which kind of run answers
@@ -75,7 +75,7 @@ times over.
 | Force field | For | Not for |
 |---|---|---|
 | `oplsaa`, the default | alkanes, perfluoroalkanes, benzene and fluorobenzenes | anything else: it says what is missing |
-| `oplsaa-pf` | the same and fluorotelomer-like chains, fluoroaromatics, alkyl fluorides, alcohols and fluoroalcohols, from published parameters | molecules with a group nobody has published |
+| `oplsaa-pf` | the same and fluorotelomer-like chains, fluoroaromatics, alkyl fluorides, alcohols and fluoroalcohols, dialkyl ethers, open-chain perfluoroethers and hydrofluoroethers such as HFE-7000 to HFE-7500, from published parameters | molecules with a group nobody has published |
 | `openff` | most organic molecules | not tested here on perfluorinated liquids |
 | `gaff2` | most organic molecules | perfluorinated chains: perfluorohexane's σ came out 2.6 times too high |
 
@@ -84,7 +84,26 @@ which. `openff` and `gaff2` need a conda environment of their own ([docs/ENGINES
 
 How well OPLS-AA/PF does depends on the class of molecule. In QuantaBench's own slabs perfluorohexane came out 2.4 %
 above the measured σ and perfluoromethylcyclohexane 13.5 %, part of it because of the box (below); alkanes with one
-fluorine come out too thin, so their σ is low. That is why the bulk liquid comes first. More in [the MD force fields' chapter](methods:mdff-overview) and
+fluorine come out too thin, so their σ is low. That is why the bulk liquid comes first.
+
+A hydrofluoroether has no published OPLS-AA set of its own. `oplsaa-pf` joins two published halves at the oxygen, OPLS-AA's
+ether and the perfluoroethers', and says so when it writes the folder:
+
+```
+quantabench-cli md bulk-liquid --smiles "COC(F)(F)C(F)(F)C(F)(F)F" --name hfe7000 --density-ref 1.404 -o hfe7000-bulk
+```
+
+```
+  note: recipe (transferred): hydrofluoroether: OPLS-AA's ether and alkyl groups on one side of the O, ...
+  Pre-flight checks: 0 errors, 1 warning, 1 note, 12 passed
+      warning: Missing or guessed parameters: hfe7000 (oplsaa-pf): 3 parameters not the force field's own value for this group: ...
+```
+
+The warning is the point: `transferred` means that no article tested this combination.
+
+HFE-7000's density came out at 1.402 ± 0.005 g/cm³ against the measured 1.404, in one short run. Its heat of vaporization
+and surface tension, and the branched HFE-7300 and HFE-7500, have not been compared yet, so run the bulk liquid of yours
+before a slab. Refused: an O next to a CHF or CHF2 group, in a ring, on a benzene ring or beside a C=O. More in [the MD force fields' chapter](methods:mdff-overview) and
 [docs/FORCEFIELDS.md](../../../docs/FORCEFIELDS.md).
 
 ### Trying other parameters
@@ -94,12 +113,22 @@ field:
 
 ```json
 {"charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"},
+ "dihedrals": {"F-CT-CT-HC": [0.0, 0.0, 0.3, 0.0]},
+ "lj": {"opls_956": {"epsilon": 0.066, "sigma": 3.5}},
  "source": "test: a larger C-F dipole in CH2F"}
 ```
 
-The balance type keeps the molecule neutral. Every replaced value is recorded with the old one, and the report's force
-field line says that it was overridden, so a trial never passes for the real thing. Test a change on the bulk liquid
-first.
+- **`charges`:** by atom type, in e. The balance type takes up the difference, so the molecule stays neutral. Or every
+  atom's charge in the molecule's own order: `{"atoms": [...]}`.
+- **`dihedrals`:** by the four atom classes, the four OPLS coefficients V1 to V4 in kcal/mol. For the Fourier style of
+  GAFF2, OpenFF and the perfluoroethers, a list of `[K, n, phase]`.
+- **`lj`:** by atom type, ε in kcal/mol and σ in Å.
+
+Every replaced value is recorded with the old one, in `ff.params` too, and the report's force field line says that it
+was overridden, so a trial never passes for the real thing. A section the file misspells is an error, not ignored.
+`md liquid-slab`, `md bulk-liquid`, `md transport`, `md water-slab`, `md solvation` and `md water-surface` take the
+option; the Simulate dock has no field for it yet. Test a change on the bulk liquid first
+([the recipe, with what the folder then says](25-how-do-i-calculate.md#a-force-field-that-fits-your-liquid)).
 
 ### Which parameter to change
 
@@ -233,6 +262,8 @@ how bent the chains are, how many neighbours a molecule has:
 - **a checklist** of what a reviewer asks. *Fix* means before the numbers go out: a liquid with one run, a production
   that has not settled, an input file that is gone. *Say* means that it belongs in the text: the box size, changed
   parameters, where the measured values come from.
+
+![The write-up window with one finished slab of perfluorohexane](img/write-up.png)
 
 The window starts with the selected run and its replicas; tick more, or **Add folder...** for a campaign. On the command
 line, name the campaign's `runs` folder:

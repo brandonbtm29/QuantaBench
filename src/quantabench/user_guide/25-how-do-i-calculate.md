@@ -1,7 +1,7 @@
 ---
 title: How do I calculate ...?
 order: 25
-keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, surface excess, cmc, critical micelle concentration, k_ia, interfacial adsorption coefficient, surface activity, viscosity, self-diffusion, langmuir, frumkin, szyszkowski, adsorption, binding energy, sorbent, functional group, amine, quaternary ammonium, host guest, association constant, qsar, descriptors, measured value, molecule sheet, fact sheet, data sheet, acid, base, acidity, basicity, ionization
+keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, surface excess, cmc, critical micelle concentration, k_ia, interfacial adsorption coefficient, surface activity, viscosity, self-diffusion, langmuir, frumkin, szyszkowski, adsorption, binding energy, sorbent, functional group, amine, quaternary ammonium, host guest, association constant, qsar, descriptors, measured value, measured column, computed column, vapour pressure, force field fitting, overrides, methods section, write-up, molecule sheet, fact sheet, data sheet, acid, base, acidity, basicity, ionization
 ---
 
 Find the property, follow its recipe. Each one says where the button is, the same thing as a command, the column or
@@ -37,6 +37,8 @@ selected molecule, and opens the right place. The same on the command line is `q
 | the interfacial tension between water and an oil or a perfluorinated liquid | [Water and another liquid](#water-and-another-liquid) | `water_slab.md` |
 | which functional group of a sorbent holds a PFAS best | [Binding to a functional group](#binding-to-a-functional-group) | the Binding energy window, `binding --out` |
 | how strongly a molecule holds on to graphite, how much fits on a sorbent | [On a surface](#on-a-surface) | `md parse`, the Monolayer calculator |
+| which parameter of a force field to change so that a liquid comes out right | [A force field that fits your liquid](#a-force-field-that-fits-your-liquid) | `md ff-gradients`, an overrides file |
+| the methods paragraphs, references and results table of finished MD runs | [The methods section of a paper](#the-methods-section-of-a-paper) | `methods.md`, a `.bib` file |
 | the pKa of an acid or a base, how much of it is charged | [How acidic, how basic](#how-acidic-how-basic) | the pKa window, `pka --out` |
 | a measured value to compare with, the solubility in water | [Measured values](#measured-values) | the Measured properties window |
 | everything about one molecule, to print or to send | [One page about a molecule](#one-page-about-a-molecule) | the Molecule sheet window, `sheet --out` |
@@ -311,7 +313,11 @@ quantabench-cli md run pfbs-60
 quantabench-cli md water-slab-properties clean pfbs-60 --csv isotherm.csv
 ```
 
-or **Film on water** in the Simulate dock, with a button of the same name in its Runs step. The report gives the surface tension,
+or **Film on water** in the Simulate dock, with a button of the same name in its Runs step:
+
+![The Simulate dock set to a film on water, with the area per molecule, the water model and the counter-ion](img/simulate-film.png)
+
+The report gives the surface tension,
 the surface pressure (clean water less film), how many molecules are still at the surface, the area each has there, how upright
 they stand, and the density of water, heads, tails and ions through the layer. More folders at other areas make the isotherm.
 
@@ -371,8 +377,18 @@ tension? The estimate takes no time and needs only the structure:
 
 ```
 quantabench-cli surface-activity "PFOA=OC(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --at "100 mg/L"
-quantabench-cli columns pfas.csv --with surface
+quantabench-cli columns pfas.csv --add surface --out pfas-surface.csv
 ```
+
+The first prints
+
+```
+PFOA: log K_ia -3.6 ± 0.3 (K_ia 2.7e-04 cm) at the surface of deionized water
+  the surface tension starts to fall at about 140 µmol/L (59 mg/L), within a factor of 2.2
+  at 240 µmol/L (100 mg/L): about 69 mN/m, 0.53 µmol/m² on the surface
+```
+
+and the second writes the columns `log_kia_estimate` and `tension_falls_at_mg_L` for every molecule of a table.
 
 log K_ia is the amount on 1 cm² of surface over the concentration in the water, on a log scale: PFBA has -5.6, PFOA -3.6, PFOS -2.7. The
 second number is the concentration at which the surface tension is 2.5 % lower than water's: measure from a tenth of it upwards. In **Tools >
@@ -487,6 +503,77 @@ The method and the checks against published values are in [docs/SOLVATION_MD.md]
 - **How strongly it holds:** Build > Surface builder... puts the molecule on graphite and writes a pulling run; the work of
   detachment compares molecules ([with these cautions](35-molecular-dynamics.md#a-molecule-pulled-off-a-surface)).
 
+## A force field that fits your liquid
+
+The bulk liquid's density or heat of vaporization is off, and you want to know which parameter to blame. One bulk-liquid
+run answers that for all of them, if it runs on OpenMM and saves frames:
+
+```
+quantabench-cli md bulk-liquid --smiles CCF --name etf -o etf --engine openmm --frames-ps 5 --density-ref 0.8175 --dhvap-ref 20.10 --temperature 235.5
+quantabench-cli md run etf
+quantabench-cli md ff-gradients etf
+quantabench-cli md ff-reweight etf --set epsilon:opls_956=+1%
+```
+
+`md ff-gradients` lists every parameter with what a change of 1 % does to the density and the heat of vaporization.
+`md ff-reweight` says what the same run would have given with another value. Both read the frames and take seconds.
+
+A value worth a real run goes into a file, and `--overrides FILE.json` gives it to the next run. It replaces
+Lennard-Jones parameters, charges or torsions, for that run only:
+
+```json
+{"charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"},
+ "dihedrals": {"F-CT-CT-HC": [0.0, 0.0, 0.3, 0.0]},
+ "source": "test: a larger C-F dipole in CH2F, a softer F-C-C-H torsion"}
+```
+
+```
+quantabench-cli md bulk-liquid --smiles CCF --name etf -o etf-2 --overrides trial.json
+```
+
+The command says `charges, torsions overridden` in its force field line, and `ff.params` in the folder keeps every new
+value beside the old one:
+
+```
+# Override: charge opls_956: -0.264 e (was -0.22); test: ...
+# Override: charge opls_957: +0.064 e (was +0.02); test: ...; balances the others.
+# Override: dihedral F-CT-CT-HC: opls 0 0 0.3 0; test: ...
+```
+
+- **Where it works:** `md liquid-slab`, `md bulk-liquid`, `md transport`, `md water-slab`, `md solvation` and
+  `md water-surface` take `--overrides`. It is a command-line option: the Simulate dock has no field for it, but
+  **Run MD folder...** runs a folder that was written with one.
+- **A misspelt section is an error**, so a trial never runs with the old parameters by mistake. The sections are `lj`,
+  `charges`, `dihedrals`, `source` and `note`.
+- **Several liquids at once**, and learning from every run of a refit (`md ff-step`, `md ff-surrogate`):
+  [Which parameter to change](35-molecular-dynamics.md#which-parameter-to-change).
+
+**Watch out:** reweighting is good for a percent or two of change. The run with the new parameters is the test, and so
+is a liquid that you left out of the fit.
+
+## The methods section of a paper
+
+Finished MD runs know what was done to them. Select a run in the Simulate dock's Runs step and press **Write up...**,
+or name the folders:
+
+```
+quantabench-cli md write-up my-campaign/runs --finished -o methods.md --csv table_s1.csv --bib methods.bib
+```
+
+![The write-up window: the runs to describe on the left, the methods paragraphs, the results table and the checklist on the right](img/write-up.png)
+
+The command ends with one line that says how many runs it read and what is left to fix, for example
+`1 run(s); the checklist has 1 point(s) to fix: replicas`. `methods.md` has four parts: the simulation details as
+paragraphs, the results table, the references, and "Before you submit". A row of the table looks like this:
+
+```
+| Liquid | T (K) | Runs | Molecules | Edge (Å) | Density (g/cm³) | σ (mN/m) | Measured |
+| c6f14 | 298.15 | 1 | 476 | 40.5 | 1.6670 ± 0.0010 | 12.6 ± 0.4 | 12.23 |
+```
+
+**Watch out:** it writes only what the folders recorded. Read it against what you did, and give the liquids their proper
+names. More in [Writing it up](35-molecular-dynamics.md#writing-it-up).
+
 ## Measured values
 
 Tools > **Measured properties...** collects the density, the surface tension, the heat of vaporization, the vapour
@@ -510,6 +597,11 @@ quantabench-cli measured "OC(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F
 
 Estimates in those records are left out, and copies of one number count as one source.
 
+The articles and PubChem need the internet the first time; the answers are then kept on this computer. The handbook
+values need one extra package, `pip install "quantabench[data]"`; without it the Handbooks column stays empty.
+Nobody measured the vapour pressure? A simulation gives one:
+[A molecule in a liquid, by simulation](#a-molecule-in-a-liquid-by-simulation).
+
 `quantabench-cli pubchem` adds PubChem's identifiers and its experimental notes for a list. When the sources disagree by
 more than your calculation's error, that is worth a sentence in the paper: there is no single "experimental value".
 
@@ -524,6 +616,22 @@ surface of water, the measured density, surface tension, boiling point and more 
 quantabench-cli sheet "perfluorobutanoic acid" --out pfba.html
 quantabench-cli sheet "OCCC(F)(F)C(F)(F)F" --name "2:2 FTOH" --with all --ph 8
 ```
+
+![The molecule sheet of 2:2 FTOH, computed on one computer; Measured values was not ticked, so that column is empty](img/sheet.png)
+
+The command prints the same page as text, one line per number, computed on the left and measured on the right:
+
+```
+In water, air and octanol
+                                                   computed          measured
+  pKa: alcohol (O1)                              13.6 ± 1.2                      under 0.01 % anion at pH 7.4
+  log Kow, octanol over water                          1.17                      of the neutral molecule
+  log Kaw, air over water                             -2.52                      of the neutral molecule
+  ...
+```
+
+`--with pka,partition,surface` chooses the parts (`bonds`, `runs` and `measured` are the others), and `--out` may be
+repeated for several formats. A name or a CAS RN in place of the SMILES is looked up in PubChem, which needs the internet.
 
 **Watch out:** the page is about the neutral molecule, and says so when you give it an ion. A part that cannot run on this computer, for example the
 partition coefficients without CPCM-X, is missing and named at the bottom. Bond strengths take minutes and are off unless you ask for them.
@@ -544,10 +652,20 @@ literature), and fits models with cross-validation (**Models**). A batch that st
 goes on where it was with the same command.
 
 **More descriptors than a build makes:** **Columns > Compute more columns...**, or `quantabench-cli columns`, adds the pKa of the strongest acid and
-base with the share that is ionized at a pH, the partition coefficients, or the weakest bond, for every molecule of the table. An ion is computed
-from its neutral form. A pKa takes seconds a molecule, the others about a minute.
- [Running jobs](30-running-jobs.md) and
-[Your computers](40-your-computers.md) say how to spread a long one.
+base with the share that is ionized at a pH (`pka`), the partition coefficients (`partition`), log K_ia for the surface of water (`surface`), or
+the weakest bond (`bonds`), for every molecule of the table. An ion is computed from its neutral form. A pKa takes seconds a molecule, log K_ia
+no time, the others about a minute.
+
+![Compute more columns: the pKa and log K_ia of the table's six molecules](img/columns.png)
+
+The window writes the values to a CSV file in the project and joins them to the table, so they are there to plot and to
+model. The command writes one row per molecule with its `id`, and goes on with the same `--out` file after a stop.
+
+**Measured columns:** **Columns > Look up measured values...** asks the same sources as Measured properties for every
+molecule the table shows, and adds each property as three columns: the value with its unit in the name
+(`density_exp_g_cm3`), its error (`density_exp_error`) and its source (`density_exp_source`). An empty cell means that nothing was found. On the command line it is `measured --list`, above.
+
+[Running jobs](30-running-jobs.md) and [Your computers](40-your-computers.md) say how to spread a long build.
 
 ## How good is the number?
 

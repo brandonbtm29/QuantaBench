@@ -181,11 +181,11 @@ PROPERTIES: tuple[Property, ...] = (
                         "PubChem's records, gathered from HSDB and others"),), "solubility aqueous dissolves saturation concentration"),
     Property("pka", "pKa of an acid", "The pH at which half of an acid has given up its proton.", "", "how-acidic-how-basic",
              (_measured("pka", "IUPAC graded every value. Few PFAS, and their published values span several units: look at each source.",
-                        "IUPAC's critically compiled tables (9,000 compounds), then PubChem's records"), _PKA),
+                        "IUPAC's critically compiled tables (24,000 values for 10,600 compounds), then PubChem's records"), _PKA),
              "acid dissociation constant ionization acidity ka"),
     Property("base-strength", "Strength of a base (pKa of its conjugate acid)", "The pH at which half of an amine carries its proton: whether a "
              "sorbent's amine is charged.", "", "how-acidic-how-basic",
-             (_measured("pkah", "IUPAC graded every value.", "IUPAC's critically compiled tables (9,000 compounds)"), _PKA),
+             (_measured("pkah", "IUPAC graded every value.", "IUPAC's critically compiled tables (24,000 values for 10,600 compounds)"), _PKA),
              "amine basicity pkb pkah conjugate acid protonation ammonium base"),
     Property("solvation", "Solvation free energy", "The free energy of moving a molecule from the gas into a solvent.", "kcal/mol",
              "between-air-water-and-octanol",
@@ -233,15 +233,15 @@ PROPERTIES: tuple[Property, ...] = (
              "water, and from which concentration on it lowers the surface tension.", "log K_ia (cm), mg/L", "how-strongly-it-gathers-at-the-surface-of-water",
              (Route(ESTIMATE, "The molar volume and the charge, on a line fitted to 39 measured surfactants", "0.4 log units off on average: a factor of 2.5.",
                     "no time", "Tools > Surface tension isotherm..., Estimate", 'quantabench-cli surface-activity "{smiles}"', "dialog:isotherm"),
-              Route(MD, "One molecule held at every depth in turn, from the vapour down into the water", "The force field's own number, with a statistical "
-                    "error of about 0.2 log units. In a published study with OPLS-AA, ten molecules came within 0.5 on average.", "a few hours on a GPU",
+              Route(MD, "One molecule held at every depth in turn, from the vapour down into the water", "The force field's own number, with its statistical "
+                    "error in the report. In a published study with OPLS-AA, ten molecules came within 0.5 log units on average.", "a few hours on a GPU",
                     "surface_energy.md", 'quantabench-cli md setup --template water-surface --smiles "{smiles}"', "md:water-surface")),
              "kia kaw interfacial adsorption coefficient air-water interface foam fractionation surfactant critical reference concentration szyszkowski"),
     Property("surface-excess", "Surface excess and critical micelle concentration", "From your own surface tensions at several "
              "concentrations: how much of a surfactant is at the surface of water, the area each molecule has there, and the CMC.",
              "µmol/m², Å², mol/L", "surface-tension-against-concentration",
              (Route(ESTIMATE, "Langmuir's, Volmer's or Frumkin's equation fitted to the measured points", "The surface tension and the CMC are "
-                    "as good as the points; the area is a slope, sure to 10 or 20 %.", "seconds", "Tools > Surface tension isotherm...",
+                    "as good as the points; the area is a slope, and less sure than the curve looks.", "seconds", "Tools > Surface tension isotherm...",
                     "quantabench-cli isotherm measured.csv", "dialog:isotherm"),),
              "cmc micelle concentration isotherm szyszkowski frumkin langmuir gibbs adsorption area per molecule surfactant gamma max tensiometry"),
     Property("interfacial-tension", "Interfacial tension against water", "An oil or a perfluorinated liquid next to water.", "mN/m",
@@ -258,7 +258,11 @@ PROPERTIES: tuple[Property, ...] = (
                     'quantabench-cli slab --molecule "{smiles}" --output on_graphite.extxyz --lammps-dir pull', "md:surface"),),
              "adsorb binding energy adhesion desorption carbon graphene interaction steered"),
     Property("vapour-pressure", "Vapour pressure", "Of the pure liquid at a temperature.", "kPa", "measured-values",
-             (_measured("vapor_pressure"),), "vapor pressure volatility psat"),
+             (_measured("vapor_pressure"),
+              Route(MD, "One molecule switched off in its own liquid (free energy simulation)", "The force field's own number: test its density and heat "
+                    "of vaporization on the bulk liquid first.", "an hour or two on a GPU", "solvation_energy.md",
+                    'quantabench-cli md solvation --smiles "{smiles}" --solvent "{smiles}" --out in-its-own-liquid', "md:solvation")),
+             "vapor pressure volatility psat"),
     Property("boiling-point", "Boiling and melting points", "Of the pure compound.", "K", "measured-values",
              (_measured("boiling_point"),), "boiling melting freezing transition temperature tb tm"),
     Property("heat-capacity", "Heat capacity", "Of the liquid (measured) or of the ideal gas (from frequencies).", "J/mol/K",
@@ -268,13 +272,33 @@ PROPERTIES: tuple[Property, ...] = (
     Property("descriptors", "Descriptors for QSAR", "Some eighty columns for a whole list of molecules.", "",
              "a-table-for-many-molecules",
              (Route(QUANTUM, "A build of the list", "Read the notes column of summary.csv.", "minutes to days, by the list",
-                    "descriptors.csv, the Table dock", "quantabench-cli build --file molecules.csv --run-dir run", "dock:table"),),
-             "qsar qspr machine learning features table batch list many molecules regression"),
+                    "descriptors.csv, the Table dock", "quantabench-cli build --file molecules.csv --run-dir run", "dock:table"),
+              Route(QUANTUM, "The pKa, the partition coefficients, log K_ia or the weakest bond for every row of a table", "As good as each recipe. "
+                    "An ion is computed from its neutral form.", "seconds a molecule for a pKa, about a minute for the others",
+                    "Columns > Compute more columns..., a CSV file", "quantabench-cli columns run --add pka,partition --out more.csv", "dock:table"),
+              Route(MEASURED, "Measured values for every molecule of a list (ThermoML, handbooks, PubChem)", "Not every compound has one: an empty cell "
+                    "means that nothing was found.", "a minute a molecule the first time, needs the internet",
+                    "Columns > Look up measured values..., a CSV file",
+                    "quantabench-cli measured --list molecules.csv --property density --out measured.csv", "dock:table")),
+             "qsar qspr machine learning features table batch list many molecules regression columns measured column computed column join"),
+    Property("force-field", "A force field that fits a liquid", "Which parameter of the force field to change, and to what, so that a simulated "
+             "liquid has the measured density and heat of vaporization.", "", "a-force-field-that-fits-your-liquid",
+             (Route(MD, "One bulk-liquid run with saved frames, read again with other parameters", "Good for a change of a percent or two. The next run "
+                    "with the new parameters is the test.", "an hour on a GPU for the run, then seconds", "the tables of md ff-gradients and md ff-reweight, "
+                    "an overrides file", 'quantabench-cli md bulk-liquid --smiles "{smiles}" --engine openmm --frames-ps 5 --out liquid',
+                    "md:bulk-liquid"),),
+             "forcefield parameters parameter refit fit fitting reweight reweighting gradient sensitivity overrides override charges torsion lennard-jones "
+             "epsilon opls oplsaa surrogate tune optimize"),
+    Property("write-up", "Methods section for a paper", "The methods paragraphs, the references, a results table and a checklist, written from "
+             "finished MD runs.", "", "the-methods-section-of-a-paper",
+             (Route(MD, "Read from what the run folders recorded", "It writes only what the folders say: read it against what you did.", "seconds",
+                    "methods.md, a results table (.csv), the references (.bib)",
+                    "quantabench-cli md write-up runs --finished --out methods.md --csv table.csv --bib methods.bib", "md:liquid-slab"),),
+             "methods section paragraph paper publication publish manuscript references bibtex citation cite checklist supporting information write up "
+             "report text"),
 )
 
 MISSING: tuple[Missing, ...] = (
-    Missing("pKa", "QuantaBench takes a pKa but does not compute one. PubChem's records often have it (quantabench-cli pubchem lookup "
-                   "NAME --experimental).", "acidity acid dissociation constant"),
     Missing("NMR shifts", "Psi4 has none. Use ORCA or Gaussian and import the output (File > Open...).", "chemical shift shielding spectrum"),
     Missing("UV/vis spectrum", "Excited states are not built in. Use ORCA or Gaussian and import the output.", "absorption excitation "
                                                                                                               "color tddft fluorescence"),
@@ -284,8 +308,8 @@ MISSING: tuple[Missing, ...] = (
     Missing("Reaction barrier", "Transition states are not built in. Use ORCA, Gaussian or CREST's own tools and import the output.",
             "transition state activation energy kinetics rate"),
     Missing("Glass transition temperature", "Polymer melts are planned; there is no polymer builder yet.", "tg polymer melt"),
-    Missing("Interfacial tension of two liquids", "Mixtures are planned. Now: a liquid against its vapour, or a film on water.",
-            "oil water liquid-liquid interface"),
+    Missing("Interfacial tension of two liquids without water", "Only against water for now (find \"interfacial tension\"). Two liquids that are "
+                                                               "both not water, and mixtures, are planned.", "oil liquid-liquid interface mixture"),
     Missing("Binding free energy to a protein", "Out of scope: use a docking or free-energy package.", "docking affinity ligand"),
 )
 
