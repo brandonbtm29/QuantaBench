@@ -15,3 +15,5 @@ pytest            # GUI tests need a display: xvfb-run -a pytest on headless Lin
   works without them.
 - Paths: use `pathlib`; everything must run on Windows and Linux (macOS later).
 - Never commit data, results, model weights, or `settings.json`.
+- A new `quantabench-cli` command or option gets its line in `docs/dev/cli_gui_parity.toml`: where it is in the window, or why
+  it is not. Then `python scripts/write_parity_doc.py`. The tests fail without it.

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtWidgets import (
+    QFormLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -234,6 +235,23 @@ class Section(QWidget):
 
     def title(self) -> str:
         return self._title
+
+
+def more_options(key: str, summary: str = "") -> tuple[Section, QFormLayout]:
+    """(section, its form): the "More options" of a dialog or a step, closed until asked for, so that the simple use stays simple.
+    Options that few runs need go here, each with its own row; ``summary`` says beside the closed title what is inside."""
+    body = QWidget()
+    form = QFormLayout(body)
+    form.setContentsMargins(4, 2, 4, 4)
+    sec = Section("More options", body, key=key, summary=summary)
+    sec.setObjectName(f"more_options_{key}")
+    return sec, form
+
+
+def tab_chain(*widgets: QWidget) -> None:
+    """Tab goes through ``widgets`` in this order: for rows added to a window after its other fields were made."""
+    for a, b in zip(widgets, widgets[1:], strict=False):
+        QWidget.setTabOrder(a, b)
 
 
 class Accordion(QWidget):

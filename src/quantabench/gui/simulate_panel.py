@@ -61,7 +61,7 @@ from ..md import simulate as SIM
 from ..md import templates as TPL
 from ..md import water as W
 from . import workers
-from .collapsible import Accordion, InfoButton, InfoLabel, Section, with_info
+from .collapsible import Accordion, InfoButton, InfoLabel, Section, more_options, tab_chain, with_info
 from .elided_label import ElidedLabel
 from .forms import grow
 
@@ -95,6 +95,9 @@ FF_INFO = ("<b>Force field.</b> One component: the molecule, typed by the force 
            "fluorocarbon liquids (its density came out 10 % high for C6F14).<br><b>Physics.</b> The long-range "
            "treatment and the LJ cutoff (the screening length) decide σ: 'Recommended' takes the setup-based "
            "recommendation, which is shown with how your choice differs from it.")
+OVERRIDES_TIP = ("A JSON file of parameters to replace for this run, with their source: Lennard-Jones and charges by atom type, torsions by "
+                 "label. The same file as --overrides on the command line; md ff-step and md ff-surrogate write such files. The folder "
+                 "records every replaced parameter")
 ENGINE_INFO = ("<b>Engine.</b> LAMMPS is the reference engine. OpenMM runs much faster on GPUs at reduced arithmetic "
                "precision. Workers and Auto (another computer) come in a later version: v1 runs on this computer.")
 
@@ -157,6 +160,8 @@ class SimulatePanel(QWidget):
         self.sigma: dict | None = None
         self._filling = False
         self._follow_selection = True
+        self._overrides_seen: tuple | None = None       # (path, modified) of the overrides file last checked
+        self._overrides_ok = True
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(4, 4, 4, 4)
@@ -323,7 +328,17 @@ class SimulatePanel(QWidget):
         self.orientation = _combo((("random", "Random orientations"), ("aligned", "Aligned (the old lattice start)")),
                                   "simulate_orientation")
         form.addRow("Start", self.orientation)
-        for wdg in (self.size_box, self.thick_mode, self.packing, self.orientation):
+        self.conformers_box = _combo((("auto", "Automatic (up to 8 when the chain can turn)"), (1, "One, the same in every molecule"),
+                                      (4, "Up to 4"), (8, "Up to 8"), (16, "Up to 16")), "simulate_conformers")
+        self.conformers_box.setToolTip("The shapes the molecules start in. A torsion that does not turn over during the run keeps its first "
+                                       "state, so a start from one shape can be a different liquid from the next run's. The same as "
+                                       "--conformers on the command line")
+        form.addRow("Starting shapes", self.conformers_box)
+        self.stereo_box = _combo((("warn", "Build one isomer and say which"), ("error", "Stop")), "simulate_stereo")
+        self.stereo_box.setToolTip("When the SMILES leaves a stereocentre or a ring's cis/trans open. The isomer is the same for every seed. "
+                                   "The same as --stereo on the command line")
+        form.addRow("Open stereo", self.stereo_box)
+        for wdg in (self.size_box, self.thick_mode, self.packing, self.orientation, self.conformers_box, self.stereo_box):
             wdg.currentIndexChanged.connect(self._changed)
         for wdg in (self.water_box, self.cation_box, self.copies_box):
             wdg.currentIndexChanged.connect(self._changed)
@@ -357,6 +372,7 @@ class SimulatePanel(QWidget):
         check.addWidget(self.type_status, 1)
         form.addRow("", check)
         lay.addLayout(form)
+        lay.addWidget(self._build_ff_more())
         lay.addWidget(QLabel("<b>Physics</b>"))
         pf = self.physics_form = grow(QFormLayout())
         self.lr_box = _combo(SIM.LONG_RANGE_LABELS.items(), "simulate_long_range")
@@ -385,7 +401,78 @@ class SimulatePanel(QWidget):
             box.currentIndexChanged.connect(self._changed)
         self.cutoff_on.toggled.connect(self._changed)
         self.cutoff.valueChanged.connect(self._changed)
+        tab_chain(self.fccf_box, self.type_btn, self.sec_ff_more.toggle, self.overrides_edit, self.overrides_browse, self.lr_box)
         return w
+
+    def _build_ff_more(self) -> QWidget:
+        """More options of the force field, closed until asked for: the overrides file (``--overrides``)."""
+        self.sec_ff_more, form = more_options("simulate_ff_more", "parameter overrides")
+        self.overrides_edit = QLineEdit()
+        self.overrides_edit.setObjectName("simulate_overrides")
+        self.overrides_edit.setPlaceholderText("none: the force field as it is")
+        self.overrides_edit.setClearButtonEnabled(True)
+        self.overrides_edit.setToolTip(OVERRIDES_TIP)
+        self.overrides_browse = QPushButton("Browse...")
+        self.overrides_browse.setObjectName("simulate_overrides_browse")
+        self.overrides_browse.clicked.connect(lambda _c=False: self._browse_overrides())
+        row = QHBoxLayout()
+        row.addWidget(self.overrides_edit, 1)
+        row.addWidget(self.overrides_browse)
+        form.addRow("Parameter overrides", row)
+        self.overrides_status = _label("", "simulate_overrides_status", gray=True)
+        form.addRow("", self.overrides_status)
+        self.overrides_edit.editingFinished.connect(self._on_overrides)
+        return self.sec_ff_more
+
+    def _browse_overrides(self) -> None:
+        start = self.overrides_edit.text().strip() or str(self._root() or "")
+        path, _f = QFileDialog.getOpenFileName(self, "Parameter overrides", start, "Overrides (*.json);;All files (*)")
+        if path:
+            self.set_overrides(path)
+
+    def set_overrides(self, path: str) -> bool:
+        """Put an overrides file into the form and check it. Returns whether the file reads as one."""
+        self.overrides_edit.setText(str(path))
+        return self._on_overrides()
+
+    @staticmethod
+    def _overrides_stamp(path: str) -> tuple:
+        """(path, when it was last changed): an edited file is read again."""
+        try:
+            return (path, Path(path).expanduser().stat().st_mtime_ns) if path else ("", 0)
+        except OSError:
+            return (path, -1)
+
+    def _show_overrides(self) -> bool:
+        """Read the file as the command line reads it and show its sections under the field, or what is wrong with it."""
+        path = self.overrides_edit.text().strip()
+        self._overrides_seen = self._overrides_stamp(path)
+        ok = True
+        try:
+            text = SIM.overrides_summary(path)
+        except Exception as exc:  # noqa: BLE001 - ForceFieldError: shown under the field
+            ok = False
+            self.overrides_status.setText(f"<span style='color:{SEVERITY_COLORS['error']}'>✗ {html.escape(str(exc))}</span>")
+        else:
+            self.overrides_status.setText(f"<span style='color:{SEVERITY_COLORS['ok']}'>✓</span> " + html.escape(text) if text else "")
+        self._overrides_ok = ok
+        self.sec_ff_more.set_summary(f"overrides: {Path(path).name}" if path else "parameter overrides")
+        self.sec_ff_more.set_status("" if not path else "✓" if ok else "✗")
+        if path and not self.sec_ff_more.is_open():
+            self.sec_ff_more.set_open(True)
+        return ok
+
+    def _on_overrides(self) -> bool:
+        """The field changed: check the file, and with a molecule type it with the file, which checks every type and label
+        against the molecule (``TypedMolecule.apply_overrides``)."""
+        path = self.overrides_edit.text().strip()
+        if self._overrides_stamp(path) == self._overrides_seen and path == self.choices.overrides_file:
+            return self._overrides_ok
+        ok = self._show_overrides()
+        self._changed()
+        if ok and path and self.choices.smiles and not self.busy:
+            self.check_typing()
+        return ok
 
     def _build_protocol(self) -> QWidget:
         w = QWidget()
@@ -703,6 +790,8 @@ class SimulatePanel(QWidget):
             self.system_form.setRowVisible(row, slab or water)
         self.system_form.setRowVisible(self.orientation, slab)
         self.system_form.setRowVisible(self.packing, not water and not one)
+        for row in (self.conformers_box, self.stereo_box):
+            self.system_form.setRowVisible(row, slab or bulk or flow)
         self.system_form.setRowVisible(self.density_row, (not water or pair) and not cross)
         for row, shown in ((self.film_row, water and not pair), (self.water_box, water or one),
                            (self.solvent, one and not cross), (self.cation_box, water and not pair or cross), (self.copies_box, cross)):
@@ -775,7 +864,8 @@ class SimulatePanel(QWidget):
             vacuum=float(self.vacuum.value()), temperature=float(self.temperature.value()),
             density=float(self.density.value()) if self.density_on.isChecked() else None,
             packing=self.packing.currentData(), orientation=self.orientation.currentData(),
-            ff=self.ff_box.currentData(), fccf_torsion=self.fccf_box.currentData(),
+            conformers=self.conformers_box.currentData(), stereo=self.stereo_box.currentData(),
+            ff=self.ff_box.currentData(), fccf_torsion=self.fccf_box.currentData(), overrides_file=self.overrides_edit.text().strip(),
             long_range=self.lr_box.currentData(), cutoff=cutoff, purpose=self.purpose.currentData(),
             coulomb_accuracy=self.coulomb.currentData(), engine=self.engine_box.currentData(),
             bulk_ns=float(self.bulk_ns.value()), settle_ns=float(self.settle_ns.value()),
@@ -825,8 +915,13 @@ class SimulatePanel(QWidget):
                 self.density.setValue(float(ch.density))
             _select(self.packing, ch.packing)
             _select(self.orientation, ch.orientation)
+            if self.conformers_box.findData(ch.conformers) < 0:             # another N, from a template or a folder
+                self.conformers_box.addItem(f"Up to {ch.conformers}", ch.conformers)
+            _select(self.conformers_box, ch.conformers)
+            _select(self.stereo_box, ch.stereo or "warn")
             _select(self.ff_box, ch.ff)
             _select(self.fccf_box, ch.fccf_torsion)
+            self.overrides_edit.setText(ch.overrides_file)
             _select(self.lr_box, ch.long_range)
             self.cutoff_on.setChecked(ch.cutoff is not None)
             if ch.cutoff is not None:
@@ -844,6 +939,7 @@ class SimulatePanel(QWidget):
         finally:
             self._filling = False
         self.choices = ch
+        self._show_overrides()
         self._changed()
 
     def choose_template(self, key: str) -> bool:
@@ -942,7 +1038,7 @@ class SimulatePanel(QWidget):
         ff = ch.ff or ("OPLS-AA/PF" if ch.openmm_only else "default (OPLS-AA)")
         lr = {"auto": "recommended long range", "ewald": "full long-range dispersion",
               "cutoff": "LJ cutoff + tail"}["ewald" if ch.on_water or ch.crossing else "cutoff" if ch.solvated else ch.long_range]
-        self.sec_ff.set_summary(f"{ff} · {lr}" + (f" · {ch.cutoff:g} Å" if ch.cutoff else ""))
+        self.sec_ff.set_summary(f"{ff} · {lr}" + (f" · {ch.cutoff:g} Å" if ch.cutoff else "") + (" · with overrides" if ch.overrides_file else ""))
         self.sec_ff.set_status("✓" if self.typed is not None else "")
         times = (f"{ch.bulk_ns:g} + {ch.production_ns:g} ns" + (f" + gas {ch.gas_ns:g} ns" if ch.gas else ", no gas")
                  if ch.bulk else f"bulk {ch.bulk_ns:g} + {ch.settle_ns:g} + {ch.production_ns:g} ns")
@@ -1047,7 +1143,7 @@ class SimulatePanel(QWidget):
             self.win.log(f"Simulate: {what} failed: {msg}")
 
     def _key(self, ch: SIM.SlabChoices) -> tuple:
-        return (ch.smiles, ch.ff, ch.fccf_torsion, ch.seed, (ch.kind, ch.film, ch.water) if ch.on_water else ())
+        return (ch.smiles, ch.ff, ch.fccf_torsion, self._overrides_stamp(ch.overrides_file), ch.seed, (ch.kind, ch.film, ch.water) if ch.on_water else ())
 
     def check_typing(self) -> None:
         """Type the molecule with the chosen force field on a worker thread (Force field step)."""

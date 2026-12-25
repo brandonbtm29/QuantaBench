@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 
 from ..chem import binding as X
 from ..chem import partition as P
+from .collapsible import more_options, tab_chain
 from .forms import grow
 from .pose_view import PoseView
 
@@ -112,6 +113,14 @@ class BindingDialog(QDialog):
         form.addRow("Energies from", self.level)
         form.addRow("", self.counterpoise)
         form.addRow("Start poses", self.poses)
+        self.more, more = more_options("binding_more", "poses refined")
+        self.refine = QSpinBox()
+        self.refine.setObjectName("binding_refine")
+        self.refine.setRange(1, 50)
+        self.refine.setValue(X.REFINE)
+        self.refine.setToolTip("How many of the best start poses get frequencies and the energies of the chosen level. More costs that many "
+                               "times longer and finds a better pose now and then. The same as --refine on the command line")
+        more.addRow("Poses refined", self.refine)
         self.go = QPushButton("Compute")
         self.go.setObjectName("binding_go")
         self.go.setDefault(True)
@@ -123,8 +132,10 @@ class BindingDialog(QDialog):
         side = QVBoxLayout(left)
         side.setContentsMargins(0, 0, 0, 0)
         side.addLayout(form, 1)
+        side.addWidget(self.more)
         side.addWidget(self.bar)
         side.addWidget(self.go)
+        tab_chain(self.poses, self.more.toggle, self.refine, self.go)
 
         self.table = QTableWidget(0, len(HEADERS))
         self.table.setObjectName("binding_table")
@@ -217,7 +228,7 @@ class BindingDialog(QDialog):
 
         stop = self._stop = threading.Event()
         self.clear()
-        setup = X.Setup(level=self.level.currentData(), solvent=self.solvent.currentData(), poses=self.poses.value(),
+        setup = X.Setup(level=self.level.currentData(), solvent=self.solvent.currentData(), poses=self.poses.value(), refine=self.refine.value(),
                         counterpoise=self.counterpoise.isChecked(), threads=max(1, (os.cpu_count() or 2) // 2))
         relay = self._relay
 

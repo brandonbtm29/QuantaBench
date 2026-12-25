@@ -71,6 +71,7 @@ class SlabChoices:
     # force field
     ff: str = ""                            # "" = the default (oplsaa, switching to oplsaa-pf when it refuses)
     fccf_torsion: str = "gromacs"           # OPLS-AA's F-C-C-F torsion: gromacs | wj2001
+    overrides_file: str = ""                # a JSON file of parameters to replace (``--overrides``), "" = none
     # long range (md.long_range)
     long_range: str = "auto"                # auto | ewald | cutoff
     cutoff: float | None = None             # Å; None: the recommendation's, or the method's default
@@ -236,6 +237,49 @@ class Typed:
         return any(str(e) == "H" for e in getattr(self.tm, "elements", []) or [])
 
 
+def read_overrides(path: str | Path | None) -> dict | None:
+    """The parameters an overrides file replaces, read as ``--overrides`` reads it (``cli_md._read_overrides``); None without a
+    file. A file that is missing or is not a JSON object raises ``ForceFieldError`` with the reason."""
+    from ..cli_md import _read_overrides
+    from . import forcefield as F
+
+    if not str(path or "").strip():
+        return None
+    try:
+        return _read_overrides(str(path).strip())
+    except OSError as exc:
+        raise F.ForceFieldError(f"overrides file {path}: {exc.strerror or exc}") from None
+    except ValueError as exc:
+        raise F.ForceFieldError(f"overrides file {path}: {exc}") from None
+
+
+def overrides_summary(path: str | Path | None) -> str:
+    """One line on what an overrides file holds, before the molecule is typed with it: its sections and its source. The types and
+    labels are checked against the molecule when it is typed (``TypedMolecule.apply_overrides``)."""
+    from . import forcefield as F
+
+    data = read_overrides(path)
+    if data is None:
+        return ""
+    unknown = sorted(set(data) - {"lj", "charges", "dihedrals", "source", "note"})
+    if unknown:                                                   # the wording of TypedMolecule.apply_overrides
+        raise F.ForceFieldError(f"overrides: unknown section(s) {', '.join(map(repr, unknown))} (lj, charges, dihedrals, source, note)")
+    parts = []
+    for key, what in (("lj", "Lennard-Jones"), ("charges", "charges"), ("dihedrals", "torsions")):
+        sec = data.get(key) or {}
+        if not isinstance(sec, dict):
+            raise F.ForceFieldError(f"overrides: {key!r} is not an object")
+        if key == "charges" and "atoms" in sec:
+            parts.append(f"{what}: all {len(sec['atoms'])} atoms")
+            continue
+        names = list(sec.get("types") or {}) if key == "charges" else list(sec)
+        if names:
+            parts.append(f"{what}: {', '.join(map(str, names[:4]))}" + (f" and {len(names) - 4} more" if len(names) > 4 else ""))
+    if not parts:
+        raise F.ForceFieldError("overrides: the file replaces nothing (no lj, charges or dihedrals)")
+    return "; ".join(parts) + (f" (source: {data['source']})" if data.get("source") else " (no source given)")
+
+
 def type_choices(ch: SlabChoices) -> Typed:
     """The molecule of ``ch`` typed with its force field (``md.forcefield``; raises ``ForceFieldError`` with the
     reason when the force field refuses it). Slow for OpenFF and GAFF2: run it on a worker thread."""
@@ -249,24 +293,25 @@ def type_choices(ch: SlabChoices) -> Typed:
     if not ch.smiles.strip():
         raise F.ForceFieldError("no molecule: select one in the Molecules dock")
     mol = F.prepare_molecule(ch.smiles, seed=int(ch.seed))
+    more = {"overrides": read_overrides(ch.overrides_file)} if ch.overrides_file.strip() else {}
     if ch.solvated:
         from .solvation import type_solute
         from .water_slab import WATER_DENSITY
 
-        return Typed(type_solute(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs"), mol, WATER_DENSITY,
+        return Typed(type_solute(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs", **more), mol, WATER_DENSITY,
                      "water at 25 °C")
     if ch.beside_water:
         from .water_slab import type_oil
 
-        o = type_oil(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs")
+        o = type_oil(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs", **more)
         return Typed(o.tm, mol, o.density, o.source)
     if ch.on_water or ch.crossing:
         from .water_slab import WATER_DENSITY, type_film
 
-        tm = type_film(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs")
+        tm = type_film(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs", **more)
         return Typed(tm, mol, WATER_DENSITY, "water at 25 °C")
     rho, how = F.estimate_density(mol)
-    tm = F.type_molecule(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs")
+    tm = F.type_molecule(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs", **more)
     return Typed(tm, mol, float(rho), how)
 
 

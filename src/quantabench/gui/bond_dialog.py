@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..chem import bond_strength as B
+from .collapsible import more_options, tab_chain
 from .forms import grow
 
 WHAT = ("The enthalpy at 25 °C of pulling each single bond outside a ring apart into two fragments, in the gas phase. "
@@ -71,6 +72,13 @@ class BondDialog(QDialog):
         form = grow(QFormLayout())
         form.addRow("Molecule", self.smiles)
         form.addRow("Energies from", row)
+        self.more, more = more_options("bond_more", "only some bonds")
+        self.only = QLineEdit()
+        self.only.setObjectName("bond_only")
+        self.only.setPlaceholderText("all; or kinds and bonds, such as C-F, C2-C3")
+        self.only.setToolTip("Break only these: a kind of bond (C-F) or one bond by its atoms, numbered as in the SMILES (C2-C3). "
+                             "Several with commas. The same as --bond on the command line")
+        more.addRow("Only these bonds", self.only)
         self.bar = QProgressBar()
         self.bar.setTextVisible(False)
         self.bar.hide()
@@ -116,11 +124,13 @@ class BondDialog(QDialog):
         bottom.addWidget(close)
         lay = QVBoxLayout(self)
         lay.addLayout(form)
+        lay.addWidget(self.more)
         lay.addLayout(run)
         lay.addWidget(split, 1)
         lay.addWidget(self.status)
         lay.addLayout(bottom)
 
+        tab_chain(self.smiles, self.level, self.hydrogens, self.more.toggle, self.only, self.go)
         self._timer = QTimer(self)
         self._timer.setInterval(200)
         self._timer.timeout.connect(self._tick)
@@ -137,6 +147,10 @@ class BondDialog(QDialog):
             self.status.setText(f"Not available on this computer: {why}")
         elif self.result_ is None:
             self.status.setText(WHAT)
+
+    def only_bonds(self) -> list[str]:
+        """The bonds or kinds typed under More options ([] = all), as ``--bond`` gives them."""
+        return [w for w in self.only.text().replace(";", ",").replace(" ", ",").split(",") if w]
 
     # ------------------------------------------------------------------ running
     def _go(self) -> None:
@@ -178,7 +192,7 @@ class BondDialog(QDialog):
             ended()
             self.status.setText("Stopped." if stop.is_set() else msg.split(": ", 1)[-1].splitlines()[0])
 
-        workers.start(workers.FunctionWorker(B.compute, smiles, self.level.currentData(), hydrogens=self.hydrogens.isChecked(),
+        workers.start(workers.FunctionWorker(B.compute, smiles, self.level.currentData(), hydrogens=self.hydrogens.isChecked(), only=self.only_bonds(),
                                              threads=max(1, (os.cpu_count() or 2) // 2), should_stop=stop.is_set, progress=tick),
                       self.parent() or self, on_done=done, on_failed=failed)
         self._tick()

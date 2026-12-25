@@ -332,6 +332,17 @@ command, so it can reuse these typings only if the same variable is set there.
   5. The solvation box (one molecule in water, NPT) with Packmol; SIMULATE_DESIGN.md §9 and §15.1.
   6. The same on LAMMPS (`fix rigid/small` or SHAKE, `pppm/disp/tip4p`).
 
+## PARITY-1: What the command line can do, the window can do · audit and first gaps in-PR 2026-12-25; the ranked gaps are open
+Brandon (2026-12-24): "I want to make sure features available via command line are also on the GUI." `docs/dev/CLI_GUI_PARITY.md`
+has every command and option with where it is in the window, from `docs/dev/cli_gui_parity.toml`; `tests/test_cli_gui_parity.py`
+walks the real parser and fails on a command or option without a line. Closed in the first PR: the overrides file in the Simulate
+set-up, and one option each in Bond strengths, Binding energy, pKa, Molecule sheet, Surface tension isotherm and Structure
+(`gui.collapsible.more_options`: one closed "More options" section per window).
+- **Rule:** a new command or option adds its line to the TOML file in the same PR, and a control unless there is a reason.
+- **Left:** the ranked list in the document, 16 rows. First: more options of the MD set-up, measured values typed by hand,
+  several runs in one table, how σ is analysed, a force-field fitting window (design note in the document).
+- **needs-Brandon:** which rows to build next.
+
 ## FIND-1: Find a property: from a question to the way to answer it · in-PR 2026-12-24 (branch `feat/property-finder`)
 `finder.PROPERTIES` (one row per property with its routes) and `finder.MISSING`; `gui.finder_dialog`, `quantabench-cli find`, the
 assistants' `find_property`, Help > Search. Tests run every command through the parser and every button in a window

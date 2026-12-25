@@ -92,6 +92,16 @@ A walk through every window and dock added on 2026-12-24, on macOS and on Linux,
 - A campaign's `status.md` and `summary.csv` have a **Repeats** column with these flags and a list of what was found. The pooled numbers are
   unchanged.
 - The Runs step shows the result line under its buttons now, where it has the dock's whole width.
+### What the command line can do, the window can do: an audit and the first gaps closed (PARITY-1, 2026-12-25)
+- **Simulate > Force field > More options > Parameter overrides** takes the overrides file that `--overrides` takes, for all six
+  set-ups. The file is read as the command line reads it. What it replaces, or what is wrong with it, shows under the field, and
+  the folder records every replaced parameter.
+- New under **More options** in the tool windows: Only these bonds (Bond strengths, `--bond`), Poses refined (Binding energy,
+  `--refine`), Groups: acids or bases only (pKa, `--acids`, `--bases`), Measured values at a temperature (Molecule sheet,
+  `--at`), the surface tension without surfactant (Surface tension isotherm, `--sigma0`). The Structure window has how far g(r)
+  goes (`--r-max`). More options is closed until asked for, so each window looks as it did.
+- **docs/dev/CLI_GUI_PARITY.md** lists every command and option of `quantabench-cli` with where it is in the window, and ranks the
+  gaps that are left. A test fails when a new command or option has no line in `docs/dev/cli_gui_parity.toml`.
 
 ### A dialog closed at the wrong moment, and how good binding energies are (FIX-13, BIND-1, 2026-12-24)
 - Fixed: a dialog that was closed in the moment its background thread ended could take the whole program down ("QThread: Destroyed while thread is still

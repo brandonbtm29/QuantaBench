@@ -582,8 +582,8 @@ value beside the old one:
 ```
 
 - **Where it works:** `md liquid-slab`, `md bulk-liquid`, `md transport`, `md water-slab`, `md solvation` and
-  `md water-surface` take `--overrides`. It is a command-line option: the Simulate dock has no field for it, but
-  **Run MD folder...** runs a folder that was written with one.
+  `md water-surface` take `--overrides`. In the window it is **Simulate > Force field > More options > Parameter
+  overrides**.
 - **A misspelt section is an error**, so a trial never runs with the old parameters by mistake. The sections are `lj`,
   `charges`, `dihedrals`, `source` and `note`.
 - **Several liquids at once**, and learning from every run of a refit (`md ff-step`, `md ff-surrogate`):

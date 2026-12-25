@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
+    QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
     QProgressBar,
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..md import liquid_structure as L
+from .collapsible import tab_chain
 
 
 class LiquidStructureDialog(QDialog):
@@ -67,6 +69,13 @@ class LiquidStructureDialog(QDialog):
         self.frames.setRange(5, 5000)
         self.frames.setValue(L.MAX_FRAMES)
         self.frames.setToolTip("At most this many frames, spread over the production")
+        self.r_max = QDoubleSpinBox()
+        self.r_max.setObjectName("structure_r_max")
+        self.r_max.setRange(5.0, 30.0)
+        self.r_max.setDecimals(0)
+        self.r_max.setSuffix(" Å")
+        self.r_max.setValue(L.R_MAX)
+        self.r_max.setToolTip("How far the pair distributions g(r) go. The same as --r-max on the command line")
         self.go_btn = QPushButton("Read the frames")
         self.go_btn.setToolTip("Read the run's saved frames and work out the neighbours, the chain shapes and the surface (a minute or two)")
         self.go_btn.setObjectName("structure_go")
@@ -79,6 +88,8 @@ class LiquidStructureDialog(QDialog):
         row = QHBoxLayout()
         row.addWidget(QLabel("Frames"))
         row.addWidget(self.frames)
+        row.addWidget(QLabel("g(r) out to"))
+        row.addWidget(self.r_max)
         row.addWidget(self.go_btn)
         row.addWidget(self.bar, 1)
         row.addStretch(0)
@@ -87,6 +98,7 @@ class LiquidStructureDialog(QDialog):
         lay.addWidget(self.title)
         lay.addWidget(split, 1)
         lay.addLayout(row)
+        tab_chain(self.frames, self.r_max, self.go_btn)
         self.ticked.connect(self._tick)
         self._buttons()
 
@@ -107,7 +119,7 @@ class LiquidStructureDialog(QDialog):
             return False
         from . import workers
 
-        folder, most = self.folder, self.frames.value()
+        folder, most, r_max = self.folder, self.frames.value(), float(self.r_max.value())
         self.running, self._stop = True, False
         self.title.setText(f"Reading {folder.name}...")
         self.bar.setRange(0, 0)
@@ -115,7 +127,7 @@ class LiquidStructureDialog(QDialog):
         self._buttons()
 
         def work():
-            r = L.analyze(folder, max_frames=most, progress=self.ticked.emit, should_stop=lambda: self._stop)
+            r = L.analyze(folder, max_frames=most, r_max=r_max, progress=self.ticked.emit, should_stop=lambda: self._stop)
             L.write_report(folder, r)
             return r
 

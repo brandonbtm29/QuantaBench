@@ -108,8 +108,8 @@ before a slab. Refused: an O next to a CHF or CHF2 group, in a ring, on a benzen
 
 ### Trying other parameters
 
-`--overrides FILE.json` replaces Lennard-Jones parameters, charges or torsions for one run, without touching the force
-field:
+`--overrides FILE.json`, or **Parameter overrides** under More options in the Simulate dock's Force field step, replaces
+Lennard-Jones parameters, charges or torsions for one run, without touching the force field:
 
 ```json
 {"charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"},
@@ -127,7 +127,7 @@ field:
 Every replaced value is recorded with the old one, in `ff.params` too, and the report's force field line says that it
 was overridden, so a trial never passes for the real thing. A section the file misspells is an error, not ignored.
 `md liquid-slab`, `md bulk-liquid`, `md transport`, `md water-slab`, `md solvation` and `md water-surface` take the
-option; the Simulate dock has no field for it yet. Test a change on the bulk liquid first
+option, and Simulate has it under **Force field > More options**. Test a change on the bulk liquid first
 ([the recipe, with what the folder then says](25-how-do-i-calculate.md#a-force-field-that-fits-your-liquid)).
 
 ### Which parameter to change

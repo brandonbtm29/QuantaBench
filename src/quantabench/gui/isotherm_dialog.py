@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from ..analysis import isotherm as I
 from ..chem import surface_activity as S
+from .collapsible import more_options, tab_chain
 from .forms import grow
 
 HINT = "c (mM)\tsurface tension (mN/m)\n0\t72.0\n0.1\t71.2\n0.3\t69.5\n1\t64.9\n..."
@@ -47,9 +48,10 @@ EQUATIONS = (("Automatic", "auto"), ("Langmuir (Szyszkowski)", "langmuir"), ("Vo
 PLATEAU = (("When the data show it", "auto"), ("None in these data", None))
 
 
-def work(text: str, unit: str, mass: float | None, ions: float, model: str, kelvin: float, cmc, folders) -> tuple[I.Fit, list[dict]]:
-    """The worker thread's job."""
-    fit = I.fit_isotherm(I.read_text(text, unit=unit, molar_mass=mass), ions=ions, model=model, temperature=kelvin, cmc=cmc)
+def work(text: str, unit: str, mass: float | None, ions: float, model: str, kelvin: float, cmc, folders,
+         sigma0: float | None = None) -> tuple[I.Fit, list[dict]]:
+    """The worker thread's job. ``sigma0``: the surface tension without surfactant (``--sigma0``), None = the row at 0, else water's."""
+    fit = I.fit_isotherm(I.read_text(text, unit=unit, molar_mass=mass), ions=ions, model=model, temperature=kelvin, sigma0=sigma0, cmc=cmc)
     return fit, I.compare_films(fit, I.read_films(folders)) if folders else []
 
 
@@ -126,6 +128,14 @@ class IsothermDialog(QDialog):
         form.addRow("Equation", self.model)
         form.addRow("Plateau (CMC)", self.plateau)
         form.addRow("Estimate", self.guess)
+        self.more, more = more_options("isotherm_more", "surface tension without surfactant")
+        self.sigma0 = QLineEdit()
+        self.sigma0.setObjectName("isotherm_sigma0")
+        self.sigma0.setPlaceholderText("mN/m; empty: the row at 0, else water's")
+        self.sigma0.setToolTip("The surface tension of the liquid without the surfactant, when the table has no row at concentration 0 and "
+                               "the liquid is not plain water, such as a salt solution. The same as --sigma0 on the command line")
+        self.sigma0.textChanged.connect(self._later)
+        more.addRow("Without surfactant", self.sigma0)
         left = QWidget()
         side = QVBoxLayout(left)
         side.setContentsMargins(0, 0, 0, 0)
@@ -135,6 +145,7 @@ class IsothermDialog(QDialog):
         side.addLayout(head)
         side.addWidget(self.data, 1)
         side.addLayout(form)
+        side.addWidget(self.more)
         films = QHBoxLayout()
         films.addWidget(self.films_btn, 1)
         films.addWidget(self.no_films_btn)
@@ -186,6 +197,7 @@ class IsothermDialog(QDialog):
         for b in (self.open_btn, self.films_btn, self.no_films_btn, self.copy_btn, self.save_btn, close):
             b.setAutoDefault(False)
 
+        tab_chain(self.guess, self.more.toggle, self.sigma0, self.films_btn)
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(500)
@@ -254,6 +266,13 @@ class IsothermDialog(QDialog):
             except ValueError:
                 self._clear("The molar mass is not a number.")
                 return
+        sigma0 = None
+        if self.sigma0.text().strip():
+            try:
+                sigma0 = float(self.sigma0.text().replace(",", "."))
+            except ValueError:
+                self._clear("The surface tension without surfactant is not a number.")
+                return
         from . import workers
 
         self._busy = True
@@ -274,7 +293,7 @@ class IsothermDialog(QDialog):
                 self._clear(_sentence(msg.split(": ", 1)[-1].splitlines()[0]))
 
         workers.start(workers.FunctionWorker(work, text, self.unit.currentData(), mass, self.kind.currentData(), self.model.currentData(),
-                                             self.kelvin.value(), self.plateau.currentData(), list(self.folders)),
+                                             self.kelvin.value(), self.plateau.currentData(), list(self.folders), sigma0),
                       self.parent() or self, on_done=done, on_failed=failed)
 
     def _clear(self, why: str = WHAT) -> None:
