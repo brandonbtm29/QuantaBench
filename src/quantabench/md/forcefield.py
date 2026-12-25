@@ -66,7 +66,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import numpy as np
-from rdkit import Chem
+
+try:
+    from rdkit import Chem
+except ModuleNotFoundError:             # OpenMM's own Python (envs/openmm.yml): it runs prepared folders and types no molecule
+    Chem = None
 
 from . import oplsaa as O
 from . import oplsaa_pf as PF

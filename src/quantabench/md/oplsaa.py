@@ -52,7 +52,10 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from rdkit import Chem
+try:
+    from rdkit import Chem
+except ModuleNotFoundError:             # OpenMM's own Python: see forcefield.py
+    Chem = None
 
 KJ_PER_KCAL = 4.184
 
