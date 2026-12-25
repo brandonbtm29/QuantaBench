@@ -1850,9 +1850,9 @@ _ENTRIES: tuple[Entry, ...] = (
         "no bridging water. Take its order as a first guess, and call a difference below 2 kcal/mol no difference. In the tests with GFN2-xTB "
         "(docs/BINDING.md) sulfonates against carboxylates on one site came out right and the length of a perfluoroalkyl chain for the most "
         "part (rank correlation 0.72 for nine PFAS); the chains on a quaternary nitrogen (−0.55, six sites) and five acids in β-cyclodextrin "
-        "(−0.90) came out in the wrong order. A host with many shapes, such as a cyclodextrin, is searched less well alone than in the pair, "
-        "which counts as binding what is not; the result says so in a note. One pair is no isotherm: chains, counter-ions, pores and PFAS "
-        "holding on to each other are missing.",
+        "(−0.90) came out in the wrong order. For the cyclodextrin the reason is known and repaired: the ring alone was in a worse shape than the "
+        "ring in the pairs. The full test has not been run again, so cyclodextrins are not validated. One pair is no isotherm: chains, "
+        "counter-ions, pores and PFAS holding on to each other are missing.",
         "Minutes a pair of about 40 atoms; a cyclodextrin takes hours.",
         "D4 in GFN2-xTB and g-xTB; a density functional needs its own.",
         "ALPB for geometries and frequencies, CPCM-X for the free energy of solvation (ALPB where xtb has no CPCM-X).",

@@ -3247,11 +3247,13 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
 - BIND-1e: `scripts/binding_benchmark.py` with g-xTB and CPCM-X on NOVA: nine PFAS on a benzyltributylammonium site (Wahman et al. 2023), six quaternary
   ammoniums (Jiang et al. 2025), PFBA to PFOA in β-cyclodextrin, two ion pairs. A site with one or two styrene units beside it is the next model. With GFN2-xTB
   all four sets have run (docs/BINDING.md).
-- **BIND-1f, a molecule alone searched as hard as the pair · open (found 2026-12-25):** the β-cyclodextrin set came out in the reverse order (rank correlation
-  −0.90, n = 5) with values 2 to 9 kcal/mol too negative. The ring cut out of the best poses is up to 15 kcal/mol lower (GFN2-xTB, ALPB) than the stored ring that
-  is used alone, by a different amount for each guest. Since 2026-12-25 a result says so in a note (`binding.lower_alone`, `Pose.strain_kcal`). To do: relax the
-  host cut out of every refined pose by itself and take the lowest shape found, over all the guests of a screen, as the host alone; the same for the guest.
-  Then run the cyclodextrin set again, and replace its rule of 1 kcal/mol per CF2 by measured values for each acid.
+- **BIND-1f, a molecule alone searched as hard as the pair · code in-PR 2026-12-25, the full test is open:** the β-cyclodextrin set came out in the reverse order (rank
+  correlation −0.90, n = 5). The ring used alone was 11.4 kcal/mol above the lowest ring known. Now `binding._improve` cuts both molecules out of the poses, relaxes them alone, takes a lower
+  shape as the reference (`_adopt`) and lays it into the poses; `screen` shares the molecules alone, sets earlier pairs against a shape found later (`Binding.rebase`) and searches them
+  again (`_search_again`). The stored rings are new. In the search energy, on the old poses, the rank correlation goes from −0.60 to 0.30 and a CF2 from +0.9 to −0.2 kcal/mol, where
+  −1.3 is measured (docs/BINDING.md). Open: the whole set with `scripts/binding_benchmark.py` on the workstation, into a new results file, and the other three sets, which are from the old recipe.
+- BIND-1g: weigh the shapes of a molecule alone by their free energies, as the poses are (at most RT ln 3 = 0.65 kcal/mol today).
+- BIND-1h: the lowest β ring has its CH2OH arms at 115 degrees. Check it with g-xTB or a density functional. If it is an artefact of GFN2-xTB with ALPB, the search needs another level.
 - BIND-1d: a build's list as guests from the table, and the result as a column.
 
 ### ISO-1: Surface tension against concentration · in-PR 2026-12-24 (branch `feat/isotherm`)

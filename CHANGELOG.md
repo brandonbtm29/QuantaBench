@@ -37,13 +37,21 @@
 - **Fixed: `quantabench-cli find pKa` ended with "pKa: not in QuantaBench"**, under the two ways it had just listed. That line and the one that
   said no interfacial tension of two liquids were from before both were built. Three numbers in the finder that no document has are gone (IUPAC's
   tables have 24,000 values for 10,600 compounds, as docs/MEASURED_DATA.md says).
+### Binding energies: a molecule alone is searched together with its pairs (BIND-1f, 2026-12-25)
+- **Fixed: a pair could gain energy from a shape that the molecule alone was never allowed to take.** Each molecule is now cut out of the poses and relaxed by itself. A lower shape
+  becomes the reference for every pair of the run, and is put into the pairs as well. Pairs computed earlier are corrected and searched again. The window rewrites their rows.
+- The stored α-, β- and γ-cyclodextrin rings are 16.1, 11.4 and 15.1 kcal/mol lower than before (GFN2-xTB, ALPB water).
+- The cyclodextrin test now compares with measured association constants of all five acids instead of a rule of 1 kcal/mol per CF2.
+- **Cyclodextrins are still not validated.** On the poses of the first run the repair takes the reversed order away (rank correlation −0.60 to 0.30 in the search energy), but
+  does not make it right. The full calculation has not been run again. The window shows a note when a cyclodextrin is ticked.
+- docs/BINDING.md lists what is and what is not balanced between a pair and the two molecules alone.
+
 ### Binding energies: the cyclodextrin test failed, and the texts say what was tested (BIND-1f, 2026-12-25)
 - The benchmark's cyclodextrin set has run: five perfluorocarboxylates in β-cyclodextrin come out in the reverse of the measured order with GFN2-xTB and CPCM-X
   (rank correlation −0.90, n = 5), and 2 to 9 kcal/mol too strongly bound. Do not use `binding` for cyclodextrins yet. docs/BINDING.md has the table and the reason:
-  the ring alone is not searched as well as the ring in a pair, so up to 15 kcal/mol of the ring's own energy is counted as binding.
+  the ring alone was not searched as well as the ring in a pair, so up to 10 kcal/mol of the ring's own energy was counted as binding.
 - **A result now says when this happens.** Every pose records what its shape in the pair costs each molecule (`strain_kcal` in `--json` output and the benchmark's
   file). A molecule that is more than 2 kcal/mol lower in the pair's shape than alone gets a note with the amount, in the table, the CSV file and the window.
-  The fault itself is not fixed (BIND-1f).
 - docs/BINDING.md, the user guide, the Methods guide, the window and the command's help now claim what the benchmark measured: sulfonate against carboxylate on one
   site comes out right, the length of a perfluoroalkyl chain for the most part (rank correlation 0.72 for nine PFAS, with a mean absolute error larger than that of
   calling all nine equal), the chains on a quaternary nitrogen and the cyclodextrin do not, and the kind of group has not been tested against measurements.

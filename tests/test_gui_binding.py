@@ -18,14 +18,20 @@ def made(host: str, free: float) -> X.Binding:
 def test_a_run_fills_the_table_strongest_first(monkeypatch, tmp_path):
     from quantabench.gui import binding_dialog as D
 
-    asked = []
+    asked, revise = [], []
 
-    def screen(hosts, guests, setup, *, progress, should_stop, on_error):
+    def screen(hosts, guests, setup, *, progress, should_stop, on_error, on_revised):
         asked.append((hosts, guests, setup))
+        out = []
         for i, (h, f) in enumerate((("amide", 3.0), ("quaternary ammonium", -2.0))):
             progress(i + 1, 3, h)
-            yield made(h, f)
+            out.append(made(h, f))
+            yield out[-1]
         on_error("mine", guests[0], ValueError("not a SMILES"))
+        if revise:                                                                # a later pair found a lower shape of the molecule alone
+            out[0].poses[0].energy_kcal -= 9.0
+            out[0].notes.append("water alone: a lower shape turned up in the pair with X; ΔG is set against it")
+            on_revised(out[0])
 
     monkeypatch.setattr(X, "screen", screen)
     monkeypatch.setattr(X, "available", lambda level="": (True, ""))
@@ -48,6 +54,17 @@ def test_a_run_fills_the_table_strongest_first(monkeypatch, tmp_path):
         monkeypatch.setattr(D.QFileDialog, "getSaveFileName", lambda *a, **k: (str(path), ""))
         d._save_table()
         assert path.read_text().splitlines()[1].startswith("water,quaternary ammonium,-2.0")
+        revise.append(True)                                                       # numbers that change after they were shown
+        d.compute()
+        assert _wait(app, lambda: d._stop is None and d.table.rowCount() == 2 and d.table.item(0, 0).text() == "amide")
+        assert [d.table.item(r, 1).text() for r in range(2)] == ["-6.0", "-2.0"] and len(d.results) == 2
+        assert "a lower shape turned up" in d.table.item(0, 0).toolTip()
+        assert d.host_note.isHidden()                                             # no cyclodextrin is ticked
+        item = next(d.groups.item(i) for i in range(d.groups.count()) if d.groups.item(i).text() == "β-cyclodextrin")
+        item.setCheckState(D.Qt.CheckState.Checked)
+        assert not d.host_note.isHidden() and "not validated" in d.host_note.text()
+        item.setCheckState(D.Qt.CheckState.Unchecked)
+        assert d.host_note.isHidden()
     finally:
         d.close()
 

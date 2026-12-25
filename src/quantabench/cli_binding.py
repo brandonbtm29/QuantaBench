@@ -22,7 +22,7 @@ def register(sub) -> None:
                        description="The free energy of forming a 1:1 complex at 298 K and 1 mol/L: many start poses, GFN2-xTB geometries and "
                                    "frequencies, better energies (g-xTB or a density functional) and a solvation model. For a first comparison of "
                                    "groups or molecules: a difference below 2 kcal/mol is none and the absolute numbers are several "
-                                   "kcal/mol uncertain. Cyclodextrins are not ranked rightly yet. Needs the xtb program. See "
+                                   "kcal/mol uncertain. Cyclodextrins are not validated. Needs the xtb program. See "
                                    "docs/BINDING.md for the tests.",
                        epilog="groups: " + ", ".join(X.GROUPS) + ". Hosts with a hollow: " + ", ".join(X.HOSTS))
     p.add_argument("guests", nargs="*", metavar="SMILES", help="the molecules, in the form they have at the pH (PFOA as its anion); "
@@ -78,6 +78,11 @@ def run(args) -> int:
             if args.out:                                                      # after every pair, so a stopped run keeps what it has
                 X.write_csv(args.out, done)
             if args.structures:
+                _write_structure(Path(args.structures).expanduser(), b)
+        if any(b.revised for b in done):                                      # a later pair found a lower shape of a molecule alone
+            if args.out:
+                X.write_csv(args.out, done)
+            for b in done if args.structures else ():
                 _write_structure(Path(args.structures).expanduser(), b)
     except (ValueError, OSError, RuntimeError) as exc:
         print(f"binding: {exc}", file=sys.stderr)

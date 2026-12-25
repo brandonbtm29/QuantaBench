@@ -506,8 +506,11 @@ takes back. Drag the picture to turn the best pose. It needs the xtb program and
 - **Read the order, not the number, and the order as a first guess.** For two ions in water the answer is what is left of two numbers
   of about 90 kcal/mol. A difference below 2 kcal/mol is not one. Against measurements, with GFN2-xTB energies, sulfonates and carboxylates
   on one site came out in the right order and so did most of nine chain lengths; the chains on a quaternary nitrogen did not.
-- **Not for cyclodextrins yet.** Five perfluorocarboxylates in β-cyclodextrin came out in the reverse of the measured order, because the
-  ring alone is not searched as well as the ring in the pair. A result with this fault says so in a note.
+- **Cyclodextrins are not validated.** Five perfluorocarboxylates in β-cyclodextrin came out in the reverse of the measured order, because
+  the ring alone was in a worse shape than the ring in the pairs. That is repaired, but the full test has not been run again. The window
+  shows a note when you tick one.
+- **A row can change while a list is computed.** When a later pair finds a lower shape of a molecule alone, the rows before it are
+  corrected, and a note says so.
 - **One pair is not an isotherm.** Chains, salt, pores and PFAS that hold on to each other are missing.
 
 How it is computed and tested: [docs/BINDING.md](../../../docs/BINDING.md) and [the Methods guide](methods:binding-energy).

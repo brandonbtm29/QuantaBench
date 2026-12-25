@@ -40,6 +40,8 @@ from .pose_view import PoseView
 WHAT = ("The free energy of holding the molecule against each group as a 1:1 pair, at 25 °C and 1 mol/L; below 0 it binds. Compare the rows "
         "with each other and take their order as a first guess: a difference below 2 kcal/mol is none, and the absolute numbers are several "
         "kcal/mol uncertain. Draw the molecule as it is at the pH, PFOA as its anion.")
+HOST_NOTE = ("Cyclodextrins are not validated: five PFAS came out in the wrong order. The fault is repaired, but the full test has not been run "
+             "again. Take the numbers as a trial. See docs/BINDING.md.")
 LEVELS = (("g-xTB", "gxtb"), ("GFN2-xTB (rough)", "gfn2"), ("wB97M-V/def2-TZVPPD (Psi4)", "wb97m-v/def2-tzvppd"),
           ("M06-2X/def2-TZVP (Psi4)", "m06-2x/def2-tzvp"))
 HEADERS = ("With", "ΔG", "log K", "ΔE", "Thermal", "Solvation", "Closest contacts")
@@ -50,6 +52,7 @@ class _Relay(QObject):
     """Results on their way from the worker thread."""
 
     pair = Signal(object)
+    revised = Signal(object)
     failed = Signal(str)
 
 
@@ -66,6 +69,7 @@ class BindingDialog(QDialog):
         self._ticks = (0, 1, "")
         self._relay = _Relay(self)
         self._relay.pair.connect(self.add_result)
+        self._relay.revised.connect(self.update_result)
         self._relay.failed.connect(self._pair_failed)
         self._lost: list[str] = []
 
@@ -82,6 +86,11 @@ class BindingDialog(QDialog):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked if g.key in CHECKED else Qt.CheckState.Unchecked)
             self.groups.addItem(item)
+        self.host_note = QLabel(HOST_NOTE)
+        self.host_note.setObjectName("binding_host_note")
+        self.host_note.setWordWrap(True)
+        self.host_note.hide()
+        self.groups.itemChanged.connect(self._check_hosts)
         self.own = QLineEdit()
         self.own.setObjectName("binding_own")
         self.own.setPlaceholderText("or your own: SMILES, or NAME=SMILES; several with ;")
@@ -108,6 +117,7 @@ class BindingDialog(QDialog):
         form = grow(QFormLayout())
         form.addRow("Molecule", self.smiles)
         form.addRow("Binds to", self.groups)
+        form.addRow("", self.host_note)
         form.addRow("", self.own)
         form.addRow("In", self.solvent)
         form.addRow("Energies from", self.level)
@@ -203,6 +213,12 @@ class BindingDialog(QDialog):
         elif not self.results:
             self.status.setText(WHAT)
 
+    def _check_hosts(self, *_args) -> None:
+        """The note about cyclodextrins shows while one of them is ticked."""
+        ticked = {self.groups.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.groups.count())
+                  if self.groups.item(i).checkState() == Qt.CheckState.Checked}
+        self.host_note.setVisible(bool(ticked & set(X.HOSTS)))
+
     def hosts(self) -> list[str]:
         ticked = [self.groups.item(i) for i in range(self.groups.count())]
         out = [i.data(Qt.ItemDataRole.UserRole) for i in ticked if i.checkState() == Qt.CheckState.Checked]
@@ -236,7 +252,7 @@ class BindingDialog(QDialog):
             self._ticks = (i, n, what)
 
         def work():
-            for b in X.screen(hosts, [smiles], setup, progress=tick, should_stop=stop.is_set,
+            for b in X.screen(hosts, [smiles], setup, progress=tick, should_stop=stop.is_set, on_revised=relay.revised.emit,
                               on_error=lambda h, g, e: relay.failed.emit(f"{h}: {(str(e) or type(e).__name__).splitlines()[0]}")):
                 relay.pair.emit(b)
                 if stop.is_set():
@@ -303,6 +319,22 @@ class BindingDialog(QDialog):
             self.table.selectRow(r)
         if self._stop is None:
             self._say("")
+
+    def update_result(self, b: X.Binding) -> None:
+        """A pair whose numbers changed after it was shown: a later pair found a lower shape of the molecule or of the group alone
+        (``chem.binding.screen``). Its row is written again, in its new place."""
+        if not any(x is b for x in self.results):
+            return
+        chosen = self.current() is b
+        r = next(i for i, x in enumerate(self.results) if x is b)
+        self.table.blockSignals(True)
+        self.table.removeRow(r)
+        del self.results[r]
+        self.table.blockSignals(False)
+        self.add_result(b)
+        if chosen:
+            self.table.selectRow(next(i for i, x in enumerate(self.results) if x is b))
+            self._show_row()
 
     def _say(self, first: str) -> None:
         r = self.results[0] if self.results else None
