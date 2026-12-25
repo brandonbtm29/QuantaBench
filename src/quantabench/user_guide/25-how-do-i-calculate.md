@@ -138,8 +138,8 @@ quantabench-cli bond-strengths "OCCC(F)(F)C(F)(F)F" --image bonds.svg
 ![Bond strengths of 2:2 FTOH](img/bonds.png)
 
 The number is the enthalpy at 25 °C of pulling the bond apart into two fragments in the gas phase. By default the energies
-come from ωB97M-V/def2-TZVPPD (it needs Psi4), within about 1 kcal/mol of the best known values for small molecules. The
-molecule in the picture took 17 minutes on eight cores; one twice as long takes hours. Two quicker choices: M06-2X/def2-TZVP, nearly
+come from ωB97M-V/def2-TZVPPD (it needs Psi4), within about 1 kcal/mol of the best known values for small molecules. It
+is the slow choice, and the time grows steeply with the size of the molecule: try a short one first. Two quicker choices: M06-2X/def2-TZVP, nearly
 as good, and g-xTB, a minute for everything and right about the order of most bonds, but several kcal/mol too high wherever a
 CF₃ group comes off. `--bond C-C` or `--bond C2-C3` breaks only those, `--no-hydrogens` leaves out the bonds to hydrogen, and
 `--list FILE --out FILE` does a list.
@@ -330,7 +330,8 @@ Three things to know:
 - **What can be typed:** sulfonates such as PFBS and PFOS, fluorotelomer alcohols and other neutral molecules of OPLS-AA/PF.
   PFOA and the other perfluorocarboxylates have no published head group there and are refused.
 
-A fluorocarbon chain standing upright covers about 28 Å², which is the densest film to try. How it works:
+A fluorocarbon chain standing upright covers about 28 Å², which is the densest film to try: 28.3 Å² is the cross-section of a
+perfluorinated chain in monolayers of perfluorinated acids ([Fontaine and others, 2019](https://doi.org/10.3390/molecules24193590)). How it works:
 [the Methods guide](methods:md-water-film).
 
 ## Surface tension against concentration
@@ -490,7 +491,8 @@ The molecule is switched off step by step, first its charges and then the rest, 
 report gives the free energy of solvation with its error, log Kaw, and what the charges and the cavity contribute.
 
 - **In another liquid:** `--solvent CCCCCCCCO`. Two folders, water first, give the partition coefficient:
-  `md solvation-energy ftoh-in-water ftoh-in-octanol`. Real octanol holds a quarter of water by moles; this one is dry.
+  `md solvation-energy ftoh-in-water ftoh-in-octanol`. Real octanol next to water holds
+  27 % water by moles at 25 °C ([Lang, 2012](https://doi.org/10.1021/je3001427)); this one is dry.
 - **In its own liquid:** `--solvent` with the molecule's own SMILES gives the vapour pressure.
 - **Read the checks.** Neighbouring windows have to share samples, and the first and the second half of the windows have to agree. The report
   says which windows need more time.

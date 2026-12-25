@@ -80,7 +80,7 @@ over 22 small molecules is 1.0 kcal/mol [3]. So a simulated log Kaw of a molecul
 
 - **Ions.** Their free energy depends on the size of the box and on a convention for the surface of the water; a charged molecule is refused.
 - **Polarization.** A fixed-charge molecule has the same dipole in the gas as in water.
-- **Wet octanol.** Octanol in contact with water holds about a quarter of it by moles; here it is dry.
+- **Wet octanol.** Octanol in contact with water holds 48.9 mg of it per gram at 25 °C, a mole fraction of 0.27 [6]; here it is dry.
 
 ## References
 
@@ -91,3 +91,4 @@ over 22 small molecules is 1.0 kcal/mol [3]. So a simulated log Kaw of a molecul
 4. Ben-Naim, Marcus, *J. Chem. Phys.* 1984, 81, 2016-2027, [10.1063/1.447824](https://doi.org/10.1063/1.447824): the measured value, as quoted in [3].
 5. Ghahremanpour, Tirado-Rives, Jorgensen, *J. Phys. Chem. B* 2022, 126, 5896-5907, [10.1021/acs.jpcb.2c03686](https://doi.org/10.1021/acs.jpcb.2c03686): the
    alkane parameters of OPLS/2020, Table 1.
+6. Lang, *J. Chem. Eng. Data* 2012, 57, 2221-2226, [10.1021/je3001427](https://doi.org/10.1021/je3001427).
