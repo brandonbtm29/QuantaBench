@@ -475,8 +475,8 @@ report gives the free energy of solvation with its error, log Kaw, and what the 
 - **In its own liquid:** `--solvent` with the molecule's own SMILES gives the vapour pressure.
 - **Read the checks.** Neighbouring windows have to share samples, and the first and the second half of the windows have to agree. The report
   says which windows need more time.
-- **The error is the simulation's, not the force field's.** OPLS-AA's alkanes are 0.6 to 1.1 kcal/mol too insoluble in water. Compare a molecule you
-  know first.
+- **The error is the simulation's, not the force field's.** Published OPLS-AA alkanes are 0.6 to 1.1 kcal/mol too insoluble in water, and methane
+  came out 0.4 too insoluble here. Compare a molecule you know first.
 - Neutral molecules only, and only those the force field has: OPLS-AA/PF covers fluorinated and simple molecules, `--ff openff` most others.
 
 The method and the checks against published values are in [docs/SOLVATION_MD.md](../../../docs/SOLVATION_MD.md).

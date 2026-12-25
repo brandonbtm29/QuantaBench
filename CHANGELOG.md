@@ -55,6 +55,12 @@
   base with the ionized share at a pH, log Kaw, log Kow and log Koa, or the weakest bond, for every molecule of a run or a list: descriptors for a
   property model that a build does not make. Several molecules at a time; Stop keeps what is done, and the command goes on where it stopped.
 
+### Free energy of solvation: a second methane run, and what the check does and does not show (MD-FEP-1, 2026-12-25)
+- docs/SOLVATION_MD.md has both methane runs in TIP4P water now: 2.23 ± 0.14 and 2.40 ± 0.10 kcal/mol, which agree within their errors, against a measured 1.99.
+  The earlier text called Jorgensen's 2.60 a value "for the same force field". That is not established: that work used the latest OPLS-AA, whose methane parameters were changed in 2022, and
+  QuantaBench has those of 1996. The doc now lists what two short runs of one small molecule do not test: the charges, larger molecules, the default settings and the GPU.
+- No change to the program.
+
 ### Free energy of solvation from a simulation (MD-FEP-1, 2026-12-24)
 - **`quantabench-cli md solvation`** and Simulate > Set up > One molecule in water or another liquid switch a molecule off step by step in water, another
   liquid or its own, and **`md solvation-energy`** gives the free energy with its error (MBAR), log Kaw, the partition coefficient between two

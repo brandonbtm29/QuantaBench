@@ -3169,7 +3169,9 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
 - **COL-1, more columns for a table · in-PR 2026-12-24 (branch `feat/computed-columns`):** `chem.extra_columns`, `quantabench-cli columns`, Columns > Compute more
   columns.... **Left:** the binding free energy to a chosen group as a column (minutes a molecule); the machines of `workers` for a long list.
 - **MD-FEP-1, free energy of solvation from a simulation · in-PR 2026-12-24 (branch `feat/solvation`):** `md.solvation`, `md.alchemy`, `md.solvation_analysis`,
-  `md solvation`, `md solvation-energy`, the Simulate dock's kind (docs/SOLVATION_MD.md). **Left:** a validation set of about ten molecules on a GPU (FreeSolv's
+  `md solvation`, `md solvation-energy`, the Simulate dock's kind (docs/SOLVATION_MD.md). Methane in TIP4P, two short CPU runs: 2.23 ± 0.14 and 2.40 ± 0.10
+  kcal/mol, measured 1.99 (2026-12-25). **Left:** methane with the default settings on a GPU, and a published value for the 1996 parameters in TIP4P to
+  compare it with (Jorgensen 2024's 2.60 is for the latest OPLS-AA, whose methane was changed in 2022); a polar molecule for the charge leg; a validation set of about ten molecules on a GPU (FreeSolv's
   fluorinated ones, 6:2 FTOH, hexafluoropropanol) in TIP4P/2005 against TIP4P; the methods paragraph (`md write-up`) for this kind; a live plot of
   the windows; replica exchange between windows; ions with their finite-size corrections; LJ-PME for the liquid.
 - **PKA-1, computed pKa · in-PR 2026-12-24 (branch `feat/pka`):** `chem.pka`, `quantabench-cli pka`, Tools > pKa... (docs/PKA.md). **Left:** the macroscopic
