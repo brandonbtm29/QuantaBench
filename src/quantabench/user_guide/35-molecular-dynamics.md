@@ -264,6 +264,9 @@ how bent the chains are, how many neighbours a molecule has:
 ### Before you publish the number
 
 - At least two replicas, and the box correction or a larger box, named in the text.
+- Replicas that agree. **Compare repeats...** in the Runs step puts them side by side and flags two that differ too much, or
+  that were built as different isomers or from conformers that never mixed:
+  [How do I check that my repeats agree?](25-how-do-i-calculate.md#how-do-i-check-that-my-repeats-agree)
 - The force field's own record: the density and heat of vaporization of this liquid, and σ of a close relative that has
   been measured.
 - The measured value's own spread. Two careful laboratories differ by several tenths of a mN/m, and old values for

@@ -2107,6 +2107,49 @@ of them spread over the production, and runs nothing. It writes `liquid_structur
   eicosane: 45 ± 8 % (Habenschuss and Narten 1990, J. Chem. Phys. 92, 5692). OPLS-AA's chains are too straight, which its
   later versions correct (L-OPLS, OPLS/2020).
 
+### Do the repeats agree? (`md compare`; MD-REPEATS-1)
+
+```
+quantabench-cli md compare RUN [RUN...] [--json | --markdown] [-o FILE] [--no-structure]      # or Simulate > Runs > Compare repeats...
+```
+
+`md.repeats` reads liquid-slab folders, or folders that hold them, and writes nothing into them. Runs are **repeats** when they share
+the molecule (the InChIKey of the SMILES as given), the force field, the temperature, the lateral edge that was asked for, and the
+number of molecules within 2 %. A build sets that number from its own density estimate, so two repeats often end one or two
+molecules apart. Each group gets a table with one row per run: seed, σ ± error, the test-area σ, the density of the slab's plateau
+± error, the 10-90 width of the interface from the tanh fit, the slab's ns/day, and how it started.
+
+**What is flagged**, always between two runs of a group:
+
+| Flag | Rule | Read from |
+|---|---|---|
+| density | the plateau densities differ by more than 0.3 % and by more than 4 combined standard errors | `surface_tension.json`: `density.plateau_g_cm3`, `plateau_sem_g_cm3` (the bulk stage's when a run has no plateau) |
+| sigma | σ differs by more than 3 combined standard errors | `sigma` (for single-precision samples `sigma_corrected`, as a campaign pools them) |
+| isomer | the boxes hold different stereoisomers (more than 5 % of the molecules) | the geometry in `system.data`; without that file `start.stereo.built_smiles` in `liquid_setup.json` |
+| torsion | a backbone torsion's shares of cis, gauche and trans at the end differ by more than 0.3 in total variation; not between two runs with different isomers | `slab_final.data`; the start's shares from `system.data` |
+| seed | two runs have the same seed | `liquid_setup.json` |
+
+The combined standard error of two values is the root of the sum of their squares. Under each table stands the pooled σ with its Birge
+ratio, the same number a campaign's summary gives (`dist.campaign.pool`): above 1 the runs scatter more than their own errors say.
+
+**Torsions.** The backbone torsions are those of `md structure`: one per acyclic single bond between heavy atoms, alike ones by
+symmetry counted together. A state is cis under 30°, gauche from 30 to 120° and trans above, of |φ|. The total variation is half the
+sum of the differences of the three shares: 0 for the same mixture, 1 for all trans against all gauche. The flag names the torsion
+by the force field's atom classes and by its atoms in the SMILES, for example `CT-CT-CT-OS (C2-C3-C4-O5)`. It also says whether the two
+runs started in different conformers there. If so, the torsion did not mix in the run, and the two runs are two liquids. Build such a
+liquid from several conformers (`--conformers 5`) or melt and cool it (`--anneal-temperature`).
+
+**Isomers.** A SMILES without stereo marks, such as a ring with two substituents, is built as whichever isomer the conformer search
+finds first. `md compare` reads the stereo of every molecule from the start structure and compares the boxes. Mirror images count as
+the same liquid. The cure is to write the isomer into the SMILES.
+
+**Settings that differ** between the runs of a group are listed under the table: time step, multiple time stepping, dispersion and
+cutoff, Coulomb accuracy, engine and its version, platform and precision, where the σ samples were evaluated, the QuantaBench versions
+that built and analyzed the folder, the lengths of the stages, and how the box was started.
+
+Reading the two structure files takes about 0.3 s each for a 10,000-atom box (measured in the cloud container that this was written
+in, 2026-12-25). `--no-structure` leaves them out and with them the isomer and torsion flags.
+
 ### Gradients, reweighting and fit steps from saved frames (`md ff-gradients`, `md ff-reweight`, `md ff-step`; FF-3)
 
 ```

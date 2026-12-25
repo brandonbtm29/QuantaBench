@@ -1,7 +1,7 @@
 ---
 title: How do I calculate ...?
 order: 25
-keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, surface excess, cmc, critical micelle concentration, k_ia, interfacial adsorption coefficient, surface activity, viscosity, self-diffusion, langmuir, frumkin, szyszkowski, adsorption, binding energy, sorbent, functional group, amine, quaternary ammonium, host guest, association constant, qsar, descriptors, measured value, measured column, computed column, vapour pressure, force field fitting, overrides, methods section, write-up, molecule sheet, fact sheet, data sheet, acid, base, acidity, basicity, ionization
+keywords: cookbook, recipe, how to, property, conformers, pKa, protonation, dipole, homo, lumo, gap, polarizability, volume, surface area, projected area, monolayer, infrared, ir spectrum, thermochemistry, gibbs energy, electrostatic potential, esp, bond strength, bond dissociation energy, bde, weakest bond, solvation free energy, henry, partition coefficient, log kow, log p, density, heat of vaporization, solubility parameter, surface tension, surface pressure, surfactant, film on water, isotherm, surface excess, cmc, critical micelle concentration, k_ia, interfacial adsorption coefficient, surface activity, viscosity, self-diffusion, langmuir, frumkin, szyszkowski, adsorption, binding energy, sorbent, functional group, amine, quaternary ammonium, host guest, association constant, qsar, descriptors, measured value, measured column, computed column, vapour pressure, force field fitting, overrides, methods section, write-up, molecule sheet, fact sheet, data sheet, acid, base, acidity, basicity, ionization, repeats, replicas, seeds agree, compare runs, isomer, cis, trans, stereoisomer
 ---
 
 Find the property, follow its recipe. Each one says where the button is, the same thing as a command, the column or
@@ -31,6 +31,7 @@ selected molecule, and opens the right place. The same on the command line is `q
 | the viscosity, how fast the molecules move in their liquid | [Viscosity and self-diffusion](#viscosity-and-self-diffusion) | `transport_properties.md` |
 | the surface tension of a liquid | [Surface tension](#surface-tension) | `surface_tension.md` |
 | the neighbours in a liquid, how bent its chains are, what its surface shows | [How a liquid is built](#how-a-liquid-is-built) | `liquid_structure.md` |
+| whether two runs of one liquid agree | [How do I check that my repeats agree?](#how-do-i-check-that-my-repeats-agree) | the Compare repeats window, `md compare` |
 | the surface pressure of a PFAS film on water, how a surfactant stands there | [A film on water](#a-film-on-water) | `water_slab.md` |
 | the surface excess, the area per molecule or the CMC from measured surface tensions | [Surface tension against concentration](#surface-tension-against-concentration) | the Surface tension isotherm window |
 | how strongly a PFAS gathers at the surface of water, from which concentration it lowers the surface tension | [How strongly it gathers](#how-strongly-it-gathers-at-the-surface-of-water) | `surface-activity`, `surface_energy.md` |
@@ -299,6 +300,41 @@ Several folders give one table, to compare liquids or force fields. The curves a
 The shape is a test of the force field, because it has been measured. OPLS-AA keeps alkyl chains too straight: about 20 %
 gauche in octane, where X-ray scattering found 45 ± 8 % in alkanes from heptane to eicosane. How it works, and the
 articles: [the Methods guide](methods:md-structure).
+
+## How do I check that my repeats agree?
+
+Two runs of one liquid with different seeds should give the same density and the same surface tension within their errors.
+When they do not, the runs are often not repeats at all. Select one of them in the Simulate dock's Runs step and press
+**Compare repeats...** (or **Tools > Compare MD repeats...**), or:
+
+```
+quantabench-cli md compare runs/ftoh_r1 runs/ftoh_r2
+quantabench-cli md compare runs
+```
+
+The second form takes a folder of runs, a campaign's for example, and sorts them into liquids itself.
+
+![The Compare repeats window on made-up runs: one liquid built as two isomers, one that agrees, one whose chains started differently](img/repeats.png)
+
+Each liquid gets a table with one row per run: seed, σ, density, the width of the interface, the speed, and a **Flags**
+column. `ok` means nothing was found. Otherwise it names what differs:
+
+- **density.** The two densities are more than 0.3 % apart, and more than four of their combined errors.
+- **sigma.** The surface tensions are more than three combined errors apart.
+- **isomer.** The two boxes hold different stereoisomers. This happens when the SMILES leaves cis and trans open: each
+  build picks one. Write the isomer you mean into the SMILES and run it again.
+- **torsion.** A torsion of the backbone ends in different shapes in the two runs, say all trans in one and half gauche
+  in the other. The text says whether the runs also started that way. If they did, the chains never turned during the
+  run, and the two runs are two different liquids. Start from several conformers (`--conformers 5`) or melt and cool
+  the box first (`--anneal-temperature`).
+- **seed.** Two runs with the same seed are one run twice.
+
+Under the flags the window lists the **settings that differ** between the runs, such as the time step or the precision.
+A difference you meant to make shows up there and explains a flag. The two plots show σ and the density of each run with
+their error bars. The grey band in the density plot is 0.3 % wide.
+
+A flag is a reason to look, not a verdict. The window and the command change nothing in the run folders. In a
+[campaign](../../../docs/CAMPAIGNS.md), the status table has a Repeats column with the same flags.
 
 ## A film on water
 

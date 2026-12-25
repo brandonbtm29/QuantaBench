@@ -666,9 +666,17 @@ class SimulatePanel(QWidget):
                                       "(quantabench-cli md structure)")
         self.structure_btn.clicked.connect(lambda _c=False: self.structure())
         srow.addWidget(self.structure_btn)
+        self.repeats_btn = QPushButton("Compare repeats...")
+        self.repeats_btn.setObjectName("simulate_repeats_btn")
+        self.repeats_btn.setToolTip("Do the repeats of this liquid agree? This run beside the other runs of the same liquid: "
+                                    "σ, density, the isomer that was built and where the chains ended up, with a flag where two "
+                                    "runs differ too much (quantabench-cli md compare)")
+        self.repeats_btn.clicked.connect(lambda _c=False: self.compare_repeats())
+        srow.addWidget(self.repeats_btn)
         srow.addWidget(self.write_up_btn)
-        srow.addWidget(self.sigma_label, 1)
+        srow.addStretch(1)
         lay.addLayout(srow)
+        lay.addWidget(self.sigma_label)              # a line of its own: four buttons leave it no room beside them
         return w
 
     # ------------------------------------------------------------------ the choices
@@ -1517,6 +1525,12 @@ class SimulatePanel(QWidget):
         dlg.open_folder(folder)
         return dlg
 
+    def compare_repeats(self):
+        """The repeats window on the listed runs, the selected one and its repeats ticked (``md.repeats``)."""
+        from . import repeats_dialog
+
+        return repeats_dialog.show_for(self.win, [r["folder"] for r in self.runs], self.selected_run())
+
     def write_up(self):
         """The write-up window on the listed runs, the selected one and its replicas ticked."""
         from .write_up_dialog import WriteUpDialog
@@ -1535,6 +1549,9 @@ def install(win) -> None:
     """Follow the MD runs that a supervisor on this computer runs now (design §5: closing the window leaves a run
     going; the next window re-attaches to it through its folder). A first look shortly after the start."""
     QTimer.singleShot(3000, win, lambda: reattach(win))
+    from . import repeats_dialog
+
+    repeats_dialog.install(win)              # Tools > Compare MD repeats... (MD-REPEATS-1)
 
 
 def reattach(win, wait: bool = False):

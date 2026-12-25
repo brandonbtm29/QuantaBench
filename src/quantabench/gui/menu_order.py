@@ -11,7 +11,7 @@ FIRST = ("Workspace", "Show 2D", "Hydrogens in 2D", "Mouse mode", "Open in OVITO
 PANELS = (("molecules", "modelkit", "sketch", "appearance"), ("pipeline", "simulate", "jobs", "machines", "campaigns"),
           ("results", "spectra", "table", "plot", "surfaces", "library"))
 #: Tools, by the key map's ids: where to begin, one molecule, many measurements, the app
-TOOLS = (("find_property", "sheet", "measured"), ("pka", "partition", "bond_strengths", "binding"), ("monolayer", "isotherm"),
+TOOLS = (("find_property", "sheet", "measured"), ("pka", "partition", "bond_strengths", "binding"), ("monolayer", "isotherm", "compare_repeats"),
          ("settings", "controls", "hardware_report"))
 
 

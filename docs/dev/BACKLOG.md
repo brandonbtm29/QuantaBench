@@ -1354,6 +1354,22 @@ panel's fourth kind and the `liquid-transport` template, the live plot, the writ
   dependence on the box's length (one run at twice the length); campaigns of such runs; temperatures other than one per
   folder (an Arrhenius line).
 
+## MD-REPEATS-1: Compare the repeats of a liquid and flag the ones that are not repeats · in-PR 2026-12-25
+Found by hand on 2026-12-25 in a campaign of slab runs: two liquids had repeats that were not repeats. One ether was built twice from
+different conformers, and a C-C-C-O torsion never changed state in the whole run, so the two runs differ in density by several times
+what the other liquids' repeats do. A ring compound whose SMILES leaves cis and trans open was built as trans twice and as cis once.
+The app should catch both without a person looking.
+`md.repeats` (`read`, `compare`, `pair_flags`, `pooled_flags`, `Cache`), `quantabench-cli md compare`, `gui.repeats_dialog` (Simulate >
+Runs > Compare repeats..., Tools > Compare MD repeats..., the key map's `tools.compare_repeats`), `campaign.repeat_flags` with the
+Repeats column of `status.md` and `summary.csv`. The torsions are `md.liquid_structure`'s. Tests: `tests/test_md_repeats.py`.
+- **Left:** bulk-liquid, transport and water-slab folders; words for an isomer (cis, trans) beside its SMILES; the Campaigns dock does not
+  show the column yet; the assistants' tools (`mcp_tools`) have no entry for it; the torsion states are read from the last structure only,
+  not from the frames, so a run without `slab_final.data` gets no torsion flag; a build does not write down the isomer it made yet
+  (`md compare` reads `start.isomers` or `isomeric_smiles` from `liquid_setup.json` when a build does).
+- **Seen on the way:** pyqtgraph 0.14 ignores `enableAutoSIPrefix(False)` for values under 1, so an axis of densities near 0.6 g/cm³ reads
+  "620". The repeats window sets the ranges empty as well; the isotherm, measured-properties and structure windows and the Runs plot
+  ("x0.001") still have it.
+
 ## MD-STRUCT-1: How a simulated liquid and its surface are built · in-PR 2026-12-24 (branch `feat/liquid-structure`)
 Brandon (2026-12-23): "more computational recipes to calculate different properties". `md.liquid_structure`, `md structure`,
 `gui.liquid_structure_dialog` (Simulate > Runs > Structure...), the Methods guide's `md-structure`, Find a property; the assistants'

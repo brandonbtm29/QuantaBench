@@ -80,6 +80,18 @@ A walk through every window and dock added on 2026-12-24, on macOS and on Linux,
   Review), and the methods text of `md write-up` says which films ran with it.
 - Folders that exist run as they were written. In a campaign, a liquid that already has a run without it keeps its
   later runs without it.
+### Do the repeats of a liquid agree? (MD-REPEATS-1, 2026-12-25)
+- **Simulate > Runs > Compare repeats...**, **Tools > Compare MD repeats...** and **`quantabench-cli md compare RUN...`** put the runs of the same
+  liquid side by side: σ, density, interface width, speed and seed of each, with a flag where two runs differ too much. Give it single runs or a
+  folder of runs, such as a campaign's; it groups them by molecule, force field, temperature and box.
+- Four things are flagged. Densities more than 0.3 % and four combined standard errors apart. Surface tensions more than three combined standard
+  errors apart. Builds that hold different stereoisomers, read from the start structure, which happens when a SMILES leaves cis and trans open.
+  And a backbone torsion that ends in different states in two runs, with a note when the runs also started in different conformers there.
+- Settings that differ between the runs (time step, multiple time stepping, cutoff, precision, versions) are listed, so a difference you meant is
+  seen as one. Nothing is written into the run folders, and the command's exit code stays 0.
+- A campaign's `status.md` and `summary.csv` have a **Repeats** column with these flags and a list of what was found. The pooled numbers are
+  unchanged.
+- The Runs step shows the result line under its buttons now, where it has the dock's whole width.
 
 ### A dialog closed at the wrong moment, and how good binding energies are (FIX-13, BIND-1, 2026-12-24)
 - Fixed: a dialog that was closed in the moment its background thread ended could take the whole program down ("QThread: Destroyed while thread is still

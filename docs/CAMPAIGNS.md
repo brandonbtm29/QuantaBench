@@ -21,6 +21,7 @@ quantabench-cli campaign status DIR [--write] [--json]
 | `claims/<same name>.json` | that machine | its claim on the slot, written before it builds |
 | `log/<machine>.log` | that machine | what its agent did; `log/<machine>.agent.json` is its lock |
 | `status.md`, `summary.csv`, `runs.csv` | the machine whose rule has `writes_status` | the summary |
+| `log/repeats_<machine>.json` | that machine | what it read from the runs' structure files for the Repeats column, so the next status reads only new runs |
 | `STOP`, `STOP_<machine>` | you, `campaign pause/stop`, the Campaigns dock | let the current run finish, start no new one |
 
 Every file has one writer, so SyncThing never has to merge two machines' changes. The plan is not stored: each
@@ -166,6 +167,13 @@ more than their SEs say), the box-corrected sigma (`sigma - b/area` for each siz
 its statistical error and the box error from b's SE kept apart), the differences from the reference, and the bulk
 density against its reference. `runs.csv`: one row per run folder. The mean absolute error is given raw (1x) and
 box-corrected.
+
+**The Repeats column** (MD-REPEATS-1) says whether the runs that a liquid's pooled values are made of agree: empty with fewer than
+two runs, `ok`, or the kinds of flags, for example `density, torsion`. The flags are those of
+[`md compare`](ENGINES.md#do-the-repeats-agree-md-compare-md-repeats-1): densities or surface tensions too far apart, another isomer
+built, a backbone torsion that ends in different states. `status.md` lists each one under "Repeats that disagree". It is a warning
+only. The pooled numbers include the flagged runs as before, and no replica is added because of a flag.
+`quantabench-cli md compare DIR/runs` gives the tables behind it.
 
 ## Limits
 

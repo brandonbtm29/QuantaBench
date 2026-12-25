@@ -237,6 +237,10 @@ A **water-surface** folder (`md water-surface --out DIR`) has `surface_start.dat
 `quantabench-cli md structure DIR...` reads a slab's frames and writes `liquid_structure.md`, `liquid_structure.json` and three
 tables of curves, `liquid_structure_rdf.csv`, `_torsions.csv` and `_profile.csv`.
 
+`quantabench-cli md compare DIR...` reads `surface_tension.json`, `liquid_setup.json`, `system.data` and `slab_final.data` of the runs of
+one liquid and says where they disagree ([How do I check that my repeats agree?](25-how-do-i-calculate.md#how-do-i-check-that-my-repeats-agree)).
+It writes a file only with `-o FILE`.
+
 `quantabench-cli md write-up DIR...` reads those files of any number of folders and writes a methods paragraph with its
 references, a results table and a checklist ([Writing it up](35-molecular-dynamics.md#writing-it-up)); it changes nothing
 in the folders.
