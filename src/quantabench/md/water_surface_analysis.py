@@ -252,13 +252,20 @@ def headline(r: Result) -> str:
     return out
 
 
+def reference_label(note: str) -> str:
+    """"measured" for a value from the look-up (Brusseau 2019, named in the note), else "reference value given at set-up"."""
+    from ..chem import measured as MS
+
+    return MS.reference_label(note, "log_kia")
+
+
 def lines(r: Result) -> list[str]:
     out = [f"{r.name}: {headline(r)}", f"  {r.temperature:g} K, {r.done} of {r.total} windows, {r.ns:.2f} ns, {r.copies} copies"]
     if r.directions:
         out.append(f"  the well on the way into the water {r.directions[0]:.2f}, on the way out {r.directions[1]:.2f} kcal/mol")
     if r.reference is not None:
-        out.append(f"  measured log K_ia {r.reference:.2f}" + (f" ({r.log_kia - r.reference:+.2f})" if r.log_kia is not None else "")
-                   + (f": {r.reference_note}" if r.reference_note else ""))
+        out.append(f"  {reference_label(r.reference_note)}, log K_ia {r.reference:.2f}" + (f" ({r.log_kia - r.reference:+.2f})" if r.log_kia is not None else "")
+                   + (f": {r.reference_note}" if r.reference_note else ", no source noted"))
     if r.estimate is not None:
         out.append(f"  estimated from its size and charge: {r.estimate:.1f}")
     return out + [f"  warning: {w}" for w in r.warnings]
@@ -304,7 +311,7 @@ def report(r: Result) -> str:
     if r.log_kia is not None:
         out.append(f"| log K_ia | {r.log_kia:.2f}" + (f" ± {r.log_kia_error:.2f}" if r.log_kia_error is not None else "") + " |")
     if r.reference is not None:
-        out.append(f"| measured log K_ia{f' ({r.reference_note})' if r.reference_note else ''} | {r.reference:.2f} |")
+        out.append(f"| log K_ia, {reference_label(r.reference_note)}{f' ({r.reference_note})' if r.reference_note else ', no source noted'} | {r.reference:.2f} |")
     if r.estimate is not None:
         out.append(f"| estimated from size and charge | {r.estimate:.1f} |")
     if r.gas_kcal is not None:

@@ -134,7 +134,8 @@ showed it catches them):
   X wildcards). A term found nowhere refuses the molecule.
 - **Perfluoroether torsions have phase angles** (Black et al.'s CFn-O terms), which LAMMPS' `dihedral_style opls`
   cannot hold: such a molecule is written with `dihedral_style fourier`, its OPLS torsions converted exactly
-  (K = V/2, d = 0° or 180°; a test checks the energy at every angle). The OpenMM engine reads fourier torsions.
+  (K = V/2, d = 0° or 180°; a test checks the energy at every angle). The OpenMM engine reads fourier torsions. The refitted
+  set (`--ether-torsions refit2026`, below) has no phase angles.
 - **One labelled transfer**: the C-C-C-O torsion of a 1H,1H-perfluoroalcohol (CF2-CF2-CH2-OH) is in none of the
   sources (Silva et al. say they took the missing junction torsions from Pádua, whose set has no C-C-C-O term); the
   TFE CH2 is read as a plain CT and GROMACS' hydrocarbon alcohol term (ffbonded.itp line 1607) is used. Those
@@ -243,6 +244,94 @@ CHF2 group, a CH2 that carries a fluorinated carbon (CH3OCH2CF3), an O in a ring
 groups at the O (diethyl ether, the glymes) are typed too, as `published`.
 
 HFE-7100 and -7200 are sold as mixtures of the n- and the isobutyl isomer, so a run needs both or a comparison with one isomer's data.
+
+## Perfluoroether torsions: the published set and a refit (FF-1g, 2026-12-25)
+
+**In short.** With Black et al.'s torsions [12] the bonds beside a perfluoroether's O have barriers of 9 to 13 kcal/mol once all terms of the
+force field act together. Quantum chemistry gives 3 to 5. Such a bond does not turn in a simulation at room temperature, so a liquid keeps the
+conformers it was built with. `--ether-torsions refit2026` replaces five torsions by a refit. The default is still the published set,
+`black2017`: it is one line, `PFE_TORSIONS_DEFAULT` in `md/oplsaa_pf.py`.
+
+![Relaxed torsion profiles of small perfluoroethers: quantum chemistry, the published terms and the refit](img/ether_torsions.png)
+
+**What the paper's tables say.** The nine fitted torsions of Tables S3 and S4 in the paper's Supporting Information are the numbers stored here,
+term by term (a test compares the energies at every angle). So nothing was copied wrongly, and the conversion to LAMMPS is right: LAMMPS and OpenMM
+give the same torsion energy for the written files.
+
+**What the paper's figures show.** Figures S1 to S4 of the Supporting Information compare each fitted curve with the quantum chemistry profile
+(RHF/6-31G*) of a small molecule. We read the curves off the page images and compared them with the stored terms:
+
+| Figure | Torsion | The one fitted torsion type alone, rms from the plotted curve | All torsions about the bond, rms |
+|---|---|---|---|
+| S1 | O-C-O-C | 0.03 kcal/mol | 2.5 |
+| S2, bottom | O-C-C-F (three of them, a CF3 group) | 0.07 | 0.5 |
+| S3 | O-C-C-O | 0.00 | 3.0 |
+| S4 | O-C-C-C | 0.25 | 2.3 |
+| S2, top | C-C-O-C | 6.5 | 7.1 |
+
+So in S1 to S3 one torsion type alone carries the whole profile. S4 is the same up to a small one-fold part of 0.33 kcal/mol that Table S3 does not
+list. In a simulation the other torsions about the same bond and the 1-4 pairs add their own energy on top, and the barrier grows. This is our
+reading of the figures, not a statement in the paper. The C-C-O-C row of the table does not follow its plotted curve, and we found no change of sign
+or factor that makes it do so. The paper checked the force field on densities and heats of vaporization, which need not show any of this.
+
+**What the rest of the force field already gives.** With the five torsions switched off, the C-C-C-O barrier is 3.9 kcal/mol, against 3.4 in quantum
+chemistry, and the rotation of the CF3 on the O is right within 0.1.
+
+**The refit.** Relaxed scans at GFN2-xTB, every 15 degrees over the full circle, each point relaxed again from its neighbours until none got lower. Then
+ωB97X-D3(BJ)/def2-TZVPP energies on those geometries, every 30 degrees over the half circle and every 15 for F-C-C-O. The energy method is the one of the
+hydrofluoroether fit above. The geometries are not: that fit used r2SCAN-D3(BJ)/def2-SVP, which was too slow here. One
+barrier was checked: with both ends re-optimised at r2SCAN-D3(BJ)/def2-SVP, C-C-C-O at 120° lies 3.57 kcal/mol above 60°, against 3.37 on the xTB geometries.
+Only torsions were changed. Charges, Lennard-Jones parameters, bonds and angles are as published.
+
+| Torsion | V1 | V2 | V3 | Fitted to |
+|---|---|---|---|---|
+| F-C-O-C | | | 0.326 | C2F5OC2F5 and the CF3 on the O of CF3CF2OCF3 |
+| C-C-O-C | 11.055 | 2.134 | −0.722 | the same |
+| O-C-C-F | | | 1.491 | CF3CF2CF2OCF3 and the CF3 on the C of CF3CF2OCF3 |
+| O-C-C-C | 6.981 | 0.303 | −3.814 | the same |
+| O-C-C-O | 14.101 | 0.824 | 1.388 | CF3OCF2CF2OCF3 |
+
+OPLS V1 to V3 in kJ/mol. The steps follow the order of the table, and each keeps the earlier ones. Points count by exp(−E/3 kcal/mol). Refitting only
+O-C-C-F, or only O-C-C-F and O-C-C-C, was tried first. It repaired the barrier but left the two directions of rotation 1.4 kcal/mol apart, because
+C-C-O-C stayed as published.
+
+| Scan | Molecule | Highest barrier, kcal/mol: QM | published | refit | rms from QM: published | refit |
+|---|---|---|---|---|---|---|
+| C-C-C-O, gauche to trans | CF3CF2CF2OCF3 | 3.4 | 9.2 and 10.5 | 3.4 | 2.00 | 0.15 |
+| F-C-C-O | CF3CF2OCF3 | 4.1 | 8.8 | 4.1 | 2.03 | 0.05 |
+| O-C-C-O, gauche to trans | CF3OCF2CF2OCF3 | 4.6 | 12.2 and 12.7 | 4.8 | 2.65 | 0.08 |
+| C-C-O-C, gauche to trans | C2F5OC2F5 | 2.8 | no gauche state | 2.5 | 17.7 | 0.33 |
+| C-C-O-C, cis | C2F5OC2F5 | 6.2 | 51 | 5.4 | | |
+| F-C-O-C | CF3CF2OCF3 | 0.7 | 4.2 to 4.5 | 0.5 | 1.05 | 0.14 |
+
+Two numbers in a cell are the two directions of rotation. Gauche against trans, QM and refit, in kcal/mol: C-C-C-O −0.14 and −0.08,
+O-C-C-O −0.02 and −0.11, C-C-O-C +2.49 and +2.49. MP2 calculations on two of the same molecules [35] give −0.2 for O-C-C-O and +2.5 for C-C-O-C, also with
+two trans states on either side of 180°.
+
+- **The same for +φ and −φ.** These molecules have no handed centre, so the energy at +φ and −φ has to be equal. The published phase angles make the
+  two sides differ by up to 2.3 kcal/mol for C-C-C-O and 15 for C-C-O-C. The refit has no phase angles.
+- **Checks outside the fit.** Four angles of the fitted scans were left out of the fit: the refit is off by 0.06 to 0.27 kcal/mol there. A longer ether,
+  CF3CF2CF2CF2OCF3, was not used at all. In the conformer of its scan the refit is within 0.25 kcal/mol (rms, 5 points), and the barrier is 4.2 against 3.5.
+  The published set gives 10.0. The force field's own lowest conformer of this molecule is another one, with a gauche C-C-C-C, and there the refit's barrier is
+  5.7. That C-C-C-C torsion is Watkins and Jorgensen's and was not touched. We have no quantum chemistry for that state, so 5.7 is unchecked.
+- **The CF3 rotation about C-O.** An electron diffraction study [33] derived 6.0 ± 1.5 kcal/mol for CF3OCF3 from a model of the vibrations. Ab initio
+  calculations give 1.03 [34], in line with the 0.7 found here for CF3CF2OCF3.
+- **Hydrofluoroethers.** Their perfluoroalkyl side uses O-C-C-F and O-C-C-C, so the option changes it too. The fit of the O's own bonds (above) holds a
+  little less well with the refit: rms 0.13 instead of 0.06 kcal/mol for CH3OCF2CF3, 0.24 instead of 0.11 for CH3OCF(CF3)2, and the same 0.06 for
+  C2H5OCF2CF3.
+- **In a liquid.** In 0.5 ns of HFE-7000 with the published set none of the 110 O-C-C-C torsions left its first state. In
+  0.32 ns of perfluorodibutyl ether with the refit, started all trans, 30 % of the 160 O-C-C-C torsions changed state at least once. The gauche share had
+  reached 27 % and was still rising, so that box was not at equilibrium. A run needs several nanoseconds, and a second start from gauche, to show that the
+  result no longer depends on the start.
+
+**What is weak.** C-C-O-C is the least good fit: at 90° the refit is 0.7 kcal/mol too low, and the shallow hump at 180° between the two trans states (0.4
+kcal/mol in quantum chemistry) is almost missing. O-CF2-O and the torsions of the -CF2CH2OH end were not refitted. A molecule with one of them keeps
+the published term beside the refitted ones and says so in its notes. No density, heat of vaporization or surface tension from the refit has been
+compared with a measured one yet, so it is a better torsion, not yet a tested liquid model.
+
+A molecule with the refit is labelled `transferred`, its torsions are called `pfe-refit ...` in ff.params, and the methods paragraph says they are not the
+published ones. `scripts/ether_torsions.py` prints the tables (`table`), repeats the fit (`fit`), shows a profile term by term (`decompose A`) and draws
+the figure (`figure`). The scans are in `tests/data/ether_torsions_qm.json`.
 
 ## Coverage (2026-11-28, NOVA; `Runs/ff-1-2026-11-27/coverage_summary.md`, per-molecule CSVs there)
 
@@ -395,3 +484,9 @@ What this shows:
     with TIP4P/2005 ... J. Phys. Chem. B 2014, 118, 9284-9297. doi:10.1021/jp502975p
 32. Åqvist. Ion-water interaction potentials derived from free energy perturbation simulations. J. Phys. Chem. 1990, 94,
     8021-8024. doi:10.1021/j100384a009
+33. Lowrey, George, D'Antonio, Karle. Estimation of the torsional potential for perfluorodi-methyl ether from electron-diffraction data. J. Mol. Struct.
+    1980, 63, 243-248. doi:10.1016/0022-2860(80)80330-9 (abstract only)
+34. Buono, Zauhar, Venanzi. Ab initio rotational barriers and solvation free energies of fluorinated dimethyl ethers. J. Mol. Struct. THEOCHEM 1996,
+    370, 97-133. doi:10.1016/s0166-1280(96)04566-6 (abstract only)
+35. Smith, Jaffe, Yoon. Conformations of perfluoropoly(oxyethylene) from ab initio electronic structure calculations on model molecules. Macromolecules 1995,
+    28, 5804. doi:10.1021/ma00121a017 (abstract only)

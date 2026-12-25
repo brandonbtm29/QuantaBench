@@ -2000,9 +2000,14 @@ each at 298 K. A pose in which a proton moves is another species and is left out
 - **Good for:** Which functional group of a sorbent holds a PFAS best, or which PFAS a group holds best. Tools
   \> Binding energy, or `binding`.
 - **Watch out:** Two ions in water: the answer is what is left of an attraction and a lost solvation of about
-  90 kcal/mol each, and a continuum has no bridging water. Rank with it, and call a difference below 2
-  kcal/mol no difference. One pair is no isotherm: chains, counter-ions, pores and PFAS holding on to each
-  other are missing.
+  90 kcal/mol each, and a continuum has no bridging water. Take its order as a first guess, and call a
+  difference below 2 kcal/mol no difference. In the tests with GFN2-xTB (docs/BINDING.md) sulfonates against
+  carboxylates on one site came out right and the length of a perfluoroalkyl chain for the most part (rank
+  correlation 0.72 for nine PFAS); the chains on a quaternary nitrogen (−0.55, six sites) and five acids in
+  β-cyclodextrin (−0.90) came out in the wrong order. For the cyclodextrin the reason is known and repaired:
+  the ring alone was in a worse shape than the ring in the pairs. The full test has not been run again, so
+  cyclodextrins are not validated. One pair is no isotherm: chains, counter-ions, pores and PFAS holding on to
+  each other are missing.
 - **Cost:** Minutes a pair of about 40 atoms; a cyclodextrin takes hours.
 - **Dispersion:** D4 in GFN2-xTB and g-xTB; a density functional needs its own.
 - **Solvation:** ALPB for geometries and frequencies, CPCM-X for the free energy of solvation (ALPB where xtb
@@ -2235,7 +2240,13 @@ pressure](#md-water-film); the liquid slab takes neutral molecules). Charges are
 atom carries its type's published charge, and they must add up to the molecule's formal charge, with one value
 derived by Silva et al.'s published rule. Each molecule is labelled with its tier: `published` (it follows a
 published recipe), `composed` (published groups that no paper combined) or `transferred` (one labelled
-transfer).
+transfer). The torsions beside a perfluoroether's O come in two sets (`--ether-torsions`). `black2017`, the
+default, is Black et al.'s as published: with all terms of the force field together these bonds have barriers
+of 9 to 13 kcal/mol, 3 to 5 in quantum chemistry, so they do not turn at room temperature and a liquid keeps
+the conformers it was built with. `refit2026` replaces five of them by a fit to relaxed scans
+(ωB97X-D3(BJ)/def2-TZVPP energies on GFN2-xTB geometries); such a molecule is labelled `transferred`, and no
+liquid property has been compared with it yet. The same choice acts on the perfluoroalkyl side of a
+hydrofluoroether.
 
 - **Use for:** The fluorinated liquids its published groups cover: perfluoroalkanes, semifluorinated chains,
   fluoroaromatics, alkyl fluorides, n:1 FTOHs, perfluoroethers.
@@ -2291,8 +2302,8 @@ transfer).
     all-atom force field for molecular simulations and validation with new experimental vapor pressures and
     liquid densities. J. Phys. Chem. B 121, 6588-6600 (2017).
     [doi:10.1021/acs.jpcb.7b00891](https://doi.org/10.1021/acs.jpcb.7b00891)
-- **Also found as:** `opls-aa/pf`, `oplsaa/pf`, `opls-pf`, `ff-1`, `fccf-torsion`, `F-C-C-F torsion`, `pfas
-  force field`
+- **Also found as:** `opls-aa/pf`, `oplsaa/pf`, `opls-pf`, `ff-1`, `fccf-torsion`, `F-C-C-F torsion`,
+  `ether-torsions`, `perfluoroether torsions`, `pfas force field`
 
 <a id="openff-sage"></a>
 
@@ -2650,15 +2661,20 @@ flexible one.
   fs: 15.4 steps at 2 fs), and 2 fs was tested on two such liquids: four C8F18 slabs at 2 fs gave 16.02 ± 0.34
   mN/m against 16.15 ± 0.28 from seven at 1 fs, with bulk densities of 1.7545-1.7598 g/cm³ against 1.7557, and
   a C6F14 slab 12.84 ± 0.46 against 12.52 ± 0.39. So for these hydrogen-free liquids 2 fs gives the same σ; 1
-  fs stays the default, and `md liquid-slab` has no time-step option yet. With free C-H bonds 2 fs is too
-  long: the pre-flight check counts the steps per period of the fastest free bond and refuses fewer than 7 (a
-  free C-H bond at 2 fs gets 5.7), warns below 9 and notes 9-10. A step that is too long shows as a drifting
-  total energy in NVE, heat the thermostat has to keep removing, or a run that stops with lost or out-of-range
-  atoms.
+  fs stays the default, and `md liquid-slab` has no time-step option yet (the `liquid-slab-2fs` template,
+  Simulate and campaigns give 2 fs). With free C-H bonds 2 fs is too long: the pre-flight check counts the
+  steps per period of the fastest free bond and refuses fewer than 7 (a free C-H bond at 2 fs gets 5.7), warns
+  below 9 and notes 9-10. A step that is too long shows as a drifting total energy in NVE, heat the thermostat
+  has to keep removing, or a run that stops with lost or out-of-range atoms.
 - **Cost:** A run costs its number of steps: the slab's 13 ns at 1 fs are 13 million steps. Doubling the step
   halves the cost of the dynamics but not of what is sampled per fs (double-precision σ samples, the test
   area): a whole C8F18 run was 1.19 times faster at 2 fs on a Radeon RX 9060 XT with both, and 1.62 times on
-  an Apple M3 Max without either.
+  an Apple M3 Max without either. Multiple time stepping goes one step further: the cheap bonded forces every
+  step and the expensive nonbonded ones every second step. On OpenMM a slab of a molecule without hydrogen at
+  2 fs uses it by default (4/2 fs; `--mts off` turns it off). Against plain 2 fs it gave the same σ within the
+  errors on C8F18 (+0.33 ± 0.60 mN/m), perfluorodecalin (−1.7 ± 1.8) and perfluorodibutyl ether (−0.4 ± 1.2),
+  and the same density within 0.04 % on the last two. Pairs of runs like these cannot show a shift of σ under
+  about 2 mN/m; the density is the sharp check. A plain 3 fs step read σ about 5 % low and is not offered.
 - **Dispersion:** Not applicable.
 - **Solvation:** Rigid water models (TIP4P/2005, SPC/E) are constrained by design, and films on water run at 2
   fs with their X-H bonds rigid too ([A film on water: surface tension and surface pressure](#md-water-film)).
@@ -2701,12 +2717,12 @@ interface, with its capillary waves, longer still.
 - **Watch out:** Fixed stage lengths are a default, not a proof. In the 2026-11-29 slabs C9F20 still had 13 %
   gauche dihedrals when its 1-ns NPT ended, against 6.2 % in the production: the settle finished the job, but
   a longer or stiffer molecule may need more, so look at the running σ, the bulk density file and the halves
-  check. A lattice start has to melt as well: its molecules are turned at random by default, `--conformers`
-  seeds several conformers and `--anneal-temperature` adds a melt-and-cool; in reruns neither option moved σ
-  beyond its error, and C8F18 chains started 73-80 % gauche (MMFF94s conformers) were at 6-8 % by the end of
-  the 1-ns NPT. The blow-up guard stops a run whose temperature or energy runs away ([Building the
-  slab](#st-slab-build)). An automatic choice of the equilibration time (Chodera's: discard the start that
-  leaves the most uncorrelated samples) is not in QuantaBench.
+  check. A lattice start has to melt as well: its molecules are turned at random by default, a flexible
+  molecule starts from several conformers (`--conformers`) and `--anneal-temperature` adds a melt-and-cool; in
+  reruns neither option moved σ beyond its error, and C8F18 chains started 73-80 % gauche (MMFF94s conformers)
+  were at 6-8 % by the end of the 1-ns NPT. The blow-up guard stops a run whose temperature or energy runs
+  away ([Building the slab](#st-slab-build)). An automatic choice of the equilibration time (Chodera's:
+  discard the start that leaves the most uncorrelated samples) is not in QuantaBench.
 - **Cost:** About 3 of the slab run's 13 ns.
 - **Dispersion:** The bulk NPT of a cutoff folder includes the homogeneous tail, so the density the slab
   inherits is right ([Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range)).
@@ -3135,21 +3151,23 @@ experiment](#st-vs-experiment).
 > slab.
 
 `md liquid-slab` adds hydrogens to the SMILES and runs QuantaBench's own conformer search (ETKDGv3 + MMFF94s,
-up to 30 conformers); by default the lowest MMFF94s conformer is the one molecule every copy in the box is
-made from, and the force field types it. `--conformers N` seeds up to N distinct conformers within
-`--conformer-window` (3 kcal/mol) instead, Boltzmann-weighted at the run's temperature and assigned to the
-molecules at random; `--conformers-from RUN_FOLDER` takes a QuantaBench run folder's refined conformers (e.g.
-GFN2-xTB). The copies are packed at QuantaBench's [density estimate](#density-packing): by Packmol where it is
-installed (random positions and orientations, at 95 % of the density), otherwise on a rectangular lattice. On
-the lattice each molecule is turned at random (`--orientation random`, the default), in cubic cells wide
-enough that no turn makes two molecules overlap; `--orientation aligned` turns every molecule onto its
-principal axes (every other one flipped by 180° so the lattice has no net dipole), as every build before
-SLAB-START-1 did. The bulk stage: an energy minimization, 10 ps of warm-up at half the time step, for a
-lattice 50 ps of compression to the estimated density, a melt-and-cool if asked for (`--anneal-temperature K`:
-200 ps of NVT at K, then 200 ps cooling linearly to T; off by default), then 1 ns at 298.15 K and 1 atm (NPT),
-which gives the force field's own density. The slab stage: every molecule is made whole across the box edge,
-the box is lengthened along z by 50 Å of vacuum on each side, and the slab runs at constant volume (NVT, 1 fs
-steps): 2 ns to settle, then 10 ns of production that record the pressure tensor and the density profile.
+up to 30 conformers), and the force field types the molecule. By default (`--conformers auto`) a molecule with
+a backbone torsion starts from up to 8 distinct conformers within `--conformer-window` (3 kcal/mol),
+Boltzmann-weighted by their MMFF94s energies at the run's temperature and assigned to the molecules at random,
+and a molecule without one starts from the lowest conformer in every copy. `--conformers 1` gives that
+single-conformer start to any molecule (the default before 2026-12-24) and `--conformers N` up to N;
+`--conformers-from RUN_FOLDER` takes a QuantaBench run folder's refined conformers (e.g. GFN2-xTB). The copies
+are packed at QuantaBench's [density estimate](#density-packing): by Packmol where it is installed (random
+positions and orientations, at 95 % of the density), otherwise on a rectangular lattice. On the lattice each
+molecule is turned at random (`--orientation random`, the default), in cubic cells wide enough that no turn
+makes two molecules overlap; `--orientation aligned` turns every molecule onto its principal axes (every other
+one flipped by 180° so the lattice has no net dipole), as every build before SLAB-START-1 did. The bulk stage:
+an energy minimization, 10 ps of warm-up at half the time step, for a lattice 50 ps of compression to the
+estimated density, a melt-and-cool if asked for (`--anneal-temperature K`: 200 ps of NVT at K, then 200 ps
+cooling linearly to T; off by default), then 1 ns at 298.15 K and 1 atm (NPT), which gives the force field's
+own density. The slab stage: every molecule is made whole across the box edge, the box is lengthened along z
+by 50 Å of vacuum on each side, and the slab runs at constant volume (NVT, 1 fs steps): 2 ns to settle, then
+10 ns of production that record the pressure tensor and the density profile.
 
 - **Good for:** Reading what a run did: the folder's README.txt lists every stage, setting and force-field
   parameter with its source ("THE START": how the molecules were placed, which conformers);
@@ -3161,16 +3179,23 @@ steps): 2 ns to settle, then 10 ns of production that record the pressure tensor
   the critical temperature (400 K for C8F18 or C6F6, about 360 K for C6F14) can help the liquid forget it.
   Reruns with the new starts found that the start does not move σ: a melt-and-cool changed it by +0.12 ± 0.53
   mN/m (C8F18, C6F6 and C9F20 together) and an 8-conformer start by +0.45 ± 0.80 (C8F18), while adding 15 %
-  and 8 % to the run time; both are off by default. A random lattice is 2-5 times less dense than an aligned
-  one before the compression. `md surface-tension` checks what is left: the nematic order S of the molecules'
-  axes after the bulk NPT and in the slab's centre in each production block, against the value for as many
-  randomly turned molecules (`--no-isotropy` skips it); the interfacial layers are reported, never judged. A
-  blow-up guard (on by default, both engines; `--no-guard`) stops a run whose temperature leaves 0.5-2 times
-  the thermostat's, whose potential energy moves by more than 100 kT per atom from one thermo row to the next
-  (for LAMMPS the run supervisor reads it in the log), or whose bulk ends outside 0.8-1.2 times T, 0.75-1.25
-  times the packing density or 5 % of the NPT's own density plateau (`--guard-temperature`, `--guard-energy`,
-  `--guard-bulk-temperature`, `--guard-bulk-density`, `--guard-bulk-plateau`); a run that blew up is started
-  over, not resumed.
+  and 8 % to the run time; the melt-and-cool is off by default. Those were liquids whose torsions relax. A
+  torsion with a high barrier does not: in two builds of perfluorodibutyl ether the C-C-C-O torsions kept the
+  state they started in for 13 ns, so each build stayed the conformer its seed had picked. Since then a
+  molecule with a backbone torsion starts from up to 8 conformers by default (`--conformers auto`;
+  `--conformers 1` is the old start). The mix follows MMFF94s energies, not the run's force field, so it is a
+  hedge against one unlucky conformer and not an equilibrium start. `md surface-tension` compares the backbone
+  torsions at the start and the end and warns when one did not move. A SMILES that leaves a stereocentre or a
+  ring's cis/trans open is built as one isomer, the same for every seed, with a warning that names it. A
+  random lattice is 2-5 times less dense than an aligned one before the compression. `md surface-tension`
+  checks what is left: the nematic order S of the molecules' axes after the bulk NPT and in the slab's centre
+  in each production block, against the value for as many randomly turned molecules (`--no-isotropy` skips
+  it); the interfacial layers are reported, never judged. A blow-up guard (on by default, both engines;
+  `--no-guard`) stops a run whose temperature leaves 0.5-2 times the thermostat's, whose potential energy
+  moves by more than 100 kT per atom from one thermo row to the next (for LAMMPS the run supervisor reads it
+  in the log), or whose bulk ends outside 0.8-1.2 times T, 0.75-1.25 times the packing density or 5 % of the
+  NPT's own density plateau (`--guard-temperature`, `--guard-energy`, `--guard-bulk-temperature`,
+  `--guard-bulk-density`, `--guard-bulk-plateau`); a run that blew up is started over, not resumed.
 - **Cost:** Writing the folder takes seconds (Packmol: up to minutes); about 3 of the run's 13 ns come before
   the production, 0.4 ns more with a melt-and-cool.
 - **Dispersion:** The bulk NPT uses the folder's long-range setting; with a plain cutoff it adds the tail

@@ -7,19 +7,29 @@
 
 The method:
 
-1. Each molecule alone: RDKit's lowest conformers, relaxed with GFN2-xTB in the solvent (ALPB).
+1. Each molecule alone: RDKit's lowest conformers, relaxed with GFN2-xTB in the solvent (ALPB). The lowest ``refine`` shapes get the full
+   free energy and the lowest of them is the molecule alone. A built-in host starts from its stored structure, which is the lowest of a
+   search of its own (scripts/build_cyclodextrins.py).
 2. The complex: the guest is slid against the host from ``poses`` directions with random orientations; a host with a hollow, such as a
    cyclodextrin, has the guest threaded through it, either way round, in half of the starts. Every start is relaxed with the GFN-FF force
    field, the lowest distinct ones with GFN2-xTB, all in the solvent. A pose in which a proton moved or a bond broke is another chemical
    species and is left out (and said).
-3. For the lowest ``refine`` poses and for each molecule alone, at those geometries: the electronic energy at ``level`` in the gas phase
+3. Each molecule is cut out of the kept poses and relaxed by itself. A shape that is lower than the molecule alone becomes the molecule
+   alone, for this pair and for every other pair of the screen, and the poses of the pair are relaxed once more with that shape put in
+   (``_improve``, BIND-1f). So a pair can never gain from a shape that the molecule alone was not allowed to take.
+4. For the lowest ``refine`` poses and for each molecule alone, at those geometries: the electronic energy at ``level`` in the gas phase
    (g-xTB, a density functional through Psi4, or GFN2-xTB itself), the thermal free energy from GFN2-xTB frequencies (quasi-harmonic),
    and the free energy of solvation from CPCM-X, or from ALPB where xtb has no CPCM-X.
-4. ΔG for 1 mol/L of each; the poses are weighed by their free energies.
+5. ΔG for 1 mol/L of each; the poses are weighed by their free energies.
 
-**What the number is good for.** Differences between groups for one PFAS, or between PFAS for one group. The absolute value of a pair
-of opposite ions in water is a small difference between two numbers of a hundred kcal/mol and more, and a continuum has no room for a
-bridging water; expect errors of several kcal/mol. docs/BINDING.md has the tests.
+**What the number is good for.** A first guess at differences between groups for one PFAS, or between PFAS for one group. The absolute
+value of a pair of opposite ions in water is a small difference between two numbers of a hundred kcal/mol and more, and a continuum has no
+room for a bridging water; expect errors of several kcal/mol. docs/BINDING.md has the tests and a list of what is not balanced between the
+pair and the two molecules alone.
+
+**A molecule alone must be in its lowest shape.** Each pose records what its shape in the pair costs each molecule (``Pose.strain_kcal``).
+It cannot be below zero when the molecule alone is in its lowest shape. Step 3 sees to that; where a pose still has a molecule more than
+``STRAIN_NOTE_KCAL`` below its shape alone, the result carries a note (``lower_alone``).
 """
 
 from __future__ import annotations
@@ -83,6 +93,9 @@ HOSTS: dict[str, Group] = {g.key: g for g in (
     Group("alpha-cyclodextrin", "α-cyclodextrin", ""), Group("beta-cyclodextrin", "β-cyclodextrin", ""),
     Group("gamma-cyclodextrin", "γ-cyclodextrin", ""),
 )}
+STRAIN_NOTE_KCAL = 2.0                                          # a molecule this much lower in the pair's shape than alone gets a note
+RESEED_KCAL = 0.5                                               # a molecule alone that got this much lower has the pair's poses relaxed again with the new shape
+ROUNDS = 2                                                      # how often a pair's poses are searched for lower shapes of its molecules
 HOLLOW_A = 1.8                                                  # Å between the middle of a host and its nearest atom's surface that make a hollow
 
 
@@ -105,10 +118,32 @@ class Molecule:
     thermal_kcal: float = 0.0                # G(1 atm) above the electronic energy
     solvation_kcal: float = 0.0
     notes: list[str] = field(default_factory=list)
+    search_ev: float = math.inf              # GFN2-xTB in the solvent at the relaxed geometry: what the search for shapes goes by
+    found: str = ""                          # where the shape came from: "conformer search", "stored structure", "the pair with ..."
+    shapes: int = 1                          # distinct relaxed shapes the lowest was chosen from
+    version: int = 0                         # goes up whenever a lower shape replaces this one (``_adopt``)
+    passed: list[float] = field(default_factory=list)     # search energies of shapes that were evaluated and were not lower
 
     @property
     def free_kcal(self) -> float:
         return self.energy_ev * KCAL_PER_EV + self.thermal_kcal + self.solvation_kcal
+
+    def xyz(self) -> str:
+        return _xyz(self.numbers, self.positions, f"{self.name} alone, charge {self.charge}, {self.found}")
+
+
+def _xyz(numbers: Sequence[int], positions: np.ndarray, title: str) -> str:
+    from rdkit import Chem
+
+    table = Chem.GetPeriodicTable()
+    lines = [f"{table.GetElementSymbol(int(z))} {x:.6f} {y:.6f} {w:.6f}" for z, (x, y, w) in zip(numbers, positions, strict=True)]
+    return "\n".join([str(len(lines)), title, *lines]) + "\n"
+
+
+def read_xyz(text: str) -> np.ndarray:
+    """The positions of an XYZ text as ``Binding.xyz`` and ``Molecule.xyz`` write it."""
+    lines = text.splitlines()
+    return np.array([[float(v) for v in line.split()[1:4]] for line in lines[2:2 + int(lines[0])]])
 
 
 @dataclass
@@ -120,6 +155,10 @@ class Pose:
     contacts: list[str] = field(default_factory=list)
     pairs: list[tuple[int, int]] = field(default_factory=list)                  # the contacts' atoms
     counterpoise_kcal: float | None = None   # what the basis set superposition adds to ΔE (already in energy_kcal)
+    strain_kcal: tuple[float, float] | None = None    # host, guest: its shape in the pair against the molecule alone (``_strain``)
+    pair_kcal: tuple[float, float, float] | None = None      # the pair by itself: energy at the level, G(1 atm) above it, solvation
+    cut_kcal: tuple[float, float] | None = None       # host, guest cut out of the pose: energy at the level plus solvation
+    search_ev: float = math.inf              # GFN2-xTB in the solvent, as the search ranked the pose
 
     @property
     def free_kcal(self) -> float:
@@ -142,6 +181,34 @@ class Binding:
     n_host: int = 0                          # the host's atoms come first
     tried: int = 0
     notes: list[str] = field(default_factory=list)
+    alone: tuple[Molecule, Molecule] | None = None      # host, guest: shared by the pairs of a screen and updated when a lower shape turns up
+    searched: tuple[float, float] = (0.0, 0.0)          # the free energies of the two alone that the poses were searched with
+    revised: int = 0                                    # how often a lower shape of a molecule alone, found in another pair, changed the numbers
+
+    @property
+    def search_kcal(self) -> float | None:
+        """The lowest pose less the two alone at the level of the search (GFN2-xTB in the solvent, no thermal part): a cheap check of ΔG's order."""
+        if self.alone is None or not all(math.isfinite(x) for x in (*(p.search_ev for p in self.poses), *(m.search_ev for m in self.alone))):
+            return None
+        return (min(p.search_ev for p in self.poses) - self.alone[0].search_ev - self.alone[1].search_ev) * KCAL_PER_EV
+
+    def rebase(self) -> None:
+        """The poses' numbers against the two molecules alone as they are now (a lower shape may have turned up since)."""
+        if self.alone is None:
+            return
+        host, guest = self.alone
+        for p in self.poses:
+            if p.pair_kcal is None:
+                continue
+            e, th, solv = p.pair_kcal
+            p.energy_kcal = e - (host.energy_ev + guest.energy_ev) * KCAL_PER_EV + (p.counterpoise_kcal or 0.0)
+            p.thermal_kcal = th - host.thermal_kcal - guest.thermal_kcal + STANDARD_STATE_KCAL
+            p.solvation_kcal = solv - host.solvation_kcal - guest.solvation_kcal
+            if p.cut_kcal is not None:
+                p.strain_kcal = tuple(0.0 if len(m.numbers) == 1 else c - m.energy_ev * KCAL_PER_EV - m.solvation_kcal
+                                      for m, c in zip((host, guest), p.cut_kcal, strict=True))
+        self.poses.sort(key=lambda p: p.free_kcal)
+        self.notes = [x for x in self.notes if LOWER_ALONE not in x] + lower_alone((host.name, guest.name), self.poses[0].strain_kcal)
 
     @property
     def best(self) -> Pose:
@@ -160,18 +227,20 @@ class Binding:
         return -self.free_kcal / (RT_KCAL * math.log(10))
 
     def xyz(self, pose: int = 0) -> str:
-        from rdkit import Chem
-
-        table = Chem.GetPeriodicTable()
-        lines = [f"{table.GetElementSymbol(int(z))} {x:.6f} {y:.6f} {w:.6f}" for z, (x, y, w) in
-                 zip(self.numbers, self.poses[pose].positions, strict=True)]
-        return "\n".join([str(len(lines)), f"{self.host} + {self.guest}, dG(bind) {self.poses[pose].free_kcal:.2f} kcal/mol, charge "
-                                           f"{sum(self.charges)}", *lines]) + "\n"
+        return _xyz(self.numbers, self.poses[pose].positions, f"{self.host} + {self.guest}, dG(bind) {self.poses[pose].free_kcal:.2f} kcal/mol, "
+                                                               f"charge {sum(self.charges)}")
 
     def to_dict(self) -> dict:
-        return {**row(self), "poses": [{"dG_kcal": p.free_kcal, "dE_kcal": p.energy_kcal, "thermal_kcal": p.thermal_kcal,
-                                        "solvation_kcal": p.solvation_kcal, "counterpoise_kcal": p.counterpoise_kcal,
-                                        "contacts": p.contacts, "xyz": self.xyz(i)} for i, p in enumerate(self.poses)]}
+        out = {**row(self), "poses": [{"dG_kcal": p.free_kcal, "dE_kcal": p.energy_kcal, "thermal_kcal": p.thermal_kcal,
+                                       "solvation_kcal": p.solvation_kcal, "counterpoise_kcal": p.counterpoise_kcal,
+                                       "strain_kcal": list(p.strain_kcal) if p.strain_kcal else None,
+                                       "contacts": p.contacts, "xyz": self.xyz(i)} for i, p in enumerate(self.poses)]}
+        if self.alone is not None:
+            out["search_dE_kcal"] = self.search_kcal
+            out["alone"] = {k: {"name": m.name, "smiles": m.smiles, "found": m.found, "shapes": m.shapes, "free_kcal": m.free_kcal,
+                                "search_ev": m.search_ev if math.isfinite(m.search_ev) else None, "xyz": m.xyz()}
+                            for k, m in zip(("host", "guest"), self.alone, strict=True)}
+        return out
 
 
 # ------------------------------------------------------------------------------------------------- what can run here
@@ -264,6 +333,7 @@ class Setup:
     threads: int = 1
     seed: int = 42
     solvation_model: str = ""                # "cpcm-x" or "alpb"; "" = CPCM-X where xtb has it
+    shapes: dict[str, list] = field(default_factory=dict)     # more start shapes of a molecule alone, by its SMILES (``Molecule.xyz`` of an earlier run)
 
 
 def compute(host: str, guest: str, level: str = "", *, solvent: str = "water", progress: Callable[[int, int, str], None] | None = None,
@@ -274,19 +344,35 @@ def compute(host: str, guest: str, level: str = "", *, solvent: str = "water", p
 
 def screen(hosts: Sequence[str], guests: Sequence[str], setup: Setup | None = None, *,
            progress: Callable[[int, int, str], None] | None = None, should_stop: Callable[[], bool] | None = None,
-           on_error: Callable[[str, str, Exception], None] | None = None) -> Iterator[Binding]:
-    """Every guest with every host. A pair that fails goes to ``on_error(host, guest, exception)`` if given, else raises."""
+           on_error: Callable[[str, str, Exception], None] | None = None,
+           on_revised: Callable[[Binding], None] | None = None) -> Iterator[Binding]:
+    """Every guest with every host. A pair that fails goes to ``on_error(host, guest, exception)`` if given, else raises.
+
+    The molecules alone are shared by the pairs. When a later pair finds a lower shape of one, the numbers of the earlier pairs with it are
+    set against the new shape at once (the ``Binding`` objects that were handed out change), and when the last pair is done those pairs are
+    searched once more from that shape. ``on_revised(binding)`` tells of every such change."""
     s = _checked(setup or Setup())
     pairs = [(group(h), group(g)) for g in guests for h in hosts]
     names = list(dict.fromkeys(x for p in pairs for x in p))
     total, done = len(names) + 4 * len(pairs), 0
     alone: dict[tuple[str, str], Molecule | Exception] = {}
+    made: list[Binding] = []
 
     def tell(text: str, n: int = 1) -> None:
         nonlocal done
         done += n
         if progress:
             progress(min(done, total), total, text)
+
+    def rebased(but: Binding | None = None) -> None:
+        for old in made:
+            if old is not but and old.alone and tuple(m.free_kcal for m in old.alone) != getattr(old, "_based", None):
+                _note_lower(old)
+                old.rebase()
+                old._based = tuple(m.free_kcal for m in old.alone)
+                old.revised += 1
+                if on_revised:
+                    on_revised(old)
 
     if progress:
         progress(0, total, "")
@@ -301,11 +387,35 @@ def screen(hosts: Sequence[str], guests: Sequence[str], setup: Setup | None = No
                     tell(x[0] or x[1])
                 if isinstance(alone[x], Exception):
                     raise alone[x]
-            yield _bind(alone[h], alone[g], s, tell, should_stop)
+            b = _bind(alone[h], alone[g], s, tell, should_stop)
+            b._based = tuple(m.free_kcal for m in b.alone)
+            made.append(b)
+            rebased(but=b)
+            yield b
         except (ValueError, RuntimeError) as exc:
             if on_error is None:
                 raise
             on_error(h[0] or h[1], g[0] or g[1], exc)
+    for old in made:                                                          # pairs that were searched before a better shape was known
+        if should_stop is not None and should_stop():
+            break
+        if max(was - m.free_kcal for was, m in zip(old.searched, old.alone, strict=True)) > RESEED_KCAL:
+            try:
+                _search_again(old, s, tell, should_stop)
+            except (ValueError, RuntimeError) as exc:
+                old.notes.append(f"the second search, from the lower shape, failed: {str(exc).splitlines()[0]}")
+            rebased()
+            old.revised += 1
+            if on_revised:
+                on_revised(old)
+
+
+def _note_lower(b: Binding) -> None:
+    host, guest = b.alone
+    for m, was in zip((host, guest), b._based, strict=True):
+        if was - m.free_kcal > 1e-6:
+            b.notes = [x for x in b.notes if not x.startswith(f"{m.name} alone: a lower shape")]
+            b.notes.append(f"{m.name} alone: a lower shape turned up in {m.found}; ΔG is set against it")
 
 
 def _checked(s: Setup) -> Setup:
@@ -345,7 +455,9 @@ def _structure(name: str, smiles: str):
 
 
 def _alone(name: str, smiles: str, s: Setup, should_stop) -> Molecule:
-    """A molecule alone, in its lowest conformer in the solvent."""
+    """A molecule alone, in the lowest shape that the search finds in the solvent: as many starts relaxed with GFN2-xTB as a pair has
+    (``keep``), and as many of the lowest given the full free energy (``refine``), of which the lowest counts. ``_improve`` adds the
+    shapes that the molecule takes in the poses."""
     from rdkit import Chem
 
     from . import conformers as confs
@@ -354,22 +466,149 @@ def _alone(name: str, smiles: str, s: Setup, should_stop) -> Molecule:
     charge = Chem.GetFormalCharge(mol)
     bonds = [(b.GetBeginAtomIdx(), b.GetEndAtomIdx()) for b in mol.GetBonds()]
     numbers = [a.GetAtomicNum() for a in mol.GetAtoms()]
+    out = Molecule(name or smiles, smiles, numbers, np.zeros((len(numbers), 3)), charge, bonds)
+    given = [np.asarray(x, float) for x in s.shapes.get(smiles, ()) if np.shape(x) == (len(numbers), 3)]
     if len(numbers) == 1:
-        starts = [np.zeros((1, 3))]
+        starts, out.found = [np.zeros((1, 3))], "a single atom"
     elif (stored := stored_structure(mol)) is not None:
-        starts = [stored]
+        starts, out.found = [stored], "its stored structure"
     else:
         cs = confs.generate(mol, max_conformers=30, seed=s.seed, threads=s.threads, timeout_s=0, window_kcal=10.0)
         starts = [cs.mol.GetConformer(int(i)).GetPositions() for i in cs.conf_ids[:s.keep]]
-    relaxed = _relax_all(numbers, starts, charge, "xtb-gfn2", 0.03, s, should_stop)
+        out.found = "a conformer search"
+    relaxed = [x for x in _relax_all(numbers, [*starts, *given], charge, "xtb-gfn2", 0.03, s, should_stop) if not changed(numbers, x[1], bonds)]
+    relaxed = distinct_shapes(relaxed)
     if not relaxed:
         raise BindingError(f"{name or smiles}: GFN2-xTB could not relax it")
-    out = Molecule(name or smiles, smiles, numbers, relaxed[0][1], charge, bonds)
-    out.positions, out.thermal_kcal, notes = _thermal(out, out.positions, s, should_stop)
-    out.notes += notes
-    out.energy_ev = _energy(out.numbers, out.positions, charge, s, should_stop)
-    out.solvation_kcal = _solvation(out.numbers, out.positions, charge, s, should_stop)
+    out.shapes = len(relaxed)
+    low = relaxed[0][0]
+    for e, pos in [(e, p) for e, p in relaxed if (e - low) * KCAL_PER_EV <= WINDOW_KCAL][:s.refine]:
+        m = _evaluated(out, pos, e, s, should_stop)
+        if not math.isfinite(out.search_ev) or m.free_kcal < out.free_kcal:
+            _take(out, m)
     return out
+
+
+def _evaluated(like: Molecule, positions: np.ndarray, search_ev: float, s: Setup, should_stop) -> Molecule:
+    """``like`` in another shape with everything its free energy is made of."""
+    m = Molecule(like.name, like.smiles, like.numbers, positions, like.charge, like.bonds, search_ev=search_ev, found=like.found)
+    m.positions, m.thermal_kcal, m.notes = _thermal(m, positions, s, should_stop)
+    m.energy_ev = _energy(m.numbers, m.positions, m.charge, s, should_stop)
+    m.solvation_kcal = _solvation(m.numbers, m.positions, m.charge, s, should_stop)
+    return m
+
+
+def _take(m: Molecule, new: Molecule) -> None:
+    """``m`` takes the shape and the numbers of ``new``; every pair that holds ``m`` sees it."""
+    m.positions, m.energy_ev, m.thermal_kcal, m.solvation_kcal = new.positions, new.energy_ev, new.thermal_kcal, new.solvation_kcal
+    m.search_ev, m.notes, m.found = new.search_ev, list(new.notes), new.found
+
+
+def _adopt(m: Molecule, relaxed: Sequence[tuple[float, np.ndarray]], found: str, s: Setup, should_stop) -> float:
+    """Give the lowest of ``relaxed`` (GFN2-xTB energy in eV, positions) its full free energy if the search ranks it below ``m``, and
+    let ``m`` take it if it is lower there too. Returns by how many kcal/mol the molecule alone came down."""
+    below = [(e, p) for e, p in sorted(relaxed, key=lambda x: x[0]) if (m.search_ev - e) * KCAL_PER_EV > SAME_KCAL
+             and not any(abs(e - x) * KCAL_PER_EV < SAME_KCAL for x in m.passed)]
+    if not below:
+        return 0.0
+    e, pos = below[0]
+    new = _evaluated(m, pos, e, s, should_stop)
+    new.found = found
+    gain = m.free_kcal - new.free_kcal
+    if gain <= 0.0:
+        m.passed.append(e)                                                    # lower for the search, not in free energy: not again
+        return 0.0
+    _take(m, new)
+    m.version += 1
+    m.shapes += 1
+    return gain
+
+
+def distinct_shapes(found: Iterable[tuple[float, np.ndarray]]) -> list[tuple[float, np.ndarray]]:
+    """Lowest first, without repeats: shapes of one molecule with the same energy and the same distances between its atoms."""
+    out: list[tuple[float, np.ndarray, np.ndarray]] = []
+    for e, p in sorted(found, key=lambda x: x[0]):
+        d = np.sort(np.linalg.norm(p[:, None] - p[None, :], axis=-1).ravel())
+        if not any(abs(e - e2) * KCAL_PER_EV < SAME_KCAL and np.abs(d - d2).mean() < SAME_A for e2, _p, d2 in out):
+            out.append((e, p, d))
+    return [(e, p) for e, p, _d in out]
+
+
+def _poses(numbers, starts, charge: int, bonds, n: int, s: Setup, should_stop) -> tuple[list[tuple[float, np.ndarray]], str, int]:
+    """Relax ``starts`` with GFN2-xTB: (the distinct poses that kept their bonds, what became of one that did not, how many did not)."""
+    fine = distinct(_relax_all(numbers, starts, charge, "xtb-gfn2", 0.03, s, should_stop), n)
+    whole = [(e, p) for e, p in fine if not changed(numbers, p, bonds)]
+    what = changed(numbers, next(p for _e, p in fine if changed(numbers, p, bonds)), bonds) if len(whole) < len(fine) else ""
+    return whole, what, len(fine) - len(whole)
+
+
+def fitted(shape: np.ndarray, onto: np.ndarray, numbers: Sequence[int]) -> np.ndarray:
+    """``shape`` laid on ``onto`` (the same atoms in another shape) so that the heavy atoms agree as well as they can."""
+    from scipy.spatial.transform import Rotation
+
+    heavy = np.array(numbers) > 1 if sum(1 for z in numbers if z > 1) >= 3 else np.ones(len(numbers), bool)
+    a, b = onto[heavy] - onto[heavy].mean(0), shape[heavy] - shape[heavy].mean(0)
+    if len(a) < 2:
+        return shape - shape[heavy].mean(0) + onto[heavy].mean(0)
+    return Rotation.align_vectors(a, b)[0].apply(shape - shape[heavy].mean(0)) + onto[heavy].mean(0)
+
+
+def _improve(host: Molecule, guest: Molecule, whole: list[tuple[float, np.ndarray]], s: Setup, should_stop,
+             tell: Callable[[str], None] | None = None) -> tuple[list[tuple[float, np.ndarray]], tuple[float, float]]:
+    """Look in the poses for lower shapes of the two molecules (BIND-1f). Each molecule is cut out of every pose and relaxed alone with
+    GFN2-xTB in the solvent. One that the search ranks below the molecule alone gets its free energy, and replaces the molecule alone if
+    it is lower. Then every pose is relaxed again with that shape laid in the molecule's place, so that the pair has it wherever it
+    helps. Returns the poses, lowest first."""
+    n = len(host.numbers)
+    numbers, charge = host.numbers + guest.numbers, host.charge + guest.charge
+    bonds = host.bonds + [(i + n, j + n) for i, j in guest.bonds]
+    looked: set[int] = set()
+    seeded = (host.free_kcal, guest.free_kcal)
+    for _round in range(ROUNDS):
+        new = [(e, p) for e, p in whole if id(p) not in looked]
+        looked |= {id(p) for _e, p in new}
+        better = []
+        for m, other, part in ((host, guest, slice(0, n)), (guest, host, slice(n, None))):
+            if len(m.numbers) < 3 or not new:
+                continue
+            cut = [x for x in _relax_all(m.numbers, [p[part] for _e, p in new], m.charge, "xtb-gfn2", 0.03, s, should_stop)
+                   if not changed(m.numbers, x[1], m.bonds)]
+            gain = _adopt(m, cut, f"the pair with {other.name}", s, should_stop)
+            if tell and gain > 0.0:
+                tell(f"{m.name} alone: a shape {gain:.1f} kcal/mol lower, out of the pair with {other.name}")
+            if gain > RESEED_KCAL:
+                better.append((m, part))
+        if not better:
+            break
+        starts = []
+        for _e, p in whole:
+            q = p.copy()
+            for m, part in better:
+                q[part] = fitted(m.positions, p[part], m.numbers)
+            starts.append(q)
+        again, _what, _lost = _poses(numbers, starts, charge, bonds, n, s, should_stop)
+        whole = distinct([*whole, *again], n)
+        seeded = (host.free_kcal, guest.free_kcal)
+    return whole, seeded
+
+
+def _refined(host: Molecule, guest: Molecule, start: np.ndarray, search_ev: float, s: Setup, should_stop, notes: list[str]) -> Pose | None:
+    """The pose with frequencies, the energy at the level and solvation; None if it became another species on the way."""
+    n = len(host.numbers)
+    numbers, charge = host.numbers + guest.numbers, host.charge + guest.charge
+    bonds = host.bonds + [(i + n, j + n) for i, j in guest.bonds]
+    parts = Molecule(f"{host.name} + {guest.name}", "", numbers, np.zeros((0, 3)), charge, bonds)
+    pos, thermal, said = _thermal(parts, start, s, should_stop)
+    if what := changed(numbers, pos, bonds):
+        notes.append(f"a pose became another species in the frequency step ({what}) and was left out")
+        return None
+    notes += [x for x in said if x not in notes]
+    e = _energy(numbers, pos, charge, s, should_stop) * KCAL_PER_EV
+    cp = _counterpoise(host, guest, pos, s, should_stop) if s.counterpoise and "/" in s.level else None
+    solv = _solvation(numbers, pos, charge, s, should_stop)
+    cut = tuple(0.0 if len(m.numbers) == 1 else _energy(m.numbers, x, m.charge, s, should_stop) * KCAL_PER_EV
+                + _solvation(m.numbers, x, m.charge, s, should_stop) for m, x in ((host, pos[:n]), (guest, pos[n:])))
+    return Pose(0.0, 0.0, 0.0, pos, *contacts(numbers, pos, n), cp, None, (e, thermal, solv), cut, search_ev)
 
 
 def _bind(host: Molecule, guest: Molecule, s: Setup, tell, should_stop) -> Binding:
@@ -380,42 +619,50 @@ def _bind(host: Molecule, guest: Molecule, s: Setup, tell, should_stop) -> Bindi
     starts = place(host, guest, s.poses, s.seed)
     rough = _relax_all(numbers, starts, charge, "gfnff", 0.2, s, should_stop)
     tell(f"{title}: {len(rough)} poses with GFN-FF")
-    notes = [*(f"{host.name}: {x}" for x in host.notes), *(f"{guest.name}: {x}" for x in guest.notes)]
     kept = distinct(rough, n)[:s.keep]
     if not kept:
         raise BindingError(f"{title}: no pose survived the force field")
-    fine = distinct(_relax_all(numbers, [p for _e, p in kept], charge, "xtb-gfn2", 0.03, s, should_stop), n)
-    whole = [(e, p) for e, p in fine if not changed(numbers, p, bonds)]
-    if len(whole) < len(fine):
-        what = changed(numbers, next(p for _e, p in fine if changed(numbers, p, bonds)), bonds)
-        notes.append(f"{len(fine) - len(whole)} of {len(fine)} poses became another species ({what}) and were left out")
+    whole, what, lost = _poses(numbers, [p for _e, p in kept], charge, bonds, n, s, should_stop)
+    notes = [f"{lost} of {lost + len(whole)} poses became another species ({what}) and were left out"] if lost else []
     if not whole:
         raise BindingError(f"{title}: every pose became another species ({what}); draw the product and compute that")
+    whole, searched = _improve(host, guest, whole, s, should_stop, lambda text: tell(text, 0))
     tell(f"{title}: the lowest with GFN2-xTB")
     low = whole[0][0]
     whole = [(e, p) for e, p in whole if (e - low) * KCAL_PER_EV <= WINDOW_KCAL][:s.refine]
-    poses = []
-    parts = Molecule(title, "", numbers, np.zeros((0, 3)), charge, bonds)
-    for _e, start in whole:
-        pos, thermal, said = _thermal(parts, start, s, should_stop)
-        if what := changed(numbers, pos, bonds):
-            notes.append(f"a pose became another species in the frequency step ({what}) and was left out")
-            continue
-        notes += [x for x in said if x not in notes]
-        de = (_energy(numbers, pos, charge, s, should_stop) - host.energy_ev - guest.energy_ev) * KCAL_PER_EV
-        cp = None
-        if s.counterpoise and "/" in s.level:
-            cp = _counterpoise(host, guest, pos, s, should_stop)
-            de += cp
-        solv = _solvation(numbers, pos, charge, s, should_stop) - host.solvation_kcal - guest.solvation_kcal
-        poses.append(Pose(de, thermal - host.thermal_kcal - guest.thermal_kcal + STANDARD_STATE_KCAL, solv, pos,
-                          *contacts(numbers, pos, n), cp))
+    poses = [p for e, start in whole if (p := _refined(host, guest, start, e, s, should_stop, notes)) is not None]
     if not poses:
         raise BindingError(f"{title}: no pose kept its bonds; a proton moves between these two")
     tell(f"{title}: frequencies, energies and solvation", 2)
-    poses.sort(key=lambda p: p.free_kcal)
-    return Binding(host.name, guest.name, host.smiles, guest.smiles, (host.charge, guest.charge), s.level, s.solvent, s.solvation_model,
-                   numbers, poses, bonds, n, len(starts), notes)
+    notes = [*(f"{host.name}: {x}" for x in host.notes), *(f"{guest.name}: {x}" for x in guest.notes), *notes]
+    out = Binding(host.name, guest.name, host.smiles, guest.smiles, (host.charge, guest.charge), s.level, s.solvent, s.solvation_model,
+                  numbers, poses, bonds, n, len(starts), notes, (host, guest), searched)
+    out.rebase()
+    return out
+
+
+def _search_again(b: Binding, s: Setup, tell, should_stop) -> None:
+    """A pair that was searched before a lower shape of one of its molecules was known: relax its poses with that shape laid in, and
+    refine those that the search ranks below the lowest pose so far."""
+    host, guest = b.alone
+    n = b.n_host
+    charge = sum(b.charges)
+    starts = []
+    for p in b.poses:
+        q = p.positions.copy()
+        for m, part, was in ((host, slice(0, n), b.searched[0]), (guest, slice(n, None), b.searched[1])):
+            if was - m.free_kcal > RESEED_KCAL:
+                q[part] = fitted(m.positions, q[part], m.numbers)
+        starts.append(q)
+    tell(f"{b.host} + {b.guest}: once more, from the lower shape", 0)
+    again, _what, _lost = _poses(b.numbers, starts, charge, b.bonds, n, s, should_stop)
+    again, b.searched = _improve(host, guest, again, s, should_stop)
+    low = min(p.search_ev for p in b.poses)
+    for e, start in again[:s.refine]:
+        if e < low and (p := _refined(host, guest, start, e, s, should_stop, b.notes)) is not None:
+            b.poses.append(p)
+    b.rebase()
+    b.poses[:] = b.poses[:max(s.refine, 1)]
 
 
 # ------------------------------------------------------------------------------------------------- geometry
@@ -604,6 +851,15 @@ def _energy(numbers, positions, charge: int, s: Setup, should_stop, ghosts: Sequ
         return B.level_energy(numbers, positions, s.level, d, charge=charge, threads=s.threads, ghosts=ghosts, should_stop=should_stop)
 
 
+LOWER_ALONE = "alone is not in its lowest shape"
+
+
+def lower_alone(names: Sequence[str], strain: Sequence[float] | None) -> list[str]:
+    """A note for each molecule that is more than ``STRAIN_NOTE_KCAL`` lower in the pair's shape than alone."""
+    return [f"{name} {LOWER_ALONE}: cut out of the best pose it is {-x:.1f} kcal/mol lower by itself, so ΔG is too "
+            "negative by about as much" for name, x in zip(names, strain or (), strict=False) if x < -STRAIN_NOTE_KCAL]
+
+
 def _counterpoise(host: Molecule, guest: Molecule, pos: np.ndarray, s: Setup, should_stop) -> float:
     """Boys and Bernardi's correction (kcal/mol, above 0): what each molecule gains in the complex from the other's basis functions."""
     n = len(host.numbers)
@@ -673,5 +929,5 @@ def report(results: Sequence[Binding]) -> list[str]:
                        + ", ".join(p.contacts))
         out += [f"  note, {b.host}: {n}" for b in mine for n in b.notes]
     if len(results) > 1:
-        out += ["", "  Compare the rows with each other; the absolute numbers are several kcal/mol uncertain."]
+        out += ["", "  Compare the rows with each other; a difference below 2 kcal/mol is none, and the absolute numbers are several kcal/mol uncertain."]
     return out

@@ -233,6 +233,13 @@ def add_pressure(results: Sequence[dict]) -> list[dict]:
 
 
 # ------------------------------------------------------------------------------------------------ the reports
+def _label(r: Mapping) -> str:
+    """What the interfacial tension to compare with is: "measured" when it was looked up, else "reference value given at set-up"."""
+    from ..chem import measured as MS
+
+    return MS.reference_label(str(r.get("measured_note") or ""), "interfacial_tension_water")
+
+
 def format_report(r: Mapping) -> str:
     film, oil = r["per_side"] > 0, r.get("oil")
     out = [f"# {r['name']} at {r['temperature_K']:g} K", ""]
@@ -241,7 +248,7 @@ def format_report(r: Mapping) -> str:
                   f", {oil['count']} {oil['name']} beside the water. {r['forcefield']}." if oil else "."))
     out += ["", "| Property | Simulated | |", "|---|---|---|",
             f"| {'Interfacial' if oil else 'Surface'} tension (mN/m) | {_pm(r['sigma_mN_m'], r['sigma_se'], 2)} | "
-            + ("" if film else f"measured: {r['measured_mN_m']:.2f}" if r.get("measured_mN_m") is not None else
+            + ("" if film else f"{_label(r)}: {r['measured_mN_m']:.2f}" if r.get("measured_mN_m") is not None else
                "" if oil else f"measured, clean water: {r['measured_water_mN_m']:.2f}") + " |"]
     if "pressure_mN_m" in r:
         out.append(f"| Surface pressure (mN/m) | {_pm(r['pressure_mN_m'], r['pressure_se'], 2)} | against `{r['clean']}` |")
@@ -264,8 +271,8 @@ def format_report(r: Mapping) -> str:
             f"tension is {r['water']['surface_tension']}."]
     if film and "pressure_mN_m" not in r:
         out.append("Give the folder of a clean slab of the same water as well, and the surface pressure is worked out.")
-    if r.get("measured_note"):
-        out.append(f"The measured value: {r['measured_note']}.")
+    if r.get("measured_mN_m") is not None:
+        out.append(f"The {_label(r)}: {r['measured_note']}." if r.get("measured_note") else f"The {_label(r)} has no source noted.")
     if r["notes"]:
         out += ["", *(f"- {n}" for n in r["notes"])]
     return "\n".join(out) + "\n"

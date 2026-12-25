@@ -220,6 +220,13 @@ def _pressure(pa: float) -> str:
     return f"{pa / 1000:.3g} kPa" if pa >= 100 else f"{pa:.3g} Pa"
 
 
+def reference_label(note: str) -> str:
+    """"measured" for a value from the look-up (Sander's compilation, named in the note), else "reference value given at set-up"."""
+    from ..chem import measured as MS
+
+    return MS.reference_label(note, "log_kaw")
+
+
 def lines(r: Result) -> list[str]:
     out = [f"{r.name}: {headline(r)}",
            f"  charges {r.electrostatic:+.2f}, Lennard-Jones and cavity {r.vdw:+.2f}, beyond the cutoff {r.tail:+.2f} kcal/mol",
@@ -227,7 +234,8 @@ def lines(r: Result) -> list[str]:
     if r.halves:
         out.append(f"  first halves of the windows {r.halves[0]:.2f}, second halves {r.halves[1]:.2f} kcal/mol")
     if r.reference is not None:
-        out.append(f"  measured {r.reference:.2f} kcal/mol ({r.dG_kcal - r.reference:+.2f})" + (f": {r.reference_note}" if r.reference_note else ""))
+        out.append(f"  {reference_label(r.reference_note)} {r.reference:.2f} kcal/mol ({r.dG_kcal - r.reference:+.2f})"
+                   + (f": {r.reference_note}" if r.reference_note else ", no source noted"))
     return out + [f"  warning: {w}" for w in r.warnings]
 
 
@@ -236,7 +244,7 @@ def report(r: Result) -> str:
     out += ["| Part | kcal/mol |", "|---|---:|", f"| charges | {r.electrostatic:.2f} |", f"| Lennard-Jones energy and cavity | {r.vdw:.2f} |",
             f"| Lennard-Jones beyond the cutoff | {r.tail:.2f} |", f"| **ΔG(solv)** | **{r.dG_kcal:.2f} ± {r.error:.2f}** |"]
     if r.reference is not None:
-        out.append(f"| measured{f' ({r.reference_note})' if r.reference_note else ''} | {r.reference:.2f} |")
+        out.append(f"| {reference_label(r.reference_note)}{f' ({r.reference_note})' if r.reference_note else ', no source noted'} | {r.reference:.2f} |")
     out += ["", f"{r.forcefield}. Solvent: {r.solvent}, {r.density:.3f} g/cm³ in this run. {r.done} of {r.total} windows, {r.ns:.2f} ns in all."]
     if r.halves:
         out.append(f"From the first halves of the windows {r.halves[0]:.2f}, from the second halves {r.halves[1]:.2f} kcal/mol.")

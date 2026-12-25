@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QCheckBox,
+    QComboBox,
     QDialog,
     QDoubleSpinBox,
     QFileDialog,
@@ -30,15 +31,17 @@ from PySide6.QtWidgets import (
 )
 
 from ..chem import pka as X
+from .collapsible import more_options, tab_chain
+from .forms import grow
 
 WHAT = ("In water at 25 °C, each group on its own with the rest of the molecule neutral. For a base the number is the pKa of its cation: "
         "where it lies above the pH, the base carries its proton. The ± is the mean error for that kind of group.")
 HEADERS = ("Atom", "Group", "Type", "pKa", "From the line", "Measured", "Charged at the pH")
 
 
-def work(smiles: str, relatives, measured: bool, stop: threading.Event | None = None, tick=None):
-    """The worker thread's job: the result and what could not be looked up."""
-    r = X.compute(smiles, relatives=relatives, should_stop=stop.is_set if stop else None, progress=tick)
+def work(smiles: str, relatives, measured: bool, stop: threading.Event | None = None, tick=None, only: str = ""):
+    """The worker thread's job: the result and what could not be looked up. ``only``: "acid" or "base" (``--acids``, ``--bases``)."""
+    r = X.compute(smiles, relatives=relatives, should_stop=stop.is_set if stop else None, progress=tick, **({"only": only} if only else {}))
     return r, X.compare(r) if measured else []
 
 
@@ -80,6 +83,7 @@ class PkaDialog(QDialog):
         rel.addWidget(self.find_btn)
         self.ph = QDoubleSpinBox()
         self.ph.setObjectName("pka_ph")
+        self.ph.setToolTip("The pH of the water the 'Charged at the pH' column is for")
         self.ph.setRange(-2.0, 16.0)
         self.ph.setSingleStep(0.5)
         self.ph.setValue(7.4)
@@ -99,10 +103,18 @@ class PkaDialog(QDialog):
         self.bar.hide()
         row.addWidget(self.bar, 1)
         row.addWidget(self.go)
-        form = QFormLayout()
+        form = grow(QFormLayout())
         form.addRow("Molecule", self.smiles)
         form.addRow("Measured relative", rel)
         form.addRow("pH", row)
+        self.more, more = more_options("pka_more", "acids or bases only")
+        self.only = QComboBox()
+        self.only.setObjectName("pka_only")
+        for label, key in (("Acids and bases", ""), ("Acids only", "acid"), ("Bases only", "base")):
+            self.only.addItem(label, key)
+        self.only.setToolTip("Leave out the groups of the other kind: quicker for a molecule with many of them. The same as --acids and "
+                             "--bases on the command line")
+        more.addRow("Groups", self.only)
 
         self.drawing = QSvgWidget()
         self.drawing.setObjectName("pka_drawing")
@@ -140,6 +152,8 @@ class PkaDialog(QDialog):
         bottom.addWidget(close)
         lay = QVBoxLayout(self)
         lay.addLayout(form)
+        lay.addWidget(self.more)
+        tab_chain(self.ph, self.measured, self.go, self.more.toggle, self.only)
         lay.addWidget(split, 1)
         lay.addWidget(self.status)
         lay.addLayout(bottom)
@@ -193,7 +207,7 @@ class PkaDialog(QDialog):
             self.status.setText("Stopped." if stop.is_set() else msg.split(": ", 1)[-1].splitlines()[0])
 
         workers.start(workers.FunctionWorker(work, smiles, [(relative, self.rel_value.value())] if relative else [], self.measured.isChecked(),
-                                             stop=stop, tick=tick),
+                                             stop=stop, tick=tick, only=self.only.currentData()),
                       self.parent() or self, on_done=done, on_failed=failed)
         self._tick()
 

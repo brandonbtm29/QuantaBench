@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def register(msub) -> None:
-    from .cli_md import add_refs_flag
+    from .cli_md import add_refs_flag, add_start_flags
 
     b = msub.add_parser("transport", help="the viscosity and the self-diffusion coefficient of a liquid: NPT for its "
                                           "volume, then NVT under a weak wave-shaped force")
@@ -19,6 +19,8 @@ def register(msub) -> None:
                                               "where it refuses), oplsaa-pf, openff, gaff2")
     b.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
                    help="oplsaa / oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
+    b.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"],
+                   help="oplsaa-pf: the torsions beside a perfluoroether O: black2017 (as published; such bonds do not turn at room temperature) or refit2026 (refitted to quantum chemistry, FF-1g); default: md.oplsaa_pf.PFE_TORSIONS_DEFAULT")
     b.add_argument("--offxml", default=None, help="with --ff openff: the SMIRNOFF file")
     b.add_argument("--overrides", metavar="FILE.json", help="parameters to replace (as md liquid-slab)")
     b.add_argument("--temperature", type=float, default=298.15, help="K (default 298.15)")
@@ -34,6 +36,7 @@ def register(msub) -> None:
     b.add_argument("--volume-ns", type=float, default=1.0, help="NPT for the mean volume, ns (default 1)")
     b.add_argument("--density", type=float, help="g/cm3 to pack at (default: QuantaBench's estimate)")
     b.add_argument("--packing", choices=["auto", "packmol", "lattice"], default="auto")
+    add_start_flags(b)
     b.add_argument("--timestep", type=float, default=1.0, help="fs (default 1; 2 only for molecules without hydrogen)")
     b.add_argument("--long-range", choices=["auto", "ewald", "cutoff"], default="auto",
                    help="ewald (full long-range dispersion), cutoff (LJ cutoff + homogeneous tail), or auto (default): "
@@ -61,7 +64,7 @@ def _floats(text: str) -> tuple[float, ...]:
 
 
 def _transport(args) -> int:
-    from .cli_md import _read_overrides, default_engine, fill_refs
+    from .cli_md import _read_overrides, default_engine, fill_refs, start_choice
     from .md import forcefield as F
     from .md import preflight as PF
     from .md import transport as TR
@@ -79,12 +82,13 @@ def _transport(args) -> int:
         equil_ns=args.equil_ns, volume_ns=args.volume_ns, settle_ps=args.settle_ps, flow_ns=args.flow_ns,
         timestep=args.timestep, engine=engine, long_range=args.long_range, cutoff=args.cutoff, density=args.density,
         packing=args.packing, seed=args.seed, reference_viscosity=args.viscosity_ref,
-        reference_diffusion=args.diffusion_ref, reference_density=args.density_ref, reference_note=args.ref_note, **more)
+        reference_diffusion=args.diffusion_ref, reference_density=args.density_ref, reference_note=args.ref_note, **more,
+        **start_choice(args))
     try:
         mol = F.prepare_molecule(args.smiles, seed=args.seed)
         rho, how = F.estimate_density(mol)
         tm = F.type_molecule(args.smiles, args.name, args.ff, mol=mol, offxml=args.offxml or F.DEFAULT_OPENFF,
-                             overrides=overrides, fccf_torsion=args.fccf_torsion)
+                             overrides=overrides, fccf_torsion=args.fccf_torsion, ether_torsions=args.ether_torsions)
         s = TR.write_transport(tm, args.out, ch, density_estimate=rho, density_source=how, force=args.force)
     except (ValueError, RuntimeError, ImportError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)

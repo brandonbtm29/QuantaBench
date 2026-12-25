@@ -30,7 +30,6 @@ import html as _html
 import re
 import textwrap
 import unicodedata
-import urllib.parse
 from dataclasses import dataclass, field, replace
 
 FAMILIES: tuple[str, ...] = (
@@ -64,7 +63,9 @@ class Reference:
 
     @property
     def url(self) -> str:
-        return "https://doi.org/" + urllib.parse.quote(self.doi, safe="/")
+        from .. import doi
+
+        return doi.url(self.doi)
 
     def citation(self) -> str:
         where = ", ".join(x for x in (self.volume, self.pages) if x)
@@ -1846,8 +1847,12 @@ _ENTRIES: tuple[Entry, ...] = (
         "another species and is left out.",
         "Which functional group of a sorbent holds a PFAS best, or which PFAS a group holds best. Tools > Binding energy, or `binding`.",
         "Two ions in water: the answer is what is left of an attraction and a lost solvation of about 90 kcal/mol each, and a continuum has "
-        "no bridging water. Rank with it, and call a difference below 2 kcal/mol no difference. One pair is no isotherm: chains, counter-ions, "
-        "pores and PFAS holding on to each other are missing.",
+        "no bridging water. Take its order as a first guess, and call a difference below 2 kcal/mol no difference. In the tests with GFN2-xTB "
+        "(docs/BINDING.md) sulfonates against carboxylates on one site came out right and the length of a perfluoroalkyl chain for the most "
+        "part (rank correlation 0.72 for nine PFAS); the chains on a quaternary nitrogen (−0.55, six sites) and five acids in β-cyclodextrin "
+        "(−0.90) came out in the wrong order. For the cyclodextrin the reason is known and repaired: the ring alone was in a worse shape than the "
+        "ring in the pairs. The full test has not been run again, so cyclodextrins are not validated. One pair is no isotherm: chains, "
+        "counter-ions, pores and PFAS holding on to each other are missing.",
         "Minutes a pair of about 40 atoms; a cyclodextrin takes hours.",
         "D4 in GFN2-xTB and g-xTB; a density functional needs its own.",
         "ALPB for geometries and frequencies, CPCM-X for the free energy of solvation (ALPB where xtb has no CPCM-X).",
@@ -1993,7 +1998,13 @@ _ENTRIES: tuple[Entry, ...] = (
         "carries its type's published charge, and they must add up to the molecule's formal charge, with one value "
         "derived by Silva et al.'s published rule. Each molecule is labelled with its tier: `published` (it follows a "
         "published recipe), `composed` (published groups that no paper combined) or `transferred` (one labelled "
-        "transfer).",
+        "transfer). "
+        "The torsions beside a perfluoroether's O come in two sets (`--ether-torsions`). `black2017`, the default, is Black et al.'s as "
+        "published: with all terms of the force field together these bonds have barriers of 9 to 13 kcal/mol, 3 to 5 in quantum "
+        "chemistry, so they do not turn at room temperature and a liquid keeps the conformers it was built with. `refit2026` replaces "
+        "five of them by a fit to relaxed scans (ωB97X-D3(BJ)/def2-TZVPP energies on GFN2-xTB geometries); such a molecule is labelled "
+        "`transferred`, and no liquid property has been compared with it yet. The same choice acts on the perfluoroalkyl side of a "
+        "hydrofluoroether.",
         "The default's fallback: without `--ff`, a molecule `oplsaa` refuses but `oplsaa-pf` types gets `oplsaa-pf`, "
         "with a NOTE, and the force field asked for, the one used and why go into README.txt, `liquid_setup.json`, "
         "`run.json` and `ff.params`; `--ff oplsaa` keeps the strict behaviour. Coverage: 32 of the 93 "
@@ -2029,7 +2040,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "Li⁺, Na⁺, K⁺ (OPLS-AA's, from Åqvist) and the sulfonate and trifluoroacetate anions, for films on explicit "
         "water ([[md-water-film]], [[md-water-ions]]).",
         (R_PADUA, R_SILVA2016, R_BLACK2017),
-        aliases=("opls-aa/pf", "oplsaa/pf", "opls-pf", "ff-1", "fccf-torsion", "F-C-C-F torsion", "pfas force field"),
+        aliases=("opls-aa/pf", "oplsaa/pf", "opls-pf", "ff-1", "fccf-torsion", "F-C-C-F torsion", "ether-torsions", "perfluoroether torsions",
+                 "pfas force field"),
         see_also=("oplsaa", "mdff-overview", "openff-sage", "st-vs-experiment"),
     ),
     Entry(
@@ -2264,7 +2276,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "steps at 2 fs), and 2 fs was tested on two such liquids: four C8F18 slabs at 2 fs gave 16.02 ± 0.34 mN/m "
         "against 16.15 ± 0.28 from seven at 1 fs, with bulk densities of 1.7545-1.7598 g/cm³ against 1.7557, and a "
         "C6F14 slab 12.84 ± 0.46 against 12.52 ± 0.39. So for these hydrogen-free liquids 2 fs gives the same σ; "
-        "1 fs stays the default, and `md liquid-slab` has no time-step option yet. With free C-H bonds 2 fs is too "
+        "1 fs stays the default, and `md liquid-slab` has no time-step option yet (the `liquid-slab-2fs` template, "
+        "Simulate and campaigns give 2 fs). With free C-H bonds 2 fs is too "
         "long: the pre-flight check counts the steps per period of the fastest free bond and refuses fewer than 7 "
         "(a free C-H bond at 2 fs gets 5.7), warns below 9 and notes 9-10. A step that is too long shows as a "
         "drifting total energy in NVE, heat the thermostat has to keep removing, or a run that stops with lost or "
@@ -2272,7 +2285,12 @@ _ENTRIES: tuple[Entry, ...] = (
         "A run costs its number of steps: the slab's 13 ns at 1 fs are 13 million steps. Doubling the step halves "
         "the cost of the dynamics but not of what is sampled per fs (double-precision σ samples, the test area): a "
         "whole C8F18 run was 1.19 times faster at 2 fs on a Radeon RX 9060 XT with both, and 1.62 times on an Apple "
-        "M3 Max without either.",
+        "M3 Max without either. Multiple time stepping goes one step further: the cheap bonded forces every step and "
+        "the expensive nonbonded ones every second step. On OpenMM a slab of a molecule without hydrogen at 2 fs uses "
+        "it by default (4/2 fs; `--mts off` turns it off). Against plain 2 fs it gave the same σ within the errors on "
+        "C8F18 (+0.33 ± 0.60 mN/m), perfluorodecalin (−1.7 ± 1.8) and perfluorodibutyl ether (−0.4 ± 1.2), and the "
+        "same density within 0.04 % on the last two. Pairs of runs like these cannot show a shift of σ under about "
+        "2 mN/m; the density is the sharp check. A plain 3 fs step read σ about 5 % low and is not offered.",
         "Not applicable.",
         "Rigid water models (TIP4P/2005, SPC/E) are constrained by design, and films on water run at 2 fs with their X-H bonds "
         "rigid too ([[md-water-film]]).",
@@ -2300,8 +2318,9 @@ _ENTRIES: tuple[Entry, ...] = (
         "Fixed stage lengths are a default, not a proof. In the 2026-11-29 slabs C9F20 still had 13 % gauche "
         "dihedrals when its 1-ns NPT ended, against 6.2 % in the production: the settle finished the job, but a "
         "longer or stiffer molecule may need more, so look at the running σ, the bulk density file and the halves "
-        "check. A lattice start has to melt as well: its molecules are turned at random by default, `--conformers` "
-        "seeds several conformers and `--anneal-temperature` adds a melt-and-cool; in reruns neither option moved σ "
+        "check. A lattice start has to melt as well: its molecules are turned at random by default, a flexible "
+        "molecule starts from several conformers (`--conformers`) and `--anneal-temperature` adds a melt-and-cool; in "
+        "reruns neither option moved σ "
         "beyond its error, and C8F18 chains started 73-80 % gauche (MMFF94s conformers) were at 6-8 % by the end of "
         "the 1-ns NPT. The blow-up guard stops a run "
         "whose temperature or energy runs away ([[st-slab-build]]). An automatic choice of the equilibration time (Chodera's: discard the "
@@ -2575,10 +2594,12 @@ _ENTRIES: tuple[Entry, ...] = (
         "st-slab-build", "Building the slab", _FAMILY_ST,
         "One or a few conformers, turned at random on a lattice or packed by Packmol; minimized, NPT for 1 ns, then a slab.",
         "`md liquid-slab` adds hydrogens to the SMILES and runs QuantaBench's own conformer search (ETKDGv3 + MMFF94s, "
-        "up to 30 conformers); by default the lowest MMFF94s conformer is the one molecule every copy in the box is "
-        "made from, and the force field types it. `--conformers N` seeds up to N distinct conformers within "
-        "`--conformer-window` (3 kcal/mol) instead, Boltzmann-weighted at the run's temperature and assigned to the "
-        "molecules at random; `--conformers-from RUN_FOLDER` takes a QuantaBench run folder's refined conformers "
+        "up to 30 conformers), and the force field types the molecule. By default (`--conformers auto`) a molecule "
+        "with a backbone torsion starts from up to 8 distinct conformers within `--conformer-window` (3 kcal/mol), "
+        "Boltzmann-weighted by their MMFF94s energies at the run's temperature and assigned to the molecules at "
+        "random, and a molecule without one starts from the lowest conformer in every copy. `--conformers 1` gives "
+        "that single-conformer start to any molecule (the default before 2026-12-24) and `--conformers N` up to N; "
+        "`--conformers-from RUN_FOLDER` takes a QuantaBench run folder's refined conformers "
         "(e.g. GFN2-xTB). The copies are packed at QuantaBench's [[density-packing|density estimate]]: by Packmol "
         "where it is installed (random positions and orientations, at 95 % of the density), otherwise on a "
         "rectangular lattice. On the lattice each molecule is turned at random (`--orientation random`, the "
@@ -2601,7 +2622,14 @@ _ENTRIES: tuple[Entry, ...] = (
         "temperature (400 K for C8F18 or C6F6, about 360 K for C6F14) can help the liquid forget it. Reruns with "
         "the new starts found that the start does not move σ: a melt-and-cool changed it by +0.12 ± 0.53 mN/m "
         "(C8F18, C6F6 and C9F20 together) and an 8-conformer start by +0.45 ± 0.80 (C8F18), while adding 15 % and 8 % "
-        "to the run time; both are off by default. A random lattice "
+        "to the run time; the melt-and-cool is off by default. Those were liquids whose torsions relax. A torsion "
+        "with a high barrier does not: in two builds of perfluorodibutyl ether the C-C-C-O torsions kept the state "
+        "they started in for 13 ns, so each build stayed the conformer its seed had picked. Since then a molecule "
+        "with a backbone torsion starts from up to 8 conformers by default (`--conformers auto`; `--conformers 1` is "
+        "the old start). The mix follows MMFF94s energies, not the run's force field, so it is a hedge against one "
+        "unlucky conformer and not an equilibrium start. `md surface-tension` compares the backbone torsions at the "
+        "start and the end and warns when one did not move. A SMILES that leaves a stereocentre or a ring's "
+        "cis/trans open is built as one isomer, the same for every seed, with a warning that names it. A random lattice "
         "is 2-5 times less dense than an aligned one before the compression. `md surface-tension` checks what is "
         "left: the nematic order S of the molecules' axes after the bulk NPT and in the slab's centre in each "
         "production block, against the value for as many randomly turned molecules (`--no-isotropy` skips it); the "

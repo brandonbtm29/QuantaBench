@@ -71,6 +71,8 @@ class SlabChoices:
     # force field
     ff: str = ""                            # "" = the default (oplsaa, switching to oplsaa-pf when it refuses)
     fccf_torsion: str = "gromacs"           # OPLS-AA's F-C-C-F torsion: gromacs | wj2001
+    ether_torsions: str = ""                # oplsaa-pf's torsions beside a perfluoroether O: "" = the default | black2017 | refit2026
+    overrides_file: str = ""                # a JSON file of parameters to replace (``--overrides``), "" = none
     # long range (md.long_range)
     long_range: str = "auto"                # auto | ewald | cutoff
     cutoff: float | None = None             # Å; None: the recommendation's, or the method's default
@@ -89,13 +91,18 @@ class SlabChoices:
     density: float | None = None            # g/cm³ to pack at; None: QuantaBench's estimate
     packing: str = "auto"                   # auto | packmol | lattice
     orientation: str = "random"             # lattice start: random | aligned
+    conformers: int | str = "auto"          # the start's conformers (CONF-START-1): auto | N; 1 = one conformer
+    stereo: str = "warn"                    # stereo the SMILES leaves open (STEREO-1): warn | error
     # protocol
     bulk_ns: float = 1.0
     settle_ns: float = 2.0
     production_ns: float = 10.0
     timestep: float = 1.0                   # fs; 2 fs only for molecules without hydrogen (SIM-2's template)
-    mts_every: int = 1                      # OpenMM, opt-in (MTS-1): the slab's slow forces every this many steps
+    mts_every: int = 1                      # OpenMM (MTS-1): the slab's slow forces every this many steps
     mts_split: str = "nonbonded"            # ... which forces are slow: nonbonded | reciprocal
+    mts_source: str = ""                    # "" = the writer decides (MTS-2, md.liquid.default_mts: 4/2 fs without
+                                            # hydrogen at 2 fs on OpenMM, else off) | "set" (--mts ..., --mts off)
+    mts_why: str = ""
     seed: int = 20261120
     # what the report compares against
     sigma_ref: float | None = None
@@ -157,6 +164,11 @@ class SlabChoices:
     @property
     def transport(self) -> bool:
         return self.kind == "liquid-transport"
+
+    def torsion_options(self) -> dict:
+        """The torsion options of ``md.forcefield.type_molecule`` (a perfluoroether set only where ``oplsaa-pf`` can be used)."""
+        return {"fccf_torsion": self.fccf_torsion or "gromacs",
+                "ether_torsions": (self.ether_torsions or None) if self.ff in ("", "oplsaa-pf") else None}
 
     @property
     def on_water(self) -> bool:
@@ -231,6 +243,49 @@ class Typed:
         return any(str(e) == "H" for e in getattr(self.tm, "elements", []) or [])
 
 
+def read_overrides(path: str | Path | None) -> dict | None:
+    """The parameters an overrides file replaces, read as ``--overrides`` reads it (``cli_md._read_overrides``); None without a
+    file. A file that is missing or is not a JSON object raises ``ForceFieldError`` with the reason."""
+    from ..cli_md import _read_overrides
+    from . import forcefield as F
+
+    if not str(path or "").strip():
+        return None
+    try:
+        return _read_overrides(str(path).strip())
+    except OSError as exc:
+        raise F.ForceFieldError(f"overrides file {path}: {exc.strerror or exc}") from None
+    except ValueError as exc:
+        raise F.ForceFieldError(f"overrides file {path}: {exc}") from None
+
+
+def overrides_summary(path: str | Path | None) -> str:
+    """One line on what an overrides file holds, before the molecule is typed with it: its sections and its source. The types and
+    labels are checked against the molecule when it is typed (``TypedMolecule.apply_overrides``)."""
+    from . import forcefield as F
+
+    data = read_overrides(path)
+    if data is None:
+        return ""
+    unknown = sorted(set(data) - {"lj", "charges", "dihedrals", "source", "note"})
+    if unknown:                                                   # the wording of TypedMolecule.apply_overrides
+        raise F.ForceFieldError(f"overrides: unknown section(s) {', '.join(map(repr, unknown))} (lj, charges, dihedrals, source, note)")
+    parts = []
+    for key, what in (("lj", "Lennard-Jones"), ("charges", "charges"), ("dihedrals", "torsions")):
+        sec = data.get(key) or {}
+        if not isinstance(sec, dict):
+            raise F.ForceFieldError(f"overrides: {key!r} is not an object")
+        if key == "charges" and "atoms" in sec:
+            parts.append(f"{what}: all {len(sec['atoms'])} atoms")
+            continue
+        names = list(sec.get("types") or {}) if key == "charges" else list(sec)
+        if names:
+            parts.append(f"{what}: {', '.join(map(str, names[:4]))}" + (f" and {len(names) - 4} more" if len(names) > 4 else ""))
+    if not parts:
+        raise F.ForceFieldError("overrides: the file replaces nothing (no lj, charges or dihedrals)")
+    return "; ".join(parts) + (f" (source: {data['source']})" if data.get("source") else " (no source given)")
+
+
 def type_choices(ch: SlabChoices) -> Typed:
     """The molecule of ``ch`` typed with its force field (``md.forcefield``; raises ``ForceFieldError`` with the
     reason when the force field refuses it). Slow for OpenFF and GAFF2: run it on a worker thread."""
@@ -244,24 +299,25 @@ def type_choices(ch: SlabChoices) -> Typed:
     if not ch.smiles.strip():
         raise F.ForceFieldError("no molecule: select one in the Molecules dock")
     mol = F.prepare_molecule(ch.smiles, seed=int(ch.seed))
+    more = {"overrides": read_overrides(ch.overrides_file)} if ch.overrides_file.strip() else {}
     if ch.solvated:
         from .solvation import type_solute
         from .water_slab import WATER_DENSITY
 
-        return Typed(type_solute(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs"), mol, WATER_DENSITY,
+        return Typed(type_solute(ch.smiles, ch.name, ch.ff or None, mol=mol, **ch.torsion_options(), **more), mol, WATER_DENSITY,
                      "water at 25 °C")
     if ch.beside_water:
         from .water_slab import type_oil
 
-        o = type_oil(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs")
+        o = type_oil(ch.smiles, ch.name, ch.ff or None, mol=mol, **ch.torsion_options(), **more)
         return Typed(o.tm, mol, o.density, o.source)
     if ch.on_water or ch.crossing:
         from .water_slab import WATER_DENSITY, type_film
 
-        tm = type_film(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs")
+        tm = type_film(ch.smiles, ch.name, ch.ff or None, mol=mol, **ch.torsion_options(), **more)
         return Typed(tm, mol, WATER_DENSITY, "water at 25 °C")
     rho, how = F.estimate_density(mol)
-    tm = F.type_molecule(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs")
+    tm = F.type_molecule(ch.smiles, ch.name, ch.ff or None, mol=mol, **ch.torsion_options(), **more)
     return Typed(tm, mol, float(rho), how)
 
 
@@ -318,7 +374,9 @@ def base_config(ch: SlabChoices, engine: str):
                              settle_ns=float(ch.settle_ns), production_ns=float(ch.production_ns), seed=int(ch.seed),
                              reference_sigma=ch.sigma_ref, reference_density=ch.density_ref,
                              reference_note=ch.ref_note, orientation=ch.orientation, engine=engine,
-                             mts_every=int(ch.mts_every or 1), mts_split=ch.mts_split or "nonbonded")
+                             mts_every=int(ch.mts_every or 1), mts_split=ch.mts_split or "nonbonded",
+                             mts_source=ch.mts_source or "", mts_why=ch.mts_why or "",
+                             conformers=ch.conformers, stereo=ch.stereo or "warn")
     if float(ch.timestep) != float(cfg.timestep):
         cfg = L.at_timestep(cfg, float(ch.timestep))
     return cfg
@@ -341,7 +399,8 @@ def bulk_config(ch: SlabChoices, engine: str):
                               production_ns=float(ch.production_ns), timestep=float(ch.timestep), engine=engine,
                               long_range=ch.long_range or "auto", cutoff=float(ch.cutoff or 12.0), density=ch.density,
                               packing=ch.packing, seed=int(ch.seed), gas=bool(ch.gas), gas_ns=float(ch.gas_ns),
-                              reference_density=ch.density_ref, reference_dhvap=ch.dhvap_ref, reference_note=ch.ref_note)
+                              reference_density=ch.density_ref, reference_dhvap=ch.dhvap_ref, reference_note=ch.ref_note,
+                              conformers=ch.conformers, stereo=ch.stereo or "warn")
 
 
 def transport_config(ch: SlabChoices, engine: str):
@@ -353,7 +412,8 @@ def transport_config(ch: SlabChoices, engine: str):
                               timestep=float(ch.timestep), engine=engine, long_range=ch.long_range or "auto",
                               cutoff=float(ch.cutoff or 12.0), density=ch.density, packing=ch.packing, seed=int(ch.seed),
                               reference_viscosity=ch.viscosity_ref, reference_diffusion=ch.diffusion_ref,
-                              reference_density=ch.density_ref, reference_note=ch.ref_note)
+                              reference_density=ch.density_ref, reference_note=ch.ref_note,
+                              conformers=ch.conformers, stereo=ch.stereo or "warn")
 
 
 def water_config(ch: SlabChoices):
@@ -397,7 +457,7 @@ def solvent_of(ch: SlabChoices):
 
     if not ch.solvent.strip():
         return SV.water_solvent(ch.water)
-    return SV.type_solvent(ch.solvent.strip(), "", ch.ff or None, density=ch.density, fccf_torsion=ch.fccf_torsion or "gromacs")
+    return SV.type_solvent(ch.solvent.strip(), "", ch.ff or None, density=ch.density, **ch.torsion_options())
 
 
 @dataclass
@@ -494,8 +554,17 @@ class Review:
         return [f"{tm.name}: {tm.label}",
                 f"{self.n_molecules} molecules ({self.n_atoms:,} atoms) packed at {self.density:.3f} g/cm³ "
                 f"({self.density_source}) in a {self.box[0]:.1f} Å cube; {gas}",
-                f"engine {self.engine} ({self.engine_why}); time step {float(cfg.timestep):g} fs",
+                f"engine {self.engine} ({self.engine_why}); time step {float(cfg.timestep):g} fs", self._start_line(),
                 self.long_range["recommendation"]["summary"]]
+
+    def _start_line(self) -> str:
+        """The conformers the molecules will start in (CONF-START-1), as the writer will choose them."""
+        from . import liquid as L
+
+        asked = L.conformers_requested(self.choices.conformers)
+        if asked is None:
+            return "start: conformers " + L.conformers_auto(self.typed.tm)[1]
+        return f"start: {'one conformer in every molecule' if asked == 1 else f'up to {asked} conformers'}, as set"
 
     def lines(self) -> list[str]:
         """The review in plain lines (the panel's text and its tests)."""
@@ -514,6 +583,9 @@ class Review:
                f"{float(cfg.vacuum):g} Å of vacuum on each side",
                f"engine {self.engine} ({self.engine_why}); time step {float(cfg.timestep):g} fs",
                self.long_range["recommendation"]["summary"]]
+        if self.engine == "openmm" and (int(cfg.mts_every) > 1 or cfg.mts_source):
+            out.insert(3, f"multiple time stepping: {cfg.mts_text()}")
+        out.insert(3, self._start_line())
         from . import long_range as LR
 
         chosen = LR.settings_of(cfg)
@@ -566,7 +638,7 @@ def bulk_stage_rows(ch: SlabChoices, engine: str = "lammps", packing: str = "lat
         return _protocol_rows(TR.protocol_for(lc, packing == "lattice", TR.flow_record(tc, lc), tc.equil_ns))
     bc = bulk_config(ch, engine)
     bc.check()
-    cfg = base_config(replace(ch, settle_ns=0.0, mts_every=1, bulk_ns=float(ch.bulk_ns) + float(ch.production_ns)), engine)
+    cfg = base_config(replace(ch, settle_ns=0.0, mts_every=1, mts_source="", mts_why="", bulk_ns=float(ch.bulk_ns) + float(ch.production_ns)), engine)
     cfg = replace(cfg, dispersion=bc.dispersion, cutoff=bc.cutoff).resolved()
     gas = {"copies": bc.gas_copies, "equil_ps": bc.gas_equil_ps, "ns": bc.gas_ns, "warmup_ps": 5.0} if bc.gas else None
     return _protocol_rows(B.protocol_for(cfg, packing == "lattice", gas, bc.equil_ns))
@@ -608,7 +680,7 @@ def review(ch: SlabChoices, typed: Typed | None = None, *, folder: str | Path | 
     if ch.crossing:
         return _review_crossing(ch, typed, folder=folder, estimate=estimate)
     cfg, record, (eng, why) = build_config(ch, typed, engine)
-    cfg = cfg.resolved()
+    cfg = L.default_mts(typed.tm, cfg.resolved())          # MTS-2: as the writer will decide it
     rho = float(ch.density or typed.density)
     n, target = L.plan_box(typed.tm, rho, cfg, check=False)
     meta = {"n_molecules": n, "n_atoms": n * typed.tm.n_atoms, "box_target_A": list(target),
@@ -753,6 +825,8 @@ def with_references(ch: SlabChoices, **kwargs) -> SlabChoices:
         from ..chem import surface_activity as SA
 
         value, note = SA.measured(ch.smiles) if ch.logkia_ref is None else (ch.logkia_ref, "")
+        if value is not None and note:
+            note = measured.looked_up_note("log_kia", f"{value:.2f}", note)
         return replace(ch, logkia_ref=value, ref_note="; ".join(x for x in (ch.ref_note, note) if x))
     given = [f for f in measured.MD_REFERENCES.get(ch.kind, {}) if getattr(ch, f) is not None]
     try:

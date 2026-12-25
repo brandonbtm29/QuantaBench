@@ -196,7 +196,8 @@ def test_the_free_energy_and_what_follows_in_water(tmp_path):
     assert not r.warnings and all(w.overlap > 0.1 for w in r.windows[:-1]) and r.halves[0] == pytest.approx(r.halves[1], abs=0.5)
     A.write_report(d, r)
     text = (d / A.REPORT).read_text(encoding="utf-8")
-    assert "log Kaw" in text and "measured (a book)" in text and text.count("\n| ") > 10
+    assert "log Kaw" in text and "reference value given at set-up (a book)" in text and text.count("\n| ") > 10
+    assert "| measured" not in text and any("given at set-up -3.20 kcal/mol" in x and x.endswith(": a book") for x in A.lines(r))
     line = SIM.solvation_line(json.loads((d / A.RESULT).read_text(encoding="utf-8")))
     assert line.startswith("ΔG(solv)") and SIM.folder_kind(d) == "solvation" and "solvation" in SIM.ANALYSES
 

@@ -7,7 +7,8 @@ Opens the window with throwaway settings (never the user's own), builds a few sm
 what a guide should not compute anew (an MD run's outputs, two computers) and saves one picture per name, all of them by
 default. ``--measured CACHE.sqlite`` is a ``quantabench-cli measured perfluorohexane --cache`` file for the Measured
 properties picture, which is skipped without one. Run it again when a dock changes, and look at every picture: nothing
-here checks them. As in ``model_kit_smoke.py`` each picture is the window's grab with the 3D view's own screenshot painted
+here checks them. Six pictures have no method here yet and were taken by hand with their features: binding, bonds,
+isotherm, pka, structure and surface-activity. As in ``model_kit_smoke.py`` each picture is the window's grab with the 3D view's own screenshot painted
 into its place. The pictures are cut to 256 colours, which keeps each under about 200 kB.
 """
 
@@ -322,6 +323,132 @@ class Shots:
         self.settle(0.5)
         self.save(d.grab(), "measured")
         d.close()
+
+    def do_sheet(self) -> None:
+        """Tools > Molecule sheet... on 2:2 FTOH: what this computer can compute without the network."""
+        self.win.mol_list.select_id("2-2-FTOH")
+        self.settle(0.5)
+        self.win.show_sheet()
+        d = self.win._sheet_dialog
+        d.resize(820, 940)                                # tall enough for the first table
+        d.title.setText("2:2 FTOH")
+        for key in ("measured", "bonds"):                 # the network and minutes of g-xTB: not in a picture
+            d.boxes[key].setChecked(False)
+        d.compute()
+        self.wait(lambda: d._stop is None and d.sheet is not None, 900)
+        self.settle(0.8)
+        self.save(d.grab(), "sheet")
+        d.close()
+
+    def do_columns(self) -> None:
+        """Analyze > Columns > Compute more columns...: the pKa and log K_ia of the six molecules, joined to the table."""
+        from PySide6.QtCore import Qt
+
+        self._workspace("analyze")
+        d = self.win.table_panel.computed_dialog()
+        ok = False
+        for i in range(d.kinds.count()):
+            it = d.kinds.item(i)
+            on = it.data(Qt.ItemDataRole.UserRole) in ("pka", "surface") and bool(it.flags() & Qt.ItemFlag.ItemIsUserCheckable)
+            if it.flags() & Qt.ItemFlag.ItemIsUserCheckable:
+                it.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+            ok = ok or on
+        if not ok:
+            print("columns: skipped, nothing to compute on this computer")
+            d.close()
+            return
+        d.jobs.setValue(1)
+        d.start()
+        self.wait(lambda: d._stop is None and d.written is not None, 900)
+        d.status.setText(d.status.text().split(" The file:")[0])        # the throwaway folder's path says nothing
+        self.settle(0.8)
+        self.save(d.grab(), "columns")
+        d.close()
+
+    def do_tools_menu(self) -> None:
+        """The Tools menu, in its groups."""
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QMenu
+
+        menu = next(m for m in self.win.menuBar().findChildren(QMenu) if m.title().replace("&", "") == "Tools")
+        menu.popup(self.win.mapToGlobal(QPoint(300, 60)))
+        self.settle(0.8)
+        self.save(menu.grab(), "tools-menu")
+        menu.close()
+
+    def do_error_box(self) -> None:
+        """The window an error in the app gets (an example error, raised here)."""
+        from quantabench.gui import error_box
+
+        try:
+            raise ValueError("could not convert string to float: 'n/a'")
+        except ValueError as exc:
+            text = f"Traceback (most recent call last):\n  ...\n{type(exc).__name__}: {exc}"
+            box = error_box.make_box(exc, text)
+        box.show()
+        self.settle(0.8)
+        self.save(box.grab(), "error-box")
+        box.close()
+
+    def do_simulate_film(self) -> None:
+        """Simulate set to a film on water, with 2:2 FTOH."""
+        self._workspace("simulate", "2-2-FTOH")
+        p = self.win.simulate_panel
+        p.kind.setCurrentIndex(max(0, p.kind.findData("water-slab")))
+        p.steps.open("system")
+        p.use_selected(force=True)
+        dock = self.win.simulate_dock
+        dock.setFloating(True)                            # tall enough for the whole step
+        dock.resize(520, 930)
+        self.settle(1.5)
+        self.save(p.grab(), "simulate-film")
+        dock.setFloating(False)
+        self.settle(0.5)
+        p.kind.setCurrentIndex(max(0, p.kind.findData("liquid-slab")))
+        self.win.mol_list.select_id("C6F14")
+        self.settle(0.3)
+        p.use_selected(force=True)
+
+    def do_write_up(self) -> None:
+        """Simulate > Runs > Write up... on an example of a finished slab run (``_finished_slab``)."""
+        from quantabench.gui.write_up_dialog import WriteUpDialog
+
+        folder = self._finished_slab()
+        d = WriteUpDialog(self.win)
+        d.set_runs([folder], folder)
+        d.show()
+        self.settle(1.0)
+        self.save(d.grab(), "write-up")
+        d.close()
+
+    def _finished_slab(self) -> Path:
+        """A liquid-slab folder of perfluorohexane as ``md liquid-slab`` writes it, marked finished, with an example
+        report: σ and the bulk density are the values docs/METHODS.md gives for this liquid (12.62 ± 0.40 mN/m against
+        the measured 12.23; density -0.5 % of the measured 1.675 g/cm³), so the picture shows nothing that was not run."""
+        from quantabench.md import forcefield as F
+        from quantabench.md import liquid as L
+        from quantabench.md import sim
+
+        folder = self.tmp / "written-up" / "c6f14_r1"
+        if folder.exists():
+            return folder
+        tm = F.type_molecule("FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F", "c6f14", "oplsaa")
+        L.write_liquid_slab(tm, folder, L.LiquidSlabConfig(packing="lattice", engine="openmm", timestep=1.0, seed=1,
+                                                           reference_sigma=12.23, reference_note="ThermoML"),
+                            density_estimate=1.67)
+        run = sim.Run.load(folder)
+        build = {"engine": "openmm", "version": "8.6.1", "platform": "OpenCL", "precision": "mixed"}
+        run.segments = [sim.Segment(i, part.name, machine="workstation", build=build, status="done", returncode=0,
+                                    first_step=part.stages[0].start, last_step=part.stages[-1].end)
+                        for i, part in enumerate(run.protocol.parts, 1)]
+        run.state = "done"
+        run.save(folder)
+        (folder / "surface_tension.json").write_text(json.dumps({
+            "sigma": {"mean_mN_m": 12.62, "sem_mN_m": 0.40, "n_blocks": 10, "block_ns": 1.0, "production_ns": 10.0,
+                      "sample_every_fs": 40.0, "sigma_precision": "double"},
+            "sigma_estimator": "on-the-fly", "bulk": {"density_g_cm3": 1.667, "sem_g_cm3": 0.001},
+            "box_A": [40.45, 40.45, 200.0], "checks": [{"check": "slab drift", "ok": True, "detail": ""}]}), encoding="utf-8")
+        return folder
 
 
 if __name__ == "__main__":

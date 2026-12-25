@@ -10,7 +10,7 @@ LAMMPS and their surface tension.
         [--size pilot|full] [--molecules N] [--sigma-ref 12.23 --density-ref 1.67] [--run]
         [--engine lammps|openmm] [--frame-every N] [--kb-every N] [--ta-every auto|N] (OPENMM-1, TA-DEFAULT)
         [--sigma-precision auto|double|run] [--kb-every-double N] (GPU-SCREEN-2)
-        [--orientation random|aligned] [--conformers N] [--conformer-window KCAL] [--conformers-from RUN_FOLDER]
+        [--orientation random|aligned] [--conformers auto|N] [--stereo warn|error] [--conformer-window KCAL] [--conformers-from RUN_FOLDER]
         [--anneal-temperature K] [--anneal-ps PS] [--cool-ps PS] (the start: SLAB-START-1)
         [--no-guard] [--guard-temperature LO HI] [--guard-energy KT] [--guard-bulk-temperature LO HI]
         [--guard-bulk-density LO HI] [--guard-bulk-plateau TOL] (the blow-up guard, both engines)
@@ -77,6 +77,8 @@ def register(msub) -> None:
                     help="oplsaa / oplsaa-pf: the F-C-C-F torsion of fluoroalkyl chains: gromacs (default; GROMACS' "
                          "1,2-difluoride term, V3 = 0, as the validated pilots ran) or wj2001 (Watkins & Jorgensen "
                          "2001's own term, V3 = 0.25 kcal/mol)")
+    ls.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"],
+                    help="oplsaa-pf: the torsions beside a perfluoroether O: black2017 (as published; such bonds do not turn at room temperature) or refit2026 (refitted to quantum chemistry, FF-1g); default: md.oplsaa_pf.PFE_TORSIONS_DEFAULT")
     ls.add_argument("--offxml", default=None, help="with --ff openff: the SMIRNOFF file (default openff-2.3.0.offxml)")
     ls.add_argument("--overrides", metavar="FILE.json",
                     help="JSON file of parameters to replace, with their source: Lennard-Jones and charges by atom type, "
@@ -147,10 +149,13 @@ def register(msub) -> None:
                          "wall time on a 10,000-atom slab), off on GPUs without FP64 (Apple) and on the CPU "
                          "platform; decided per slab segment where it runs and recorded in run.json. A number is "
                          "used as given on any platform; 0 = off")
-    en.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER",
-                    help="openmm, opt-in (MTS-1): multiple time stepping in the slab, e.g. 2/1 at the 1 fs time step: "
-                         "the slow forces every OUTER fs, the rest and the thermostat every INNER fs (the folder's "
-                         "time step). Default off. See docs/ENGINES.md (Multiple time stepping)")
+    en.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER|off",
+                    help="openmm: multiple time stepping in the slab, e.g. 2/1 at the 1 fs time step: the slow "
+                         "forces every OUTER fs, the rest and the thermostat every INNER fs (the folder's time "
+                         "step); off = every force every step. Default (MTS-2): 4/2 for a molecule without hydrogen "
+                         "at a 2 fs time step, else off; this command's folders are at 1 fs, so off. What was "
+                         "chosen and why is recorded in liquid_setup.json and run.json. See docs/ENGINES.md "
+                         "(Multiple time stepping)")
     en.add_argument("--mts-split", choices=["nonbonded", "reciprocal"], default=None,
                     help="openmm --mts: the slow forces: nonbonded (default: direct and reciprocal space) or "
                          "reciprocal (only the PME meshes)")
@@ -172,9 +177,7 @@ def register(msub) -> None:
     sg.add_argument("--orientation", choices=["random", "aligned"], default="random",
                     help="lattice start: random (default: each molecule turned by its own random rotation, in cells "
                          "that clear any turn) or aligned (every molecule on its principal axes, as before SLAB-START-1)")
-    sg.add_argument("--conformers", type=int, default=1, metavar="N",
-                    help="seed up to N distinct low-energy conformers, Boltzmann-weighted at the temperature and "
-                         "assigned at random to the molecules (default 1: the lowest MMFF94s conformer everywhere)")
+    add_start_flags(sg)
     sg.add_argument("--conformer-window", type=float, default=3.0, metavar="KCAL",
                     help="with --conformers: kcal/mol above the lowest conformer the ensemble may take (default 3)")
     sg.add_argument("--conformers-from", metavar="RUN_FOLDER",
@@ -339,9 +342,11 @@ def register(msub) -> None:
                     help="can the engine use a GPU on the machine that runs the folder (default: the template's)")
     su.add_argument("--seed", type=int, help="random seed (default 20261120)")
     add_refs_flag(su)
-    su.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER",
-                    help="openmm, opt-in (MTS-1): multiple time stepping in the slab, INNER the template's time step "
-                         "(e.g. 4/2 with liquid-slab-2fs). Default off")
+    add_start_flags(su)
+    su.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER|off",
+                    help="openmm: multiple time stepping in the slab, INNER the template's time step (e.g. 4/2 with "
+                         "liquid-slab-2fs), or off. Default (MTS-2): 4/2 for a liquid slab of a molecule without "
+                         "hydrogen at 2 fs (the liquid-slab-2fs template), else off")
     su.add_argument("--mts-split", choices=["nonbonded", "reciprocal"], default=None,
                     help="--mts: the slow forces (default nonbonded)")
     su.add_argument("--check", action="store_true",
@@ -349,6 +354,10 @@ def register(msub) -> None:
     su.add_argument("--force", action="store_true",
                     help="write the folder even when a pre-flight check finds an error (recorded as overridden)")
     su.set_defaults(func=_md_setup)
+    from . import cli_md_queue, cli_md_repeats  # md queue (RUN-QUEUE-1), md compare (MD-REPEATS-1)
+
+    cli_md_repeats.register(msub)
+    cli_md_queue.register(msub)
 
 
 def add_refs_flag(p) -> None:
@@ -421,7 +430,7 @@ def _md_setup(args) -> int:
     over = {k: v for k, v in (("lateral", args.lateral), ("molecules", args.molecules), ("thickness", args.thickness),
                               ("temperature", args.temperature), ("production_ns", args.production_ns),
                               ("engine", args.engine), ("gpu", args.gpu), ("seed", args.seed)) if v is not None}
-    ch = replace(ch, **over, **_mts_kwargs(args, ch.timestep), refs=args.refs or "")
+    ch = replace(ch, **over, **_mts_kwargs(args, ch.timestep), **start_choice(args), refs=args.refs or "")
     out = args.out
     if not out:
         from . import settings as settings_mod
@@ -599,7 +608,8 @@ def _liquid_slab(args) -> int:
         mol = F.prepare_molecule(args.smiles, seed=args.seed)
         rho, how = F.estimate_density(mol)
         tm = F.type_molecule(args.smiles, args.name, args.ff, mol=mol, offxml=args.offxml or F.DEFAULT_OPENFF,
-                             overrides=overrides, fccf_torsion=getattr(args, "fccf_torsion", "gromacs"))
+                             overrides=overrides, fccf_torsion=getattr(args, "fccf_torsion", "gromacs"),
+                             ether_torsions=getattr(args, "ether_torsions", None))
     except F.ForceFieldError as exc:
         print(f"Refused: {exc}", file=sys.stderr)
         return 2
@@ -607,6 +617,11 @@ def _liquid_slab(args) -> int:
         c = tm.ff_choice
         msg = (f"NOTE: force field {c['used']}, not the default {c['default']}: {c['reason']} {c['strict']}. "
                "The choice is recorded in run.json, liquid_setup.json and README.txt.")
+        print(msg)
+        print(msg, file=sys.stderr)
+    if F.stereo_text(tm.stereo):              # STEREO-1: said before anything is built, on stdout and stderr
+        msg = ("WARNING: " + F.stereo_text(tm.stereo) + ". Recorded in liquid_setup.json (start.stereo) and "
+               "README.txt.")
         print(msg)
         print(msg, file=sys.stderr)
     fill_refs(args, "liquid-slab")
@@ -638,6 +653,8 @@ def _liquid_slab(args) -> int:
           f"({s.density_source}); box at that density {' x '.join(f'{v:.1f}' for v in s.target_box)} A")
     print(f"  dispersion {s.config.dispersion}, cutoff {s.config.cutoff:g} A, vacuum {s.config.vacuum:g} A per side, "
           f"bulk {s.config.bulk_ns:g} ns, slab {s.config.settle_ns:g} + {s.config.production_ns:g} ns")
+    if s.config.engine == "openmm":
+        print(f"  multiple time stepping: {s.config.mts_text()}")
     for line in _start_lines(s):
         print(f"  {line}")
     _print_long_range(s.config, record)
@@ -700,10 +717,46 @@ def default_engine(with_reason: bool = False):
     return out if with_reason else out[0]
 
 
+CONFORMERS_HELP = ("the conformers the molecules start in: auto (default, CONF-START-1: up to 8 distinct low-energy "
+                   "conformers when the molecule has a backbone torsion, one otherwise), or N: up to N, 1 = the "
+                   "lowest MMFF94s conformer in every molecule (the default before 2026-12-24). Several are "
+                   "Boltzmann-weighted by their MMFF94s energies at the temperature and assigned at random: a hedge "
+                   "against a start from one conformer, not the liquid's own populations")
+STEREO_HELP = ("a stereocentre or a ring's cis/trans that the SMILES leaves open: warn (default: build the isomer "
+               "QuantaBench picks, the same for every seed, and say which) or error (stop)")
+
+
+def _conformers_arg(text: str):
+    """``--conformers``: "auto" or a whole number of 1 or more."""
+    import argparse
+
+    t = str(text).strip().lower()
+    if t == "auto":
+        return "auto"
+    try:
+        n = int(t)
+    except ValueError:
+        n = 0
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"{text!r}: auto, or 1 or more")
+    return n
+
+
+def add_start_flags(p) -> None:
+    """``--conformers`` and ``--stereo`` of every command that packs a liquid (CONF-START-1, STEREO-1)."""
+    p.add_argument("--conformers", type=_conformers_arg, default=None, metavar="auto|N", help=CONFORMERS_HELP)
+    p.add_argument("--stereo", choices=["warn", "error"], default=None, help=STEREO_HELP)
+
+
+def start_choice(args) -> dict:
+    """``--conformers`` and ``--stereo`` as config fields (only what was given)."""
+    return {k: getattr(args, k) for k in ("conformers", "stereo") if getattr(args, k, None) is not None}
+
+
 def _start_kwargs(args) -> dict:
     """The LiquidSlabConfig fields of the start (SLAB-START-1)."""
     out: dict = {}
-    for key in ("orientation", "conformers", "conformer_window", "anneal_temperature", "anneal_ps", "cool_ps"):
+    for key in ("orientation", "conformers", "stereo", "conformer_window", "anneal_temperature", "anneal_ps", "cool_ps"):
         v = getattr(args, key, None)
         if v is not None:
             out[key] = v
@@ -733,10 +786,13 @@ def _start_lines(s) -> list[str]:
     out = [f"start: {where}" + (f"; order S = {iso['S']:.3f} (isotropic {b.get('mean', 0):.3f}, 99th percentile "
                                 f"{b.get('p99', 0):.3f} for {iso['n']} molecules)" if iso else "")]
     conf = st.get("conformers") or {}
+    why = f"; {conf['why']}" if conf.get("requested") == "auto" and conf.get("why") else ""
     if int(conf.get("n") or 1) > 1 or conf.get("source"):
         out.append(f"conformers: {conf['n']} ({conf.get('method', '')}), molecules "
                    + " / ".join(str(m) for m in conf.get("molecules") or [])
-                   + " at +" + " / ".join(f"{e:.2f}" for e in conf.get("energies_kcal") or []) + " kcal/mol")
+                   + " at +" + " / ".join(f"{e:.2f}" for e in conf.get("energies_kcal") or []) + " kcal/mol" + why)
+    elif why:
+        out.append("conformers: one in every molecule" + why)
     if cfg.anneal:
         out.append(f"melt-and-cool: {cfg.anneal_ps:g} ps NVT at {float(cfg.anneal_temperature):g} K, then a "
                    f"{cfg.cool_ps:g} ps linear cool to {cfg.temperature:g} K, before the bulk NPT")
@@ -760,13 +816,16 @@ def _ta_every_arg(text: str):
     return n
 
 
+MTS_OFF = "off"
+
+
 def _mts_arg(text: str):
-    """``--mts``: "OUTER/INNER" in fs (e.g. 2/1), or "off"."""
+    """``--mts``: "OUTER/INNER" in fs (e.g. 2/1) as (outer, inner), or "off" (also none, no, 0, 1) as "off"."""
     import argparse
 
     t = str(text).strip().lower()
-    if t in ("off", "none", "1"):
-        return None
+    if t in ("off", "none", "no", "0", "1"):
+        return MTS_OFF
     try:
         outer, inner = (float(x) for x in t.split("/"))
     except ValueError:
@@ -778,16 +837,23 @@ def _mts_arg(text: str):
 
 
 def _mts_kwargs(args, timestep: float = 1.0) -> dict:
-    """``--mts OUTER/INNER`` and ``--mts-split`` as LiquidSlabConfig fields (MTS-1): INNER must be the folder's time
-    step, and the slow forces go every OUTER / INNER steps."""
+    """``--mts`` and ``--mts-split`` as LiquidSlabConfig (or SlabChoices) fields. ``--mts OUTER/INNER`` (MTS-1): INNER
+    must be the folder's time step, and the slow forces go every OUTER / INNER steps. ``--mts off``: every force every
+    step. Either one is a set choice (``mts_source`` "set"), which the default (MTS-2, ``md.liquid.default_mts``)
+    leaves alone; without ``--mts`` nothing is returned and the writer decides."""
     mts, split = getattr(args, "mts", None), getattr(args, "mts_split", None)
     out: dict = {}
+    if mts == MTS_OFF:
+        if split:
+            raise SystemExit("--mts-split needs --mts OUTER/INNER, not --mts off")
+        return {"mts_every": 1, "mts_source": "set", "mts_why": "--mts off"}
     if mts:
         outer, inner = mts
         if abs(inner - float(timestep)) > 1e-9:
             raise SystemExit(f"--mts {outer:g}/{inner:g}: INNER must be the time step, {float(timestep):g} fs "
                              f"(e.g. --mts {2 * float(timestep):g}/{float(timestep):g})")
         out["mts_every"] = int(round(outer / inner))
+        out["mts_source"], out["mts_why"] = "set", f"--mts {outer:g}/{inner:g}"
     if split:
         if not mts:
             raise SystemExit("--mts-split needs --mts OUTER/INNER")

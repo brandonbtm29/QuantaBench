@@ -45,21 +45,50 @@ Both states are 1 mol/L.
 With both switches at 1 the energy and the forces are the plain system's (a test), and with both at 0 the molecule can move anywhere at no cost
 (a test).
 
-Methane in TIP4P water with OPLS-AA, from a deliberately short run (11 windows, 0.87 ns in all, on a CPU): 2.23 ± 0.14 kcal/mol. Jorgensen
-2024 has 2.60 ± 0.05 for the same force field and water [3], so this one is 0.36 low, 2.4 times the combined error. That is one short run with a tenth of the
-default sampling; it finds the size and the sign, and it does not settle whether the two agree. A full-length run comes next (BACKLOG).
+**Methane in TIP4P water**, with the OPLS-AA parameters of 1996 that QuantaBench has for alkanes. Two runs on a CPU, both far shorter than the default, with
+different seeds, in a box of 405 water molecules with a 9 Å cutoff:
 
-**The force field's own error is another matter.** OPLS-AA in TIP4P water leaves alkanes 0.6 to 1.1 kcal/mol too insoluble and primary alcohols 0.3 to 0.6; the mean over 22 small
-molecules is 1.0 kcal/mol [3]. So a simulated log Kaw of a molecule that nobody measured is no better than about 0.7 units until a relative has been compared.
+| | windows | sampled in each | in all | ΔG(solv), kcal/mol | first and second halves |
+|---|---:|---:|---:|---:|---:|
+| first run (2026-12-24) | 11 | 0.06 ns | 0.87 ns | 2.23 ± 0.14 | 2.21, 2.27 |
+| second run (2026-12-25) | 12 | 0.15 ns | 2.09 ns | 2.40 ± 0.10 | 2.35, 2.45 |
+| both, weighted by their errors | | | | 2.35 ± 0.08 | |
+| measured [4] | | | | 1.99 | |
+| Jorgensen 2024, Monte Carlo, the latest OPLS-AA in TIP4P [3] | | | | 2.60 ± 0.05 | |
+
+The second run was stopped at 82 % and continued from its last checkpoint. Its samples are one even series, and no window was started again.
+
+**What this shows.** The two runs differ by 0.17 ± 0.17 kcal/mol, so they agree within the errors that MBAR gives them. All the checks of the report pass in the second
+run: the least overlap of neighbouring windows is 9 %, and no window has fewer than 103 independent samples. The answer has the right sign and size: methane comes out
+0.36 ± 0.08 kcal/mol less soluble than the measured 1.99, and published simulations with OPLS-AA err the same way for alkanes [3].
+
+**What it does not show.**
+
+- **That the number is right for this force field.** The only published value at hand, 2.60 ± 0.05 [3], is 0.25 ± 0.10 above ours, 2.6 times the combined error. But it is not
+  for the same parameters: that work used the latest OPLS-AA, in which methane's carbon and hydrogen have other Lennard-Jones parameters since 2022 [5]
+  (σ 3.57 Å and ε 0.060 kcal/mol for the carbon, where the 1996 set has 3.50 and 0.066). It also used Monte Carlo, 500 water molecules and 10 Å cutoffs. So the 0.25
+  may come from the parameters, from the method or from our sampling, and these runs cannot tell which. A published value for the 1996 parameters in TIP4P is still to be found.
+- **Charges.** Methane's charges contribute 0.01 kcal/mol. The first leg of the switching is not tested by it. A polar molecule is needed, methanol or water itself.
+- **Anything larger.** One molecule of five atoms says nothing about a chain, a fluorinated group, another liquid or the vapour pressure.
+- **The default settings and the GPU.** Both runs have 6 % and 15 % of the default sampling in each window, a 9 Å cutoff where the default is 12 Å, and ran on the CPU platform.
+- **The size of the error bar,** beyond the fact that two runs agree. Two runs cannot show whether ± 0.10 is right to within a factor of two.
+
+**The force field's own error is another matter.** The latest OPLS-AA in TIP4P water leaves alkanes 0.6 to 1.1 kcal/mol too insoluble and primary alcohols 0.3 to 0.6; the mean
+over 22 small molecules is 1.0 kcal/mol [3]. So a simulated log Kaw of a molecule that nobody measured is no better than about 0.7 units until a relative has been compared.
 
 ## What it does not do
 
 - **Ions.** Their free energy depends on the size of the box and on a convention for the surface of the water; a charged molecule is refused.
 - **Polarization.** A fixed-charge molecule has the same dipole in the gas as in water.
-- **Wet octanol.** Octanol in contact with water holds about a quarter of it by moles; here it is dry.
+- **Wet octanol.** Octanol in contact with water holds 48.9 mg of it per gram at 25 °C, a mole fraction of 0.27 [6]; here it is dry.
 
 ## References
 
 1. Beutler et al., *Chem. Phys. Lett.* 1994, 222, 529-539, [10.1016/0009-2614(94)00397-1](https://doi.org/10.1016/0009-2614%2894%2900397-1).
 2. Shirts, Chodera, *J. Chem. Phys.* 2008, 129, 124105, [10.1063/1.2978177](https://doi.org/10.1063/1.2978177).
-3. Jorgensen, *Phys. Chem. Chem. Phys.* 2024, 26, 8141-8147, [10.1039/d4cp00297k](https://doi.org/10.1039/d4cp00297k).
+3. Jorgensen, *Phys. Chem. Chem. Phys.* 2024, 26, 8141-8147, [10.1039/d4cp00297k](https://doi.org/10.1039/d4cp00297k): its Table 5 has methane computed
+   (2.595) and measured (1.99).
+4. Ben-Naim, Marcus, *J. Chem. Phys.* 1984, 81, 2016-2027, [10.1063/1.447824](https://doi.org/10.1063/1.447824): the measured value, as quoted in [3].
+5. Ghahremanpour, Tirado-Rives, Jorgensen, *J. Phys. Chem. B* 2022, 126, 5896-5907, [10.1021/acs.jpcb.2c03686](https://doi.org/10.1021/acs.jpcb.2c03686): the
+   alkane parameters of OPLS/2020, Table 1.
+6. Lang, *J. Chem. Eng. Data* 2012, 57, 2221-2226, [10.1021/je3001427](https://doi.org/10.1021/je3001427).

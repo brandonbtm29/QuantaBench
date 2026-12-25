@@ -22,6 +22,7 @@ def register(msub) -> None:
     p.add_argument("--water", choices=list(W.MODELS), default=W.DEFAULT, help="water model (default %(default)s)")
     p.add_argument("--ff", default=None, help="force field: oplsaa-pf (default), openff, gaff2")
     p.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"], help="oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
+    p.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="oplsaa-pf: the torsions beside a perfluoroether O (as md liquid-slab)")
     p.add_argument("--overrides", metavar="FILE.json", help="parameters of the molecule to replace (as md liquid-slab)")
     p.add_argument("--temperature", type=float, default=298.15, help="K (default 298.15)")
     p.add_argument("--pressure", type=float, default=1.0, help="atm (default 1)")
@@ -70,8 +71,10 @@ def _solvation(args) -> int:
                             elec_steps=args.elec_steps, vdw_steps=args.vdw_steps, seed=args.seed, reference_kcal=ref,
                             reference_note=note if ref is not None else "")
     try:
-        solute = SV.type_solute(args.smiles, args.name, args.ff, overrides=_read_overrides(args.overrides), fccf_torsion=args.fccf_torsion)
-        solvent = (SV.type_solvent(args.solvent, args.solvent_name, args.ff, density=args.solvent_density, fccf_torsion=args.fccf_torsion)
+        solute = SV.type_solute(args.smiles, args.name, args.ff, overrides=_read_overrides(args.overrides), fccf_torsion=args.fccf_torsion,
+                                ether_torsions=args.ether_torsions)
+        solvent = (SV.type_solvent(args.solvent, args.solvent_name, args.ff, density=args.solvent_density, fccf_torsion=args.fccf_torsion,
+                                   ether_torsions=args.ether_torsions)
                    if args.solvent else SV.water_solvent(args.water))
         s = SV.write_solvation(solute, solvent, args.out, ch, force=args.force)
     except (F.ForceFieldError, ValueError, RuntimeError, ImportError, OSError) as exc:

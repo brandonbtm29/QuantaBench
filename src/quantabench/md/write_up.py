@@ -151,12 +151,21 @@ class Ref:
     doi: str = ""
     text: str = ""
 
-    def citation(self) -> str:
+    def citation(self, markdown: bool = False) -> str:
+        """The entry as one line. Its DOI is a link that works whatever characters the DOI has (``quantabench.doi``): in Markdown the
+        DOI as printed, linked to the encoded address; in plain text the address, with the DOI before it when the two differ."""
+        from .. import doi as D
+
         if self.text:
-            return self.text
+            if not self.doi:
+                return self.text
+            if markdown:                                # a folder's own line: its "doi:..." becomes the link
+                m = re.search(r"doi:\s*" + re.escape(self.doi), self.text, re.IGNORECASE)
+                return self.text[:m.start()] + D.markdown(self.doi) + self.text[m.end():] if m else f"{self.text} {D.markdown(self.doi)}"
+            return self.text if D.is_plain(self.doi) else f"{self.text} ({D.url(self.doi)})"
         where = ", ".join(x for x in (self.volume, self.pages) if x)
         a = self.authors if self.authors.endswith(".") else self.authors + "."
-        return f"{a} {self.title}. {self.journal} {self.year}{', ' + where if where else ''}. https://doi.org/{self.doi}"
+        return f"{a} {self.title}. {self.journal} {self.year}{', ' + where if where else ''}. " + (D.markdown(self.doi) if markdown else D.text(self.doi))
 
     @property
     def label(self) -> str:
@@ -188,15 +197,17 @@ def _guide_by_doi() -> dict[str, Ref]:
 
 
 _RECORDED = re.compile(r"^(?P<authors>.+?)\. (?P<title>.+?)\. (?P<rest>.+?) (?P<year>(?:18|19|20)\d\d), (?P<vol>[^,]+), "
-                       r"(?P<pages>[^,.\s]+)\.? doi:(?P<doi>10\.\S+?)(?:\s.*)?$")
+                       r"(?P<pages>[^,.\s]+)\.? doi:\s*(?P<doi>10\.\S+?)(?:\s.*)?$")
 
 
 def recorded_reference(text: str, known: dict[str, Ref] | None = None) -> Ref:
     """A reference line of a folder's force field: the Methods guide's entry when the DOI is there, else its parts."""
     text = " ".join(str(text).split())
-    m = re.search(r"doi:\s*(10\.\d{4,9}/[^\s;]+)", text)
+    m = re.search(r"doi:\s*(10\.\d{4,9}/\S+)", text)
     if m:
-        doi = m.group(1).rstrip(".,)")
+        doi = m.group(1).rstrip(".,;")              # a DOI may hold ";" and brackets, so only what trails it is cut
+        while doi.endswith(")") and doi.count(")") > doi.count("("):
+            doi = doi[:-1].rstrip(".,;")
         hit = (known if known is not None else _guide_by_doi()).get(doi.lower())
         if hit:
             return hit
@@ -375,7 +386,28 @@ def with_error(value: float, se: float | None, nd: int = 2) -> str:
 
 # ------------------------------------------------------------------------------------------------ the paragraphs
 def _group_key(f: Facts) -> tuple:
-    return f.kind, f.engine, f.ewald, f.mts > 1
+    return f.kind, f.engine, f.ewald            # MTS-2: not the time stepping, which follows the molecule
+
+
+def _mts_sentence(runs: Sequence[Facts], G) -> str:
+    """Which films ran with multiple time stepping (MTS-1; the default without hydrogen at 2 fs, MTS-2), and how."""
+    on = [f for f in runs if f.mts > 1]
+    if not on:
+        return ""
+    if len(on) == len(runs):
+        where = "In the film"
+    elif not any(f.has_hydrogen for f in on) and all(f.has_hydrogen for f in runs if f.mts <= 1):
+        where = "In the films of the molecules without hydrogen"
+    else:
+        where = "In the films of " + _list(sorted(_distinct(f.name for f in on)))
+    out = []
+    for split in ("nonbonded", "reciprocal"):
+        part = [f for f in on if (f.cfg.get("mts_split") or "nonbonded") == split]
+        if part:
+            dt = [f.mts * float(f.cfg.get("timestep") or 1.0) for f in part]
+            out.append(("reciprocal-space" if split == "reciprocal" else "nonbonded")
+                       + f" forces were evaluated every {_span(dt, 'fs')}")
+    return f" {where} the " + " or the ".join(out) + " and the others every step" + _cite(G.R_RESPA, G.R_LAGARDERE) + "."
 
 
 def _timestep(runs: Sequence[Facts]) -> str:
@@ -441,6 +473,12 @@ def _model(runs: Sequence[Facts], G, known) -> str:
         s += (f" In {which} parameters differ from the published force field: " + "; or ".join(sets) + "."
               if len(sets) <= 3 else f" In {which} parameters differ from the published force field, in {len(sets)} different "
               "ways: the supporting information should list them.")
+    refit = [f for f in runs if (f.molecule.get("options") or {}).get("ether_torsions") == "refit2026"]
+    if refit:                                             # FF-1g: not the published torsions, so the paragraph says so
+        which = "" if len(refit) == len(runs) else f" In {_n(len(refit))} of the runs"
+        s += ((which + " the" if which else " The") + " torsions about the C-C and C-O bonds next to a perfluoroether oxygen were not the published "
+              "ones: they were refitted to relaxed torsion scans of small perfluoroethers at the ωB97X-D3(BJ)/def2-TZVPP level on GFN2-xTB "
+              "geometries (QuantaBench's set refit2026), with all other parameters unchanged.")
     return s
 
 
@@ -462,6 +500,21 @@ def _overrides(f: Facts, limit: int = 4) -> str:
     return _list(out) if len(out) <= limit else _list([*out[:limit], f"{_n(len(out) - limit)} more"])
 
 
+def _n_conformers(f: Facts) -> int:
+    """The conformers the box started from (``liquid_setup.json``'s ``start``); 1 for a folder without the record."""
+    conf = ((f.meta.get("start") or {}).get("conformers") or {})
+    try:
+        return max(1, int(conf.get("n") or 1))
+    except (TypeError, ValueError):
+        return 1
+
+
+def _stereo_built(f: Facts) -> str:
+    """The isomer built when the SMILES left stereo open with isomers that are different liquids, else ""."""
+    st = (f.meta.get("start") or {}).get("stereo") or (f.meta.get("molecule") or {}).get("stereo") or {}
+    return str(st.get("built_smiles") or "") if st.get("open") and int(st.get("distinct") or 1) > 1 else ""
+
+
 def _start(runs: Sequence[Facts], G) -> str:
     slab = runs[0].kind == SLAB
     n = _span([f.meta.get("n_molecules") for f in runs])
@@ -472,10 +525,18 @@ def _start(runs: Sequence[Facts], G) -> str:
     s = f"{'Each box' if len(runs) > 1 else 'The box'} held {n} molecules ({atoms} atoms)"
     if pack:
         s += ", " + _list([how.get(p, f"packed by {p}") for p in pack], "or")
-    s += (" in the lowest-energy conformer of an MMFF94s conformer search" + _cite(G.R_MMFF94S, G.R_ETKDG3)
-          if all(int(f.cfg.get("conformers") or 1) == 1 for f in runs) else " in several low-energy conformers, weighted by "
-          "their Boltzmann factors")
+    nconf = [_n_conformers(f) for f in runs]
+    if max(nconf) == 1:
+        s += " in the lowest-energy conformer of an MMFF94s conformer search" + _cite(G.R_MMFF94S, G.R_ETKDG3)
+    else:                                       # CONF-START-1: what was built, not what was asked for
+        many = sorted(_distinct(n for n in nconf if n > 1))
+        s += (f" in {_span(many)} low-energy conformers of an MMFF94s conformer search" + _cite(G.R_MMFF94S, G.R_ETKDG3)
+              + ", assigned at random with the weights of their MMFF94s Boltzmann factors")
+        if min(nconf) == 1:
+            s += " (one conformer for the molecules without a backbone torsion)"
     s += ". "
+    for name, built in _distinct((f.name, _stereo_built(f)) for f in runs if _stereo_built(f)):     # STEREO-1
+        s += f"The stereochemistry of {name} was not given, and the isomer {built} was built. "
     warm = _span([f.cfg.get("warmup_ps") for f in runs], "ps")
     s += f"After an energy minimization and {warm} of dynamics at constant volume with half the time step"
     comp = [f for f in runs if f.stage("bulk", "compress")]
@@ -628,11 +689,7 @@ def _dynamics(runs: Sequence[Facts], G) -> str:
               ", with the homogeneous tail correction during the bulk stage and none in the film")
     s += (", and the Coulomb interactions " + ("by particle mesh Ewald" + _cite(G.R_SPME) if openmm else
           "by the particle-particle particle-mesh method" + (f" at a relative accuracy of {_accuracy(acc)}" if acc else "")) + ".")
-    if f0.mts > 1:
-        dt = [f.mts * float(f.cfg.get("timestep") or 1.0) for f in runs]
-        s += (" In the film the " + ("reciprocal-space" if f0.cfg.get("mts_split") == "reciprocal" else "nonbonded")
-              + f" forces were evaluated every {_span(dt, 'fs')} and the others every step"
-              + _cite(G.R_RESPA, G.R_LAGARDERE) + ".")
+    s += _mts_sentence(runs, G)
     return s
 
 
@@ -803,8 +860,27 @@ def results(runs: Sequence[Facts]) -> list[dict]:
             refs = [x.meta.get("references") or {} for x in fs]
             row["density_measured"] = next((r["density_g_cm3"] for r in refs if r.get("density_g_cm3")), None)
             row["dHvap_measured"] = next((r["dHvap_kJ_mol"] for r in refs if r.get("dHvap_kJ_mol")), None)
+        row["given"] = _given(row, fs)
         rows.append(row)
     return rows
+
+
+#: a row's value to compare with -> the property it is (``chem.thermoml.PROPERTIES``)
+_REFERENCE_KEYS = {"sigma": "surface_tension", "density": "density", "dHvap": "heat_of_vaporization", "viscosity": "viscosity",
+                   "diffusion": "self_diffusion"}
+
+
+def _given(row: dict, fs: Sequence[Facts]) -> str:
+    """The row's values to compare with that were typed in at set-up and not looked up ("sigma, density"), by the folders' notes. Only a
+    value from the look-up may be called measured."""
+    from ..chem import measured as MS
+
+    note = next((n for x in fs if (n := str(x.cfg.get("reference_note") or (x.meta.get("references") or {}).get("note") or "").strip())), "")
+    return ", ".join(k for k, prop in _REFERENCE_KEYS.items() if row.get(f"{k}_measured") is not None and not MS.looked_up(note, prop))
+
+
+def _is_given(row: dict, key: str) -> bool:
+    return key.removesuffix("_measured") in str(row.get("given") or "").split(", ")
 
 
 def _shared_name(fs: Sequence[Facts]) -> str:
@@ -866,11 +942,17 @@ def table_markdown(rows: Sequence[dict]) -> str:
         if not rs:
             continue
         cols = [c for c in cols if c[0] != "Measured" or any(r.get(c[1]) is not None for r in rs)]
+        typed = {c[1] for c in cols if c[0] == "Measured" and any(_is_given(r, c[1]) for r in rs)}
+        cols = [("Reference", *c[1:]) if c[1] in typed else c for c in cols]      # a column is "Measured" only when all of it was looked up
         if len({r["force_field"] for r in rs}) > 1:
             cols = [cols[0], ("Force field", "force_field", None), *cols[1:]]
         out += ["| " + " | ".join(c[0] for c in cols) + " |", "|" + "---|" * len(cols)]
-        out += ["| " + " | ".join(_cell(r, c[1], c[2]).replace("|", "\\|") for c in cols) + " |" for r in rs]
+        out += ["| " + " | ".join((_cell(r, c[1], c[2]) + (" (given)" if c[1] in typed and _is_given(r, c[1]) else "")).replace("|", "\\|")
+                                  for c in cols) + " |" for r in rs]
         out.append("")
+        if typed:
+            out += ["(given): a reference value typed in when the run was set up, not one that QuantaBench looked up. The others in a "
+                    "Reference column are measured values from the look-up.", ""]
     return "\n".join(out).rstrip() + ("\n" if out else "")
 
 
@@ -881,12 +963,14 @@ def differences(rows: Sequence[dict]) -> list[str]:
                                  ("dHvap", "dHvap_measured", "ΔHvap", "kJ/mol"),
                                  ("viscosity", "viscosity_measured", "The viscosity", "%"),
                                  ("diffusion", "diffusion_measured", "The self-diffusion coefficient", "%")):
-        pairs = [(float(r[key]), float(r[ref])) for r in rows if r.get(key) is not None and r.get(ref)]
+        used = [r for r in rows if r.get(key) is not None and r.get(ref)]
+        pairs = [(float(r[key]), float(r[ref])) for r in used]
         if len(pairs) < 2:
             continue
         d = [100.0 * (a / b - 1.0) if unit == "%" else a - b for a, b in pairs]
         mean = sum(d) / len(d)
-        out.append(f"{name} is {sum(abs(x) for x in d) / len(d):.2f} {unit} from the measured value on average (mean absolute "
+        what = "reference" if any(_is_given(r, ref) for r in used) else "measured"
+        out.append(f"{name} is {sum(abs(x) for x in d) / len(d):.2f} {unit} from the {what} value on average (mean absolute "
                    f"difference, {len(d)} rows; mean {mean:+.2f} {unit}).")
     return out
 
@@ -1102,7 +1186,7 @@ def _check_measured(runs, add, names) -> None:
     if any(has(f) for f in runs):
         blank = [f for f in runs if has(f) and not (f.cfg.get("reference_note") or (f.meta.get("references") or {}).get("note"))]
         if blank:
-            add("fix", "Measured values", f"a measured value without its source: {names(blank)}")
+            add("fix", "Measured values", f"a value to compare with that has no source: {names(blank)}")
         else:
             add("say", "Measured values", f"cite the source of {'the value' if len(notes) == 1 else 'each value'}: "
                                           + "; ".join(notes[:3]) + (f"; and {len(notes) - 3} more" if len(notes) > 3 else ""))
@@ -1163,8 +1247,8 @@ class WriteUp:
         many = len(self.groups) > 1
         return "\n\n".join(("" if not many else f"{h}\n\n") + "\n\n".join(p) for h, p in self.groups) + "\n"
 
-    def reference_list(self) -> str:
-        return "\n".join(f"{i}. {r.citation()}" for i, r in enumerate(self.references, 1)) + "\n"
+    def reference_list(self, markdown: bool = False) -> str:
+        return "\n".join(f"{i}. {r.citation(markdown)}" for i, r in enumerate(self.references, 1)) + "\n"
 
     def markdown(self) -> str:
         many = len(self.groups) > 1
@@ -1183,7 +1267,7 @@ class WriteUp:
         if self.style == "latex":
             L += ["## BibTeX", "", "```bibtex", self.bibtex().rstrip(), "```", ""]
         else:
-            L += ["## References", "", self.reference_list().rstrip(), ""]
+            L += ["## References", "", self.reference_list(markdown=True).rstrip(), ""]
         L += ["## Before you submit", "",
               f"The questions follow the reliability and reproducibility checklist of Communications Biology ({CHECKLIST_URL}).",
               "Fix: do it before the numbers go out. Say: it belongs in the text or the supporting information.", ""]
@@ -1201,7 +1285,7 @@ def _heading(runs: Sequence[Facts]) -> str:
          FILM: "Films on water"}[f.kind]
     s += " in " + ("OpenMM" if f.engine == "openmm" else "LAMMPS")
     s += "" if f.ewald else " with a Lennard-Jones cutoff"
-    return s + (", multiple time steps" if f.mts > 1 else "")
+    return s + (", multiple time steps" if all(r.mts > 1 for r in runs) else "")
 
 
 def write_up(folders: Iterable[str | Path], *, cite: str = "number", strict: bool = False) -> WriteUp:

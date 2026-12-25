@@ -838,13 +838,23 @@ def analyze(folder: str | Path, *, skip_ns: float | None = None, block_ns: float
     # --- isotropy (SLAB-START-1): the bulk's order after its NPT, the slab's per production block ---
     if isotropy:
         _isotropy(folder, out, main, checks, notes, skip_steps=skip_steps, dt=dt, bulk_lz=box.get("bulk_lz"))
+    # --- did the backbone torsions move (CONF-CHECK-1)? the start against the end of the slab ---
+    try:
+        from . import torsion_states as TS
+
+        ts = TS.folder_check(folder)
+        if ts:
+            out["torsion_states"] = ts
+            checks.extend(TS.check_lines(ts))
+    except Exception as exc:  # noqa: BLE001 - a check never stops the analysis
+        notes.append(f"backbone torsions not compared ({type(exc).__name__}: {exc})")
     # --- references and cost ---
     ref_s, ref_d = cfg.get("reference_sigma"), cfg.get("reference_density")
     if ref_s:
         out["reference"] = {"sigma_mN_m": ref_s, "note": cfg.get("reference_note", ""),
                             "sigma_diff_mN_m": ba_mean - ref_s, "sigma_rel": (ba_mean - ref_s) / ref_s}
     if ref_d and "bulk" in out:
-        out.setdefault("reference", {})["density_g_cm3"] = ref_d
+        out.setdefault("reference", {"note": cfg.get("reference_note", "")})["density_g_cm3"] = ref_d
         out["reference"]["density_rel"] = (out["bulk"]["density_g_cm3"] - ref_d) / ref_d
     perf = {stage: log_performance(folder / f"log.{stage}") for stage in ("bulk", "slab")}
     out["performance_ns_day"] = {k: (v[-1] if v else None) for k, v in perf.items()}
@@ -931,6 +941,13 @@ def _jsonable(o):
     if isinstance(o, np.ndarray):
         return o.tolist()
     return asdict(o)
+
+
+def _origin(ref: dict, key: str) -> str:
+    """"measured" for a value from the measured-data look-up, by the folder's note; else "reference value given at set-up"."""
+    from ..chem import measured as MS
+
+    return MS.reference_label(str(ref.get("note") or ""), key)
 
 
 def write_report(folder: str | Path, result: dict) -> tuple[Path, Path]:
@@ -1070,9 +1087,11 @@ def format_report(r: dict) -> str:
     ref = r.get("reference")
     if ref and "sigma_mN_m" in ref:
         corr = f"; with the tail {ref['sigma_corrected_rel']:+.1%}" if "sigma_corrected_rel" in ref else ""
-        L.append(f"| reference σ (mN/m) | {ref['sigma_mN_m']} ({ref['sigma_rel']:+.1%}{corr}) {ref.get('note', '')} |")
+        L.append(f"| σ to compare with (mN/m), {_origin(ref, 'surface_tension')} | {ref['sigma_mN_m']} ({ref['sigma_rel']:+.1%}{corr}) |")
     if ref and "density_g_cm3" in ref:
-        L.append(f"| reference density (g/cm³) | {ref['density_g_cm3']} (bulk {ref['density_rel']:+.1%}) |")
+        L.append(f"| density to compare with (g/cm³), {_origin(ref, 'density')} | {ref['density_g_cm3']} (bulk {ref['density_rel']:+.1%}) |")
+    if ref and (ref.get("note") or "").strip():
+        L.append(f"| where these are from | {ref['note']} |")
     perf = r.get("performance_ns_day", {})
     if any(perf.values()):
         L.append(f"| speed (ns/day) | bulk {_f(perf.get('bulk'), '.2f')}, slab {_f(perf.get('slab'), '.2f')} |")

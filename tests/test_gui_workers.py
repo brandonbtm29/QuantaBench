@@ -36,10 +36,11 @@ def test_a_worker_runs_in_its_thread_and_is_destroyed_in_the_gui_thread():
     app = _app()
     owner = QObject()
     gui = threading.get_ident()
-    ran_in, done, destroyed_in = [], [], []
+    ran_in, lives_in, done, destroyed_in = [], [], [], []
 
     def job():
         ran_in.append(threading.get_ident())
+        lives_in.append(w.thread() is app.thread())
         return 42
 
     w = workers.FunctionWorker(job)
@@ -47,10 +48,36 @@ def test_a_worker_runs_in_its_thread_and_is_destroyed_in_the_gui_thread():
     thread = workers.start(w, owner, on_done=lambda v: done.append((v, w.thread() is app.thread())))
     assert _wait(app, lambda: bool(destroyed_in))
     assert ran_in and ran_in[0] != gui                              # the work ran off the GUI thread
-    assert done == [(42, True)]                                     # and the worker was back home when it reported
+    assert lives_in == [True] and done == [(42, True)]              # and the worker never left it: nothing to move back (FIX-15)
     assert destroyed_in == [gui]                                    # destroyed in the GUI thread
     assert not owner.__dict__.get("_live_workers")                  # let go of, in the GUI thread too
     assert _wait(app, lambda: not _alive(thread))
+
+
+def test_no_code_moves_objects_between_threads():
+    """FIX-15: PySide keeps the GIL while ``moveToThread`` waits for one of Qt's locks, and a thread that holds the lock may wait for the
+    GIL. ``workers.start`` does without it, and so must everything else in the window."""
+    from pathlib import Path
+
+    import quantabench
+
+    gui = Path(quantabench.__file__).parent / "gui"
+    assert [p.name for p in gui.glob("*.py") if ".moveToThread(" in p.read_text(encoding="utf-8")] == []
+
+
+def test_a_worker_that_fails_reports_in_the_gui_thread():
+    from PySide6.QtCore import QObject
+
+    from quantabench.gui import workers
+
+    app, owner, seen = _app(), QObject(), []
+
+    def broken():
+        raise ValueError("no such file")
+
+    thread = workers.start(workers.FunctionWorker(broken), owner, on_failed=lambda msg: seen.append((msg, threading.get_ident())))
+    assert _wait(app, lambda: bool(seen)) and seen == [("ValueError: no such file", threading.get_ident())]
+    assert _wait(app, lambda: not _alive(thread) and not owner.__dict__.get("_live_workers"))
 
 
 def _alive(thread) -> bool:

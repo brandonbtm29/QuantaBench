@@ -139,11 +139,15 @@ class LiquidSlabConfig:
     # the start (SLAB-START-1, Brandon 2026-11-29): how the molecules are placed, and which conformers they start in
     orientation: str = "random"              # lattice start: "random" (each molecule turned at random, in cells that
                                              # clear any turn) | "aligned" (all on their principal axes, as before)
-    conformers: int = 1                      # up to this many distinct low-energy conformers, Boltzmann-weighted at T
+    conformers: int | str = "auto"           # up to this many distinct low-energy conformers, Boltzmann-weighted at T
                                              # and assigned at random to the molecules; 1 = the lowest one everywhere
+                                             # (the default before CONF-START-1); "auto" (CONF-START-1, 2026-12-24):
+                                             # up to CONFORMERS_AUTO for a molecule with a backbone torsion, else 1
     conformer_window: float = 3.0            # kcal/mol above the lowest conformer that the ensemble may take
     conformers_from: str = ""                # a QuantaBench run folder whose refined conformers to use ("": this
                                              # build's own search, chem.conformers, MMFF94s)
+    stereo: str = "warn"                     # stereo the SMILES leaves open (STEREO-1): "warn" (build the isomer
+                                             # forcefield.choose_stereoisomer picks, and say so) | "error" (refuse)
     # protocol
     warmup_ps: float = 10.0                  # NVT at half the timestep after the minimization
     compress_ps: float = 50.0                # lattice start only: NVT + fix deform to the estimated density
@@ -212,11 +216,17 @@ class LiquidSlabConfig:
     ta_strain: float = 2.0e-4                # ... their ε, the relative change of each interface's area: 2e-4, as
                                              # md test-area's EPSILON (SIGMA-TA's ε test; Brandon 2026-11-30: lowered
                                              # from 5e-4, which read ~1 % high on C6F14). Older folders keep theirs.
-    # OpenMM, the slab's NVT (MTS-1, opt-in): multiple time stepping, the slow forces (mts_split: "nonbonded" or
+    # OpenMM, the slab's NVT (MTS-1): multiple time stepping, the slow forces (mts_split: "nonbonded" or
     # "reciprocal") every mts_every steps of ``timestep`` and the rest every step (md.openmm_run); 1 = off. Every
     # interval of the slab counted in steps must be a multiple of it (``resolved`` checks).
     mts_every: int = 1
     mts_split: str = "nonbonded"
+    # who chose it (MTS-2, Brandon 2026-12-24): "" = not decided yet, so the writer decides when it builds the folder
+    # (``default_mts``: 4/2 fs for a molecule without hydrogen at the 2 fs time step on OpenMM, else off); "default"
+    # = the writer's choice, with ``mts_why``; "set" = given (--mts OUTER/INNER or --mts off; an mts_every above 1
+    # counts as set). A folder written before MTS-2 has "" and is never decided again: it runs as it was written.
+    mts_source: str = ""
+    mts_why: str = ""
     # what the analysis compares against (optional, any source)
     reference_sigma: float | None = None     # mN/m
     reference_density: float | None = None   # g/cm³
@@ -241,10 +251,13 @@ class LiquidSlabConfig:
             raise ValueError(f"mts_split {self.mts_split!r}: {' or '.join(OE.MTS_SPLITS)}")
         if int(self.mts_every) > 1 and self.engine != "openmm":
             raise ValueError("multiple time stepping (--mts) is an OpenMM option: add --engine openmm")
+        if str(self.mts_source) not in MTS_SOURCES:
+            raise ValueError(f"mts_source {self.mts_source!r}: {', '.join(repr(x) for x in MTS_SOURCES)}")
         if self.orientation not in ORIENTATIONS:
             raise ValueError(f"orientation {self.orientation!r}: {' or '.join(ORIENTATIONS)}")
-        if int(self.conformers) < 1:
-            raise ValueError(f"conformers {self.conformers}: 1 or more")
+        conformers_requested(self.conformers)
+        if str(self.stereo) not in STEREO_MODES:
+            raise ValueError(f"stereo {self.stereo!r}: {' or '.join(STEREO_MODES)}")
         if float(self.conformer_window) <= 0:
             raise ValueError(f"conformer_window {self.conformer_window:g} kcal/mol: more than 0")
         for name in ("guard_t_band", "guard_bulk_t_band", "guard_bulk_rho_band"):
@@ -298,12 +311,23 @@ class LiquidSlabConfig:
     def mts_text(self) -> str:
         """The slab's multiple time stepping in words (README.txt, run.json)."""
         k, dt = int(self.mts_every), float(self.timestep)
+        auto = self.mts_source == "default"
         if k == 1:
-            return "off (every force every step)"
+            return "off (every force every step)" + (f"; the default here: {self.mts_why}" if auto and self.mts_why
+                                                     else "; --mts off" if self.mts_source == "set" else "")
         slow = ("the nonbonded forces (direct and reciprocal space)" if self.mts_split == "nonbonded" else
                 "the reciprocal space of the nonbonded forces (Coulomb PME and LJ-PME meshes)")
-        return (f"{k * dt:g}/{dt:g} fs (--mts; MTS-1): in the slab, {slow} every {k} steps ({k * dt:g} fs), the "
+        who = (f"the default, MTS-2: {self.mts_why}; --mts off turns it off" if auto else "--mts; MTS-1")
+        return (f"{k * dt:g}/{dt:g} fs ({who}): in the slab, {slow} every {k} steps ({k * dt:g} fs), the "
                 f"other forces and the Langevin thermostat every {dt:g} fs (BAOAB-RESPA); the bulk without it")
+
+    def mts_record(self) -> dict:
+        """The choice for run.json and the build's printout: ``mts_every``, ``mts_split``, ``mts_source`` and
+        ``mts_why``, as ``ta_every`` records its own."""
+        k, dt = int(self.mts_every), float(self.timestep)
+        return {"mts_every": k, "mts_split": self.mts_split, "mts_outer_fs": k * dt, "mts_inner_fs": dt,
+                "mts_source": self.mts_source or ("set" if k > 1 else ""), "mts_why": self.mts_why,
+                "mts": self.mts_text()}
 
     @property
     def ta_steps(self) -> int:
@@ -438,6 +462,55 @@ def at_timestep(cfg: LiquidSlabConfig, timestep: float) -> LiquidSlabConfig:
     return replace(cfg, **changes)
 
 
+#: MTS-2 (Brandon 2026-12-24): the default multiple time stepping of an OpenMM slab whose molecule has no hydrogen, at
+#: the 2 fs time step such liquids run at: the nonbonded forces every 2 steps (4/2 fs). Measured against plain 2 fs
+#: on four perfluorinated liquids (docs/ENGINES.md, "Multiple time stepping").
+MTS_SOURCES = ("", "default", "set")
+MTS_DEFAULT_EVERY = 2
+MTS_DEFAULT_SPLIT = "nonbonded"
+MTS_DEFAULT_TIMESTEP = 2.0
+
+
+def default_mts(tm, cfg: LiquidSlabConfig) -> LiquidSlabConfig:
+    """``cfg`` with the slab's multiple time stepping decided (MTS-2), when nobody has decided it yet.
+
+    A choice that is set stays: ``mts_source`` "set" (``--mts OUTER/INNER``, ``--mts off``) or an ``mts_every`` above
+    1. Otherwise the default: 4/2 fs (``MTS_DEFAULT_EVERY`` steps, the nonbonded split) when the engine is OpenMM, the
+    molecule has no hydrogen, the time step is 2 fs, the outer step is within the pre-flight check's quarter of the
+    fastest bond's period and every interval of the slab is a multiple of the outer step; else off. The choice and
+    its reason go to ``mts_source`` ("default") and ``mts_why``. Only the writers call this, for a new folder: a
+    folder that exists keeps what its ``liquid_setup.json`` says."""
+    if cfg.mts_source:
+        return cfg
+    if int(cfg.mts_every) > 1:
+        return replace(cfg, mts_source="set", mts_why="as set")
+    dt = float(cfg.timestep)
+    outer = MTS_DEFAULT_EVERY * MTS_DEFAULT_TIMESTEP
+
+    def off(why: str) -> LiquidSlabConfig:
+        return replace(cfg, mts_every=1, mts_source="default", mts_why=why)
+
+    if cfg.engine != "openmm":
+        return off("off, multiple time stepping is an OpenMM option")
+    if any(str(e) == "H" for e in getattr(tm, "elements", []) or []):
+        return off("off, the molecule has hydrogen")
+    if abs(dt - MTS_DEFAULT_TIMESTEP) > 1e-9:
+        return off(f"off, the time step is {dt:g} fs and the default is for {MTS_DEFAULT_TIMESTEP:g} fs")
+    from . import preflight as PF
+
+    best = PF.fastest_free_bond(tm)
+    if best is not None and outer > PF.MTS_OUTER_FRACTION * best[0]:
+        return off(f"off, the fastest bond ({best[1]}, period {best[0]:.1f} fs) is too fast for a {outer:g} fs outer "
+                   "step")
+    on = replace(cfg, mts_every=MTS_DEFAULT_EVERY, mts_split=MTS_DEFAULT_SPLIT, mts_source="default",
+                 mts_why=f"no hydrogen in the molecule and a {dt:g} fs time step")
+    try:
+        on._check_mts()
+    except ValueError as exc:
+        return off("off, " + str(exc).split(": ", 1)[-1].replace("these steps", "these intervals"))
+    return on
+
+
 # ---------------------------------------------------------------------------------------------- the box
 def plan_box(tm: TypedMolecule, density: float, cfg: LiquidSlabConfig, check: bool = True
              ) -> tuple[int, tuple[float, float, float]]:
@@ -535,6 +608,40 @@ def pack_lattice(tm: TypedMolecule, n: int, box: Sequence[float], tolerance: flo
 
 
 # ------------------------------------------------------------------------------------------------ conformers
+#: CONF-START-1 (2026-12-24): what ``conformers`` "auto" asks for when the molecule has a backbone torsion. The
+#: search of the automatic ensemble uses one fixed seed, so every build of a liquid starts from the same conformers
+#: (their places and orientations follow the run's seed); an explicit number keeps the run's seed, as before.
+CONFORMERS_AUTO = 8
+CONFORMERS_AUTO_SEED = 42
+STEREO_MODES = ("warn", "error")
+
+
+def conformers_requested(value) -> int | None:
+    """``conformers`` as asked: None for "auto", else a whole number of 1 or more (ValueError otherwise)."""
+    if isinstance(value, str) and value.strip().lower() == "auto":
+        return None
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"conformers {value!r}: auto, or 1 or more") from None
+    if n < 1:
+        raise ValueError(f"conformers {value}: 1 or more")
+    return n
+
+
+def conformers_auto(tm: TypedMolecule) -> tuple[int, str]:
+    """(how many conformers "auto" asks for, why): ``CONFORMERS_AUTO`` when the molecule has a backbone torsion
+    (``torsion_states.backbone_torsions``), else 1."""
+    from .torsion_states import backbone_torsions
+
+    nt = len(backbone_torsions(tm))
+    if not nt:
+        return 1, "auto: no backbone torsion, so one conformer"
+    return CONFORMERS_AUTO, (f"auto: {nt} backbone torsion{'s' if nt != 1 else ''}, so up to {CONFORMERS_AUTO} "
+                             "conformers; a hedge against a start from one conformer, not the liquid's own "
+                             "populations")
+
+
 @dataclass
 class ConformerEnsemble:
     """The conformers a liquid box starts from (SLAB-START-1): coordinates in the typed molecule's atom order, their
@@ -588,6 +695,16 @@ def _reference_mol(tm: TypedMolecule):
     if [a.GetSymbol() for a in mol.GetAtoms()] != list(tm.elements) or \
             bonds != {tuple(sorted((int(b[0]), int(b[1])))) for b in tm.bonds}:
         raise ValueError("the typed molecule's atoms are not in its SMILES' order: no conformer ensemble for it")
+    # STEREO-1: the conformers are of the isomer that was built. Where the SMILES leaves stereo open, an embedding
+    # would otherwise make each conformer whichever isomer it happens to give
+    from rdkit.Geometry import Point3D
+
+    conf = Chem.Conformer(mol.GetNumAtoms())
+    for i, xyz in enumerate(np.asarray(tm.positions, dtype=float)):
+        conf.SetAtomPosition(i, Point3D(*(float(v) for v in xyz)))
+    cid = mol.AddConformer(conf, assignId=True)
+    Chem.AssignStereochemistryFrom3D(mol, confId=cid, replaceExistingTags=True)
+    mol.RemoveAllConformers()
     return mol
 
 
@@ -597,8 +714,31 @@ def _boltzmann(rel_kcal: Sequence[float], temperature: float) -> list[float]:
     return [float(w) for w in boltzmann_weights(list(rel_kcal), float(temperature))]
 
 
+def _distinct_by_torsions(tm: TypedMolecule, positions: Sequence[np.ndarray], energies: Sequence[float],
+                          tol_deg: float = 20.0, tol_kcal: float = 0.02) -> list[int]:
+    """Indices of the conformers that differ from every earlier one in a backbone torsion (by more than ``tol_deg``)
+    or in energy (by more than ``tol_kcal``). The search's RMSD pruning keeps copies of one conformer that differ only
+    by a turned CF3 or CH3 group (the atoms are numbered, the structures are the same); this drops them."""
+    from . import torsion_states as TS
+
+    tors = TS.backbone_torsions(tm)
+    na = tm.n_atoms
+    angles = [TS.widest_angles(np.asarray(p, dtype=float), None, 1, na, tors)[:, 0] for p in positions]
+    keep: list[int] = []
+    for i, a in enumerate(angles):
+        same = False
+        for k in keep:
+            d = np.abs((a - angles[k] + 180.0) % 360.0 - 180.0)
+            if abs(float(energies[i]) - float(energies[k])) <= tol_kcal and (d.size == 0 or float(d.max()) <= tol_deg):
+                same = True
+                break
+        if not same:
+            keep.append(i)
+    return keep
+
+
 def conformer_ensemble(tm: TypedMolecule, n: int, *, temperature: float = 298.15, window_kcal: float = 3.0,
-                       seed: int = 42, source: str | Path = "") -> ConformerEnsemble:
+                       seed: int = 42, source: str | Path = "", by_torsions: bool = False) -> ConformerEnsemble:
     """Up to ``n`` distinct low-energy conformers of ``tm`` within ``window_kcal`` of the lowest, with their
     Boltzmann weights at ``temperature`` (SLAB-START-1).
 
@@ -620,10 +760,17 @@ def conformer_ensemble(tm: TypedMolecule, n: int, *, temperature: float = 298.15
     from ..chem import conformers as C
 
     cs = C.generate(ref, max_conformers=30, window_kcal=float(window_kcal), seed=int(seed), timeout_s=0)
-    ids, e = cs.conf_ids[:n], cs.energies_kcal[:n]
+    ids, e = list(cs.conf_ids), list(cs.energies_kcal)
+    notes = list(cs.notes)
+    if by_torsions:                          # CONF-START-1's automatic ensemble: no copies of one conformer
+        keep = _distinct_by_torsions(tm, [cs.mol.GetConformer(i).GetPositions() for i in ids], e)
+        if len(keep) < len(ids):
+            notes.append(f"{len(ids) - len(keep)} of the search's {len(ids)} conformers repeat another one's backbone "
+                         "torsions and energy (a turned end group) and were left out")
+        ids, e = [ids[k] for k in keep], [e[k] for k in keep]
+    ids, e = ids[:n], e[:n]
     rel = [float(x) - float(e[0]) for x in e]
     pos = [cs.mol.GetConformer(i).GetPositions() for i in ids]
-    notes = list(cs.notes)
     if len(ids) < n:
         notes.append(f"{len(ids)} distinct conformer{'s' if len(ids) != 1 else ''} within {window_kcal:g} kcal/mol "
                      f"(of {n} asked for)")
@@ -831,6 +978,9 @@ def _ff_choice_comments(tm: TypedMolecule) -> list[str]:
     if "fccf_torsion" in tm.options:
         out.append(f"# Option fccf_torsion = {tm.options['fccf_torsion']} (F-C-C-F torsion; "
                    f"{tm.options.get('fccf_dihedrals', 0)} per molecule).")
+    if "ether_torsions" in tm.options:
+        out.append(f"# Option ether_torsions = {tm.options['ether_torsions']} (torsions beside a perfluoroether O; "
+                   f"{tm.options.get('ether_dihedrals', 0)} per molecule).")
     out += [f"# Override: {k}: {override_text(v)}." for k, v in tm.overrides.items()]
     return [_ascii(x) for x in out]
 
@@ -1523,6 +1673,9 @@ def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legac
                  "orientation": start.get("orientation", cfg.orientation if meta.get("packing") == "lattice" else ""),
                  "conformers": int(conf.get("n") or 1), "conformer_molecules": conf.get("molecules"),
                  "conformer_method": conf.get("method", ""),
+                 "conformers_requested": conf.get("requested"), "conformers_why": conf.get("why", ""),
+                 "built_smiles": (start.get("stereo") or {}).get("built_smiles", ""),
+                 "stereo_open": [f.get("label") for f in (start.get("stereo") or {}).get("open") or []],
                  "start_order_S": (start.get("isotropy") or {}).get("S")},
         n_atoms=int(meta.get("n_atoms") or 0))
     physics = {"vdw": {"form": "LJ 12-6", "method": lr.get("method"), "cutoff_A": cfg.cutoff,
@@ -1573,8 +1726,8 @@ def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legac
                              "ta_every": "auto" if cfg.ta_every is None else int(cfg.ta_every),
                              "test_area": cfg.ta_text(),
                              "note": ENGINE_NOTE}
-        if int(cfg.mts_every) > 1:                  # MTS-1 (opt-in)
-            physics["engine"].update(mts_every=int(cfg.mts_every), mts_split=cfg.mts_split, mts=cfg.mts_text())
+        if int(cfg.mts_every) > 1 or cfg.mts_source:     # MTS-1; MTS-2: the default's choice and its reason
+            physics["engine"].update(cfg.mts_record())
         notes.append("OpenMM engine: " + ENGINE_NOTE)
     return sim.Run("liquid-slab", name=tm.name, system=system, parameterization=par, protocol=proto,
                    engine=cfg.engine, variant=variant, legacy=legacy, notes=notes)
@@ -1594,6 +1747,14 @@ def set_engine(folder: str | Path, engine: str, **openmm_settings) -> sim.Run:
             return run
         raise sim.RunError(f"{folder}: the run has started on {run.engine}; its engine can only change before the "
                            "first segment (write a new folder)")
+    if run is not None and run.engine != engine and (part := run.next_part()) is not None:
+        from . import supervisor as SV
+
+        found = SV.unrecorded_results(folder, run, part)
+        if found["outputs"] or found["checkpoints"]:
+            raise sim.RunError(f"{folder}: part {part.name} has results that run.json does not record "
+                               f"({SV.describe_unrecorded(found)}); its engine can only change before the run has started "
+                               "(write a new folder)")
     meta = read_setup(folder)
     if meta.get("kind") == "water-slab":
         if engine == "openmm":
@@ -1611,12 +1772,19 @@ def set_engine(folder: str | Path, engine: str, **openmm_settings) -> sim.Run:
         raise ValueError(f"unknown settings {bad}")
     raw = {k: v for k, v in (meta.get("config") or {}).items() if k in known}
     raw.setdefault("orientation", "aligned")     # written before SLAB-START-1: its lattice was aligned
+    raw.setdefault("conformers", 1)              # ... from one conformer
     raw.update(engine=engine, **openmm_settings)
     raw["pause_every"] = None
+    again = raw.get("mts_source") == "default" and "mts_every" not in openmm_settings
+    if again:                             # MTS-2: the writer's own choice follows the engine; a set one stays, and
+        raw.update(mts_every=1, mts_source="", mts_why="")     # a folder written before MTS-2 is not decided at all
     cfg = LiquidSlabConfig(**raw).resolved()
+    tm = TypedMolecule.from_dict(meta["molecule"])
+    if again:
+        cfg = default_mts(tm, cfg)
     meta["config"] = asdict(cfg)
     (folder / "liquid_setup.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
-    new = run_record(TypedMolecule.from_dict(meta["molecule"]), cfg, meta)
+    new = run_record(tm, cfg, meta)
     if run is not None:
         new.id, new.created = run.id, run.created
     new.save(folder)
@@ -1639,6 +1807,7 @@ def load_folder(folder: str | Path) -> tuple[TypedMolecule, LiquidSlabConfig, di
     if "coul_grid" not in raw:            # written before MD-LR-2: its in.slab lets LAMMPS pick the Coulomb mesh, and
         raw["coul_grid"] = "accuracy"     # a resumed segment must keep it (one model per run)
     raw.setdefault("orientation", "aligned")   # written before SLAB-START-1: its lattice was aligned
+    raw.setdefault("conformers", 1)            # ... and it started from one conformer (CONF-START-1's "auto" is new)
     raw.setdefault("frames_in_settle", True)   # written before OPENMM-2: its OpenMM slab saves the settle part's frames
     cfg = LiquidSlabConfig(**raw).resolved()
     return TypedMolecule.from_dict(meta["molecule"]), cfg, meta
@@ -1805,7 +1974,7 @@ def openmm_section(cfg: LiquidSlabConfig) -> list[str]:
             "  No on-the-fly sigma samples.",
             f"  test_area.txt: on-the-fly test-area samples (a second sigma estimate): {cfg.ta_text()}"
             if cfg.ta_steps else "  No on-the-fly test-area samples (--ta-every 0); md test-area can use the frames.",
-            f"  Multiple time stepping: {cfg.mts_text()}" if int(cfg.mts_every) > 1 else "",
+            f"  Multiple time stepping: {cfg.mts_text()}" if int(cfg.mts_every) > 1 or cfg.mts_source else "",
             "  quantabench-cli md surface-tension <this folder> first evaluates the frames in double precision (LAMMPS",
             "  rerun, else OpenMM's CPU platform) into pressure_tensor.txt, checks the on-the-fly samples against them,",
             "  and reports sigma as for a LAMMPS run."]
@@ -1849,15 +2018,27 @@ def _start_section(cfg: LiquidSlabConfig, s: LiquidSetup) -> list[str]:
                  f"{iso['n']} molecules {b.get('mean', math.nan):.3f}, 99th percentile {b.get('p99', math.nan):.3f}; "
                  "md.isotropy).")
     conf = st.get("conformers") or {}
+    asked = f" Asked for: {conf['requested']} ({_ascii(conf.get('why') or 'as set')})." if conf.get("requested") else ""
     if int(conf.get("n") or 1) > 1 or conf.get("source"):
         mols = conf.get("molecules") or []
         L.append(f"  Conformers: {conf['n']}, {_ascii(conf.get('method', ''))}; within {conf.get('window_kcal', 0):g} "
                  f"kcal/mol, Boltzmann-weighted at {conf.get('temperature_K', cfg.temperature):g} K and assigned at "
                  "random: " + ", ".join(f"+{e:.2f} kcal/mol x {m}" for e, m in zip(conf.get("energies_kcal", []), mols))
-                 + " molecules.")
+                 + " molecules." + asked)
         L += [f"  Note: {_ascii(n)}." for n in conf.get("notes", [])]
+        if conf.get("requested") == "auto":
+            L.append("  These energies are MMFF94s', not the run's force field's: the mix spreads the start over several "
+                     "conformers, it is not the liquid's equilibrium. md surface-tension checks whether the backbone "
+                     "torsions moved during the run. --conformers 1 gives the start from one conformer.")
     else:
-        L.append("  Conformers: one in every molecule, the lowest of QuantaBench's conformer search (MMFF94s).")
+        L.append("  Conformers: one in every molecule, the lowest of QuantaBench's conformer search (MMFF94s)." + asked)
+    stereo = st.get("stereo") or {}
+    if stereo.get("open"):
+        from .forcefield import stereo_text
+
+        L.append("  WARNING, stereo: " + _ascii(stereo_text(stereo)) + ".")
+    elif stereo.get("built_smiles"):
+        L.append(f"  Isomer built: {_ascii(stereo['built_smiles'])} (the SMILES leaves no stereo open).")
     if cfg.anneal:
         L.append(f"  Melt-and-cool: after the warm-up{'/compression' if s.packing == 'lattice' else ''}, NVT "
                  f"{cfg.anneal_ps:g} ps at {float(cfg.anneal_temperature):g} K (at the liquid density), then a linear "
@@ -1960,8 +2141,11 @@ def _readme(tm: TypedMolecule, cfg: LiquidSlabConfig, s: LiquidSetup, counts: di
           "  NOT appear for the slab (it would mean a molecule was split when the box was opened).",
           ]
     if cfg.reference_sigma or cfg.reference_density:
-        L += ["", "REFERENCE VALUES (for the analysis)",
-              f"  sigma {cfg.reference_sigma} mN/m, density {cfg.reference_density} g/cm3. {cfg.reference_note}"]
+        from ..chem import measured as MS
+
+        said = [f"{name} {value} {unit} ({MS.reference_label(cfg.reference_note, key)})" for name, value, unit, key in
+                (("sigma", cfg.reference_sigma, "mN/m", "surface_tension"), ("density", cfg.reference_density, "g/cm3", "density")) if value]
+        L += ["", "VALUES TO COMPARE WITH (for the analysis)", f"  {', '.join(said)}. {cfg.reference_note}".rstrip()]
     if s.findings:                      # SIM-3: what the pre-flight checks found (all of them: run.json)
         from . import preflight as PF
 
@@ -2004,9 +2188,25 @@ def pack_box(tm: TypedMolecule, cfg: LiquidSlabConfig, n: int, target: Sequence[
     """``n`` molecules packed for a box of ``target`` lengths at density ``rho``, with Packmol or on a lattice (then
     compressed to ``target`` in the run), as ``cfg`` asks: orientations, conformers (``ensemble``, or ``cfg``'s own),
     the notes and the start's record (SLAB-START-1). The liquid slab and the bulk liquid (``md.bulk``) both use it."""
-    if ensemble is None and (int(cfg.conformers) > 1 or cfg.conformers_from):
-        ensemble = conformer_ensemble(tm, int(cfg.conformers), temperature=cfg.temperature,
-                                      window_kcal=cfg.conformer_window, seed=cfg.seed, source=cfg.conformers_from)
+    asked = conformers_requested(cfg.conformers)             # None = auto (CONF-START-1)
+    choice = {"requested": "auto" if asked is None else asked, "why": "as set" if asked is not None else ""}
+    n_conf, conf_seed = asked or 1, cfg.seed
+    if ensemble is not None:
+        choice = {"requested": "given", "why": "the ensemble that was passed in"}
+    elif asked is None:
+        if cfg.conformers_from:
+            n_conf, choice["why"] = CONFORMERS_AUTO, f"auto: up to {CONFORMERS_AUTO} of the run folder's conformers"
+        else:
+            n_conf, choice["why"] = conformers_auto(tm)
+            conf_seed = CONFORMERS_AUTO_SEED
+    if ensemble is None and (n_conf > 1 or cfg.conformers_from):
+        try:
+            ensemble = conformer_ensemble(tm, n_conf, temperature=cfg.temperature, window_kcal=cfg.conformer_window,
+                                          seed=conf_seed, source=cfg.conformers_from, by_torsions=asked is None)
+        except Exception as exc:  # noqa: BLE001 - an automatic ensemble never stops a build
+            if asked is not None or cfg.conformers_from:
+                raise
+            choice["why"] += f"; no ensemble could be made ({exc}), so one conformer"     # auto never stops a build
     shapes = counts_k = assign = None
     if ensemble is not None and (len(ensemble.positions) > 1 or ensemble.source):
         shapes, counts_k = ensemble.positions, ensemble.counts(n)
@@ -2035,15 +2235,20 @@ def pack_box(tm: TypedMolecule, cfg: LiquidSlabConfig, n: int, target: Sequence[
         notes.append(f"melt-and-cool: {cfg.anneal_ps:g} ps NVT at {float(cfg.anneal_temperature):g} K, then a "
                      f"{cfg.cool_ps:g} ps linear cool to {cfg.temperature:g} K, before the NPT stage")
     start = {"orientation": cfg.orientation if packing == "lattice" else "random (Packmol)",
-             "conformers": (ensemble.to_dict(n) if ensemble is not None else
-                            {"n": 1, "method": "the lowest conformer of QuantaBench's conformer search (MMFF94s; "
-                                           "forcefield.prepare_molecule)", "molecules": [n]}),
+             "conformers": {**(ensemble.to_dict(n) if ensemble is not None else
+                               {"n": 1, "method": "the lowest conformer of QuantaBench's conformer search (MMFF94s; "
+                                "forcefield.prepare_molecule)", "molecules": [n]}), **choice},
+             "stereo": dict(tm.stereo or {}),          # STEREO-1: what the SMILES left open, and the isomer built
              "anneal": ({"temperature_K": float(cfg.anneal_temperature), "anneal_ps": float(cfg.anneal_ps),
                          "cool_ps": float(cfg.cool_ps)} if cfg.anneal else None),
              "isotropy": start_order(tm, pos, n)}
     if ensemble is not None and len(ensemble.positions) > 1:
         notes.append(f"{len(ensemble.positions)} conformers ({ensemble.method}), molecules "
                      + "/".join(str(c) for c in ensemble.counts(n)))
+    from .forcefield import stereo_text
+
+    if stereo_text(tm.stereo):                 # --stereo error: the pre-flight check has refused it before this
+        notes.append("WARNING, stereo: " + stereo_text(tm.stereo))
     contact = min_contact(pos, tm.n_atoms, box)
     if contact < 0.8:
         raise RuntimeError(f"packing left atoms of different molecules {contact:.2f} Å apart")
@@ -2070,6 +2275,7 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
 
     cfg = (config or LiquidSlabConfig()).resolved()
     tm.check()
+    cfg = default_mts(tm, cfg)                  # MTS-2: decided here, once, for a new folder
     if abs(tm.net_charge) > 1e-6:
         raise ForceFieldError("the molecule is not neutral")
     rho = cfg.density or density_estimate

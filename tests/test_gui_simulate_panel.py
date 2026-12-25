@@ -235,6 +235,30 @@ def test_surface_kind_and_reattach(tmp_path):
         _close(app, w)
 
 
+def test_the_perfluoroether_torsions_are_a_choice_of_the_form(tmp_path):
+    """FF-1g: the torsion set of ``--ether-torsions`` is read, restored, typed again on a change, and off for a force field without it."""
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        assert [p.ether_box.itemData(i) for i in range(p.ether_box.count())] == ["", "black2017", "refit2026"]
+        p.set_molecule("FC(F)(F)C(F)(F)C(F)(F)OC(F)(F)F", "ether")
+        assert p.read_form().ether_torsions == ""
+        before = p._key(p.read_form())
+        _select(p.ether_box, "refit2026")
+        ch = p.read_form()
+        assert ch.ether_torsions == "refit2026" and p._key(ch) != before
+        p.check_typing()
+        assert _wait(app, lambda: not p.busy)
+        assert "✓" in p.type_status.text()
+        _select(p.ff_box, "gaff2")
+        assert not p.ether_box.isEnabled() and p.read_form().torsion_options()["ether_torsions"] is None
+        _select(p.ff_box, "oplsaa-pf")
+        assert p.ether_box.isEnabled()
+    finally:
+        _close(app, w)
+
+
 def test_setup_templates_fill_the_form(tmp_path):
     """SIM-2: the Protocol step's templates: planned ones listed but not selectable, the validated recipe fills the
     force field, engine, long range and packing, the 2 fs one is refused for a molecule with hydrogen, the rigid pull
@@ -269,6 +293,17 @@ def test_setup_templates_fill_the_form(tmp_path):
         p.run_review()
         assert _wait(app, lambda: not p.busy and p.review is not None)
         assert not p.review.errors and p.review.config.timestep == 2.0
+        # MTS-2: 4/2 fs by default without hydrogen at 2 fs, said in the review; the Protocol step turns it off
+        assert p.review.config.mts_every == 2 and p.review.config.mts_source == "default"
+        assert any(line.startswith("multiple time stepping: 4/2 fs") for line in p.review.lines())
+        assert p.mts_box.isVisibleTo(p) or p.protocol_form.isRowVisible(p.mts_box)
+        _select(p.mts_box, "off")
+        ch = p.read_form()
+        assert (ch.mts_every, ch.mts_source) == (1, "set")
+        p.set_form(ch)
+        assert p.mts_box.currentData() == "off"
+        _select(p.mts_box, "")
+        assert p.read_form().mts_source == ""
         # a 2 fs time step chosen by hand with hydrogen: said at once, and the review refuses it
         p.set_molecule("CCCCCC", "hexane")
         assert "hydrogen" in p.template_help.text()
@@ -536,3 +571,92 @@ def test_one_molecule_in_a_liquid_kind(tmp_path):
         assert not form.isRowVisible(p.solvent) and p.engine_box.isEnabled()
     finally:
         _close(app, w)
+
+
+def test_parameter_overrides_file_is_checked_typed_and_recorded(tmp_path, monkeypatch):
+    """PARITY-1: ``--overrides`` in the Force field step. The file is read as the command line reads it, a wrong one says why under
+    the field, and the folder records each replaced parameter as ``md bulk-liquid --overrides`` does."""
+    _cpu_machine(monkeypatch)
+    from quantabench.cli_md import _read_overrides
+    from quantabench.md import forcefield as F
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        _select(p.kind, "bulk-liquid")
+        p.set_molecule("CCCCCC", "hexane")
+        assert not p.sec_ff_more.is_open() and p.read_form().overrides_file == ""        # simple use stays simple
+        chain, x = [], p.type_btn
+        while x not in chain:
+            chain.append(x)
+            x = x.nextInFocusChain()
+        order = [chain.index(x) for x in (p.type_btn, p.sec_ff_more.toggle, p.overrides_edit, p.overrides_browse, p.lr_box)]
+        assert order == sorted(order)                                                    # Tab goes down the step
+        p.steps.open("forcefield")
+        good = tmp_path / "arm.overrides.json"
+        good.write_text(json.dumps({"source": "test arm", "lj": {"opls_140": {"epsilon": 0.02}}}), encoding="utf-8")
+        bad = tmp_path / "bad.json"
+        bad.write_text("[1, 2]", encoding="utf-8")
+        assert not p.set_overrides(str(bad))                                             # the CLI's own words
+        with pytest.raises(ValueError) as cli_err:
+            _read_overrides(str(bad))
+        assert str(cli_err.value) in p.overrides_status.text().replace("&quot;", '"') and p.sec_ff_more.is_open()
+        assert not p.set_overrides(str(tmp_path / "nope.json")) and "✗" in p.overrides_status.text()
+        wrong = tmp_path / "wrong.json"
+        wrong.write_text(json.dumps({"lj": {"nope": {"epsilon": 1}}}), encoding="utf-8")
+        assert p.set_overrides(str(wrong))                                               # reads; the molecule has no such type
+        assert _wait(app, lambda: not p.busy) and "✗" in p.type_status.text() and "nope" in p.type_status.text()
+        assert p.set_overrides(str(good)) and "Lennard-Jones: opls_140" in p.overrides_status.text()
+        assert "test arm" in p.overrides_status.text() and p.read_form().overrides_file == str(good)
+        assert _wait(app, lambda: not p.busy and p.typed is not None)
+        tm = p.typed.tm
+        assert tm.overrides["opls_140"]["source"] == "test arm" and tm.lj_types["opls_140"].epsilon == pytest.approx(0.02)
+        cli = F.type_molecule("CCCCCC", "hexane", None, overrides=_read_overrides(str(good)))   # what the command line types
+        assert cli.overrides == tm.overrides and "with overrides" in p.sec_ff.summary.text()
+        _shot(p, tmp_path / "simulate_overrides.png")
+        out = tmp_path / "hexane-arm"
+        _select(p.engine_box, "lammps")
+        p.folder_edit.setText(str(out))
+        p.write_folder(run=False)
+        assert _wait(app, lambda: not p.busy and (out / "run.json").is_file())
+        readme = (out / "README.txt").read_text(encoding="utf-8")
+        assert "Overridden parameters" in readme and "opls_140" in readme and "test arm" in readme
+        rec = json.loads((out / "liquid_setup.json").read_text(encoding="utf-8"))["molecule"]["overrides"]
+        assert rec["opls_140"]["epsilon"] == pytest.approx(0.02) and rec["opls_140"]["source"] == "test arm"
+        good.write_text(json.dumps({"source": "second arm", "lj": {"opls_140": {"epsilon": 0.03}}}), encoding="utf-8")
+        os.utime(good, ns=(time.time_ns() + 10**9, time.time_ns() + 10**9))               # the same path, edited: read again
+        assert p.set_overrides(str(good)) and "second arm" in p.overrides_status.text()
+        assert _wait(app, lambda: not p.busy and p.typed is not None)
+        assert p.typed.tm.lj_types["opls_140"].epsilon == pytest.approx(0.03)
+        p.set_overrides("")
+        assert p.read_form().overrides_file == "" and p.overrides_status.text() == "" and "with overrides" not in p.sec_ff.summary.text()
+    finally:
+        _close(app, w)
+
+
+def test_starting_shapes_and_open_stereo_reach_the_folder(tmp_path, monkeypatch):
+    """PARITY-1: ``--conformers`` and ``--stereo`` in the System step, for the set-ups that pack a liquid only."""
+    _cpu_machine(monkeypatch)
+    from quantabench.md import simulate as SIM
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        for kind, shown in (("liquid-slab", True), ("bulk-liquid", True), ("liquid-transport", True), ("water-slab", False), ("solvation", False)):
+            _select(p.kind, kind)
+            assert p.system_form.isRowVisible(p.conformers_box) is shown and p.system_form.isRowVisible(p.stereo_box) is shown, kind
+        _select(p.kind, "liquid-slab")
+        ch = p.read_form()
+        assert (ch.conformers, ch.stereo) == ("auto", "warn")                 # the command line's own defaults
+        _select(p.conformers_box, 1)
+        _select(p.stereo_box, "error")
+        ch = p.read_form()
+        cfg = SIM.base_config(ch, "openmm")
+        assert (cfg.conformers, cfg.stereo) == (1, "error")
+        p.set_form(SIM.replace(ch, conformers=12, stereo="warn"))             # a number the list does not have
+        assert (p.read_form().conformers, p.read_form().stereo) == (12, "warn")
+    finally:
+        w.close()
+        app.processEvents()

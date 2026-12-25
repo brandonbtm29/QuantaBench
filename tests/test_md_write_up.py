@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import re
 
 import pytest
 from conftest import HAS_DISPLAY
@@ -65,7 +66,8 @@ def test_one_slab_in_words(perfluoropentane, tmp_path):
                  "OpenMM 8.6.1 [", "OpenCL platform, mixed precision", "a time step of 2 fs", "Langevin", "Monte Carlo barostat",
                  "summed without a cutoff", "real-space range of 12 Å", "every 40 fs of production, in double precision",
                  "ten blocks of 1 ns", "10,001 saved configurations", "within 0.01 mN/m", "test-area method",
-                 "No bond or angle was constrained."):
+                 "No bond or angle was constrained.",
+                 "In the film the nonbonded forces were evaluated every 4 fs and the others every step"):   # MTS-2
         assert part in text, part
     assert "\N{EM DASH}" not in w.markdown() and "\N{EN DASH}" not in text and "⟦" not in w.markdown() and "None" not in text
     # numbered in the order of the text, each entry once, every number in the list
@@ -82,6 +84,12 @@ def test_replicas_are_pooled_and_time_steps_told_apart(hexane, perfluoropentane,
     text = w.text()
     assert "The 2 liquids were described" in text
     assert "1 fs for the molecules with hydrogen and 2 fs for those without" in text
+    # MTS-2: the film without hydrogen ran at 4/2 fs by default; one paragraph still, and it says which films
+    assert len(w.groups) == 1 and "multiple time steps" not in w.groups[0][0]
+    assert "In the films of the molecules without hydrogen the nonbonded forces were evaluated every 4 fs" in text
+    # CONF-START-1: both chains have backbone torsions, so the boxes started from several conformers, and it says so
+    assert "low-energy conformers of an MMFF94s conformer search" in text and "MMFF94s Boltzmann factors" in text
+    assert "in the lowest-energy conformer" not in text
     assert "simulated one to two times from independent starts" in text and "Each box held" in text
     rows = {r["liquid"]: r for r in w.rows}
     assert rows["hexane"]["runs"] == 2 and rows["hexane"]["sigma"] == pytest.approx(17.5)
@@ -89,7 +97,7 @@ def test_replicas_are_pooled_and_time_steps_told_apart(hexane, perfluoropentane,
     assert "17.5 ± 0.5" in W.table_markdown(w.rows) and "17.89" in W.table_markdown(w.rows)
     got = list(csv.DictReader(io.StringIO(W.table_csv(w.rows))))
     assert len(got) == 2 and float(got[0]["sigma_measured"]) == 17.89
-    assert W.differences(w.rows)[0].startswith("σ is 0.52 mN/m from the measured value on average")
+    assert W.differences(w.rows)[0].startswith("σ is 0.52 mN/m from the reference value on average")    # typed in with "Jasper 1972"
 
 
 def test_engines_and_kinds_get_paragraphs_of_their_own(hexane, tmp_path):
@@ -121,6 +129,14 @@ def test_changed_parameters_are_said_with_both_values(tmp_path):
     assert "In this run parameters differ from the published force field: the charge of opls_956 (-0.22 to -0.308)" in w.text()
     topics = {(i.status, i.topic) for i in w.items}
     assert ("say", "Force field") in topics and ("say", "Measured values") in topics
+
+
+def test_the_refitted_perfluoroether_torsions_are_said(tmp_path):
+    said = "torsions about the C-C and C-O bonds next to a perfluoroether oxygen were not the published ones"
+    for name in ("black2017", "refit2026"):
+        tm = F.type_molecule("FC(F)(F)C(F)(F)C(F)(F)OC(F)(F)F", "ether", "oplsaa-pf", ether_torsions=name)
+        text = W.write_up([_slab(tm, tmp_path / name, ref=None)]).text()
+        assert (said in text) == (name == "refit2026"), name
 
 
 # ------------------------------------------------------------------------------------------------ the checklist
@@ -236,3 +252,54 @@ def test_window_ticks_the_replicas_and_saves(hexane, perfluoropentane, tmp_path)
     dlg.none_btn.click()
     assert dlg.write_up is None and not dlg.save_btn.isEnabled()
     dlg.deleteLater()
+
+
+MMFF94S = "10.1002/(SICI)1096-987X(199905)20:7<720::AID-JCC7>3.0.CO;2-X"
+ENCODED = "https://doi.org/10.1002/%28SICI%291096-987X%28199905%2920%3A7%3C720%3A%3AAID-JCC7%3E3.0.CO%3B2-X"
+
+
+def test_a_doi_with_brackets_is_linked_whole():
+    """Halgren's MMFF94s paper showed as plain text with only ``720::AID-JCC7`` linked (2026-12-24)."""
+    from quantabench import doi as D
+    from quantabench.chem import method_guide as G
+
+    assert D.url(MMFF94S) == ENCODED and D.url(" 10.1021/jp8051149 ") == "https://doi.org/10.1021/jp8051149"
+    assert D.text("10.1021/jp8051149") == "https://doi.org/10.1021/jp8051149" and D.text(MMFF94S) == f"doi:{MMFF94S} ({ENCODED})"
+    assert D.markdown(MMFF94S) == f"[doi:{MMFF94S.replace('<', chr(92) + '<').replace('>', chr(92) + '>')}]({ENCODED})"
+    assert D.markdown("10.1/a_b[c]") == r"[doi:10.1/a\_b\[c\]](https://doi.org/10.1/a_b%5Bc%5D)"
+    halgren = next(r for n, r in vars(G).items() if n.startswith("R_") and getattr(r, "doi", "") == MMFF94S)
+    assert halgren.url == ENCODED
+    r = W._from_guide(halgren)
+    assert r.citation().endswith(f"1999, 20, 720-729. doi:{MMFF94S} ({ENCODED})")
+    assert r.citation(markdown=True).endswith(f"]({ENCODED})") and "https://doi.org/10.1002/(" not in r.citation(markdown=True)
+    assert f"doi = {{{MMFF94S}}}" in W.bibtex([r])                                   # BibTeX takes the DOI as it is printed
+    plain = W.Ref("10.1021/jp8051149", "Tsige, Grest", "2008", "T", "J. Phys. Chem. C", "112", "5029-5035", "10.1021/jp8051149")
+    assert plain.citation().endswith("5029-5035. https://doi.org/10.1021/jp8051149")         # an ordinary DOI reads as before
+    assert plain.citation(markdown=True).endswith("[doi:10.1021/jp8051149](https://doi.org/10.1021/jp8051149)")
+    assert W.recorded_reference(f"Someone. doi: {MMFF94S}; a note").title.startswith("MMFF VI")      # the guide knows it by the whole DOI
+    other = MMFF94S.replace("JCC7", "JCC9")                                           # one the guide does not have
+    own = W.recorded_reference(f"Someone. doi: {other}; a note")
+    assert own.doi == other and own.citation() == f"Someone. doi: {other}; a note ({D.url(other)})"
+    assert own.citation(markdown=True) == f"Someone. {D.markdown(other)}; a note"
+    assert W.recorded_reference("A. doi:10.1016/S0009-2614(98)00036-0).").doi == "10.1016/S0009-2614(98)00036-0"
+    assert W.recorded_reference("(A, doi:10.1000/xyz123).").doi == "10.1000/xyz123"
+    w = W.WriteUp([], [("h", ["p"])], [r, plain, W.Ref("x", text="a handbook")], [], [], "number")
+    assert w.reference_list().splitlines()[2] == "3. a handbook" and ENCODED in w.reference_list()
+    assert f"]({ENCODED})" in w.markdown() and "https://doi.org/10.1002/(SICI)" not in w.markdown()
+
+
+@pytest.mark.skipif(not HAS_DISPLAY, reason="needs a display")
+def test_the_window_shows_the_whole_doi_as_one_link():
+    from PySide6.QtGui import QTextDocument
+    from PySide6.QtWidgets import QApplication
+
+    from quantabench.chem import method_guide as G
+
+    app = QApplication.instance() or QApplication([])
+    halgren = next(r for n, r in vars(G).items() if n.startswith("R_") and getattr(r, "doi", "") == MMFF94S)
+    w = W.WriteUp([], [("h", ["p"])], [W._from_guide(halgren)], [], [], "number")
+    doc = QTextDocument()
+    doc.setMarkdown(w.markdown())
+    links = re.findall(r'<a href="([^"]*)">(.*?)</a>', doc.toHtml())
+    assert (ENCODED, f"doi:{MMFF94S}") in [(a, re.sub("<[^>]+>", "", b).replace("&lt;", "<").replace("&gt;", ">")) for a, b in links]
+    assert not any("AID-JCC7" in a and a != ENCODED for a, _b in links) and app is not None

@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from ..chem import henry as H
 from ..chem import partition as P
 from ..chem import pubchem_measured as D
+from .forms import grow
 
 ACCURACY = ("For the neutral molecule at 25 °C. The error is typically half a log unit to one log unit, by the kind of "
             "molecule; a measured relative makes it smaller.")
@@ -129,6 +130,10 @@ class PartitionDialog(QDialog):
         self.ph = QDoubleSpinBox()
         self.ph.setRange(-2.0, 16.0)
         self.ph.setValue(7.4)
+        self.ionizes.setToolTip("For an acid or a base: how the coefficients change with the pH, from the neutral form's values and the pKa")
+        self.pka.setToolTip("The pKa in water: type it, or Compute pKa fills it in")
+        self.kind.setToolTip("Whether the group gives up a proton (acid) or takes one (base)")
+        self.ph.setToolTip("The pH of the water the 'At the pH' column is for")
         ion = QHBoxLayout()
         ion.addWidget(self.ionizes)
         ion.addWidget(self.pka)
@@ -160,7 +165,7 @@ class PartitionDialog(QDialog):
         run.addStretch(1)
         run.addWidget(self.go)
 
-        form = QFormLayout()
+        form = grow(QFormLayout())
         form.addRow("Molecule", self.smiles)
         form.addRow("Other solvent", row)
         form.addRow("Measured relative", rel)

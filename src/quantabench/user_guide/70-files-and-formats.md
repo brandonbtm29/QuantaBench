@@ -226,8 +226,20 @@ A **water-slab** folder (`md water-slab --out DIR`) has `slab_start.data` (water
 and shrinks by 0.02 %, every 200 fs). `md water-slab-properties DIR...` writes `water_slab.json`, `water_slab.md` and
 `water_slab_profile.csv` (the densities against the distance from the middle of the water).
 
+A **solvation** folder (`md solvation --out DIR`) has `solvation_start.data` (the molecule in its box of liquid), `ff.params`,
+`liquid_setup.json` and `run.json`. Its run writes `log.solvation` and `solvation.txt` (the energies every window is compared by),
+and `md solvation-energy DIR...` writes `solvation_energy.json` and `solvation_energy.md`.
+
+A **water-surface** folder (`md water-surface --out DIR`) has `surface_start.data` in place of that start file. Its run writes
+`log.surface` and `surface.txt` (the molecule's depth in every window), and `md surface-energy DIR...` writes
+`surface_energy.json`, `surface_energy.md` and `surface_profile.csv` (the free energy against the depth).
+
 `quantabench-cli md structure DIR...` reads a slab's frames and writes `liquid_structure.md`, `liquid_structure.json` and three
 tables of curves, `liquid_structure_rdf.csv`, `_torsions.csv` and `_profile.csv`.
+
+`quantabench-cli md compare DIR...` reads `surface_tension.json`, `liquid_setup.json`, `system.data` and `slab_final.data` of the runs of
+one liquid and says where they disagree ([How do I check that my repeats agree?](25-how-do-i-calculate.md#how-do-i-check-that-my-repeats-agree)).
+It writes a file only with `-o FILE`.
 
 `quantabench-cli md write-up DIR...` reads those files of any number of folders and writes a methods paragraph with its
 references, a results table and a checklist ([Writing it up](35-molecular-dynamics.md#writing-it-up)); it changes nothing
@@ -259,7 +271,7 @@ temporary name first, so a crash while saving leaves the last saved project.
 
 | What | Where (Windows; macOS; Linux) | What is in it |
 |---|---|---|
-| The settings folder | `%APPDATA%\QuantaBench`; `~/Library/Application Support/QuantaBench`; `~/.config/QuantaBench`, unless you moved it (Settings > Folders) | `settings.json`, and `machines/<computer>.json`: each computer's profile and benchmark results, which the grid and the Machines dock read. A synced settings folder is shared by every computer that points at it; `settings_location.json` (in the checkout, git-ignored, or in the per-user config folder) records where it is |
+| The settings folder | `%APPDATA%\QuantaBench`; `~/Library/Application Support/QuantaBench`; `~/.config/QuantaBench`, unless you moved it (Settings > Folders) | `settings.json`, and `machines/<computer>.json`: each computer's profile and benchmark results, which the grid and the Machines dock read. A synced settings folder is shared by every computer that points at it; `settings_location.json` (in the checkout, git-ignored, or in the per-user config folder) records where it is. `run_queue/<computer>/` holds each computer's MD run queue: `queue.json` (the list), `state.json` (what happened) and `queue.log` |
 | The log folder | `%LOCALAPPDATA%\QuantaBench\Logs`; `~/Library/Logs/QuantaBench`; `~/.local/state/QuantaBench/log` | `jobs.log` (every line of the Jobs dock, rotated at 5 MB), `errors.log` (unexpected errors in the window), and `progress/` for the benchmarks' progress records |
 | The cache | `%LOCALAPPDATA%\QuantaBench\Cache`; `~/Library/Caches/QuantaBench`; `~/.cache/QuantaBench` | `pubchem/pubchem_cache.sqlite` (PubChem answers; Settings > Lookups can move it), `rank_singlepoints.sqlite` (the rank step's single points), `program_versions.json` (the external programs' versions), and the MD benchmark's systems |
 | The worker's state | `%LOCALAPPDATA%\QuantaBench\worker`; `~/Library/Application Support/QuantaBench/worker`; `~/.local/state/QuantaBench/worker` | `jobs.json` and `jobs.json.bak` (the worker's job list), `pause.json` (a pause that outlasts a restart), `worker.lock`, and the inputs of queued jobs. Never in the synced settings folder |

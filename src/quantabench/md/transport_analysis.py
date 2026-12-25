@@ -29,7 +29,7 @@ import numpy as np
 
 from . import sim
 from . import transport as TR
-from .bulk_analysis import _pm, _reference, mean_and_error
+from .bulk_analysis import _pm, _reference, against_text, mean_and_error, reference_foot
 from .surface_tension import merge_steps
 
 KB = 1.380649e-23                          # J/K
@@ -217,13 +217,16 @@ def _diffusion(ds: Sequence[Mapping], box: Sequence[float], eta: Mapping, temp: 
 
 
 # ------------------------------------------------------------------------------------------------ the report
+#: the report's name of a value to compare with -> the property it is (``chem.thermoml.PROPERTIES``)
+REFERENCE_KEYS = {"viscosity": "viscosity", "diffusion": "self_diffusion", "density": "density"}
+
+
 def table_rows(r: Mapping) -> list[tuple[str, str, str]]:
-    """(property, value ± error, measured and difference) rows."""
+    """(property, value ± error, the value to compare with and the difference) rows."""
     ref = r.get("reference") or {}
 
     def against(key: str, digits: int) -> str:
-        x = ref.get(key)
-        return f"{x['measured']:.{digits}f} ({x['percent']:+.1f} %)" if x else ""
+        return against_text(ref, key, REFERENCE_KEYS[key], digits)
 
     e = r["viscosity"]
     rows = [("Viscosity (mPa·s)", _pm(e["eta_mPa_s"], e["eta_se"], 3), against("viscosity", 3))]
@@ -239,11 +242,9 @@ def format_report(r: Mapping) -> str:
     out = [f"# {r['name']}: viscosity and self-diffusion at {r['temperature_K']:g} K and {r['pressure_atm']:g} atm", "",
            f"{r['molecules']} molecules in a box of {b[0]:.1f} x {b[1]:.1f} x {b[2]:.1f} Å, {r['engine']}. {r['forcefield']}."
            + ("" if r["finished"] else " The run is not finished."), "",
-           "| Property | Simulated | Measured (difference) |", "|---|---|---|"]
+           "| Property | Simulated | To compare with (difference) |", "|---|---|---|"]
     out += [f"| {a} | {v} | {c} |" for a, v, c in table_rows(r)]
-    note = (r.get("reference") or {}).get("note")
-    if note:
-        out += ["", f"Measured values: {note}."]
+    out += reference_foot(r.get("reference") or {}, REFERENCE_KEYS)
     e = r["viscosity"]
     out += ["", "## Viscosity", "", "| Acceleration (nm/ps²) | ns | Flow (m/s) | Shear rate (1/s) | T (K) | η (mPa·s) |",
             "|---|---|---|---|---|---|"]

@@ -32,7 +32,8 @@ Thermostat and barostat: Langevin (``LangevinMiddleIntegrator``, friction ``fric
 barostat every ``barostat_every`` steps, where LAMMPS uses Nosé-Hoover: the same ensembles, other dynamics. The
 centre-of-mass motion is removed every ``momentum_every`` steps (``CMMotionRemover``).
 
-Multiple time stepping (MTS-1, opt-in: ``mts_every`` > 1, ``md liquid-slab --mts OUTER/INNER``): the slab's NVT
+Multiple time stepping (MTS-1: ``mts_every`` > 1, set with ``--mts OUTER/INNER`` or by the writer's default, MTS-2,
+``md.liquid.default_mts``; the run reads the folder's number and decides nothing): the slab's NVT
 evaluates the slow forces (``mts_split``: "nonbonded", the NonbondedForce and the LJ table; or "reciprocal", only the
 NonbondedForce's reciprocal space) every ``mts_every`` steps and the rest every step, with the Langevin thermostat at
 every step (``openmm_engine.mts_integrator``, BAOAB-RESPA). The time step stays the run's step: every count of steps

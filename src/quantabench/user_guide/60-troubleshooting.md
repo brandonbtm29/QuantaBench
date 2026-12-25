@@ -131,6 +131,11 @@ Every run leaves files you can read afterwards:
 | An MD run folder | `supervisor.log` (what the supervisor did), the engine's logs (`log.bulk`, `log.slab`, then `log.slab.seg2`, ... per segment), each segment's screen output (`screen.slab.seg2.txt`), `run.json` (every segment: machine, engine build, variant, threads, exit, error) and `progress.json`. `quantabench-cli md status DIR` sums them up |
 | An error in the app | a window that says what went wrong, with **Show Details...** for the Python traceback and **Copy details**. Every such error also goes to `errors.log` in the app's log folder (the row above), with the time; the window does not come back for the same error within a minute. The Start Menu shortcut and `QuantaBench.bat` start the app without a console, so to see what it prints, start it from a terminal in the QuantaBench folder: `.venv\Scripts\python -m quantabench` (macOS, Linux: `.venv/bin/python -m quantabench`) |
 
+The error window looks like this. Its first line is what to read; **Copy details** puts the whole traceback on the
+clipboard for a report:
+
+![The window an error in the app gets](img/error-box.png)
+
 To keep everything an external program wrote, tick Settings > Engines > **Keep job folders** and run the molecule
 again. This also turns the scratch clean-up off, so untick it afterwards.
 
@@ -401,6 +406,14 @@ stops with the reason instead.
 `quantabench-cli md status DIR` shows a run's state, ns done, speed, ETA, alerts and every segment, with the error
 of a failed one.
 
+**"WARNING: the SMILES leaves 2 stereocentres open (C5, C13; in a ring: cis or trans)".** The SMILES does not say
+which stereoisomer you mean, for example whether two groups on a ring are cis or trans. QuantaBench builds one isomer,
+the same for every seed, names it in the warning and writes its SMILES into `liquid_setup.json`
+(`start.stereo.built_smiles`). The isomers are different liquids. If you know which one you have, write it into the
+SMILES with `@` and `@@` (copy the built one from the warning and change it). A commercial liquid may be a mixture of
+isomers, which is not built. `--stereo error` stops instead of warning. When only mirror images are open the finding
+is a note, because either hand is the same liquid here.
+
 **A segment failed.** The supervisor marks a segment failed when the engine's log has an `ERROR` or `QB_ERROR` line,
 the engine exits with a non-zero code, or its input ends without the part's done tag. `supervisor.log` ends with
 `Segment N (part) failed: <reason>; continue with: quantabench-cli md resume DIR` (a run that blew up says to start
@@ -492,6 +505,7 @@ shows as `**warn**` or `**check**`:
 | production length | less than 7 ns of production |
 | slab drift | the slab's centre moved more than 5 Å |
 | slab centre at the bulk density | the slab's plateau is more than 1 % from the bulk NPT density |
+| backbone torsions moved | `warn`: a torsion of the molecule's backbone is in the same state at the end of the slab as at the start, in at least 99 % of the molecules. Either every molecule started gauche or cis and stayed, or the start was a mix and fewer than 1 % changed. The line names the torsion by its atom types. The liquid may have kept the conformers it started from: the density and the surface tension then depend on the start. Build a second folder from other conformers (`--conformers 1` against the default, or another number) and compare the densities, or melt and cool (`--anneal-temperature K`). A torsion that started trans everywhere and stayed trans is not warned about, so `ok` is not proof |
 
 - "fewer than 8 σ samples after the first ... ns: the production run has not started (or use --skip-ns)": the run
   is still settling. Wait, or average earlier with `--skip-ns`.

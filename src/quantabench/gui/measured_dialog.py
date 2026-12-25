@@ -299,9 +299,10 @@ class MeasuredDialog(QDialog):
     def _open_article(self, item) -> None:
         doi = item.data(Qt.ItemDataRole.UserRole)
         if doi:
+            from .. import doi as D
             from .lookup_menu import open_url
 
-            open_url(f"https://doi.org/{doi}")
+            open_url(D.url(doi))
 
     def table_text(self) -> str:
         """The table as tab-separated text."""

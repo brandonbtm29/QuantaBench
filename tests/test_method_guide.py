@@ -277,7 +277,9 @@ def test_surface_tension_chapter_matches_the_defaults():
     assert cfg.ta_steps == 200 and OE.TA_DEFAULT_FS == 200.0
     assert "by default every 200 fs" in " ".join(guide.text_entry(guide.get("st-other-routes")).split())
     # the start and the guard (SLAB-START-1), and the frame check's rule (md.surface_tension)
-    assert (cfg.orientation, cfg.conformers, cfg.conformer_window) == ("random", 1, 3.0)
+    assert (cfg.orientation, cfg.conformers, cfg.conformer_window) == ("random", "auto", 3.0)
+    assert L.CONFORMERS_AUTO == 8 and "starts from up to 8 distinct conformers" in " ".join(
+        guide.text_entry(guide.get("st-slab-build")).split())                  # CONF-START-1
     assert (cfg.anneal_temperature, cfg.anneal_ps, cfg.cool_ps) == (None, 200.0, 200.0)
     assert (cfg.guard, cfg.guard_t_band, cfg.guard_pe_kt, cfg.guard_bulk_t_band, cfg.guard_bulk_rho_band) == \
         (True, (0.5, 2.0), 100.0, (0.8, 1.2), (0.75, 1.25))

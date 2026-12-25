@@ -1,0 +1,1131 @@
+# Where each quantabench-cli command and option is in the window. tests/test_cli_gui_parity.py fails when a command or an option
+# has no line here, or a line names one that is gone. scripts/write_parity_doc.py writes the tables of docs/dev/CLI_GUI_PARITY.md from it.
+#
+# A command:  state = "gui" (all there), "partial" (some options missing), "none" (a gap) or "cli" (command line by choice: say why).
+#             gui = where it is in the window; why = the reason for "cli" or "none"; like = another command whose option lines also hold here.
+# An option:  "control: where", "fixed: what the window always uses", "gap: what is missing", "cli: why it stays on the command line".
+# A command with state "cli" or "none" needs no option lines. [shared] holds options that mean the same for every command.
+
+[shared]
+"--json" = "cli: output for scripts"
+"--quiet" = "cli: progress text of the terminal"
+"--verbose" = "cli: more text in the terminal"
+
+["quantabench-cli"]
+state = "gui"
+gui = "Help > About QuantaBench"
+["quantabench-cli".options]
+"--version" = "control: Help > About QuantaBench shows the version"
+
+["doctor"]
+state = "gui"
+gui = "Tools > Hardware report"
+["doctor".options]
+"--bench" = "control: Machines dock > Benchmark this computer"
+
+["build"]
+state = "partial"
+gui = "Pipeline dock, Build > New job..., Build > Run"
+["build".options]
+"molecules" = "control: Molecules dock: Add, paste, sketch"
+"--file" = "control: File > Open..."
+"--smiles-col" = "control: Pipeline dock > Input > Table SMILES column"
+"--id-col" = "control: Pipeline dock > Input > Table ID column"
+"--sheet" = "control: Pipeline dock > Input > Excel sheet"
+"--smiles-pref" = "control: Pipeline dock > Input > SMILES preference"
+"--no-keep-coords" = "control: Import Options dialog, Tools > Settings... > Import"
+"--no-grow-h" = "control: Import Options dialog, Tools > Settings... > Import"
+"--no-convert-2d" = "control: Import Options dialog, Tools > Settings... > Import"
+"--filter" = "control: Import Options dialog: Water, acids, counter-ions, largest fragment"
+"--label-order" = "control: Import Options dialog: Label atoms in read or standard order"
+"--same-structures" = "control: Import Options dialog: Separate molecules or Conformers of one molecule"
+"--no-post-fields" = "control: Import Options dialog: Post data fields"
+"--name-field" = "control: Import Options dialog: Name field"
+"--import-options" = "cli: the same choices in one string, for scripts"
+"--method" = "control: Build > New job... > Level of theory"
+"--solvent" = "control: Build > New job... > Solvent"
+"--solvation-model" = "control: Build > New job... > Solvation model"
+"--optimizer" = "fixed: the engine's own optimizer where it has one (the setting optimizer in settings.json)"
+"--fmax" = "control: Pipeline dock > Refinement > Force convergence"
+"--threads" = "control: Build > New job... > Threads"
+"--gpu" = "control: Build > New job... > GPU"
+"--gpu-env" = "control: Tools > Settings... > Performance > GPU environment"
+"--out" = "control: Tools > Settings... > General > output folder"
+"--ph" = "control: Pipeline dock > Standardize & protonate > pH"
+"--conformers" = "control: Build > New job... > Search"
+"--crest-min-rotors" = "control: Build > New job... > CREST from"
+"--no-crest-with-rdkit" = "control: Build > New job... > Add RDKit's conformers to CREST's pool"
+"--crest-method" = "control: Build > New job... > CREST level"
+"--crest-full" = "control: Build > New job... > Quick, unticked"
+"--molecule-timeout" = "control: Build > New job... > Time limit per molecule"
+"--crest-fallback" = "control: Pipeline dock > Conformer search > If CREST fails, use RDKit's conformers"
+"--qm" = "control: Build > New job... > DFT on the lowest conformers, Functional / basis"
+"--qm-task" = "control: Build > New job... > Task (DFT)"
+"--qm-top" = "control: Build > New job... > Conformers (DFT)"
+"--no-qm-freq" = "control: Pipeline dock > QM (DFT) > Frequencies + thermochemistry"
+"--no-cubes" = "control: Pipeline dock > QM (DFT) > Density/ESP cubes + surfaces"
+"--no-keep-cubes" = "control: Pipeline dock > QM (DFT) > Keep the cube files"
+"--no-qm-properties" = "control: Pipeline dock > QM (DFT) > Properties"
+"--qm-memory" = "control: Build > New job... > Memory per DFT job"
+"--no-qm-polarizability" = "control: Pipeline dock > QM (DFT) > Polarizability"
+"--no-protonate" = "control: Pipeline dock > Standardize & protonate > Assign protonation state"
+"--protonation" = "control: Pipeline dock > Standardize & protonate > Method"
+"--strip" = "control: Tools > Settings... > Build: Strip water, Strip acids, counter-ions"
+"--no-counterion-entries" = "control: Tools > Settings... > Build > Keep the counter-ions as separate entries"
+"--ring-conformers" = "control: Tools > Settings... > Build > Ring conformers"
+"--twist-boat-seeds" = "control: Tools > Settings... > Build > Twist-boat seeds"
+"--max-confs" = "control: Pipeline dock > Conformer search > Max conformers"
+"--refine-top" = "control: Pipeline dock > Refinement > Refine lowest"
+"--window" = "control: Pipeline dock > Conformer search > Energy window"
+"--rank" = "control: Build > New job... > Rank step"
+"--rank-window" = "control: Pipeline dock > Conformer ranking > Rank window"
+"--formats" = "control: Pipeline dock > Export"
+"--batched" = "control: Pipeline dock > Refinement > Conformer batching"
+"--no-freq" = "control: Pipeline dock > Properties > Frequencies + thermochemistry"
+"--freq-hessian" = "gap: the Hessian is always chosen automatically in the window"
+"--symmetry-number" = "control: Pipeline dock > Properties > Symmetry number"
+"--temperature" = "control: Pipeline dock > Properties > Temperature"
+"--freq-imag-retries" = "gap: the window always uses the default of 3"
+"--lanes" = "control: Tools > Settings... > Performance > Parallel lanes, Lane spec"
+"--no-speed-aware-lanes" = "control: Tools > Settings... > Performance > Speed-aware lanes"
+"--no-dynamic-threads" = "control: Tools > Settings... > Performance > Dynamic CREST threads"
+"--chunk-weights" = "cli: batch plumbing: the grid sets it for a share"
+"--run-dir" = "control: File > Open run folder..., Build > Resume run folder"
+"--resume" = "control: Build > Resume run folder, Library dock > Resume"
+"--chunk" = "cli: batch plumbing: one share of a list split by hand"
+"--retry-failed" = "gap: a resumed run in the window skips the molecules that failed"
+"--force" = "gap: a run folder whose settings differ cannot be continued from the window"
+"--memory-budget" = "control: Build > New job... > Memory budget, tight binding"
+"--priority" = "control: Build > New job... > Priority"
+"--free-threads" = "control: Tools > Settings... > Performance > Leave free"
+"--no-review" = "control: Build > Review before each run"
+"--phases" = "gap: gas and solvent runs of one list, paired in one table: two jobs by hand in the window"
+
+["status"]
+state = "gui"
+gui = "Jobs dock, Library dock"
+["status".options]
+"run_dir" = "control: the job's row in the Jobs dock; File > Open run folder..."
+
+["merge"]
+state = "cli"
+why = "batch plumbing: joins the tables of a list that was split by hand with --chunk; a grid run merges by itself"
+
+["freq"]
+state = "partial"
+gui = "Build > New job... > Task: Frequencies + thermochemistry; Pipeline dock > Properties"
+like = "build"
+["freq".options]
+"--as-is" = "gap: frequencies of a file's geometry as it is, without a conformer search"
+"--no-opt" = "gap: with --as-is"
+"--charge" = "control: Build > New job... > charge"
+"--multiplicity" = "control: Build > New job... > multiplicity"
+
+["import"]
+state = "partial"
+gui = "File > Import calculation output..."
+["import".options]
+"files" = "control: the file dialog"
+"--out" = "fixed: a new run folder in the output folder"
+"--formats" = "fixed: the default formats"
+"--table" = "fixed: spartan.csv in the run folder"
+"--sdf" = "gap: no SDF of all Spartan geometries"
+"--wide" = "gap: no QSAR table by level of theory"
+"--conformers" = "gap: always the lowest conformer per molecule"
+
+["sample"]
+state = "cli"
+why = "developer tool: picks a validation set from a Spartan table"
+
+["validate"]
+state = "cli"
+why = "developer tool: compares a run with a Spartan table"
+
+["slab"]
+state = "gui"
+gui = "Build > Surface builder..."
+["slab".options]
+"--nx" = "control: Cells along x"
+"--ny" = "control: Cells along y"
+"--layers" = "control: Graphene layers"
+"--vacuum" = "control: Vacuum above surface"
+"--fix-layers" = "control: Fixed bottom layers"
+"--molecule" = "control: the molecule selected in the Molecules dock"
+"--method" = "fixed: the geometry the molecule has in the window"
+"--height" = "control: Gap above surface"
+"--orientation" = "control: Orientation"
+"--output" = "control: Save..."
+"--lammps-dir" = "control: Export LAMMPS SMD setup..."
+"--lammps-gpu" = "fixed: from this computer's LAMMPS"
+
+["md"]
+state = "cli"
+why = "the group's own entry: it only lists its commands"
+
+["md smd"]
+state = "partial"
+gui = "Build > Surface builder... > Export LAMMPS SMD setup..."
+["md smd".options]
+"--system" = "control: the system built in the Surface builder"
+"--out" = "control: the folder dialog"
+"--temperature" = "gap: 300 K"
+"--velocity" = "gap: 1e-4 Å/fs"
+"--spring" = "gap: 10 kcal/mol/Å²"
+"--distance" = "gap: 15 Å"
+"--graphite" = "gap: amber"
+"--gpu" = "fixed: from this computer's LAMMPS"
+"--run" = "cli: blocks the terminal for a short check; the window runs the folder as a job"
+"--force" = "gap: a set-up with a pre-flight error is not written"
+
+["md parse"]
+state = "none"
+why = "the detachment work and peak force of a pull are not shown in the window"
+
+["md bulk-liquid"]
+state = "partial"
+gui = "Simulate dock > Set up: Bulk liquid (density, heat of vaporization)"
+["md bulk-liquid".options]
+"--smiles" = "control: System > Molecule (Use selected)"
+"--name" = "fixed: the molecule's name in the Molecules dock"
+"--out" = "control: Review and write > Folder"
+"--ff" = "control: Force field > Force field"
+"--fccf-torsion" = "control: Force field > F-C-C-F torsion"
+"--ether-torsions" = "control: Force field > Perfluoroether torsions"
+"--offxml" = "gap: OpenFF always with its default file"
+"--overrides" = "control: Force field > More options > Parameter overrides"
+"--temperature" = "control: System > Temperature"
+"--pressure" = "gap: 1 atm"
+"--molecules" = "control: System > Liquid > Number of molecules"
+"--density" = "control: System > Density (Pack at)"
+"--packing" = "control: System > Packing"
+"--equil-ns" = "control: Protocol > Equilibration"
+"--production-ns" = "control: Protocol > Production"
+"--timestep" = "control: Protocol > Time step"
+"--long-range" = "control: Force field > Van der Waals"
+"--cutoff" = "control: Force field > LJ cutoff"
+"--no-gas" = "control: Protocol > Gas phase > Run, unticked"
+"--gas-copies" = "gap: 64 copies"
+"--gas-ns" = "control: Protocol > Gas phase"
+"--frames-ps" = "gap: no frames, so md ff-gradients and md ff-reweight cannot use a run set up in the window"
+"--engine" = "control: Engine > MD engine"
+"--seed" = "control: Protocol > Seed"
+"--density-ref" = "gap: only by the look-up, not typed"
+"--dhvap-ref" = "gap: only by the look-up, not typed"
+"--ref-note" = "fixed: written by the look-up"
+"--refs" = "control: Protocol > Look up measured values to compare with"
+"--force" = "gap: a set-up with a pre-flight error is not written from the window (Apply fix instead)"
+"--conformers" = "control: System > Starting shapes"
+"--stereo" = "control: System > Open stereo"
+["md bulk-properties"]
+state = "partial"
+gui = "Simulate dock > Runs > Bulk properties"
+["md bulk-properties".options]
+"dirs" = "gap: one run at a time (Runs > Bulk properties); a table of several folders only on the command line"
+"--skip-ns" = "gap: the set-up's equilibration"
+
+["md structure"]
+state = "partial"
+gui = "Simulate dock > Runs > Structure..."
+["md structure".options]
+"dirs" = "gap: one run at a time (Runs > Structure...); a table of several folders only on the command line"
+"--frames" = "control: Frames"
+"--r-max" = "control: g(r) out to"
+
+["md solvation"]
+state = "partial"
+gui = "Simulate dock > Set up: Solvation energy"
+["md solvation".options]
+"--smiles" = "control: System > Molecule (Use selected)"
+"--name" = "fixed: the molecule's name in the Molecules dock"
+"--out" = "control: Review and write > Folder"
+"--solvent" = "control: System > In"
+"--solvent-name" = "fixed: from the SMILES"
+"--solvent-density" = "control: System > Density (Pack at)"
+"--water" = "control: System > Water model"
+"--ff" = "control: Force field > Force field"
+"--fccf-torsion" = "control: Force field > F-C-C-F torsion"
+"--ether-torsions" = "control: Force field > Perfluoroether torsions"
+"--overrides" = "control: Force field > More options > Parameter overrides"
+"--temperature" = "control: System > Temperature"
+"--pressure" = "gap: 1 atm"
+"--edge" = "gap: by the cutoff and the molecule's length"
+"--cutoff" = "control: Force field > LJ cutoff"
+"--window-ns" = "control: Protocol > Each window"
+"--settle-ps" = "gap: 100 ps"
+"--equil-ns" = "control: Protocol > Equilibration"
+"--elec-steps" = "gap: 5 windows"
+"--vdw-steps" = "gap: by the molecule's size"
+"--timestep" = "control: Protocol > Time step"
+"--reference" = "gap: only by the look-up, not typed"
+"--reference-note" = "fixed: written by the look-up"
+"--refs" = "control: Protocol > Look up measured values to compare with"
+"--seed" = "control: Protocol > Seed"
+"--force" = "gap: a set-up with a pre-flight error is not written from the window (Apply fix instead)"
+
+["md solvation-energy"]
+state = "partial"
+gui = "Simulate dock > Runs > Solvation energy"
+["md solvation-energy".options]
+"dirs" = "gap: one run at a time (Runs > Solvation energy); two folders for a partition coefficient only on the command line"
+
+["md transport"]
+state = "partial"
+gui = "Simulate dock > Set up: Viscosity and diffusion"
+["md transport".options]
+"--smiles" = "control: System > Molecule (Use selected)"
+"--name" = "fixed: the molecule's name in the Molecules dock"
+"--out" = "control: Review and write > Folder"
+"--ff" = "control: Force field > Force field"
+"--fccf-torsion" = "control: Force field > F-C-C-F torsion"
+"--ether-torsions" = "control: Force field > Perfluoroether torsions"
+"--offxml" = "gap: OpenFF always with its default file"
+"--overrides" = "control: Force field > More options > Parameter overrides"
+"--temperature" = "control: System > Temperature"
+"--pressure" = "gap: 1 atm"
+"--width" = "gap: twice the cutoff + 6 Å"
+"--length" = "gap: 2.79 x the width"
+"--accelerations" = "control: Protocol > Accelerations"
+"--flow-ns" = "control: Protocol > Flow, each force"
+"--settle-ps" = "gap: 100 ps"
+"--equil-ns" = "control: Protocol > Equilibration"
+"--volume-ns" = "control: Protocol > Mean volume"
+"--density" = "control: System > Density (Pack at)"
+"--packing" = "control: System > Packing"
+"--timestep" = "control: Protocol > Time step"
+"--long-range" = "control: Force field > Van der Waals"
+"--cutoff" = "control: Force field > LJ cutoff"
+"--engine" = "control: Engine > MD engine"
+"--seed" = "control: Protocol > Seed"
+"--viscosity-ref" = "gap: only by the look-up, not typed"
+"--diffusion-ref" = "gap: only by the look-up, not typed"
+"--density-ref" = "gap: only by the look-up, not typed"
+"--ref-note" = "fixed: written by the look-up"
+"--refs" = "control: Protocol > Look up measured values to compare with"
+"--force" = "gap: a set-up with a pre-flight error is not written from the window (Apply fix instead)"
+"--conformers" = "control: System > Starting shapes"
+"--stereo" = "control: System > Open stereo"
+["md transport-properties"]
+state = "partial"
+gui = "Simulate dock > Runs > Viscosity"
+["md transport-properties".options]
+"dirs" = "gap: one run at a time (Runs > Viscosity); a table of several folders only on the command line"
+
+["md ff-gradients"]
+state = "none"
+why = "force-field fitting has no window yet (design note below)"
+
+["md ff-reweight"]
+state = "none"
+why = "force-field fitting has no window yet (design note below)"
+
+["md ff-step"]
+state = "none"
+why = "force-field fitting has no window yet (design note below)"
+
+["md ff-surrogate"]
+state = "none"
+why = "force-field fitting has no window yet (design note below)"
+
+["md water-slab"]
+state = "partial"
+gui = "Simulate dock > Set up: Film on water; Water and another liquid"
+["md water-slab".options]
+"--smiles" = "control: System > Molecule (Use selected)"
+"--name" = "fixed: the molecule's name in the Molecules dock"
+"--out" = "control: Review and write > Folder"
+"--area" = "control: System > Film > Å² per molecule"
+"--per-side" = "gap: the window takes the area per molecule, not a count"
+"--water" = "control: System > Water model"
+"--cation" = "control: System > Counter-ion"
+"--ff" = "control: Force field > Force field"
+"--fccf-torsion" = "control: Force field > F-C-C-F torsion"
+"--ether-torsions" = "control: Force field > Perfluoroether torsions"
+"--overrides" = "control: Force field > More options > Parameter overrides"
+"--temperature" = "control: System > Temperature"
+"--lateral" = "control: System > Box (lateral)"
+"--thickness" = "control: System > Water"
+"--vacuum" = "control: System > Vacuum"
+"--oil" = "control: Set up: Water and another liquid, with the selected molecule"
+"--oil-name" = "fixed: the molecule's name"
+"--oil-thickness" = "control: System > The liquid"
+"--oil-density" = "control: System > Density (Pack at)"
+"--pressure" = "gap: 1 atm"
+"--reference-tension" = "gap: only by the look-up, not typed"
+"--reference-note" = "fixed: written by the look-up"
+"--refs" = "control: Protocol > Look up measured values to compare with"
+"--cutoff" = "control: Force field > LJ cutoff"
+"--settle-ns" = "control: Protocol > Settle"
+"--production-ns" = "control: Protocol > Production"
+"--timestep" = "control: Protocol > Time step"
+"--frames-ps" = "gap: 10 ps"
+"--seed" = "control: Protocol > Seed"
+"--force" = "gap: a set-up with a pre-flight error is not written from the window (Apply fix instead)"
+
+["md water-slab-properties"]
+state = "partial"
+gui = "Simulate dock > Runs > Surface tension; Tools > Surface tension isotherm... > Add films from MD..."
+["md water-slab-properties".options]
+"dirs" = "gap: one run at a time (Runs > Surface tension); the Π-A table of several folders only on the command line"
+"--csv" = "gap: with several folders"
+
+["md water-surface"]
+state = "partial"
+gui = "Simulate dock > Set up: Surface energy (one molecule through the surface)"
+["md water-surface".options]
+"--smiles" = "control: System > Molecule (Use selected)"
+"--name" = "fixed: the molecule's name in the Molecules dock"
+"--out" = "control: Review and write > Folder"
+"--water" = "control: System > Water model"
+"--ff" = "control: Force field > Force field"
+"--fccf-torsion" = "control: Force field > F-C-C-F torsion"
+"--ether-torsions" = "control: Force field > Perfluoroether torsions"
+"--overrides" = "control: Force field > More options > Parameter overrides"
+"--cation" = "control: System > Counter-ion"
+"--temperature" = "control: System > Temperature"
+"--lateral" = "gap: by the cutoff and the molecule's length"
+"--per-side" = "control: System > Molecules"
+"--thickness" = "control: System > Water"
+"--depth" = "gap: 13 Å"
+"--height" = "gap: 14 Å, 6 for an ion"
+"--spacing" = "gap: 1.5 Å"
+"--cutoff" = "control: Force field > LJ cutoff"
+"--window-ns" = "control: Protocol > Each window"
+"--settle-ps" = "gap: 200 ps"
+"--equil-ns" = "control: Protocol > Equilibration"
+"--timestep" = "control: Protocol > Time step"
+"--reference" = "gap: only by the look-up, not typed"
+"--reference-note" = "fixed: written by the look-up"
+"--refs" = "control: Protocol > Look up measured values to compare with"
+"--seed" = "control: Protocol > Seed"
+"--force" = "gap: a set-up with a pre-flight error is not written from the window (Apply fix instead)"
+
+["md surface-energy"]
+state = "partial"
+gui = "Simulate dock > Runs > Surface energy"
+["md surface-energy".options]
+"dirs" = "gap: one run at a time (Runs > Surface energy); a table of several folders only on the command line"
+
+["md queue"]
+state = "gui"
+gui = "Run queue dock"
+
+["md queue list"]
+state = "gui"
+gui = "Run queue dock"
+["md queue list".options]
+"--machine" = "control: Computer"
+"--json" = "cli: output for scripts"
+"--log" = "control: Log"
+
+["md queue add"]
+state = "gui"
+gui = "Run queue dock > Add runs..., Simulate > Runs > Add to queue"
+["md queue add".options]
+"dirs" = "control: the list, Folder..."
+"--machine" = "control: Computer"
+"--first" = "control: Before the runs that wait"
+"--variant" = "control: More options > Engine variant"
+"--priority" = "control: More options > Priority"
+"--no-analysis" = "control: Make each run's analysis when it is done"
+"--code" = "control: More options > Runs with (a code folder beside the runs, or this QuantaBench)"
+"--start" = "control: Start"
+
+["md queue remove"]
+state = "gui"
+gui = "Run queue dock > Remove"
+["md queue remove".options]
+"runs" = "control: the selected runs"
+"--machine" = "control: Computer"
+
+["md queue move"]
+state = "gui"
+gui = "Run queue dock > Up, Down"
+["md queue move".options]
+"run" = "control: the selected run"
+"place" = "control: Up, Down"
+"--machine" = "control: Computer"
+
+["md queue retry"]
+state = "gui"
+gui = "Run queue dock > right-click a failed run > Try again"
+["md queue retry".options]
+"run" = "control: the run clicked"
+"--machine" = "control: Computer"
+
+["md queue clear"]
+state = "gui"
+gui = "Run queue dock > right-click > Take the finished runs off the list"
+["md queue clear".options]
+"--machine" = "control: Computer"
+
+["md queue on-failure"]
+state = "gui"
+gui = "Run queue dock > After a failed run"
+["md queue on-failure".options]
+"what" = "control: After a failed run"
+"--machine" = "control: Computer"
+
+["md queue start"]
+state = "gui"
+gui = "Run queue dock > Start"
+["md queue start".options]
+"--stay" = "cli: for a log-in task"
+
+["md queue work"]
+state = "cli"
+why = "machine set-up: what Start runs in the background"
+
+["md queue pause"]
+state = "gui"
+gui = "Run queue dock > Pause after this run"
+["md queue pause".options]
+"--now" = "control: Pause now"
+"--machine" = "control: Computer"
+
+["md queue resume"]
+state = "gui"
+gui = "Run queue dock > Resume"
+["md queue resume".options]
+"--machine" = "control: Computer"
+
+["md compare"]
+state = "gui"
+gui = "Simulate dock > Runs > Compare repeats..., Tools > Compare MD repeats..."
+["md compare".options]
+"dirs" = "control: the list of runs, with a box that ticks every run of one liquid"
+"--markdown" = "control: Copy or Save as Markdown"
+"--out" = "control: Save"
+"--no-structure" = "fixed: the structures are always read"
+
+["md write-up"]
+state = "gui"
+gui = "Simulate dock > Runs > Write up..."
+["md write-up".options]
+"dirs" = "control: the list of runs, Add folder..."
+"--cite" = "control: the citation style list"
+"--out" = "control: Save report..."
+"--csv" = "control: Save table..."
+"--bib" = "control: Save references..."
+"--text" = "control: Copy paragraphs"
+"--finished" = "control: All finished"
+
+["md liquid-slab"]
+state = "partial"
+gui = "Simulate dock > Set up: Liquid slab (surface tension)"
+["md liquid-slab".options]
+"--smiles" = "control: System > Molecule (Use selected)"
+"--name" = "fixed: the molecule's name in the Molecules dock"
+"--out" = "control: Review and write > Folder"
+"--ff" = "control: Force field > Force field"
+"--fccf-torsion" = "control: Force field > F-C-C-F torsion"
+"--ether-torsions" = "control: Force field > Perfluoroether torsions"
+"--offxml" = "gap: OpenFF always with its default file"
+"--overrides" = "control: Force field > More options > Parameter overrides"
+"--long-range" = "control: Force field > Van der Waals"
+"--cutoff" = "control: Force field > LJ cutoff"
+"--purpose" = "control: Force field > Purpose"
+"--gpu" = "fixed: this computer's engine (Engine > Accelerator picks the run's variant)"
+"--coulomb-accuracy" = "control: Force field > Electrostatics (PPPM accuracy)"
+"--disp-grid" = "gap: expert k-space setting"
+"--disp-gewald" = "gap: expert k-space setting"
+"--disp-spacing" = "gap: expert k-space setting"
+"--disp-accuracy" = "gap: expert k-space setting"
+"--coulomb-mesh" = "gap: expert k-space setting"
+"--dispersion" = "cli: the older one-word form of --long-range and --cutoff"
+"--engine" = "control: Engine > MD engine"
+"--frame-every" = "gap: 1000 steps"
+"--frame-keep-every" = "gap: the default thinning"
+"--frames-in-settle" = "gap: frames start with the production"
+"--kb-every" = "gap: every 20 steps"
+"--kb-every-double" = "gap: every 40 steps"
+"--sigma-precision" = "gap: auto"
+"--ta-every" = "gap: auto (every 200 fs)"
+"--mts" = "control: Protocol > Multiple time stepping (Default or Off)"
+"--mts-split" = "gap: nonbonded"
+"--openmm-platform" = "gap: auto"
+"--openmm-precision" = "gap: auto"
+"--size" = "control: System > Box (lateral)"
+"--molecules" = "control: System > Liquid > Number of molecules"
+"--lateral" = "control: System > Box (lateral) > Custom"
+"--thickness" = "control: System > Liquid > Slab thickness"
+"--vacuum" = "control: System > Vacuum"
+"--temperature" = "control: System > Temperature"
+"--density" = "control: System > Density (Pack at)"
+"--packing" = "control: System > Packing"
+"--orientation" = "control: System > Start"
+"--conformers" = "control: System > Starting shapes"
+"--stereo" = "control: System > Open stereo"
+"--conformer-window" = "gap: 3 kcal/mol"
+"--conformers-from" = "gap: with --conformers"
+"--anneal-temperature" = "gap: no melt-and-cool"
+"--anneal-ps" = "gap: with --anneal-temperature"
+"--cool-ps" = "gap: with --anneal-temperature"
+"--no-guard" = "gap: the guard is always on"
+"--guard-temperature" = "gap: default limits"
+"--guard-energy" = "gap: default limits"
+"--guard-bulk-temperature" = "gap: default limits"
+"--guard-bulk-density" = "gap: default limits"
+"--guard-bulk-plateau" = "gap: default limits"
+"--bulk-ns" = "control: Protocol > Bulk NPT"
+"--settle-ns" = "control: Protocol > Slab: settle"
+"--production-ns" = "control: Protocol > Slab: production"
+"--seed" = "control: Protocol > Seed"
+"--sigma-ref" = "gap: only by the look-up, not typed"
+"--density-ref" = "gap: only by the look-up, not typed"
+"--ref-note" = "fixed: written by the look-up"
+"--refs" = "control: Protocol > Look up measured values to compare with"
+"--force" = "gap: a set-up with a pre-flight error is not written from the window (Apply fix instead)"
+"--list-ff" = "control: Force field > Force field lists them; Check typing says what is installed"
+"--run" = "cli: blocks the terminal for a short check; the window has Write and run"
+"--run-var" = "cli: with --run"
+
+["md surface-tension"]
+state = "partial"
+gui = "Simulate dock > Runs > Surface tension"
+["md surface-tension".options]
+"dir" = "control: the selected run"
+"--skip-ns" = "gap: the set-up's settle time"
+"--block-ns" = "gap: 1 ns"
+"--rerun" = "gap: auto"
+"--threads" = "gap: 2"
+"--kspace-accuracy" = "gap: the run's"
+"--sigma-estimator" = "gap: on-the-fly"
+"--sigma-error" = "fixed: the setting md_sigma_error, which only settings --md-sigma-error changes"
+"--no-isotropy" = "gap: always computed"
+"--keep-frames" = "gap: frames are thinned as by default"
+
+["md estimate"]
+state = "partial"
+gui = "Simulate dock > Review and write > Check (the run time on each machine)"
+["md estimate".options]
+"dir" = "control: the set-up in the form"
+"--atoms" = "cli: an estimate without a set-up"
+"--ns" = "cli: an estimate without a set-up"
+"--dispersion" = "fixed: the set-up's"
+"--geometry" = "fixed: the set-up's"
+"--machine" = "fixed: every machine"
+"--all-variants" = "gap: only the fastest"
+"--include-unverified" = "gap: verified variants only"
+
+["md run"]
+state = "partial"
+gui = "Simulate dock > Runs > Run; Simulate dock > Run MD folder...; Review and write > Write and run"
+["md run".options]
+"dir" = "control: the selected run, or the folder dialog"
+"--variant" = "control: Engine > Accelerator"
+"--engine" = "gap: a folder runs on the engine it was written for"
+"--threads" = "control: Engine > CPU threads"
+"--priority" = "fixed: the settings'"
+"--lammps" = "control: Tools > Settings... > Engines > LAMMPS"
+"--detach" = "fixed: always its own process"
+"--force" = "gap: a lock left by another machine cannot be taken over"
+"--ignore-preflight" = "control: the pre-flight dialog asks before it starts"
+
+["md resume"]
+state = "partial"
+gui = "Simulate dock > Runs > Run (Resume); Jobs dock > Resume"
+like = "md run"
+["md resume".options]
+"--after-blowup" = "control: Jobs dock > Resume asks after a blow-up"
+
+["md check"]
+state = "gui"
+gui = "Simulate dock > Review and write > Check"
+["md check".options]
+"dir" = "control: the set-up in the form; a folder's checks when it is run"
+"--all" = "control: Show the checks that passed"
+"--no-after" = "fixed: both kinds"
+"--lammps" = "fixed: the LAMMPS of the settings"
+
+["md status"]
+state = "gui"
+gui = "Simulate dock > Runs; Jobs dock"
+["md status".options]
+"dir" = "control: the selected run"
+
+["md pause"]
+state = "gui"
+gui = "Simulate dock > Runs > Pause, Stop now; Jobs dock"
+["md pause".options]
+"dir" = "control: the selected run"
+"--now" = "control: Stop now"
+
+["md templates"]
+state = "gui"
+gui = "Simulate dock > Protocol > Template, with the ⓘ beside it"
+["md templates".options]
+"name" = "control: the list"
+
+["md setup"]
+state = "partial"
+gui = "Simulate dock > Protocol > Template"
+["md setup".options]
+"--template" = "control: Protocol > Template"
+"--smiles" = "control: System > Molecule"
+"--name" = "fixed: the molecule's name"
+"--out" = "control: Review and write > Folder"
+"--lateral" = "control: System > Box (lateral)"
+"--molecules" = "control: System > Liquid"
+"--thickness" = "control: System > Liquid"
+"--temperature" = "control: System > Temperature"
+"--production-ns" = "control: Protocol"
+"--engine" = "control: Engine > MD engine"
+"--gpu" = "fixed: this computer's engine"
+"--seed" = "control: Protocol > Seed"
+"--refs" = "control: Protocol > Look up measured values"
+"--mts" = "control: Protocol > Multiple time stepping (Default or Off)"
+"--mts-split" = "gap: only what the template sets"
+"--check" = "control: Review and write > Check"
+"--force" = "gap: a set-up with a pre-flight error is not written from the window"
+"--conformers" = "control: System > Starting shapes"
+"--stereo" = "control: System > Open stereo"
+["md test-area"]
+state = "none"
+why = "σ by the test-area method on saved frames: an expert cross-check with no button; an OpenMM run already writes its own test-area samples"
+
+["update"]
+state = "partial"
+gui = "Help > Check for updates..."
+["update".options]
+"--check" = "control: the dialog shows what is new first"
+"--upgrade-packages" = "control: the dialog's package choice"
+"--upgrade-strategy" = "gap: the default strategy"
+"--reinstall" = "gap: only on the command line"
+"--restart-worker" = "fixed: the dialog restarts this computer's worker"
+
+["machines"]
+state = "partial"
+gui = "Machines dock"
+["machines".options]
+"--refresh" = "control: Check workers"
+"--bench" = "control: Benchmark this computer, Run MD benchmark"
+"--devices" = "gap: the default devices"
+"--max-seconds" = "gap: the default limit"
+"--bench-set" = "gap: the default set"
+"--solvent" = "gap: the default"
+"--md-size" = "gap: the default box"
+"--md-variants" = "gap: the default variants"
+"--md-lammps" = "control: Tools > Settings... > Engines > LAMMPS"
+"--md-threads" = "gap: the default"
+"--wsl" = "cli: machine set-up: benchmarks the WSL side of a Windows computer"
+
+["machines set"]
+state = "gui"
+gui = "Machines dock, the selected machine"
+["machines set".options]
+"name" = "control: the selected row"
+"--priority" = "control: Run priority"
+"--free-threads" = "control: Free threads"
+"--max-cpu" = "control: Max CPU"
+"--lanes" = "control: Lanes"
+"--split" = "control: Split"
+"--weight" = "control: Split > Manual weight"
+"--no-pause-on-battery" = "control: Pause its worker while it runs on battery"
+"--window" = "control: Time window"
+
+["lanes"]
+state = "cli"
+why = "developer tool: shows how a lane spec splits this machine"
+
+["worker"]
+state = "cli"
+why = "machine set-up: the service another computer runs so that this one can send it jobs"
+
+["worker pause"]
+state = "partial"
+gui = "Machines dock > Pause"
+["worker pause".options]
+"name" = "control: the selected machine"
+"--drain" = "fixed: running molecules finish"
+"--now" = "gap: only on the command line"
+"--worker" = "cli: machine set-up"
+"--state-dir" = "cli: machine set-up"
+"--allow-any-host" = "cli: machine set-up"
+
+["worker resume"]
+state = "gui"
+gui = "Machines dock > Pause, again"
+["worker resume".options]
+"name" = "control: the selected machine"
+"--worker" = "cli: machine set-up"
+"--state-dir" = "cli: machine set-up"
+"--allow-any-host" = "cli: machine set-up"
+
+["grid"]
+state = "cli"
+why = "the group's own entry: it only lists its commands"
+
+["grid machines"]
+state = "gui"
+gui = "Machines dock > Check workers"
+["grid machines".options]
+"--worker" = "cli: machine set-up"
+"--allow-any-host" = "cli: machine set-up"
+"--timeout" = "fixed: the default"
+
+["grid build"]
+state = "partial"
+gui = "Build > New job... > Run on: Auto or one machine"
+why = "a job goes to one machine; splitting one list over several is batch plumbing"
+like = "build"
+["grid build".options]
+"--machines" = "control: Run on"
+"--weights" = "cli: batch plumbing"
+"--exclude" = "cli: batch plumbing"
+"--away-after" = "control: Tools > Settings... > Machines > Away after"
+"--wait" = "cli: batch plumbing"
+"--no-share-work" = "cli: batch plumbing"
+"--label" = "control: New job > Name"
+"--worker" = "cli: machine set-up"
+"--allow-any-host" = "cli: machine set-up"
+"--allow-version-mismatch" = "cli: machine set-up"
+"--allow-auto-method" = "cli: batch plumbing"
+"--poll" = "cli: batch plumbing"
+"--sync-wait" = "cli: batch plumbing"
+"--timeout" = "cli: batch plumbing"
+
+["grid status"]
+state = "cli"
+why = "batch plumbing: a list split over several machines, with phases, attempts and a deadline; the Jobs dock follows the runs"
+
+["grid cancel"]
+state = "cli"
+why = "batch plumbing: a list split over several machines, with phases, attempts and a deadline; the Jobs dock follows the runs"
+
+["grid merge"]
+state = "cli"
+why = "batch plumbing: a list split over several machines, with phases, attempts and a deadline; the Jobs dock follows the runs"
+
+["batch"]
+state = "cli"
+why = "the group's own entry: it only lists its commands"
+
+["batch run"]
+state = "cli"
+why = "batch plumbing: a list split over several machines, with phases, attempts and a deadline; the Jobs dock follows the runs"
+
+["batch status"]
+state = "cli"
+why = "batch plumbing: a list split over several machines, with phases, attempts and a deadline; the Jobs dock follows the runs"
+
+["timings"]
+state = "cli"
+why = "developer tool: collects stage timings and refits the CREST cost model"
+
+["jobs"]
+state = "cli"
+why = "the group's own entry: it only lists its commands"
+
+["jobs plan"]
+state = "cli"
+why = "developer tool: the scheduler's plan for a list of jobs; the New job window shows the estimate of one job"
+
+["campaign"]
+state = "cli"
+why = "the group's own entry: it only lists its commands"
+
+["campaign check"]
+state = "cli"
+why = "batch plumbing: checks campaign.json before the agents start"
+
+["campaign work"]
+state = "cli"
+why = "batch plumbing: the agent a machine runs"
+
+["campaign status"]
+state = "gui"
+gui = "Campaigns dock"
+["campaign status".options]
+"folder" = "control: Open folder..."
+"--write" = "fixed: the dock reads the status itself"
+
+["campaign pause"]
+state = "gui"
+gui = "Campaigns dock > Pause now"
+["campaign pause".options]
+"folder" = "control: the campaign shown"
+"--machine" = "control: the selected machine"
+
+["campaign stop"]
+state = "gui"
+gui = "Campaigns dock > Stop after this run"
+["campaign stop".options]
+"folder" = "control: the campaign shown"
+"--machine" = "control: the selected machine"
+
+["campaign resume"]
+state = "gui"
+gui = "Campaigns dock > Resume"
+["campaign resume".options]
+"folder" = "control: the campaign shown"
+"--machine" = "control: the selected machine"
+"--no-start" = "fixed: this computer's agent is started"
+
+["pair"]
+state = "cli"
+why = "batch plumbing: one table of the gas and solvent runs that build --phases makes"
+
+["pubchem"]
+state = "cli"
+why = "the group's own entry: it only lists its commands"
+
+["pubchem enrich"]
+state = "cli"
+why = "batch plumbing for QSAR tables; Table > Look up measured values and Tools > Measured properties cover single look-ups"
+
+["pubchem targets"]
+state = "cli"
+why = "batch plumbing for QSAR tables; its output joins the Table with Join columns from a CSV file"
+
+["pubchem lookup"]
+state = "partial"
+gui = "Molecules dock > Add (a name or CAS number); Tools > Measured properties..."
+["pubchem lookup".options]
+"identifier" = "control: the name typed"
+"--experimental" = "control: Tools > Measured properties..."
+"--cache" = "fixed: this computer's"
+"--offline" = "gap: only on the command line"
+
+["measured"]
+state = "partial"
+gui = "Tools > Measured properties...; for a list: Table > Look up measured values"
+["measured".options]
+"compound" = "control: Compound"
+"--at" = "control: at (temperature)"
+"--property" = "control: All properties; the list of the Table's window"
+"--sources" = "control: the sources table"
+"--csv" = "control: Export values..."
+"--list" = "control: Table > Look up measured values"
+"--out" = "control: the Table, then Export"
+"--no-articles" = "control: Table's window: Ask NIST's ThermoML Archive, unticked; not in Tools > Measured properties"
+"--max-articles" = "gap: 40"
+"--cache" = "fixed: this computer's"
+"--offline" = "gap: only on the command line"
+
+["conformers"]
+state = "cli"
+why = "the group's own entry: it only lists its commands"
+
+["conformers compare"]
+state = "cli"
+why = "developer tool: compares two programs' conformer sets for validation"
+
+["scratch"]
+state = "partial"
+gui = "Tools > Settings... > Engines > Scratch folder, Keep job folders"
+["scratch".options]
+"--clean" = "gap: cleaning left-behind job folders"
+"--older-than" = "gap: with --clean"
+"--dry-run" = "gap: with --clean"
+
+["shortcuts"]
+state = "partial"
+gui = "Help > Create app shortcuts..."
+["shortcuts".options]
+"--desktop" = "control: Also on the Desktop"
+"--remove" = "gap: only on the command line"
+"--dry-run" = "cli: a test for scripts"
+
+["sketcher"]
+state = "partial"
+gui = "Sketch dock (it offers the download)"
+["sketcher".options]
+"--install" = "control: the dock's download button"
+"--from-zip" = "gap: only on the command line"
+"--force" = "gap: only on the command line"
+"--use" = "gap: a folder of your own"
+"--machine" = "cli: machine set-up"
+
+["methods"]
+state = "gui"
+gui = "Help > Methods guide... (F1)"
+["methods".options]
+"name" = "control: the guide's list"
+"--search" = "control: the guide's search field"
+"--width" = "cli: the terminal's width"
+
+["guide"]
+state = "gui"
+gui = "Help > User guide..."
+["guide".options]
+"chapter" = "control: the chapter list"
+"--search" = "control: the search field"
+
+["monitor"]
+state = "partial"
+gui = "Pipeline dock > Machine monitor; Machines dock"
+["monitor".options]
+"--interval" = "fixed: the window's own"
+"--count" = "cli: for scripts"
+"--per-cpu" = "gap: one line per machine"
+"--worker" = "control: the other machines' rows"
+"--set" = "gap: only on the command line"
+"--machine" = "gap: only on the command line"
+
+["review"]
+state = "partial"
+gui = "Build > Review molecules... (F6)"
+like = "build"
+["review".options]
+"--phase" = "gap: one phase at a time"
+"--width" = "cli: the terminal's width"
+"--ids" = "control: the molecules selected"
+
+["monolayer"]
+state = "gui"
+gui = "Tools > Monolayer calculator..."
+["monolayer".options]
+"smiles" = "control: the selected molecule (Follow the selection), Estimate"
+"--run" = "control: a run opened in the window: its molecules' areas"
+"--ids" = "control: the selection"
+"--area" = "control: Projected area (Typed area)"
+"--molar-mass" = "control: Molar mass"
+"--orientation" = "control: Orientation"
+"--packing" = "control: the packing list"
+"--amount" = "control: Amount"
+"--surface-m2" = "control: Surface"
+"--conformers" = "fixed: 10 conformers"
+"--radii" = "control: Tools > Settings... > Surfaces & radii"
+"--best" = "control: Boltzmann average, unticked"
+
+["partition"]
+state = "gui"
+gui = "Tools > Partition coefficients...; for a list: Table > Compute more columns"
+["partition".options]
+"smiles" = "control: Molecule"
+"--solvent" = "control: Other solvent (one at a time)"
+"--like" = "control: Measured relative, Look up"
+"--measured" = "control: Compare with measured values"
+"--of" = "control: the list beside Measured relative"
+"--pka" = "control: Ionizes, pKa; Compute pKa"
+"--ph" = "control: at pH"
+"--base" = "control: the acid or base list"
+"--uncorrected" = "control: the table shows both"
+"--conformers" = "control: Conformers"
+"--threads" = "fixed: one per xtb run"
+"--jobs" = "control: Table > Compute more columns > At a time"
+"--list" = "control: Table > Compute more columns"
+"--out" = "control: Copy table; the Table's Export"
+
+["bond-strengths"]
+state = "gui"
+gui = "Tools > Bond strengths...; for a list: Table > Compute more columns"
+["bond-strengths".options]
+"smiles" = "control: Molecule"
+"--level" = "control: Energies from"
+"--bond" = "control: More options > Only these bonds"
+"--no-hydrogens" = "control: Bonds to hydrogen too, unticked"
+"--list" = "control: Table > Compute more columns (g-xTB)"
+"--out" = "control: Copy table; the Table's Export"
+"--image" = "control: Save drawing..."
+"--threads" = "fixed: half of this computer's"
+
+["columns"]
+state = "gui"
+gui = "Table dock > Columns > Compute more columns"
+["columns".options]
+"list" = "control: the run or table open in the Table"
+"--add" = "control: the list of what to compute"
+"--out" = "control: the Table, then Export"
+"--ph" = "control: pH"
+"--jobs" = "control: At a time"
+
+["sheet"]
+state = "gui"
+gui = "Tools > Molecule sheet..."
+["sheet".options]
+"molecule" = "control: Molecule"
+"--name" = "control: Title"
+"--with" = "control: What"
+"--ph" = "control: pH"
+"--at" = "control: More options > Measured values at"
+"--out" = "control: Save..."
+"--runs" = "fixed: the output folder of the settings"
+"--threads" = "fixed: the recipes' own"
+
+["pka"]
+state = "gui"
+gui = "Tools > pKa...; for a list: Table > Compute more columns"
+["pka".options]
+"molecules" = "control: Molecule"
+"--list" = "control: Table > Compute more columns"
+"--acids" = "control: More options > Groups"
+"--bases" = "control: More options > Groups"
+"--ph" = "control: pH"
+"--like" = "control: Measured relative, Look up"
+"--measured" = "control: Compare with measured values"
+"--out" = "control: Copy table; the Table's Export"
+"--threads" = "fixed: the default"
+
+["binding"]
+state = "partial"
+gui = "Tools > Binding energy..."
+["binding".options]
+"guests" = "control: Molecule"
+"--to" = "control: Binds to, and the field for your own"
+"--groups" = "control: tick every group"
+"--list" = "gap: one molecule at a time in the window"
+"--solvent" = "control: In"
+"--level" = "control: Energies from"
+"--counterpoise" = "control: Counterpoise correction"
+"--poses" = "control: Start poses"
+"--refine" = "control: More options > Poses refined"
+"--threads" = "fixed: half of this computer's"
+"--out" = "control: Save table..."
+"--structures" = "control: Save pose... (one at a time)"
+
+["isotherm"]
+state = "partial"
+gui = "Tools > Surface tension isotherm..."
+["isotherm".options]
+"file" = "control: Open CSV..., or paste"
+"--ionic" = "control: Surfactant"
+"--ions" = "gap: Gibbs' n other than 1 or 2"
+"--model" = "control: Equation"
+"--cmc" = "control: Plateau (CMC); a typed value only on the command line"
+"--sigma0" = "control: More options > Without surfactant"
+"--temperature" = "control: Temperature"
+"--concentration" = "gap: the column is found by its title, or the first"
+"--tension" = "gap: the column is found by its title, or the second"
+"--unit" = "control: Concentrations in"
+"--molar-mass" = "control: Molar mass"
+"--films" = "control: Add films from MD..."
+"--out" = "control: Save curve..."
+
+["surface-activity"]
+state = "partial"
+gui = "Tools > Molecule sheet... > Adsorption to the surface of water; Tools > Surface tension isotherm... > Estimate; Table > Compute more columns"
+["surface-activity".options]
+"smiles" = "control: the Molecule fields of those windows"
+"--list" = "control: Table > Compute more columns > surface"
+"--salt" = "control: the isotherm window's Surfactant choice"
+"--at" = "gap: the surface tension at a typed concentration"
+"--temperature" = "control: the isotherm window's Temperature"
+"--curve" = "gap: the estimated curve as a file"
+"--out" = "control: the Table's Export"
+
+["find"]
+state = "gui"
+gui = "Tools > Find a property... (Ctrl+Shift+F)"
+["find".options]
+"words" = "control: the search field"
+"--smiles" = "control: the selected molecule"
+
+["mcp"]
+state = "cli"
+why = "for an assistant such as Claude, not for the window: a Model Context Protocol server"
+
+["settings"]
+state = "partial"
+gui = "Tools > Settings..."
+["settings".options]
+"--set-dir" = "control: General > settings folder > Change..."
+"--init" = "cli: machine set-up: writes a first settings file"
+"--engine-path" = "control: Engines"
+"--priority" = "control: Performance > Threads and priority"
+"--free-threads" = "control: Performance > Leave free"
+"--md-engine" = "control: Engines > MD engine"
+"--crest-wsl-scratch" = "control: Engines > CREST scratch through WSL"
+"--md-sigma-error" = "gap: which error bar σ is reported with"
+"--machine" = "cli: machine set-up: another machine's values"
+"--show-token" = "control: Machines > Shared token"

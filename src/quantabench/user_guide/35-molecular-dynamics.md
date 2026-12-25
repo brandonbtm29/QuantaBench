@@ -1,7 +1,7 @@
 ---
 title: Molecular dynamics, from a molecule to a number
 order: 35
-keywords: molecular dynamics, md, film on water, interfacial tension, oil and water, surface pressure, water model, force field fitting, refit, gradients, reweighting, viscosity, self-diffusion, diffusion coefficient, methods section, references, bibtex, checklist, publish, supporting information, surface tension, liquid slab, bulk liquid, density, heat of vaporization, solubility parameter, thermal expansion, compressibility, force field, oplsaa, opls-aa/pf, lammps, openmm, box size, replica, error bar, campaign, overrides, pull, graphite, desorption, simulate, how long
+keywords: molecular dynamics, md, film on water, interfacial tension, oil and water, surface pressure, water model, force field fitting, refit, gradients, reweighting, viscosity, self-diffusion, diffusion coefficient, methods section, references, bibtex, checklist, publish, supporting information, surface tension, liquid slab, bulk liquid, density, heat of vaporization, solubility parameter, thermal expansion, compressibility, force field, oplsaa, opls-aa/pf, hydrofluoroether, hfe, ether, charges, torsions, lammps, openmm, box size, replica, error bar, campaign, overrides, pull, graphite, desorption, simulate, how long
 ---
 
 This chapter takes one liquid from a SMILES to a surface tension you can put in a table: which kind of run answers
@@ -50,7 +50,9 @@ the fourth power of the density, so a liquid that is 5 % too thin comes out abou
 2. **Check that the force field can type the molecule.** In the Simulate dock's Force field step, **Check typing**; or
    just write the folder: a molecule it has no published parameters for is refused, with the group that is missing.
 3. **Write and run it**, with the measured values beside, so the report compares. `--refs measured` looks them up (in the
-   window, the box in the Protocol step); `--density-ref` and `--dhvap-ref` give your own:
+   window, the box in the Protocol step); `--density-ref` and `--dhvap-ref` give your own. The report calls a value
+   "measured" only when it was looked up, and then names its source. A number you give is a "reference value given at
+   set-up" there, with your `--ref-note`, so say in the note where it is from:
 
    ```
    quantabench-cli md bulk-liquid --smiles CCCCCF --name fluoropentane --refs measured -o fluoropentane-bulk
@@ -75,7 +77,7 @@ times over.
 | Force field | For | Not for |
 |---|---|---|
 | `oplsaa`, the default | alkanes, perfluoroalkanes, benzene and fluorobenzenes | anything else: it says what is missing |
-| `oplsaa-pf` | the same and fluorotelomer-like chains, fluoroaromatics, alkyl fluorides, alcohols and fluoroalcohols, from published parameters | molecules with a group nobody has published |
+| `oplsaa-pf` | the same and fluorotelomer-like chains, fluoroaromatics, alkyl fluorides, alcohols and fluoroalcohols, dialkyl ethers, open-chain perfluoroethers and hydrofluoroethers such as HFE-7000 to HFE-7500, from published parameters | molecules with a group nobody has published |
 | `openff` | most organic molecules | not tested here on perfluorinated liquids |
 | `gaff2` | most organic molecules | perfluorinated chains: perfluorohexane's σ came out 2.6 times too high |
 
@@ -84,22 +86,57 @@ which. `openff` and `gaff2` need a conda environment of their own ([docs/ENGINES
 
 How well OPLS-AA/PF does depends on the class of molecule. In QuantaBench's own slabs perfluorohexane came out 2.4 %
 above the measured σ and perfluoromethylcyclohexane 13.5 %, part of it because of the box (below); alkanes with one
-fluorine come out too thin, so their σ is low. That is why the bulk liquid comes first. More in [the MD force fields' chapter](methods:mdff-overview) and
+fluorine come out too thin, so their σ is low. That is why the bulk liquid comes first.
+
+A hydrofluoroether has no published OPLS-AA set of its own. `oplsaa-pf` joins two published halves at the oxygen, OPLS-AA's
+ether and the perfluoroethers', and says so when it writes the folder:
+
+```
+quantabench-cli md bulk-liquid --smiles "COC(F)(F)C(F)(F)C(F)(F)F" --name hfe7000 --density-ref 1.404 -o hfe7000-bulk
+```
+
+```
+  note: recipe (transferred): hydrofluoroether: OPLS-AA's ether and alkyl groups on one side of the O, ...
+  Pre-flight checks: 0 errors, 1 warning, 1 note, 12 passed
+      warning: Missing or guessed parameters: hfe7000 (oplsaa-pf): 3 parameters not the force field's own value for this group: ...
+```
+
+The warning is the point: `transferred` means that no article tested this combination.
+
+HFE-7000's density came out at 1.402 ± 0.005 g/cm³ against the measured 1.404, in one short run. Its heat of vaporization
+and surface tension, and the branched HFE-7300 and HFE-7500, have not been compared yet, so run the bulk liquid of yours
+before a slab. Refused: an O next to a CHF or CHF2 group, in a ring, on a benzene ring or beside a C=O. More in [the MD force fields' chapter](methods:mdff-overview) and
 [docs/FORCEFIELDS.md](../../../docs/FORCEFIELDS.md).
+
+**Perfluoroethers start stiff.** With the published torsions the bonds beside the O have barriers of 9 to 13 kcal/mol, where
+quantum chemistry gives 3 to 5. They do not turn at room temperature, so the liquid keeps the shapes it was built with.
+`--ether-torsions refit2026`, or **Perfluoroether torsions** in Simulate's Force field step, uses five torsions refitted to
+quantum chemistry. No liquid property has been compared with them yet, so the published set stays the default. For a study
+that compares runs, use the same set in all of them.
 
 ### Trying other parameters
 
-`--overrides FILE.json` replaces Lennard-Jones parameters, charges or torsions for one run, without touching the force
-field:
+`--overrides FILE.json`, or **Parameter overrides** under More options in the Simulate dock's Force field step, replaces
+Lennard-Jones parameters, charges or torsions for one run, without touching the force field:
 
 ```json
 {"charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"},
+ "dihedrals": {"F-CT-CT-HC": [0.0, 0.0, 0.3, 0.0]},
+ "lj": {"opls_956": {"epsilon": 0.066, "sigma": 3.5}},
  "source": "test: a larger C-F dipole in CH2F"}
 ```
 
-The balance type keeps the molecule neutral. Every replaced value is recorded with the old one, and the report's force
-field line says that it was overridden, so a trial never passes for the real thing. Test a change on the bulk liquid
-first.
+- **`charges`:** by atom type, in e. The balance type takes up the difference, so the molecule stays neutral. Or every
+  atom's charge in the molecule's own order: `{"atoms": [...]}`.
+- **`dihedrals`:** by the four atom classes, the four OPLS coefficients V1 to V4 in kcal/mol. For the Fourier style of
+  GAFF2, OpenFF and the perfluoroethers, a list of `[K, n, phase]`.
+- **`lj`:** by atom type, ε in kcal/mol and σ in Å.
+
+Every replaced value is recorded with the old one, in `ff.params` too, and the report's force field line says that it
+was overridden, so a trial never passes for the real thing. A section the file misspells is an error, not ignored.
+`md liquid-slab`, `md bulk-liquid`, `md transport`, `md water-slab`, `md solvation` and `md water-surface` take the
+option, and Simulate has it under **Force field > More options**. Test a change on the bulk liquid first
+([the recipe, with what the folder then says](25-how-do-i-calculate.md#a-force-field-that-fits-your-liquid)).
 
 ### Which parameter to change
 
@@ -161,6 +198,23 @@ What it sets, and when to change it:
 - **The vacuum:** 75 Å for a liquid that boils near room temperature.
 - **The time step: 1 fs.** A molecule without hydrogen may run at 2 fs (template `liquid-slab-2fs`). Anything with a C-H
   bond is refused there.
+- **Multiple time stepping: 4/2 fs for a molecule without hydrogen at 2 fs on OpenMM.** The bonded forces and the
+  thermostat go every 2 fs, the nonbonded forces every 4 fs. This is the default since 2026-12-24 and nothing you have
+  to set. A molecule with hydrogen runs at 1 fs with every force every step, as before. On perfluorodecalin and
+  perfluorodibutyl ether the surface tension agreed with plain 2 fs within the errors (−1.7 ± 1.8 and −0.4 ± 1.2 mN/m)
+  and the density within 0.04 %, and the slabs ran about 1.1 times faster on the workstation. Two runs each way cannot
+  show a shift under about 2 mN/m, so the density is the sharper check. To turn it off choose Off under Multiple time
+  stepping in the Protocol step, or give `--mts off`. The Review and the folder's README.txt say what was chosen and
+  why. A folder that already exists runs as it was written.
+- **The conformers the molecules start in: auto.** A molecule with a backbone torsion (a chain it can bend) starts
+  from up to 8 low-energy conformers, mixed by their MMFF94s energies. A rigid one starts from one. Before 2026-12-24
+  every molecule started in the same conformer, and a torsion that cannot cross its barrier during the run then kept
+  it: two builds of perfluorodibutyl ether were two different liquids. The mix is a hedge, not the liquid's own
+  populations, because MMFF94s is not the force field of the run. `--conformers 1` gives the old start. The report
+  checks whether the backbone torsions moved ([Reading the report](#reading-the-report)).
+- **Stereo.** If the SMILES leaves a stereocentre or a ring's cis/trans open, the build warns, names the isomer it
+  built and builds the same one for every seed. Write `@` and `@@` into the SMILES to choose
+  ([Troubleshooting](60-troubleshooting.md#md-runs)).
 - **The length:** 1 ns of bulk liquid, 2 ns for the slab to settle, 10 ns of production. Below 7 ns of production the
   report warns.
 - **Long-range dispersion: LJ-PME**, not a cutoff. With a 12 Å cutoff perfluorohexane's σ came out 31 % lower, even
@@ -177,15 +231,22 @@ night on it.
 does not need the window: close it, and the next window finds the run again. `md pause DIR` stops it at a checkpoint
 and `md resume DIR` goes on, on the same computer or, for an OpenMM run, on another one that sees the folder.
 
+A folder can hold results that its `run.json` knows nothing of: the engine was started by hand instead of with
+`md run`, or the computer restarted before the first record was written. `md status DIR` says so. `md run` then
+refuses, because it would begin at step 0 and write over them. `md resume` goes on from the newest checkpoint that
+fits the results, cuts the output files back to that step so that nothing is counted twice, and records the
+segment. When no checkpoint fits, it refuses too and changes nothing.
+
 While it runs, the Runs step plots what it has measured so far: for a slab the surface tension, one point per 0.25 ns,
 with the running mean and its error from the end of the settling time (the dotted line) on, and a dashed line at the
-measured value when the folder has one. A mean that still drifts after 5 ns of production needs a longer run, not a
+value to compare with when the folder has one (the line under the plot says whether it was looked up, "measured", or "given"). A mean that still drifts after 5 ns of production needs a longer run, not a
 closer look.
 
 ![A slab's surface tension converging in the Runs step](img/simulate-runs.png)
 
 `md status DIR` shows the speed, the time left and any alerts in a terminal. One MD run at a time on a computer's GPU is
-the rule: two share the card and both take longer.
+the rule: two share the card and both take longer. For several runs in a row, **Add to queue** puts the selected run into the
+[run queue](30-running-jobs.md#many-md-runs-one-after-another), which goes on when the window is closed.
 
 **Many liquids** are a [campaign](../../../docs/CAMPAIGNS.md): one `campaign.json` with the liquids, the box sizes and
 the number of replicas, a folder that your computers sync, and `quantabench-cli campaign work DIR` on each of them. It
@@ -199,6 +260,8 @@ with one row per liquid. View > Campaigns shows it.
 
 1. **The checks.** Every line should say ok. A `warn` names what to look at; the table in
    [Troubleshooting](60-troubleshooting.md#md-runs) says what each one means.
+   One of them, **backbone torsions moved**, compares every molecule's chain torsions at the start and at the end. A
+   warning there means the liquid may have kept the conformers it started from, and the number may depend on the start.
 2. **The density in the middle of the slab** against the bulk run's and the measured one. If the density is off, the
    surface tension is too, for the same reason.
 3. **σ ± its error.** The error is statistical: how much the mean would move if you ran the same model again. It does not
@@ -216,6 +279,9 @@ how bent the chains are, how many neighbours a molecule has:
 ### Before you publish the number
 
 - At least two replicas, and the box correction or a larger box, named in the text.
+- Replicas that agree. **Compare repeats...** in the Runs step puts them side by side and flags two that differ too much, or
+  that were built as different isomers or from conformers that never mixed:
+  [How do I check that my repeats agree?](25-how-do-i-calculate.md#how-do-i-check-that-my-repeats-agree)
 - The force field's own record: the density and heat of vaporization of this liquid, and σ of a close relative that has
   been measured.
 - The measured value's own spread. Two careful laboratories differ by several tenths of a mN/m, and old values for
@@ -233,6 +299,8 @@ how bent the chains are, how many neighbours a molecule has:
 - **a checklist** of what a reviewer asks. *Fix* means before the numbers go out: a liquid with one run, a production
   that has not settled, an input file that is gone. *Say* means that it belongs in the text: the box size, changed
   parameters, where the measured values come from.
+
+![The write-up window with one finished slab of perfluorohexane](img/write-up.png)
 
 The window starts with the selected run and its replicas; tick more, or **Add folder...** for a campaign. On the command
 line, name the campaign's `runs` folder:

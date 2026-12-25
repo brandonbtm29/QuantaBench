@@ -22,6 +22,7 @@ def register(msub) -> None:
     p.add_argument("--water", choices=list(W.MODELS), default=W.DEFAULT, help="water model (default %(default)s)")
     p.add_argument("--ff", default=None, help="force field: oplsaa-pf (default), openff, gaff2")
     p.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"], help="oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
+    p.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="oplsaa-pf: the torsions beside a perfluoroether O (as md liquid-slab)")
     p.add_argument("--overrides", metavar="FILE.json", help="parameters of the molecule to replace (as md liquid-slab)")
     p.add_argument("--cation", choices=list(W.CATIONS), default="Na", help="an anion's counter-ion (default Na)")
     p.add_argument("--temperature", type=float, default=d.temperature, help="K (default 298.15)")
@@ -63,6 +64,10 @@ def _setup(args) -> int:
 
         ref, note = measured(args.smiles)
         print(f"Measured value to compare with: {'' if ref is None else f'log K_ia {ref:.2f}, '}{note}")
+        if ref is not None:
+            from .chem.measured import looked_up_note
+
+            note = looked_up_note("log_kia", f"{ref:.2f}", note)
     ch = WS.SurfaceConfig(temperature=args.temperature, water=args.water, lateral=args.lateral, thickness=args.thickness, depth=args.depth,
                           per_side=args.per_side,
                           height=args.height or d.height, height_ion=args.height or d.height_ion, spacing=args.spacing, cation=args.cation,
@@ -70,7 +75,8 @@ def _setup(args) -> int:
                           seed=args.seed, reference_log_kia=ref,
                           reference_note=note if ref is not None else "")
     try:
-        tm = type_film(args.smiles, args.name, args.ff, overrides=_read_overrides(args.overrides), fccf_torsion=args.fccf_torsion)
+        tm = type_film(args.smiles, args.name, args.ff, overrides=_read_overrides(args.overrides), fccf_torsion=args.fccf_torsion,
+                       ether_torsions=args.ether_torsions)
         s = WS.write_water_surface(tm, args.out, ch, force=args.force)
     except (F.ForceFieldError, ValueError, RuntimeError, ImportError, OSError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)

@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 
 from ..chem import measured as M
 from ..chem import thermoml as T
+from .forms import grow
 
 FOLDER = "measured"
 MISSING = ("", None)
@@ -128,7 +129,7 @@ class MeasuredColumnsDialog(QDialog):
         self.go.clicked.connect(self._go)
         close = QPushButton("Close")
         close.clicked.connect(self.close)
-        form = QFormLayout()
+        form = grow(QFormLayout())
         form.addRow("At", self.temperature)
         form.addRow("", self.articles)
         buttons = QHBoxLayout()

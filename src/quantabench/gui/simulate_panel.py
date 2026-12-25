@@ -61,8 +61,9 @@ from ..md import simulate as SIM
 from ..md import templates as TPL
 from ..md import water as W
 from . import workers
-from .collapsible import Accordion, InfoButton, InfoLabel, Section, with_info
+from .collapsible import Accordion, InfoButton, InfoLabel, Section, more_options, tab_chain, with_info
 from .elided_label import ElidedLabel
+from .forms import grow
 
 SEVERITY_COLORS = {"error": "#c0392b", "warning": "#d35400", "note": "#2471a3", "ok": "#1e8449"}
 SEVERITY_MARKS = {"error": "✗", "warning": "⚠", "note": "ⓘ", "ok": "✓"}
@@ -94,6 +95,9 @@ FF_INFO = ("<b>Force field.</b> One component: the molecule, typed by the force 
            "fluorocarbon liquids (its density came out 10 % high for C6F14).<br><b>Physics.</b> The long-range "
            "treatment and the LJ cutoff (the screening length) decide σ: 'Recommended' takes the setup-based "
            "recommendation, which is shown with how your choice differs from it.")
+OVERRIDES_TIP = ("A JSON file of parameters to replace for this run, with their source: Lennard-Jones and charges by atom type, torsions by "
+                 "label. The same file as --overrides on the command line; md ff-step and md ff-surrogate write such files. The folder "
+                 "records every replaced parameter")
 ENGINE_INFO = ("<b>Engine.</b> LAMMPS is the reference engine. OpenMM runs much faster on GPUs at reduced arithmetic "
                "precision. Workers and Auto (another computer) come in a later version: v1 runs on this computer.")
 
@@ -156,6 +160,8 @@ class SimulatePanel(QWidget):
         self.sigma: dict | None = None
         self._filling = False
         self._follow_selection = True
+        self._overrides_seen: tuple | None = None       # (path, modified) of the overrides file last checked
+        self._overrides_ok = True
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(4, 4, 4, 4)
@@ -212,7 +218,8 @@ class SimulatePanel(QWidget):
         tools.addWidget(self.run_md_btn)
         a_ovito = getattr(win, "a_ovito", None)
         if a_ovito is not None:
-            self.ovito_btn = QPushButton(a_ovito.text())
+            self.ovito_btn = QPushButton("OVITO viewport")     # the menu's long text made the dock 480 points wide at least
+            self.ovito_btn.setToolTip(a_ovito.text() + ": the selected structure or run in OVITO's own view")
             self.ovito_btn.setEnabled(a_ovito.isEnabled())
             self.ovito_btn.clicked.connect(lambda _c=False: self.win.open_in_ovito())
             tools.addWidget(self.ovito_btn)
@@ -246,7 +253,7 @@ class SimulatePanel(QWidget):
 
     def _build_system(self) -> QWidget:
         w = QWidget()
-        form = self.system_form = QFormLayout(w)
+        form = self.system_form = grow(QFormLayout(w))
         form.setContentsMargins(4, 2, 4, 4)
         mol = QHBoxLayout()
         self.mol_label = ElidedLabel("No molecule: select one in the Molecules dock")
@@ -321,7 +328,17 @@ class SimulatePanel(QWidget):
         self.orientation = _combo((("random", "Random orientations"), ("aligned", "Aligned (the old lattice start)")),
                                   "simulate_orientation")
         form.addRow("Start", self.orientation)
-        for wdg in (self.size_box, self.thick_mode, self.packing, self.orientation):
+        self.conformers_box = _combo((("auto", "Automatic (up to 8 when the chain can turn)"), (1, "One, the same in every molecule"),
+                                      (4, "Up to 4"), (8, "Up to 8"), (16, "Up to 16")), "simulate_conformers")
+        self.conformers_box.setToolTip("The shapes the molecules start in. A torsion that does not turn over during the run keeps its first "
+                                       "state, so a start from one shape can be a different liquid from the next run's. The same as "
+                                       "--conformers on the command line")
+        form.addRow("Starting shapes", self.conformers_box)
+        self.stereo_box = _combo((("warn", "Build one isomer and say which"), ("error", "Stop")), "simulate_stereo")
+        self.stereo_box.setToolTip("When the SMILES leaves a stereocentre or a ring's cis/trans open. The isomer is the same for every seed. "
+                                   "The same as --stereo on the command line")
+        form.addRow("Open stereo", self.stereo_box)
+        for wdg in (self.size_box, self.thick_mode, self.packing, self.orientation, self.conformers_box, self.stereo_box):
             wdg.currentIndexChanged.connect(self._changed)
         for wdg in (self.water_box, self.cation_box, self.copies_box):
             wdg.currentIndexChanged.connect(self._changed)
@@ -338,7 +355,7 @@ class SimulatePanel(QWidget):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(4, 2, 4, 4)
         lay.addWidget(QLabel("<b>Component</b>"))
-        form = QFormLayout()
+        form = grow(QFormLayout())
         self.component = _label("the liquid's molecule", "simulate_component")
         form.addRow("Molecule", self.component)
         self.ff_box = _combo(SIM.FF_LABELS.items(), "simulate_ff")
@@ -346,6 +363,11 @@ class SimulatePanel(QWidget):
         self.fccf_box = _combo((("gromacs", "GROMACS' 1,2-difluoride term (V3 = 0; the validated runs)"),
                                 ("wj2001", "Watkins & Jorgensen 2001 (V3 = 0.25 kcal/mol)")), "simulate_fccf")
         form.addRow("F-C-C-F torsion", self.fccf_box)
+        self.ether_box = _combo((("", "the default"), ("black2017", "Black et al. 2017, as published (stiff: conformers stay as built)"),
+                                 ("refit2026", "refitted to quantum chemistry (FF-1g)")), "simulate_ether_torsions")
+        self.ether_box.setToolTip("Torsions beside the O of a perfluoroether or hydrofluoroether (oplsaa-pf). "
+                                  "As published, these bonds do not turn at room temperature. See docs/FORCEFIELDS.md.")
+        form.addRow("Perfluoroether torsions", self.ether_box)
         check = QHBoxLayout()
         self.type_btn = QPushButton("Check typing")
         self.type_btn.setObjectName("simulate_type_btn")
@@ -355,8 +377,9 @@ class SimulatePanel(QWidget):
         check.addWidget(self.type_status, 1)
         form.addRow("", check)
         lay.addLayout(form)
+        lay.addWidget(self._build_ff_more())
         lay.addWidget(QLabel("<b>Physics</b>"))
-        pf = self.physics_form = QFormLayout()
+        pf = self.physics_form = grow(QFormLayout())
         self.lr_box = _combo(SIM.LONG_RANGE_LABELS.items(), "simulate_long_range")
         pf.addRow("Van der Waals", self.lr_box)
         self.cutoff_on = QCheckBox("Set")
@@ -379,17 +402,88 @@ class SimulatePanel(QWidget):
         self.lr_text = _label("The recommendation for this setup is shown after Check (Review step).",
                               "simulate_lr_text", gray=True)
         lay.addWidget(self.lr_text)
-        for box in (self.ff_box, self.fccf_box, self.lr_box, self.purpose, self.coulomb):
+        for box in (self.ff_box, self.fccf_box, self.ether_box, self.lr_box, self.purpose, self.coulomb):
             box.currentIndexChanged.connect(self._changed)
         self.cutoff_on.toggled.connect(self._changed)
         self.cutoff.valueChanged.connect(self._changed)
+        tab_chain(self.fccf_box, self.type_btn, self.sec_ff_more.toggle, self.overrides_edit, self.overrides_browse, self.lr_box)
         return w
+
+    def _build_ff_more(self) -> QWidget:
+        """More options of the force field, closed until asked for: the overrides file (``--overrides``)."""
+        self.sec_ff_more, form = more_options("simulate_ff_more", "parameter overrides")
+        self.overrides_edit = QLineEdit()
+        self.overrides_edit.setObjectName("simulate_overrides")
+        self.overrides_edit.setPlaceholderText("none: the force field as it is")
+        self.overrides_edit.setClearButtonEnabled(True)
+        self.overrides_edit.setToolTip(OVERRIDES_TIP)
+        self.overrides_browse = QPushButton("Browse...")
+        self.overrides_browse.setObjectName("simulate_overrides_browse")
+        self.overrides_browse.clicked.connect(lambda _c=False: self._browse_overrides())
+        row = QHBoxLayout()
+        row.addWidget(self.overrides_edit, 1)
+        row.addWidget(self.overrides_browse)
+        form.addRow("Parameter overrides", row)
+        self.overrides_status = _label("", "simulate_overrides_status", gray=True)
+        form.addRow("", self.overrides_status)
+        self.overrides_edit.editingFinished.connect(self._on_overrides)
+        return self.sec_ff_more
+
+    def _browse_overrides(self) -> None:
+        start = self.overrides_edit.text().strip() or str(self._root() or "")
+        path, _f = QFileDialog.getOpenFileName(self, "Parameter overrides", start, "Overrides (*.json);;All files (*)")
+        if path:
+            self.set_overrides(path)
+
+    def set_overrides(self, path: str) -> bool:
+        """Put an overrides file into the form and check it. Returns whether the file reads as one."""
+        self.overrides_edit.setText(str(path))
+        return self._on_overrides()
+
+    @staticmethod
+    def _overrides_stamp(path: str) -> tuple:
+        """(path, when it was last changed): an edited file is read again."""
+        try:
+            return (path, Path(path).expanduser().stat().st_mtime_ns) if path else ("", 0)
+        except OSError:
+            return (path, -1)
+
+    def _show_overrides(self) -> bool:
+        """Read the file as the command line reads it and show its sections under the field, or what is wrong with it."""
+        path = self.overrides_edit.text().strip()
+        self._overrides_seen = self._overrides_stamp(path)
+        ok = True
+        try:
+            text = SIM.overrides_summary(path)
+        except Exception as exc:  # noqa: BLE001 - ForceFieldError: shown under the field
+            ok = False
+            self.overrides_status.setText(f"<span style='color:{SEVERITY_COLORS['error']}'>✗ {html.escape(str(exc))}</span>")
+        else:
+            self.overrides_status.setText(f"<span style='color:{SEVERITY_COLORS['ok']}'>✓</span> " + html.escape(text) if text else "")
+        self._overrides_ok = ok
+        self.sec_ff_more.set_summary(f"overrides: {Path(path).name}" if path else "parameter overrides")
+        self.sec_ff_more.set_status("" if not path else "✓" if ok else "✗")
+        if path and not self.sec_ff_more.is_open():
+            self.sec_ff_more.set_open(True)
+        return ok
+
+    def _on_overrides(self) -> bool:
+        """The field changed: check the file, and with a molecule type it with the file, which checks every type and label
+        against the molecule (``TypedMolecule.apply_overrides``)."""
+        path = self.overrides_edit.text().strip()
+        if self._overrides_stamp(path) == self._overrides_seen and path == self.choices.overrides_file:
+            return self._overrides_ok
+        ok = self._show_overrides()
+        self._changed()
+        if ok and path and self.choices.smiles and not self.busy:
+            self.check_typing()
+        return ok
 
     def _build_protocol(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(4, 2, 4, 4)
-        form = self.protocol_form = QFormLayout()
+        form = self.protocol_form = grow(QFormLayout())
         self.template_box = _combo((), "simulate_template")
         model = self.template_box.model()
         for t in TPL.TEMPLATES:              # SIM-2: the setup templates; planned ones listed, not selectable
@@ -429,6 +523,15 @@ class SimulatePanel(QWidget):
         self.timestep_box = _combo(((1.0, "1 fs"), (2.0, "2 fs (molecules without hydrogen)")), "simulate_timestep")
         self.timestep_box.setToolTip(TPL.TIMESTEP_HELP)
         form.addRow("Time step", self.timestep_box)
+        # MTS-2: the slab's multiple time stepping, the writer's default or off (the Review says which, and why)
+        self.mts_box = _combo((("", "Default (4/2 fs without hydrogen at 2 fs, OpenMM)"), ("off", "Off")), "simulate_mts")
+        self.mts_box.setToolTip("Multiple time stepping in the slab on OpenMM: the nonbonded forces every 4 fs, the bonded "
+                                "ones and the thermostat every 2 fs. The default uses it for a molecule without hydrogen at "
+                                "the 2 fs time step and nowhere else. On four perfluorinated liquids it gave the same "
+                                "surface tension and density as plain 2 fs within the errors, about 1.1 times faster on a "
+                                "GPU that takes its surface-tension samples in double precision and 1.3 times on an Apple "
+                                "GPU. Off: every force every step. The Review step says what a folder will use, and why.")
+        form.addRow("Multiple time stepping", self.mts_box)
         self.seed = QSpinBox()
         self.seed.setObjectName("simulate_seed")
         self.seed.setRange(1, 2_000_000_000)
@@ -455,6 +558,7 @@ class SimulatePanel(QWidget):
         self.refs_on.toggled.connect(self._changed)
         self.template_box.currentIndexChanged.connect(lambda _i: self.choose_template(self.template_box.currentData()))
         self.timestep_box.currentIndexChanged.connect(self._changed)
+        self.mts_box.currentIndexChanged.connect(self._changed)
         self._show_template(TPL.get(TPL.DEFAULT))
         return w
 
@@ -462,7 +566,7 @@ class SimulatePanel(QWidget):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(4, 2, 4, 4)
-        form = QFormLayout()
+        form = grow(QFormLayout())
         self.engine_box = _combo(SIM.ENGINE_LABELS.items(), "simulate_engine")
         ebox = QHBoxLayout()
         ebox.addWidget(self.engine_box, 1)
@@ -566,7 +670,11 @@ class SimulatePanel(QWidget):
         refresh = QPushButton("Refresh")
         refresh.setObjectName("simulate_runs_refresh")
         refresh.clicked.connect(lambda _c=False: self.scan_runs())
+        self.open_btn = QPushButton("Open folder")
+        self.open_btn.setObjectName("simulate_open_btn")
+        self.open_btn.clicked.connect(lambda _c=False: self.open_selected())
         top.addWidget(self.run_box, 1)
+        top.addWidget(self.open_btn)
         top.addWidget(refresh)
         lay.addLayout(top)
         self.run_status = _label("No run selected.", "simulate_run_status")
@@ -627,10 +735,12 @@ class SimulatePanel(QWidget):
         self.stop_btn.setObjectName("simulate_stop_btn")
         self.stop_btn.setToolTip("Stop the engine now; Resume continues from the last restart file")
         self.stop_btn.clicked.connect(lambda _c=False: self.pause_selected(now=True))
-        self.open_btn = QPushButton("Open folder")
-        self.open_btn.setObjectName("simulate_open_btn")
-        self.open_btn.clicked.connect(lambda _c=False: self.open_selected())
-        for b in (self.run_btn, self.pause_btn, self.stop_btn, self.open_btn):
+        self.queue_btn = QPushButton("Add to queue")
+        self.queue_btn.setObjectName("simulate_queue_btn")
+        self.queue_btn.setToolTip("Put the run into the run queue: it runs after the ones before it, also with this window closed "
+                                  "(View > Run queue; quantabench-cli md queue add)")
+        self.queue_btn.clicked.connect(lambda _c=False: self.queue_selected())
+        for b in (self.run_btn, self.queue_btn, self.pause_btn, self.stop_btn):
             buttons.addWidget(b)
         buttons.addStretch(1)
         lay.addLayout(buttons)
@@ -654,9 +764,17 @@ class SimulatePanel(QWidget):
                                       "(quantabench-cli md structure)")
         self.structure_btn.clicked.connect(lambda _c=False: self.structure())
         srow.addWidget(self.structure_btn)
+        self.repeats_btn = QPushButton("Compare repeats...")
+        self.repeats_btn.setObjectName("simulate_repeats_btn")
+        self.repeats_btn.setToolTip("Do the repeats of this liquid agree? This run beside the other runs of the same liquid: "
+                                    "σ, density, the isomer that was built and where the chains ended up, with a flag where two "
+                                    "runs differ too much (quantabench-cli md compare)")
+        self.repeats_btn.clicked.connect(lambda _c=False: self.compare_repeats())
+        srow.addWidget(self.repeats_btn)
         srow.addWidget(self.write_up_btn)
-        srow.addWidget(self.sigma_label, 1)
+        srow.addStretch(1)
         lay.addLayout(srow)
+        lay.addWidget(self.sigma_label)              # a line of its own: four buttons leave it no room beside them
         return w
 
     # ------------------------------------------------------------------ the choices
@@ -683,6 +801,8 @@ class SimulatePanel(QWidget):
             self.system_form.setRowVisible(row, slab or water)
         self.system_form.setRowVisible(self.orientation, slab)
         self.system_form.setRowVisible(self.packing, not water and not one)
+        for row in (self.conformers_box, self.stereo_box):
+            self.system_form.setRowVisible(row, slab or bulk or flow)
         self.system_form.setRowVisible(self.density_row, (not water or pair) and not cross)
         for row, shown in ((self.film_row, water and not pair), (self.water_box, water or one),
                            (self.solvent, one and not cross), (self.cation_box, water and not pair or cross), (self.copies_box, cross)):
@@ -698,6 +818,7 @@ class SimulatePanel(QWidget):
         for row in (self.purpose, self.coulomb):
             self.physics_form.setRowVisible(row, slab)
         self.protocol_form.setRowVisible(self.settle_ns, not bulk and not one)
+        self.protocol_form.setRowVisible(self.mts_box, slab)
         self.protocol_form.setRowVisible(self.gas_row, bulk)
         self.protocol_form.setRowVisible(self.accelerations, flow)
         self.protocol_form.setRowVisible(self.refs_on, not water or pair)
@@ -754,12 +875,24 @@ class SimulatePanel(QWidget):
             vacuum=float(self.vacuum.value()), temperature=float(self.temperature.value()),
             density=float(self.density.value()) if self.density_on.isChecked() else None,
             packing=self.packing.currentData(), orientation=self.orientation.currentData(),
-            ff=self.ff_box.currentData(), fccf_torsion=self.fccf_box.currentData(),
+            conformers=self.conformers_box.currentData(), stereo=self.stereo_box.currentData(),
+            ff=self.ff_box.currentData(), fccf_torsion=self.fccf_box.currentData(), ether_torsions=self.ether_box.currentData(),
+            overrides_file=self.overrides_edit.text().strip(),
             long_range=self.lr_box.currentData(), cutoff=cutoff, purpose=self.purpose.currentData(),
             coulomb_accuracy=self.coulomb.currentData(), engine=self.engine_box.currentData(),
             bulk_ns=float(self.bulk_ns.value()), settle_ns=float(self.settle_ns.value()),
             production_ns=float(self.production_ns.value()), timestep=float(self.timestep_box.currentData()),
+            **self._mts_choice(kind),
             seed=int(self.seed.value()), refs="measured" if self.refs_on.isChecked() else "")
+
+    def _mts_choice(self, kind: str) -> dict:
+        """The slab's multiple time stepping as the form has it (MTS-2): off, or what the choices hold (the writer's
+        default unless ``md setup --mts`` set one)."""
+        if kind == "liquid-slab" and self.mts_box.currentData() == "off":
+            return {"mts_every": 1, "mts_source": "set", "mts_why": "turned off in Simulate"}
+        if self.choices.mts_source == "set" and int(self.choices.mts_every or 1) == 1:
+            return {"mts_every": 1, "mts_source": "", "mts_why": ""}
+        return {}
 
     def set_form(self, ch: SIM.SlabChoices) -> None:
         """Put ``ch`` into the form (Apply fix, a template)."""
@@ -794,8 +927,14 @@ class SimulatePanel(QWidget):
                 self.density.setValue(float(ch.density))
             _select(self.packing, ch.packing)
             _select(self.orientation, ch.orientation)
+            if self.conformers_box.findData(ch.conformers) < 0:             # another N, from a template or a folder
+                self.conformers_box.addItem(f"Up to {ch.conformers}", ch.conformers)
+            _select(self.conformers_box, ch.conformers)
+            _select(self.stereo_box, ch.stereo or "warn")
             _select(self.ff_box, ch.ff)
             _select(self.fccf_box, ch.fccf_torsion)
+            _select(self.ether_box, ch.ether_torsions)
+            self.overrides_edit.setText(ch.overrides_file)
             _select(self.lr_box, ch.long_range)
             self.cutoff_on.setChecked(ch.cutoff is not None)
             if ch.cutoff is not None:
@@ -807,11 +946,13 @@ class SimulatePanel(QWidget):
             self.settle_ns.setValue(float(ch.settle_ns))
             self.production_ns.setValue(float(ch.production_ns))
             _select(self.timestep_box, float(ch.timestep))
+            _select(self.mts_box, "off" if ch.mts_source == "set" and int(ch.mts_every or 1) == 1 else "")
             self.seed.setValue(int(ch.seed))
             self.refs_on.setChecked(ch.refs == "measured")
         finally:
             self._filling = False
         self.choices = ch
+        self._show_overrides()
         self._changed()
 
     def choose_template(self, key: str) -> bool:
@@ -872,6 +1013,7 @@ class SimulatePanel(QWidget):
         self.density.setEnabled(self.density_on.isChecked())
         self.cutoff.setEnabled(self.cutoff_on.isChecked())
         self.fccf_box.setEnabled(ch.ff in ("", "oplsaa", "oplsaa-pf"))
+        self.ether_box.setEnabled(ch.ff in ("", "oplsaa-pf"))
         key = self._key(ch)
         if key != self._typed_key:
             self.typed, self._typed_key = None, None
@@ -910,7 +1052,7 @@ class SimulatePanel(QWidget):
         ff = ch.ff or ("OPLS-AA/PF" if ch.openmm_only else "default (OPLS-AA)")
         lr = {"auto": "recommended long range", "ewald": "full long-range dispersion",
               "cutoff": "LJ cutoff + tail"}["ewald" if ch.on_water or ch.crossing else "cutoff" if ch.solvated else ch.long_range]
-        self.sec_ff.set_summary(f"{ff} · {lr}" + (f" · {ch.cutoff:g} Å" if ch.cutoff else ""))
+        self.sec_ff.set_summary(f"{ff} · {lr}" + (f" · {ch.cutoff:g} Å" if ch.cutoff else "") + (" · with overrides" if ch.overrides_file else ""))
         self.sec_ff.set_status("✓" if self.typed is not None else "")
         times = (f"{ch.bulk_ns:g} + {ch.production_ns:g} ns" + (f" + gas {ch.gas_ns:g} ns" if ch.gas else ", no gas")
                  if ch.bulk else f"bulk {ch.bulk_ns:g} + {ch.settle_ns:g} + {ch.production_ns:g} ns")
@@ -1015,7 +1157,7 @@ class SimulatePanel(QWidget):
             self.win.log(f"Simulate: {what} failed: {msg}")
 
     def _key(self, ch: SIM.SlabChoices) -> tuple:
-        return (ch.smiles, ch.ff, ch.fccf_torsion, ch.seed, (ch.kind, ch.film, ch.water) if ch.on_water else ())
+        return (ch.smiles, ch.ff, ch.fccf_torsion, ch.ether_torsions, self._overrides_stamp(ch.overrides_file), ch.seed, (ch.kind, ch.film, ch.water) if ch.on_water else ())
 
     def check_typing(self) -> None:
         """Type the molecule with the chosen force field on a worker thread (Force field step)."""
@@ -1341,7 +1483,7 @@ class SimulatePanel(QWidget):
                 self.plot_box.setCurrentIndex(self.plot_box.findData(first))
                 self.plot_box.blockSignals(False)
         col = self.plot_box.currentData()
-        self.live_text = "; ".join(r.text + (f" (measured {r.reference:.{LIVE.DIGITS[r.key]}f})" if r.reference else "")
+        self.live_text = "; ".join(r.text + (f" ({r.reference_word} {r.reference:.{LIVE.DIGITS[r.key]}f})" if r.reference else "")
                                    for r in live.values() if r.text)
         self.live_label.setText(html.escape(self.live_text))
         self.live_label.setVisible(bool(self.live_text))
@@ -1390,8 +1532,9 @@ class SimulatePanel(QWidget):
         state = st.get("state")
         job = self._job_for(folder)
         alive = bool(st.get("alive"))
-        self.run_btn.setText("Resume" if st.get("segments") and state != "done" else "Run")
+        self.run_btn.setText("Resume" if (st.get("segments") or st.get("unrecorded")) and state != "done" else "Run")
         self.run_btn.setEnabled(bool(folder) and job is None and not alive and state not in ("done", "unknown", None))
+        self.queue_btn.setEnabled(self.run_btn.isEnabled() and getattr(self.win, "run_queue_panel", None) is not None)
         self.pause_btn.setEnabled(bool(folder) and (alive or job is not None) and state in ("running",))
         self.stop_btn.setEnabled(bool(folder) and (alive or job is not None))
         self.open_btn.setEnabled(bool(folder))
@@ -1433,6 +1576,30 @@ class SimulatePanel(QWidget):
     def run_selected(self):
         folder = self.selected_run()
         return self.submit(folder) if folder else None
+
+    def queue_selected(self) -> bool:
+        """The selected run at the end of the run queue (``gui.run_queue_panel``), and the queue in front."""
+        folder, panel = self.selected_run(), getattr(self.win, "run_queue_panel", None)
+        if not folder or panel is None:
+            return False
+        panel.add([folder])
+        dock = getattr(self.win, "run_queue_dock", None)
+        if dock is not None:
+            dock.show()
+            dock.raise_()
+        return True
+
+    def show_run(self, folder: str) -> None:
+        """The run in the Runs step, whether the last scan found it or not."""
+        folder = str(folder)
+        if all(r["folder"] != folder for r in self.runs):
+            self.runs.insert(0, {"folder": folder, "state": ""})
+        self._fill_runs(select=folder)
+        self.steps.open("runs")
+        dock = getattr(self.win, "simulate_dock", None)
+        if dock is not None:
+            dock.show()
+            dock.raise_()
 
     def pause_selected(self, now: bool = False) -> bool:
         folder = self.selected_run()
@@ -1493,6 +1660,12 @@ class SimulatePanel(QWidget):
         dlg.open_folder(folder)
         return dlg
 
+    def compare_repeats(self):
+        """The repeats window on the listed runs, the selected one and its repeats ticked (``md.repeats``)."""
+        from . import repeats_dialog
+
+        return repeats_dialog.show_for(self.win, [r["folder"] for r in self.runs], self.selected_run())
+
     def write_up(self):
         """The write-up window on the listed runs, the selected one and its replicas ticked."""
         from .write_up_dialog import WriteUpDialog
@@ -1511,6 +1684,9 @@ def install(win) -> None:
     """Follow the MD runs that a supervisor on this computer runs now (design §5: closing the window leaves a run
     going; the next window re-attaches to it through its folder). A first look shortly after the start."""
     QTimer.singleShot(3000, win, lambda: reattach(win))
+    from . import repeats_dialog
+
+    repeats_dialog.install(win)              # Tools > Compare MD repeats... (MD-REPEATS-1)
 
 
 def reattach(win, wait: bool = False):

@@ -14,6 +14,8 @@ A campaign is a folder that every machine syncs (SyncThing), holding:
     log/<machine>.log             what the machine's agent did
     status.md, summary.csv, runs.csv   the summary (``campaign status --write``, or the agent of the machine whose
                                   rule has ``writes_status``)
+    log/repeats_<machine>.json    what that machine read from the runs' structure files for the summary's Repeats
+                                  column (``repeat_flags``)
 
 A **slot** is one replica of one liquid at one box size: ``<liquid>_<size>_r<k>`` (``perfluorodecalin_1x_r2``). A
 slot is filled by its first run that finished with a usable sigma. A run that blows up or fails leaves the slot
@@ -149,6 +151,13 @@ class Spec:
     claim_wait_s: float = 120.0
     stale_claim_h: float = 48.0
     production_ns: float | None = None
+    # MTS-2: the slab's multiple time stepping. "auto" = md setup's default (4/2 fs for a molecule without hydrogen
+    # at 2 fs), except that a liquid with a run built without it in this campaign keeps its runs alike (``mts_for``);
+    # "off" = every force every step in every run
+    mts: str = "auto"
+    # CONF-START-1: the conformers every run starts from, as md setup --conformers: "auto" (up to 8 for a molecule with
+    # a backbone torsion, else one) or a number; 1 = one conformer in every molecule, the start before 2026-12-24
+    conformers: int | str = "auto"
     note: str = ""
 
     # -------------------------------------------------------------------------------------- read and check
@@ -223,6 +232,10 @@ class Spec:
                 raise CampaignError(f"liquid {liq.key}: timestep {liq.timestep!r} (auto, 1 or 2)")
         if int(self.max_attempts) < 1:
             raise CampaignError("max_attempts: at least 1")
+        if str(self.mts) not in ("auto", "off"):
+            raise CampaignError(f"mts {self.mts!r} (auto or off)")
+        if str(self.conformers) != "auto" and not (str(self.conformers).isdigit() and int(self.conformers) >= 1):
+            raise CampaignError(f"conformers {self.conformers!r} (auto, or 1 or more)")
         bc = self.box_correction
         if bc is not None and not {"b", "b_se"} <= set(bc):
             raise CampaignError("box_correction needs b and b_se")
@@ -655,9 +668,35 @@ def claim_lost(spec: Spec, claims: list[Claim], runs: list[RunObs], mine: str, n
 
 
 # ------------------------------------------------------------------------------------------------ building a run
-def choices_for(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int):
+def mts_for(spec: Spec, liq: Liquid, folder: str | Path | None = None) -> dict:
+    """The ``SlabChoices`` fields of a run's multiple time stepping (MTS-2). ``mts`` "off": off. "auto": nothing, so
+    ``md setup``'s default decides (4/2 fs for a molecule without hydrogen at 2 fs on OpenMM), unless another run of
+    this liquid in the campaign (a folder beside ``folder``) was built without it at the same time step: then this
+    one is too, so that the replicas of one liquid stay one method."""
+    if str(spec.mts) == "off":
+        return {"mts_every": 1, "mts_source": "set", "mts_why": "the campaign's mts is off"}
+    if folder is None or not Path(folder).parent.is_dir():
+        return {}
+    dt = timestep_for(liq)
+    for other in sorted(Path(folder).parent.iterdir()):
+        info = parse_run_name(other.name)
+        if info is None or info["liquid"] != liq.key or other.name == Path(folder).name:
+            continue
+        try:
+            cfg = json.loads((other / "liquid_setup.json").read_text(encoding="utf-8")).get("config") or {}
+        except (OSError, ValueError):
+            continue
+        if (int(cfg.get("mts_every") or 1) == 1 and cfg.get("mts_source") != "default"
+                and abs(float(cfg.get("timestep") or 1.0) - dt) < 1e-9):
+            return {"mts_every": 1, "mts_source": "set",
+                    "mts_why": f"as {other.name}, a run of this liquid built without it in the same campaign"}
+    return {}
+
+
+def choices_for(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int, folder: str | Path | None = None):
     """The ``md setup`` choices of one run: the validated template at the liquid's time step (2 fs without hydrogen),
-    the size's box edge, the slot's seed, the liquid's references and vacuum."""
+    the size's box edge, the slot's seed, the liquid's references and vacuum, and ``mts_for``'s multiple time
+    stepping (``folder``: where the run will be written)."""
     from dataclasses import replace
 
     from ..md import simulate as SIM
@@ -674,6 +713,8 @@ def choices_for(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int):
         upd["vacuum"] = float(liq.vacuum)
     if spec.production_ns:
         upd["production_ns"] = float(spec.production_ns)
+    upd.update(mts_for(spec, liq, folder))
+    upd["conformers"] = "auto" if str(spec.conformers) == "auto" else int(spec.conformers)
     return replace(ch, **upd)
 
 
@@ -681,7 +722,7 @@ def build_run(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int, folder
     """Type the molecule, check the setup (a pre-flight error stops it) and write the run folder."""
     from ..md import simulate as SIM
 
-    ch = choices_for(spec, liq, size, rep, attempt)
+    ch = choices_for(spec, liq, size, rep, attempt, folder)
     typed = SIM.type_choices(ch)
     rv = SIM.review(ch, typed, folder=folder, estimate=False)
     if rv.errors:
@@ -1164,11 +1205,49 @@ def _f(x, nd: int = 2) -> str:
     return "" if x is None else f"{x:.{nd}f}"
 
 
+def repeat_flags(spec: Spec, plans: list[SlotPlan], folder: str | Path | None = None, save: bool = False) -> dict[str, list[dict]]:
+    """{liquid: the flags between the runs its pooled values are made of} (``md.repeats``, MD-REPEATS-1): densities or
+    sigmas too far apart, another isomer built, a backbone torsion that ends in different states. A warning beside the
+    pooled numbers; it changes none of them. Only liquids with two or more filled slots whose folders are here have an
+    entry. What the structure files said is read from every machine's ``log/repeats_<machine>.json`` and, with
+    ``save`` (``write_status``), written to this machine's own, so the next status reads only new runs."""
+    try:
+        from ..md import repeats as R
+        from ..md import supervisor as SV
+
+        cache = None
+        if folder:
+            log = Path(folder) / LOG_DIR
+            mine = log / ("repeats_" + re.sub(r"[^A-Za-z0-9._-]", "_", SV.machine_name()) + ".json")
+            cache = R.Cache(mine if save else None)
+            for other in sorted(log.glob("repeats_*.json")) if log.is_dir() else []:
+                if other != mine:
+                    cache.data = {**R.Cache(other).data, **cache.data}
+            if not save:
+                cache.data = {**R.Cache(mine).data, **cache.data} if mine.is_file() else cache.data
+        pools = {liq.key: [p.filled_by.folder for p in plans if p.liquid == liq.key and p.state == "filled" and p.filled_by
+                           and p.filled_by.folder] for liq in spec.liquids}
+        return R.pooled_flags(pools, cache)
+    except Exception:  # noqa: BLE001 - a warning column must never stop the status from being written
+        return {}
+
+
+def repeat_cell(flags: list[dict] | None, sep: str = ", ") -> str:
+    """A liquid's entry in the status table and summary.csv: "" (fewer than two runs to compare), "ok", or the kinds of
+    its flags ("density, torsion")."""
+    if flags is None:
+        return ""
+    return sep.join(dict.fromkeys(f["kind"] for f in flags)) or "ok"
+
+
 def status_lines(spec: Spec, runs: list[RunObs], claims: list[Claim], plans: list[SlotPlan] | None = None,
-                 now: float | None = None, folder: str | Path | None = None) -> list[str]:
-    """status.md: where the campaign stands, per machine and per liquid, with the summary."""
+                 now: float | None = None, folder: str | Path | None = None,
+                 flags: Mapping[str, list[dict]] | None = None) -> list[str]:
+    """status.md: where the campaign stands, per machine and per liquid, with the summary. ``flags``:
+    ``repeat_flags``' result when the caller has it already."""
     now = time.time() if now is None else now
     plans = plan(spec, runs, claims, now) if plans is None else plans
+    flags = repeat_flags(spec, plans, folder) if flags is None else flags
     real = [p for p in plans if p.state != "stray"]
     sm = summarize(spec, plans)
     by = {s: sum(p.state == s for p in real) for s in ("filled", "active", "claimed", "open", "exhausted")}
@@ -1191,8 +1270,8 @@ def status_lines(spec: Spec, runs: list[RunObs], claims: list[Claim], plans: lis
                    + (", ".join(f"{r.name} ({r.state})" for r in now_on) or "nothing") + f"; last change {seen}")
     out += ["", "## Liquids", "",
             "| Liquid | Ref | " + " | ".join(f"{s} sigma (n)" for s in spec.sizes) + " | Box-corrected | Diff raw | "
-            "Diff corr. | Density rel. | Slots |",
-            "|---|---|" + "---|" * len(spec.sizes) + "---|---|---|---|---|"]
+            "Diff corr. | Density rel. | Slots | Repeats |",
+            "|---|---|" + "---|" * len(spec.sizes) + "---|---|---|---|---|---|"]
     for r in sm["liquids"]:
         cells = []
         for s in spec.sizes:
@@ -1205,7 +1284,7 @@ def status_lines(spec: Spec, runs: list[RunObs], claims: list[Claim], plans: lis
                 (f", {r['exhausted']} given up" if r["exhausted"] else "")
         out.append(f"| {r['name']} | {_f(r['sigma_ref'])} | " + " | ".join(cells) + f" | {corr} | "
                    f"{_f(r.get('diff_raw'))} | {_f(r.get('diff_corrected'))} | "
-                   f"{'' if rel is None else f'{100 * rel:+.1f} %'} | {slots} |")
+                   f"{'' if rel is None else f'{100 * rel:+.1f} %'} | {slots} | {repeat_cell(flags.get(r['key']))} |")
     out += ["", "## Summary", ""]
     if sm["raw"]:
         out.append(f"- Raw ({sm['first_size']} boxes): MAE {sm['raw']['mae']:.2f} mN/m over {sm['raw']['n']} liquids, "
@@ -1220,6 +1299,12 @@ def status_lines(spec: Spec, runs: list[RunObs], claims: list[Claim], plans: lis
         out.append(f"- Bulk density within 2 % of the reference: {k} of {n} liquids.")
     out.append("- Mac (single-precision) runs use the Mac rule: on-the-fly sigma minus the frame-check offset. "
                "Corrected sigma: ± statistical ± box error.")
+    warned = [(r["name"], f) for r in sm["liquids"] for f in flags.get(r["key"]) or []]
+    if warned:
+        out += ["", "## Repeats that disagree", "",
+                "The pooled values above include these runs as they are. Look before you use them "
+                "(`quantabench-cli md compare` on the campaign's runs folder gives the tables).", ""]
+        out += [f"- {name}: " + f["text"].replace("[", "\\[").replace("]", "\\]") for name, f in warned]   # a SMILES is no link
     notes = [p for p in plans if p.note]
     if notes:
         out += ["", "## Notes", ""] + [f"- {p.slot}: {p.note}" for p in notes]
@@ -1237,7 +1322,8 @@ def write_status(folder: str | Path, spec: Spec, runs: list[RunObs], claims: lis
     """status.md, summary.csv (one row per liquid) and runs.csv (one row per run folder)."""
     folder = Path(folder)
     plans = plan(spec, runs, claims)
-    lines = status_lines(spec, runs, claims, plans, folder=folder)
+    flags = repeat_flags(spec, plans, folder, save=True)
+    lines = status_lines(spec, runs, claims, plans, folder=folder, flags=flags)
     sm = summarize(spec, plans)
     written = []
 
@@ -1257,7 +1343,7 @@ def write_status(folder: str | Path, spec: Spec, runs: list[RunObs], claims: lis
     for s in spec.sizes:
         head += [f"sigma_{s}", f"se_{s}", f"n_{s}"]
     head += ["sigma_corrected", "se_stat", "se_box", "diff_raw", "diff_corrected", "density", "density_ref",
-             "density_rel", "slots", "filled", "exhausted"]
+             "density_rel", "slots", "filled", "exhausted", "repeat_flags"]
     rows = []
     for r in sm["liquids"]:
         row = [r["key"], r["name"], r["class"], r.get("timestep_fs"), r["sigma_ref"]]
@@ -1266,7 +1352,8 @@ def write_status(folder: str | Path, spec: Spec, runs: list[RunObs], claims: lis
             row += [v.get("mean"), v.get("se"), v.get("n")]
         c, d = r.get("corrected") or {}, r.get("density") or {}
         row += [c.get("mean"), c.get("se_stat"), c.get("se_box"), r.get("diff_raw"), r.get("diff_corrected"),
-                d.get("mean"), r["density_ref"], d.get("rel"), r["slots"], r["filled"], r["exhausted"]]
+                d.get("mean"), r["density_ref"], d.get("rel"), r["slots"], r["filled"], r["exhausted"],
+                repeat_cell(flags.get(r["key"]), "; ")]
         rows.append(row)
     put("summary.csv", _csv_text(rows, head))
     return written
@@ -1675,7 +1762,8 @@ def _cli_status(args) -> int:
         for p in write_status(args.folder, spec, runs, claims):
             print(f"wrote {p}")
     if args.json:
-        print(json.dumps(summarize(spec, plan(spec, runs, claims)), indent=1, default=str))
+        plans = plan(spec, runs, claims)
+        print(json.dumps({**summarize(spec, plans), "repeat_flags": repeat_flags(spec, plans, args.folder)}, indent=1, default=str))
     elif not args.write:
         print("\n".join(status_lines(spec, runs, claims, folder=args.folder)))
     return 0

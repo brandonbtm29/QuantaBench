@@ -43,7 +43,8 @@ DIGITS = {"sigma": 2, "density": 4, "viscosity": 3, "profile": 2, "pull": 2}
 @dataclass
 class Live:
     """One quantity: ``x``/``y`` its blocks or samples; ``mean_x``/``mean``/``error`` the running mean and its standard
-    error (NaN before ``MIN_BLOCKS``); ``start`` where the averaging starts; ``reference`` a measured value."""
+    error (NaN before ``MIN_BLOCKS``); ``start`` where the averaging starts; ``reference`` the value to compare with and
+    ``reference_word`` what it is: "measured" when it was looked up, "given" when it was typed in at set-up."""
 
     key: str
     x: np.ndarray
@@ -54,6 +55,7 @@ class Live:
     start: float | None = None
     reference: float | None = None
     text: str = ""
+    reference_word: str = "given"
 
     @property
     def label(self) -> str:
@@ -172,6 +174,12 @@ class Reader:
         v = refs.get({"density": "density_g_cm3", "viscosity": "viscosity_mPa_s"}.get(key, key)) or self._config(f"reference_{key}", 0.0)
         return float(v) if v else None
 
+    def _reference_word(self, key: str) -> str:
+        from ..chem import measured as MS
+
+        note = str((self.setup.get("references") or {}).get("note") or (self.setup.get("config") or {}).get("reference_note") or "")
+        return "measured" if MS.looked_up(note, {"sigma": "surface_tension"}.get(key, key)) else "given"
+
     def sigma(self) -> Live | None:
         """Blocks of ``BLOCK_NS`` of the run's own σ samples (OpenMM), its pressure tensor (LAMMPS) or its test-area samples (a
         water slab: their central difference), and the running mean from the end of the settling time on."""
@@ -202,7 +210,7 @@ class Reader:
         x, y = _blocks(steps * dt * 1e-6, sigma, BLOCK_NS)
         if not len(x):
             return None
-        live = Live("sigma", x, y, start=settle, reference=self._reference("sigma"))
+        live = Live("sigma", x, y, start=settle, reference=self._reference("sigma"), reference_word=self._reference_word("sigma"))
         keep = x > settle
         if keep.any():
             live.mean_x, live.mean, live.error = running(x[keep], y[keep])
@@ -229,7 +237,7 @@ class Reader:
         if len(rows) < 2:
             return None
         t, rho = (rows[:, 0] - start) * dt * 1e-6, rows[:, 1]
-        live = Live("density", t, rho, reference=self._reference("density"))
+        live = Live("density", t, rho, reference=self._reference("density"), reference_word=self._reference_word("density"))
         live.start = float(self.setup.get("equil_ns") or t[-1] / 2)
         keep = t > live.start
         blocks = min(20, int(keep.sum() // 5))
@@ -268,7 +276,7 @@ class Reader:
         x, y = (np.concatenate(v) if xs else np.empty(0) for v in (xs, ys))
         if not len(x):
             return None
-        live = Live("viscosity", x, y, reference=self._reference("viscosity"))
+        live = Live("viscosity", x, y, reference=self._reference("viscosity"), reference_word=self._reference_word("viscosity"))
         live.mean_x, live.mean, live.error = running(x, y)
         live.text = f"viscosity so far {_pm('viscosity', live.mean[-1], live.error[-1])} mPa·s"
         return live

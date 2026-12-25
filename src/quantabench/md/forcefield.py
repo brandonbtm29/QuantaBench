@@ -30,6 +30,8 @@ never changes a molecule ``oplsaa`` covers.
 Option of the two OPLS-AA backends: ``fccf_torsion`` (``--fccf-torsion``), the F-C-C-F torsion of fluoroalkyl chains:
 ``gromacs`` (the default, GROMACS' 1,2-difluoride term with V3 = 0, as the validated pilots ran) or ``wj2001`` (Watkins
 & Jorgensen 2001's own term, V3 = 0.25 kcal/mol); recorded in ``TypedMolecule.options`` and in ff.params.
+Option of ``oplsaa-pf``: ``ether_torsions`` (``--ether-torsions``), the torsions beside a perfluoroether O: ``black2017`` (as
+published) or ``refit2026`` (refitted to relaxed quantum chemistry scans, FF-1g); the default is ``md.oplsaa_pf.PFE_TORSIONS_DEFAULT``.
 
 The last two are the cross-check route and cover any organic molecule their force field covers. OpenFF and
 AmberTools are conda-forge packages (no PyPI wheels), so they run in their own environment through
@@ -170,6 +172,9 @@ class TypedMolecule:
     ff_choice: dict = field(default_factory=dict)
     #: force-field options (FF-1b): {"fccf_torsion": "gromacs" | "wj2001", "fccf_dihedrals": n} for the OPLS backends
     options: dict = field(default_factory=dict)
+    #: the stereoisomer that was built (STEREO-1, ``stereo_record``): {"open": [...], "built_smiles": ..,
+    #: "isomers": n, "distinct": n, "rule": .., "candidates": [...]}; empty for molecules typed before STEREO-1
+    stereo: dict = field(default_factory=dict)
 
     @property
     def n_atoms(self) -> int:
@@ -354,10 +359,167 @@ class TypedMolecule:
 
 
 # ------------------------------------------------------------------------------------------- the molecule
+#: STEREO-1 (2026-12-24): how the isomer is chosen when the SMILES leaves stereo open. The choice must not depend on
+#: the run's seed (two builds of perfluoro-4-isopropyl-1-methylcyclohexane with different seeds were cis and trans).
+STEREO_PROP = "_QB_stereo"
+STEREO_SEED = 42                      # the conformer searches that compare the isomers: fixed, never the run's seed
+STEREO_MAX_SEARCHED = 8               # distinct isomers (mirror images counted once) compared by energy; more: the
+                                      # first in SMILES order
+STEREO_TIE_KCAL = 0.05                # isomers this close in MMFF94s energy count as equal: SMILES order decides
+
+
+def open_stereo(mol: Chem.Mol) -> list[dict]:
+    """The stereo the molecule's SMILES leaves open: stereocentres, double bonds, and the ring atoms whose
+    substituents can be cis or trans to each other (1,4-disubstituted cyclohexanes: RDKit's para-stereocentres).
+    Each: {"kind": "atom" | "bond", "atoms": [index, ...], "label": "C5", "ring": bool}. Hydrogens may be implicit."""
+    work = Chem.Mol(mol)
+    out = []
+    for si in Chem.FindPotentialStereo(work, cleanIt=True, flagPossible=True):
+        if si.specified != Chem.StereoSpecified.Unspecified:
+            continue
+        if si.type == Chem.StereoType.Atom_Tetrahedral:
+            a = work.GetAtomWithIdx(int(si.centeredOn))
+            out.append({"kind": "atom", "atoms": [a.GetIdx()], "label": f"{a.GetSymbol()}{a.GetIdx() + 1}",
+                        "ring": bool(a.IsInRing())})
+        elif si.type == Chem.StereoType.Bond_Double:
+            b = work.GetBondWithIdx(int(si.centeredOn))
+            i, j = b.GetBeginAtom(), b.GetEndAtom()
+            out.append({"kind": "bond", "atoms": [i.GetIdx(), j.GetIdx()], "ring": bool(b.IsInRing()),
+                        "label": f"{i.GetSymbol()}{i.GetIdx() + 1}={j.GetSymbol()}{j.GetIdx() + 1}"})
+    return out
+
+
+def _stereoisomers(mol: Chem.Mol, limit: int = 64) -> list[Chem.Mol]:
+    """The stereoisomers of ``mol`` (its open centres filled every way, the written ones kept), atoms in ``mol``'s
+    order, sorted by their isomeric SMILES."""
+    try:
+        from rdkit.Chem import rdEnumerateStereoisomers as ES
+
+        opts = ES.StereoEnumerationOptions()
+        opts.unique, opts.onlyUnassigned, opts.maxIsomers = True, True, int(limit)
+        en, out = ES.StereoisomerEnumerator(mol, opts), []
+        while len(out) < limit:
+            iso = en.next()
+            if iso is None:
+                break
+            out.append(iso)
+    except ImportError:                       # RDKit before 2025.03
+        from rdkit.Chem.EnumerateStereoisomers import EnumerateStereoisomers, StereoEnumerationOptions
+
+        out = list(EnumerateStereoisomers(mol, options=StereoEnumerationOptions(unique=True, onlyUnassigned=True,
+                                                                                maxIsomers=int(limit))))
+    return sorted(out, key=lambda m: Chem.MolToSmiles(m))
+
+
+def _mirror_smiles(mol: Chem.Mol) -> str:
+    c = Chem.Mol(mol)
+    for a in c.GetAtoms():
+        a.InvertChirality()
+    return Chem.MolToSmiles(c)
+
+
+def smiles_from_3d(mol: Chem.Mol, conf_id: int = -1) -> str:
+    """The isomeric SMILES of the structure as its coordinates have it (hydrogens removed)."""
+    m3 = Chem.Mol(mol)
+    Chem.AssignStereochemistryFrom3D(m3, confId=conf_id, replaceExistingTags=True)
+    return Chem.MolToSmiles(Chem.RemoveHs(m3))
+
+
+def choose_stereoisomer(mol: Chem.Mol) -> tuple[Chem.Mol, dict]:
+    """(``mol`` with every stereocentre set, the record) for a molecule without hydrogens added (STEREO-1).
+
+    Nothing open: ``mol`` itself and ``{"open": []}``. Otherwise one isomer, by a rule that does not use the run's
+    seed: mirror images count as one (they are the same liquid in these force fields, and the first of a pair in
+    SMILES order is built); of the distinct ones the lowest MMFF94s energy from QuantaBench's conformer search at a
+    fixed seed wins (``STEREO_SEED``; ties within ``STEREO_TIE_KCAL`` and more than ``STEREO_MAX_SEARCHED`` isomers go
+    by SMILES order). The energies are MMFF94s': they say which isomer is built, not which one is in the bottle."""
+    found = open_stereo(mol)
+    if not found:
+        return mol, {"open": []}
+    isomers = _stereoisomers(mol)
+    classes: dict[str, Chem.Mol] = {}
+    for iso in isomers:
+        smi = Chem.MolToSmiles(iso)
+        key = min(smi, _mirror_smiles(iso))
+        classes.setdefault(key, iso)
+    reps = sorted(classes.values(), key=lambda m: Chem.MolToSmiles(m))
+    rec: dict = {"open": found, "isomers": len(isomers), "distinct": len(reps)}
+    if len(reps) == 1:
+        rec["rule"] = "only mirror images are open: the first in SMILES order"
+        return reps[0], rec
+    if len(reps) > STEREO_MAX_SEARCHED:
+        rec["rule"] = (f"{len(reps)} isomers, too many to compare ({STEREO_MAX_SEARCHED} at most): the first in "
+                       "SMILES order")
+        rec["candidates"] = [{"smiles": Chem.MolToSmiles(m)} for m in reps[:STEREO_MAX_SEARCHED]]
+        return reps[0], rec
+    from ..chem import conformers
+
+    rows = []
+    for iso in reps:
+        cs = conformers.generate(Chem.AddHs(iso), max_conformers=30, seed=STEREO_SEED, timeout_s=0)
+        rows.append((float(cs.energies_kcal[0]), Chem.MolToSmiles(iso), iso))
+    low = min(r[0] for r in rows)
+    best = min((r for r in rows if r[0] - low <= STEREO_TIE_KCAL), key=lambda r: r[1])
+    rec["rule"] = (f"the lowest MMFF94s energy of the {len(reps)} isomers (QuantaBench's conformer search, seed "
+                   f"{STEREO_SEED}, the same for every build)")
+    rec["candidates"] = [{"smiles": smi, "mmff94s_kcal": round(e - low, 3)} for e, smi, _m in rows]
+    return best[2], rec
+
+
+def stereo_record(smiles: str, mol: Chem.Mol) -> dict:
+    """What ``TypedMolecule.stereo`` holds for ``mol`` (explicit H, one conformer) built from ``smiles``:
+    ``prepare_molecule``'s record when the molecule came from it, else what the SMILES leaves open; and always
+    ``built_smiles``, the isomeric SMILES of the coordinates that were built."""
+    import json
+
+    rec: dict = {}
+    if mol.HasProp(STEREO_PROP):
+        rec = json.loads(mol.GetProp(STEREO_PROP))
+    else:
+        ref = Chem.MolFromSmiles(smiles) if smiles else None
+        rec = {"open": open_stereo(ref) if ref is not None else []}
+        if rec["open"]:
+            rec["rule"] = "the coordinates that were given"
+    try:
+        rec["built_smiles"] = smiles_from_3d(mol)
+    except Exception:  # noqa: BLE001 - a record, never a reason to refuse the molecule
+        rec["built_smiles"] = ""
+    return rec
+
+
+def stereo_text(stereo: dict) -> str:
+    """One sentence on the open stereo and the isomer built; "" when the SMILES leaves nothing open."""
+    found = (stereo or {}).get("open") or []
+    if not found:
+        return ""
+    labels = ", ".join(f["label"] for f in found)
+    ring = any(f.get("ring") for f in found)
+    what = "stereocentre" + ("s" if len(found) != 1 else "")
+    s = (f"the SMILES leaves {len(found)} {what} open ({labels}{'; in a ring: cis or trans' if ring else ''}). "
+         f"Built: {stereo.get('built_smiles') or 'one isomer'}")
+    if stereo.get("rule"):
+        s += f", chosen by {stereo['rule']}"
+    cands = [c for c in stereo.get("candidates") or [] if "mmff94s_kcal" in c]
+    if cands:
+        s += " (" + "; ".join(f"{c['smiles']} +{c['mmff94s_kcal']:.2f} kcal/mol" for c in cands) + ")"
+    if int(stereo.get("distinct") or 1) > 1:
+        s += (". The isomers are different liquids: write the stereo in the SMILES (@, @@, / and \\) to build the "
+              "one you mean; a mixture of isomers is not built")
+    else:
+        s += ". Only mirror images are open, which are the same liquid here"
+    return s
+
+
 def prepare_molecule(smiles: str, seed: int = 42) -> Chem.Mol:
     """The molecule of ``smiles`` with explicit hydrogens and its lowest MMFF94s conformer (QuantaBench's own
     conformer search, ``chem.conformers``: ETKDGv3 + MMFF94s, up to 30 conformers). No protonation step: a
-    pure liquid is the neutral molecule as written."""
+    pure liquid is the neutral molecule as written.
+
+    Stereo the SMILES leaves open is set first (``choose_stereoisomer``, STEREO-1), by a rule without the seed, so
+    every build of one SMILES is the same isomer; the record travels in the molecule's ``_QB_stereo`` property
+    (``stereo_record`` reads it into ``TypedMolecule.stereo``)."""
+    import json
+
     from ..chem import conformers
 
     mol = Chem.MolFromSmiles(smiles)
@@ -365,12 +527,14 @@ def prepare_molecule(smiles: str, seed: int = 42) -> Chem.Mol:
         raise ForceFieldError(f"cannot parse SMILES {smiles!r}")
     if len(Chem.GetMolFrags(mol)) != 1:
         raise ForceFieldError("one molecule per liquid: the SMILES has several fragments")
+    mol, stereo = choose_stereoisomer(mol)
     mol = Chem.AddHs(mol)
     cs = conformers.generate(mol, max_conformers=30, seed=seed, timeout_s=0)
     best = cs.mol.GetConformer(cs.conf_ids[0])
     out = Chem.Mol(cs.mol)
     out.RemoveAllConformers()
     out.AddConformer(Chem.Conformer(best), assignId=True)
+    out.SetProp(STEREO_PROP, json.dumps(stereo))
     return out
 
 
@@ -463,10 +627,39 @@ def _type_oplsaa(mol: Chem.Mol, name: str, smiles: str, fccf: str = O.FCCF_DEFAU
 
 
 # ------------------------------------------------------------------------------------------- OPLS-AA/PF
-def type_oplsaa_pf(mol: Chem.Mol, name: str = "", smiles: str = "", fccf: str = O.FCCF_DEFAULT) -> TypedMolecule:
+def _ether_record(tm: TypedMolecule, ether: str) -> None:
+    """Record the perfluoroether torsion set where the molecule has such torsions, and say what it means (FF-1g)."""
+    n = sum(1 for d in tm.dihedrals if d[4].removeprefix("pfe-refit ").removeprefix("pfe ") in PFE_REFIT_LABELS)
+    if not n:
+        return
+    tm.options["ether_torsions"] = ether
+    tm.options["ether_dihedrals"] = n
+    if ether == "refit2026":
+        tm.label += "; perfluoroether torsions refitted to quantum chemistry (FF-1g, refit2026)"
+        tm.notes.append(f"perfluoroether torsions: refit2026, {PF.PFE_TORSION_SETS[ether]}; {n} dihedrals per molecule (--ether-torsions black2017 for "
+                        "the published ones)")
+        left = sorted({d[4] for d in tm.dihedrals if d[4].startswith("pfe ") and "OS" in d[4].removeprefix("pfe ").split("-")})
+        if left:
+            tm.notes.append(f"perfluoroether torsions not refitted, still Black et al. 2017's: {', '.join(x.removeprefix('pfe ') for x in left)}; no scan "
+                            "tested them together with the refitted ones, so check this molecule's conformers first")
+    else:
+        tm.notes.append(f"perfluoroether torsions: black2017, {PF.PFE_TORSION_SETS[ether]}; {n} dihedrals per molecule (--ether-torsions refit2026 for "
+                        "the refit; docs/FORCEFIELDS.md)")
+
+
+PFE_REFIT_LABELS = {"-".join(k) for k in PF.PFE_REFIT}
+
+
+def type_oplsaa_pf(mol: Chem.Mol, name: str = "", smiles: str = "", fccf: str = O.FCCF_DEFAULT,
+                   ether_torsions: str | None = None) -> TypedMolecule:
     """OPLS-AA/PF typing of ``mol`` (explicit H, one conformer; an ion is allowed here, a liquid slab refuses it).
-    ``fccf``: the F-C-C-F torsion option (``md.oplsaa.FCCF_TORSIONS``)."""
+    ``fccf``: the F-C-C-F torsion option (``md.oplsaa.FCCF_TORSIONS``). ``ether_torsions``: the torsions beside a
+    perfluoroether O, ``md.oplsaa_pf.PFE_TORSION_SETS`` (None: ``PFE_TORSIONS_DEFAULT``)."""
     O.check_fccf(fccf)
+    try:
+        ether = PF.check_pfe_torsions(ether_torsions)
+    except ValueError as exc:
+        raise ForceFieldError(str(exc)) from exc
     try:
         asg = PF.assign(mol)
         tier, recipe = PF.recipe_of(asg)
@@ -501,7 +694,7 @@ def type_oplsaa_pf(mol: Chem.Mol, name: str = "", smiles: str = "", fccf: str = 
             tm.angle_types.setdefault(t.label, TermType(t.style, list(t.coeffs), t.source))
             tm.angles.append((i, j, k, t.label))
         for i, j, k, m in dihedrals:
-            t = PF.dihedral_parameters(types[i], types[j], types[k], types[m], fccf=fccf)
+            t = PF.dihedral_parameters(types[i], types[j], types[k], types[m], fccf=fccf, ether=ether)
             if t.label not in tm.dihedral_types:
                 tm.dihedral_types[t.label] = TermType(t.style, list(t.coeffs), t.source + (
                     f"; TRANSFER: {t.transfer}" if t.transfer else ""))
@@ -556,6 +749,7 @@ def type_oplsaa_pf(mol: Chem.Mol, name: str = "", smiles: str = "", fccf: str = 
         keys += ["padua2002", "clp"]
     tm.references = [PF.REFERENCES[k] for k in dict.fromkeys(keys) if k in PF.REFERENCES]
     _fccf_record(tm, fccf)
+    _ether_record(tm, ether)
     return tm
 
 
@@ -651,13 +845,19 @@ def _refusal_reason(exc: Exception) -> str:
 
 def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Chem.Mol | None = None, seed: int = 42,
                   offxml: str = DEFAULT_OPENFF, overrides: dict | None = None,
-                  fccf_torsion: str = O.FCCF_DEFAULT, ions: bool = False) -> TypedMolecule:
+                  fccf_torsion: str = O.FCCF_DEFAULT, ions: bool = False, ether_torsions: str | None = None) -> TypedMolecule:
     """Type ``smiles`` (or ``mol``: explicit H and one conformer, atom order kept) with force field ``ff``.
 
     ``ff=None`` is the default, ``oplsaa``, and switches to ``oplsaa-pf`` when ``oplsaa`` refuses a molecule
     ``oplsaa-pf`` types (with a note; ``TypedMolecule.ff_choice`` records it). An explicit ``ff="oplsaa"`` refuses.
     ``fccf_torsion``: the F-C-C-F torsion of the OPLS backends, ``gromacs`` (default) or ``wj2001``. ``ions``: a charged
-    molecule may pass (``md.water_slab``, which adds the counter-ions); a pure liquid of ions is refused."""
+    molecule may pass (``md.water_slab``, which adds the counter-ions); a pure liquid of ions is refused.
+    ``ether_torsions``: ``oplsaa-pf``'s torsions beside a perfluoroether O, ``black2017`` or ``refit2026`` (None: the default,
+    ``md.oplsaa_pf.PFE_TORSIONS_DEFAULT``)."""
+    if ether_torsions is not None and ether_torsions not in PF.PFE_TORSION_SETS:
+        raise ForceFieldError(f"perfluoroether torsions {ether_torsions!r}: choose {' or '.join(PF.PFE_TORSION_SETS)}")
+    if ff is not None and ff != "oplsaa-pf" and ether_torsions is not None:
+        raise ForceFieldError(f"the perfluoroether torsion option is for oplsaa-pf, not {ff}")
     if ff is not None and ff not in BACKENDS:
         raise ForceFieldError(f"unknown force field {ff!r} (choose from {', '.join(BACKENDS)})")
     if fccf_torsion not in FCCF_TORSIONS:
@@ -681,7 +881,7 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
         except ForceFieldError as exc1:
             why = _refusal_reason(exc1)
             try:
-                tm = type_oplsaa_pf(mol, name, smiles, fccf_torsion)
+                tm = type_oplsaa_pf(mol, name, smiles, fccf_torsion, ether_torsions)
             except ForceFieldError as exc2:
                 raise ForceFieldError(f"the default force field refuses this molecule. {DEFAULT_FF}: {why} "
                                       f"{FALLBACK_FF}, tried next: {str(exc2).removeprefix('OPLS-AA/PF: ')}. Try --ff "
@@ -694,12 +894,13 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
         tm = _type_oplsaa(mol, name, smiles, fccf_torsion)
         choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
     elif ff == "oplsaa-pf":
-        tm = type_oplsaa_pf(mol, name, smiles, fccf_torsion)
+        tm = type_oplsaa_pf(mol, name, smiles, fccf_torsion, ether_torsions)
         choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
     else:
         tm = _type_external(mol, name, smiles, ff, offxml)
         choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
     tm.ff_choice = choice
+    tm.stereo = stereo_record(smiles, mol)          # STEREO-1: what the SMILES left open, and the isomer built
     if overrides:
         tm.apply_overrides(overrides)
     tm.check()
@@ -722,6 +923,10 @@ def choice_lines(tm: TypedMolecule) -> list[str]:
     if f and (n or f != O.FCCF_DEFAULT):          # said where it matters; always recorded in options and ff.params
         out.append(f"F-C-C-F torsion: {f}, {FCCF_TORSIONS.get(f, '')}; {n} F-C-C-F dihedrals per molecule "
                    "(--fccf-torsion gromacs|wj2001).")
+    e = tm.options.get("ether_torsions")
+    if e:
+        out.append(f"Perfluoroether torsions: {e}, {PF.PFE_TORSION_SETS.get(e, '')}; {tm.options.get('ether_dihedrals', 0)} dihedrals per molecule "
+                   "(--ether-torsions black2017|refit2026).")
     return out
 
 
@@ -750,4 +955,5 @@ def describe_backends(file=sys.stdout) -> None:
         print(f"{key:9s} {'yes' if ok else 'no ':3s} {b.description}" + ("" if ok else f" [{why}]"), file=file)
     print(f"Default (no --ff): {DEFAULT_FF}; a molecule it refuses but {FALLBACK_FF} types gets {FALLBACK_FF}, with a "
           f"note and the choice recorded in run.json; --ff {DEFAULT_FF} refuses it. Option of the OPLS-AA force "
-          "fields: --fccf-torsion gromacs (default) | wj2001.", file=file)
+          f"fields: --fccf-torsion gromacs (default) | wj2001. Option of oplsaa-pf: --ether-torsions "
+          f"{' | '.join(k + (' (default)' if k == PF.PFE_TORSIONS_DEFAULT else '') for k in PF.PFE_TORSION_SETS)}.", file=file)

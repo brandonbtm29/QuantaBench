@@ -30,14 +30,16 @@ from PySide6.QtWidgets import (
 )
 
 from ..chem import sheet as S
+from .collapsible import more_options, tab_chain
+from .forms import grow
 
 WHAT = "The recipes' numbers beside the measured ones, on one page to read, to save or to print."
 SCHEME = "qb-sheet"
 
 
-def work(text: str, name: str, parts, ph: float, runs="", stop: threading.Event | None = None, tick=None) -> S.Sheet:
+def work(text: str, name: str, parts, ph: float, runs="", stop: threading.Event | None = None, tick=None, kelvin: float = 298.15) -> S.Sheet:
     """The worker thread's job."""
-    return S.make(text, parts, name=name, ph=ph, runs=runs, progress=tick, should_stop=stop.is_set if stop else None)
+    return S.make(text, parts, name=name, ph=ph, temperature_K=kelvin, runs=runs, progress=tick, should_stop=stop.is_set if stop else None)
 
 
 def image(svg: str, width: int = 960) -> QImage:
@@ -109,6 +111,7 @@ class SheetDialog(QDialog):
             checks.addWidget(box)
         self.ph = QDoubleSpinBox()
         self.ph.setObjectName("sheet_ph")
+        self.ph.setToolTip("The pH of the water that the sheet's values at a pH are for")
         self.ph.setRange(-2.0, 16.0)
         self.ph.setSingleStep(0.5)
         self.ph.setValue(7.4)
@@ -123,11 +126,21 @@ class SheetDialog(QDialog):
         row.addWidget(self.bar, 1)
         row.addStretch(0)
         row.addWidget(self.go)
-        form = QFormLayout()
+        form = grow(QFormLayout())
         form.addRow("Molecule", self.molecule)
         form.addRow("Title", self.title)
         form.addRow("What", checks)
         form.addRow("pH", row)
+        self.more, more = more_options("sheet_more", "temperature of the measured values")
+        self.kelvin = QDoubleSpinBox()
+        self.kelvin.setObjectName("sheet_kelvin")
+        self.kelvin.setRange(10.0, 2000.0)
+        self.kelvin.setDecimals(2)
+        self.kelvin.setSuffix(" K")
+        self.kelvin.setValue(298.15)
+        self.kelvin.setToolTip("The measured values are given at this temperature, from the points measured near it. The computed ones stay "
+                               "at 25 °C. The same as --at on the command line")
+        more.addRow("Measured values at", self.kelvin)
         self.page = QTextBrowser()
         self.page.setObjectName("sheet_page")
         self.page.setOpenLinks(False)
@@ -150,6 +163,8 @@ class SheetDialog(QDialog):
         bottom.addWidget(close)
         lay = QVBoxLayout(self)
         lay.addLayout(form)
+        lay.addWidget(self.more)
+        tab_chain(self.ph, self.go, self.more.toggle, self.kelvin, self.page)
         lay.addWidget(self.page, 1)
         lay.addWidget(self.status)
         lay.addLayout(bottom)
@@ -204,7 +219,8 @@ class SheetDialog(QDialog):
             ended()
             self.status.setText("Stopped." if stop.is_set() else msg.split(": ", 1)[-1].splitlines()[0])
 
-        workers.start(workers.FunctionWorker(work, text, self.title.text().strip(), self.parts(), self.ph.value(), self.runs_folder(), stop=stop, tick=tick),
+        workers.start(workers.FunctionWorker(work, text, self.title.text().strip(), self.parts(), self.ph.value(), self.runs_folder(), stop=stop, tick=tick,
+                                             kelvin=self.kelvin.value()),
                       self.parent() or self, on_done=done, on_failed=failed)
 
     def _tick(self) -> None:

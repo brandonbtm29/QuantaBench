@@ -60,7 +60,10 @@ def test_every_named_column_is_one_a_build_writes(tmp_path):
     ("log p", "kow"), ("Henry's law constant", "kaw"), ("heat of vaporization", "dhvap"), ("viscosity", "viscosity"),
     ("surface tension", "surface-tension"), ("surfactant", "surface-pressure"), ("isotherm", "surface-pressure"),
     ("how strongly does it adsorb", "adsorption"), ("homo lumo", "gap"), ("vapor pressure", "vapour-pressure"),
-    ("density", "density"), ("ftir", "ir"), ("hildebrand", "solubility-parameter"), ("footprint", "projected-area")])
+    ("density", "density"), ("ftir", "ir"), ("hildebrand", "solubility-parameter"), ("footprint", "projected-area"),
+    ("force field", "force-field"), ("reweight", "force-field"), ("methods section", "write-up"), ("bibtex", "write-up"),
+    ("measured column", "descriptors"), ("pka", "pka"), ("molecule sheet", "sheet"), ("k_ia", "surface-activity"),
+    ("bond strength", "bond-strength"), ("binding", "binding"), ("cmc", "surface-excess")])
 def test_search_finds_it_by_any_name(words, key):
     assert finder.search(words)[0][0].key == key
 
@@ -69,8 +72,13 @@ def test_what_is_missing_is_said_with_the_nearest_thing(capsys):
     assert finder.search("nmr")[1][0].name == "NMR shifts" and finder.search("cmc")[1][0].name.startswith("Critical micelle")
     assert finder.search("cmc")[0][0].key == "surface-excess"
     assert finder.search("zzz qqq") == ([], []) and len(finder.search("")[0]) == len(finder.PROPERTIES)
-    assert cli.main(["find", "pKa"]) == 0
+    assert cli.main(["find", "nmr"]) == 0
     assert "not in QuantaBench" in capsys.readouterr().out
+    # a pKa is computed (PKA-1) and the interfacial tension against water is simulated (`md water-slab --oil`): neither is "missing"
+    assert not finder.search("pKa")[1] and finder.search("pKa")[0][0].key == "pka"
+    assert finder.search("interfacial tension")[0][0].key == "interfacial-tension"
+    assert cli.main(["find", "pKa"]) == 0
+    assert "not in QuantaBench" not in capsys.readouterr().out
     assert cli.main(["find", "zzz"]) == 1
 
 
@@ -80,5 +88,5 @@ def test_find_prints_routes_and_commands(capsys):
     assert "Measured:" in text and "Molecular dynamics:" in text and f'--smiles "{SMI}"' in text and "How good:" in text
     assert cli.main(["find"]) == 0
     text = capsys.readouterr().out
-    assert all(p.name in text for p in finder.PROPERTIES) and "Not here: pKa" in text
+    assert all(p.name in text for p in finder.PROPERTIES) and "Not here: NMR shifts" in text and "Not here: pKa" not in text
     assert not re.search(r"\{smiles\}", text)

@@ -1395,7 +1395,7 @@ A pure liquid's surface tension σ from a liquid-vapour slab in LAMMPS, starting
 
 ```
 quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name c6f14 -o c6f14_ewald \
-    [--ff oplsaa|oplsaa-pf|openff|gaff2] [--fccf-torsion gromacs|wj2001] \
+    [--ff oplsaa|oplsaa-pf|openff|gaff2] [--fccf-torsion gromacs|wj2001] [--ether-torsions black2017|refit2026] \
     [--long-range auto|ewald|cutoff] [--cutoff RC] [--purpose screen|reference] \
     [--gpu auto|yes|no] [--size pilot|full] [--molecules N] [--refs measured] [--sigma-ref 12.23 --density-ref 1.67 --ref-note "..."]
 cd c6f14_ewald && lmp -in in.bulk && lmp -in in.slab          # README.txt: OpenMP, MPI and GPU commands
@@ -1428,9 +1428,69 @@ conformers and their molecules, the start's S; the protocol's stages) and README
 | option | what | default |
 |---|---|---|
 | `--orientation random\|aligned` | lattice start: `random` turns every molecule by its own rotation, uniform over SO(3), in cubic cells of the molecule's diameter (twice its largest atom distance from its centre) + the 2 Å tolerance, so no turn can bring two molecules closer than 2 Å; the start is isotropic but less dense (C8F18: 0.34 g/cm³ against 1.33 aligned, before the same 50 ps compression to 1.74). `aligned`: every molecule on its principal axes, as every build before SLAB-START-1 (the same positions and box, number for number). Packmol starts (where Packmol is found) are random anyway and unchanged | `random` |
-| `--conformers N`, `--conformer-window KCAL` | up to N distinct low-energy conformers within the window (QuantaBench's own search, `chem.conformers`: the same 30 ETKDGv3 embeddings and seed as the single-conformer start, MMFF94s, RMSD 0.5 Å), Boltzmann-weighted at the run's temperature, the molecules per conformer rounded from the weights and assigned at random (`md.liquid.conformer_ensemble`). MMFF94s ranks them, not the liquid's force field: for perfluoroalkanes it favours gauche-rich chains, which OPLS-AA relaxes to ~6 % gauche within the bulk NPT (the C8F18 controls, 2026-11-29), so the ensemble diversifies the start (C8F18: helices of both hands, different gauche patterns) rather than fixing a population. A rigid molecule (C6F6) has one conformer | 1 (the lowest everywhere), 3 kcal/mol |
+| `--conformers auto\|N`, `--conformer-window KCAL` | up to N distinct low-energy conformers within the window (QuantaBench's own search, `chem.conformers`: the same 30 ETKDGv3 embeddings and seed as the single-conformer start, MMFF94s, RMSD 0.5 Å), Boltzmann-weighted at the run's temperature, the molecules per conformer rounded from the weights and assigned at random (`md.liquid.conformer_ensemble`). MMFF94s ranks them, not the liquid's force field: for perfluoroalkanes it favours gauche-rich chains, which OPLS-AA relaxes to ~6 % gauche within the bulk NPT (the C8F18 controls, 2026-11-29), so the ensemble diversifies the start (C8F18: helices of both hands, different gauche patterns) rather than fixing a population. A rigid molecule (C6F6) has one conformer | `auto` since 2026-12-24 (CONF-START-1, below: up to 8 with a backbone torsion, else 1); 1 = the lowest everywhere, the default before; 3 kcal/mol |
 | `--conformers-from RUN_FOLDER` | the conformers and relative energies of a QuantaBench run folder's molecule with the same structure (`<id>_summary.json` + `<id>_conformers.sdf`, `QB_RelEnergy_kcal`, refined by that run's method, e.g. GFN2-xTB), matched to the typed molecule's atoms by their bonds (equivalent atoms may come back relabelled: the same geometry) | none |
 | `--anneal-temperature K`, `--anneal-ps`, `--cool-ps` | melt-and-cool: after the warm-up (and a lattice start's compression), NVT at K at the liquid density for `--anneal-ps`, then a linear cool to the run's temperature over `--cool-ps`, then the bulk NPT as before. In both engines: `in.bulk`'s `fix nvt temp ${T_anneal} ${T}` with `run ... upto start ${anneal_end} stop ${cool_end}` (a resumed segment continues the ramp), and `md.openmm_run`'s `Cool` (the Langevin thermostat's temperature from the step); `run.json` has the stages `anneal` and `cool` (kind `nvt`), so pauses, resumes and the ETA know them | off; 200 ps + 200 ps |
+
+**Conformers by default: `auto` (CONF-START-1, 2026-12-24).** Until then every liquid started from one conformer,
+the lowest MMFF94s one of a search that used the run's seed. Two finished builds of perfluorodibutyl ether showed what
+that can do. Their seeds gave different conformers: one had a C-C-C-O torsion near 53°, the other had both near 170°.
+That torsion (`pfe OS-CF-CF-CF` in OPLS-AA/PF) did not change state in any of the 371 molecules over 13 ns at 298 K.
+So the two "repeats" were two different liquids, and their densities differed. The C-C-C-C torsions did relax.
+
+- **What `auto` does.** A molecule with a backbone torsion starts from up to 8 distinct conformers within the window,
+  Boltzmann-weighted by their MMFF94s energies at the run's temperature and assigned at random. A molecule without
+  one (propane, C3F8, a ring with CF3 groups) starts from one conformer, as before. A backbone torsion is a bond that
+  is not in a ring, between two atoms that each carry another atom that is not a chain end. Hydrogens, fluorines and
+  other atoms with one bond are chain ends.
+- **The same conformers for every seed.** The search behind `auto` uses one fixed seed (42), so every build of a
+  liquid starts from the same set. The seed of the run still decides where each molecule sits, how it is turned and
+  which conformer it gets. Copies of one conformer that differ only by a turned CF3 or CH3 group are left out.
+- **It is a hedge, not an equilibrium start.** MMFF94s energies are not the populations of the run's force field. For
+  perfluoroalkanes MMFF94s favours gauche-rich chains that OPLS-AA relaxes. A torsion that cannot cross its barrier
+  in the run keeps MMFF94s' mix instead. What the default buys is that two builds of a liquid no longer differ by
+  the luck of one conformer, and that the report can see a stuck torsion (the check below).
+- **What the earlier test says.** On C8F18, whose torsions relax, an 8-conformer start moved σ by +0.45 ± 0.80 mN/m,
+  which is nothing, and cost about 8 % more run time. So liquids whose torsions relax should not change.
+- **`--conformers 1`** gives the start from one conformer. `--conformers N` asks for up to N with the run's seed, as
+  before. The choice and its reason are in `liquid_setup.json` (`start.conformers`: `requested`, `why`, the energies
+  and the molecules per conformer), run.json and README.txt. Bulk-liquid and viscosity folders take the same options.
+- **Folders that exist** keep their start. Ring puckers are not covered: an axial and an equatorial chair are not
+  mixed on purpose, and the check does not look at ring bonds.
+
+**Stereo the SMILES leaves open (STEREO-1, 2026-12-24).** The SMILES of perfluoro-4-isopropyl-1-methylcyclohexane
+without `@` marks does not say whether the two groups are cis or trans. The conformer search then gave whichever
+isomer its seed led to: of three finished builds two were trans and one was cis, and their surface tensions differed.
+Now:
+
+- **The build says so.** A stereocentre, a double bond or a ring's cis/trans that the SMILES leaves open gives a
+  warning: in the command's output, as a pre-flight finding (`stereo`, so Simulate's Review shows it), in README.txt
+  and in the folder's notes. It names the open centres (`C5, C13`) and the isomer that was built.
+- **The isomer is the same for every seed.** Mirror images count as one. Of the others the one with the lowest
+  MMFF94s energy is built, from a conformer search with a fixed seed. The warning lists the candidates and their
+  energies. More than 8 distinct isomers are not compared: the first in SMILES order is built.
+- **It is recorded.** `liquid_setup.json` has the isomeric SMILES of what was built (`start.stereo.built_smiles`, and
+  `molecule.stereo`), also when nothing was open. run.json has it under `system.packing`.
+- **Write the stereo to choose.** MMFF94s decides which isomer is built, not which one is in the bottle. A commercial
+  liquid may be a mixture of isomers, which is not built. Put `@`, `@@`, `/` and `\` in the SMILES for the isomer you
+  mean. `--stereo error` stops instead of warning.
+- When only mirror images are open (one stereocentre), the finding is a note: either hand is the same liquid in
+  these force fields.
+
+**Did the backbone torsions move? (CONF-CHECK-1, 2026-12-24).** `md surface-tension` compares the state of every
+backbone torsion in every molecule between the start (`system.data`) and the end of the slab (`slab_final.data`).
+The states are cis (|angle| below 30°), gauche (30 to 120°) and trans (above 120°). One torsion is taken per central
+bond. At a branch the widest of the bond's angles counts. It warns for a torsion when:
+
+- every molecule started in one state that is not trans, and at least 99 % are still in it; or
+- the molecules started in a mix of states, and fewer than 1 % changed theirs.
+
+The warning names the torsion by its atom types and atoms, e.g. `pfe OS-CF-CF-CF (atoms 5-8-11-14)`, and says that
+the run may not be at conformational equilibrium. `surface_tension.json` has the table (`torsion_states`).
+`md bulk-properties` adds the same warning to its notes, from `bulk_final.data`. A torsion that sits in trans from
+start to end does not warn, because a stiff torsion with one populated state looks the same. So no warning is not
+proof: a build that started all trans and is stuck there passes. Compare a second build (`--conformers`), or melt
+and cool (`--anneal-temperature`), when it matters.
 
 **Which anneal temperature.** High enough that the liquid forgets its start in 200 ps, well below its critical
 temperature so that the NVT box at liquid density stays one liquid phase (it is a compressed liquid there, at a
@@ -1627,6 +1687,11 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   term (V1 -2.5, V3 0 kcal/mol), what the validated C6F14 pilots ran; `wj2001` is Watkins & Jorgensen's own term
   (Table 5: V3 0.25 kcal/mol). The choice is in ff.params (a header line, and the term's label `F-CT-CT-F W&J 2001`),
   liquid_setup.json and run.json (`options`). C6F14's bulk density with either: docs/FORCEFIELDS.md, caveat 2.
+- **The torsions beside a perfluoroether's O** (`--ether-torsions`, `oplsaa-pf`; every `md` command that takes `--fccf-torsion`, and Simulate > Set up).
+  `black2017` is Black et al.'s set as published, `refit2026` our refit of five of its torsions to quantum chemistry. With the published set these bonds do
+  not turn at room temperature, so a liquid keeps the conformers it was built with. It matters for perfluoroethers and for the perfluoroalkyl side of
+  hydrofluoroethers; no other molecule changes. The choice is in ff.params, liquid_setup.json and run.json (`options`) and in the methods paragraph.
+  Why, and the checks: docs/FORCEFIELDS.md.
 - **Where the OPLS-AA/PF numbers come from.** `md/oplsaa_pf.py` keeps each value as GROMACS' oplsaa.ff or CL&P's
   il.ff (github.com/paduagroup/clandp, commit 898c19d5a4, MIT) or Black et al.'s PFE.xml
   (github.com/mosdef-hub/forcefield_perfluoroethers, commit f8fa0aff6c) writes it, with its line;
@@ -1764,8 +1829,8 @@ steps, one open at a time, each with a one-line summary:
    Writing runs the checks again and refuses an error; **Write and run** submits the folder as an MD job.
 6. **Runs:** the MD run folders under the output folder (two levels), the selected run's state, ns, ns/day and ETA,
    a plot of its temperature, potential energy, density or pressure over the simulated time from the engine's logs
-   (`md.simulate.thermo_series`; refreshed every 5 s while the step is open), **Run**/**Resume**, **Pause**, **Stop
-   now**, **Open folder** and **Surface tension** (`md surface-tension` on a worker thread: σ ± error in the panel,
+   (`md.simulate.thermo_series`; refreshed every 5 s while the step is open), **Run**/**Resume**, **Add to queue** (the run queue below),
+   **Pause**, **Stop now**, **Open folder** and **Surface tension** (`md surface-tension` on a worker thread: σ ± error in the panel,
    `surface_tension.md` in the folder).
 
 Not in the panel yet: the frames on the playback bar, Open in OVITO for a run, Add to table (σ_md into the Analyze
@@ -2046,6 +2111,90 @@ of them spread over the production, and runs nothing. It writes `liquid_structur
   2006 (J. Phys. Chem. B 110, 21198) had 16 to 27 % in heptane and decane. Measured, by X-ray scattering of heptane to
   eicosane: 45 ± 8 % (Habenschuss and Narten 1990, J. Chem. Phys. 92, 5692). OPLS-AA's chains are too straight, which its
   later versions correct (L-OPLS, OPLS/2020).
+
+### Many runs, one after another (`md queue`; RUN-QUEUE-1)
+
+```
+quantabench-cli md queue add DIR [DIR...] [--first] [--variant V] [--priority P] [--no-analysis] [--code DIR|none] [--start]
+quantabench-cli md queue                      # the list; also: list [--json] [--log]
+quantabench-cli md queue start [--stay] | pause [--now] | resume | on-failure continue|stop
+quantabench-cli md queue move RUN PLACE | remove RUN... | retry RUN | clear
+```
+
+`md.run_queue` works through run folders on one computer, one at a time, in a process of its own (`md queue work`). The window's side is the
+Run queue dock (`gui.run_queue_panel`). It starts each run as `md run` does, or as `md resume` when the folder has segments, and afterwards
+makes the analysis that Simulate's Runs step makes for that kind of run.
+
+**Files**, in `run_queue/<computer>/` of the settings folder:
+
+| File | Written by | Holds |
+|---|---|---|
+| `queue.json` | the window and `md queue`, on any computer that shares the settings folder | the runs in order with their options, `paused`, `on_failure`, and `resumes`, a count that goes up with each Resume |
+| `state.json` | only the queue's process | per run: state, start, end, starts, error, the result in a line, and its speed; what the process waits for; its pid and heartbeat |
+| `queue.log`, `queue.out` | only the queue's process | what happened when; the output of the process |
+
+No file is written from both sides, so a synced folder makes no conflict unless two people change one queue at the same moment. The dock
+says so when SyncThing has left a conflict copy. Folders are kept relative to the home folder (`~/...`).
+
+**When it waits.** While `md run`, `md resume` or an OpenMM part of another run goes on this computer (`campaign.gpu_busy`, two free looks 10 s
+apart before the next start); while it is paused; and when it holds. It holds after a run that somebody paused by itself, and after a failed one
+with `on-failure stop`. Resume ends a hold.
+
+**What ends a run's turn.** `done`: the analysis, then the next run. `paused`: it keeps its place and is continued first. Cut off (the computer
+restarted, the process was killed): resumed, up to 6 starts, or 2 that ended within 3 minutes. `failed`: marked with the reason and never started
+again by itself. `retry` lets it wait again, except after a blow-up: that needs a new folder with another seed.
+
+**The expected times** come from the runs this queue has finished in one go: atoms times steps per hour, the median of the last seven, with
+everything a run needs, also its analysis. The run that goes on now uses its own ETA. Without a finished run there is no estimate.
+
+**A frozen version.** A folder `code` with a `quantabench` package in it, in the run folder, beside it, or beside its parent, is put first on the
+run's `PYTHONPATH`. The queue's own process and the analysis use the installed version.
+
+The process ends when nothing waits. `--stay` keeps it for runs that are added later, for example as a log-in task. On Windows, a queue started
+over SSH can end with the SSH session. Start it from the window or as a scheduled task there.
+
+### Do the repeats agree? (`md compare`; MD-REPEATS-1)
+
+```
+quantabench-cli md compare RUN [RUN...] [--json | --markdown] [-o FILE] [--no-structure]      # or Simulate > Runs > Compare repeats...
+```
+
+`md.repeats` reads liquid-slab folders, or folders that hold them, and writes nothing into them. Runs are **repeats** when they share
+the molecule (the InChIKey of the SMILES as given), the force field, the temperature, the lateral edge that was asked for, and the
+number of molecules within 2 %. A build sets that number from its own density estimate, so two repeats often end one or two
+molecules apart. Each group gets a table with one row per run: seed, σ ± error, the test-area σ, the density of the slab's plateau
+± error, the 10-90 width of the interface from the tanh fit, the slab's ns/day, and how it started.
+
+**What is flagged**, always between two runs of a group:
+
+| Flag | Rule | Read from |
+|---|---|---|
+| density | the plateau densities differ by more than 0.3 % and by more than 4 combined standard errors | `surface_tension.json`: `density.plateau_g_cm3`, `plateau_sem_g_cm3` (the bulk stage's when a run has no plateau) |
+| sigma | σ differs by more than 3 combined standard errors | `sigma` (for single-precision samples `sigma_corrected`, as a campaign pools them) |
+| isomer | the boxes hold different stereoisomers (more than 5 % of the molecules) | the geometry in `system.data`; without that file `start.stereo.built_smiles` in `liquid_setup.json` |
+| torsion | a backbone torsion's shares of cis, gauche and trans at the end differ by more than 0.3 in total variation; not between two runs with different isomers | `slab_final.data`; the start's shares from `system.data` |
+| seed | two runs have the same seed | `liquid_setup.json` |
+
+The combined standard error of two values is the root of the sum of their squares. Under each table stands the pooled σ with its Birge
+ratio, the same number a campaign's summary gives (`dist.campaign.pool`): above 1 the runs scatter more than their own errors say.
+
+**Torsions.** The backbone torsions are those of `md structure`: one per acyclic single bond between heavy atoms, alike ones by
+symmetry counted together. A state is cis under 30°, gauche from 30 to 120° and trans above, of |φ|. The total variation is half the
+sum of the differences of the three shares: 0 for the same mixture, 1 for all trans against all gauche. The flag names the torsion
+by the force field's atom classes and by its atoms in the SMILES, for example `CT-CT-CT-OS (C2-C3-C4-O5)`. It also says whether the two
+runs started in different conformers there. If so, the torsion did not mix in the run, and the two runs are two liquids. Build such a
+liquid from several conformers (`--conformers 5`) or melt and cool it (`--anneal-temperature`).
+
+**Isomers.** A SMILES without stereo marks, such as a ring with two substituents, is built as whichever isomer the conformer search
+finds first. `md compare` reads the stereo of every molecule from the start structure and compares the boxes. Mirror images count as
+the same liquid. The cure is to write the isomer into the SMILES.
+
+**Settings that differ** between the runs of a group are listed under the table: time step, multiple time stepping, dispersion and
+cutoff, Coulomb accuracy, engine and its version, platform and precision, where the σ samples were evaluated, the QuantaBench versions
+that built and analyzed the folder, the lengths of the stages, and how the box was started.
+
+Reading the two structure files takes about 0.3 s each for a 10,000-atom box (measured in the cloud container that this was written
+in, 2026-12-25). `--no-structure` leaves them out and with them the isomer and torsion flags.
 
 ### Gradients, reweighting and fit steps from saved frames (`md ff-gradients`, `md ff-reweight`, `md ff-step`; FF-3)
 
@@ -2498,19 +2647,42 @@ RX 9060 XT (OpenCL, mixed precision, one CPU thread) with LJ-PME at the spacing 
   ~7 ms mixed (an estimate: about 2.5 times the run's time at 20-fs samples), and sampling less often loses precision
   (10-block error 0.63 mN/m at 20 fs, 1.10 at 100 fs). The test-area estimate, also mixed precision: 13.05 ± 0.62.
 
-### Multiple time stepping (`--mts`; MTS-1, opt-in)
+### Multiple time stepping (`--mts`; MTS-1, the default without hydrogen at 2 fs: MTS-2)
 
 ```
+quantabench-cli md setup --template liquid-slab-2fs --smiles ... -o DIR                 # no hydrogen, 2 fs: 4/2 by default
+quantabench-cli md setup --template liquid-slab-2fs --smiles ... -o DIR --mts off       # every force every step
 quantabench-cli md setup --template liquid-slab-2fs --smiles ... -o DIR --mts 4/2 [--mts-split nonbonded|reciprocal]
 quantabench-cli md liquid-slab --smiles ... -o DIR --engine openmm --mts 2/1             # its folders are at 1 fs
 ```
 
-Off by default. With `--mts OUTER/INNER` the slab's NVT evaluates the slow forces every OUTER fs and the other forces
-and the Langevin thermostat every INNER fs, which must be the folder's time step (1 fs from `md liquid-slab`, 2 fs from
-the `liquid-slab-2fs` template, for molecules without hydrogen). The slow forces (`--mts-split`): **nonbonded** (the
+With multiple time stepping the slab's NVT evaluates the slow forces every OUTER fs and the other forces and the
+Langevin thermostat every INNER fs, which must be the folder's time step (1 fs from `md liquid-slab`, 2 fs from the
+`liquid-slab-2fs` template, for molecules without hydrogen). The slow forces (`--mts-split`): **nonbonded** (the
 default: the `NonbondedForce`, direct and reciprocal space with the 1-4 pairs, and the geometric LJ table; the bonded
 terms are fast) or **reciprocal** (only the `NonbondedForce`'s reciprocal space, the Coulomb PME and LJ-PME meshes, put
 in force group 7; everything else is fast). The bulk runs without it.
+
+**The default (MTS-2, 2026-12-24).** When a liquid-slab folder is written without `--mts`, the writer decides
+(`md.liquid.default_mts`):
+
+- **4/2 fs, nonbonded split** when all of these hold: the engine is OpenMM, the molecule has no hydrogen, the time
+  step is 2 fs, the 4 fs outer step is at most a quarter of the fastest bond's period (the pre-flight check's own
+  limit), and every interval of the slab counted in steps is a multiple of two.
+- **Off** in every other case: a molecule with hydrogen (1 fs, every force every step, as before), a 1 fs folder
+  (`md liquid-slab` writes those, so this command's folders stay as they were), LAMMPS.
+- `--mts off` turns it off, and `--mts OUTER/INNER` sets another. A choice that is set always wins. In Simulate the
+  Protocol step has a Multiple time stepping row (Default or Off), and the Review says what the folder will use.
+- The choice and its reason are recorded as the test-area default records its own: `mts_every`, `mts_split`,
+  `mts_source` (`default` or `set`) and `mts_why` in `liquid_setup.json`'s `config`, in run.json
+  (`physics.engine`, and each slab segment's `build`), in README.txt and in the build's printout.
+- **Folders that exist do not change.** The choice is made once, when a folder is written. A folder written before
+  MTS-2 has no `mts_source`, and a run or a resume reads its `mts_every` as it is, so a folder built without MTS
+  resumes without it. `md run --engine` on a folder that has not started decides again only where the writer had
+  decided (a `default`), never for an older folder.
+- **Campaigns** (docs/CAMPAIGNS.md) follow the default. A liquid that already has a run built without MTS in the
+  same campaign keeps its later runs without it, so the replicas of one liquid stay one method. `"mts": "off"` in
+  campaign.json turns it off for every run.
 
 - **The integrator** (`md.openmm_engine.mts_integrator`): two-level BAOAB-RESPA, the scheme of OpenMM's
   `MTSLangevinIntegrator` (Tuckerman et al. 1992; Lagardère et al. 2019), B(slow, Δt/2) [B(fast, h/2) A(h/2) O(h)
@@ -2530,8 +2702,9 @@ in force group 7; everything else is fast). The bulk runs without it.
 - **Pre-flight** (`mts`): the slow forces' step against the fastest free bond's period: half of it or more is an error
   (resonance), over a quarter a warning (what was measured, below: 4 and 8 fs against C-F's 30.8 fs). The inner step
   is the time step, which the `timestep` check covers.
-- **Recorded** in `liquid_setup.json` (`mts_every`: OUTER/INNER, `mts_split`), run.json (`physics.engine.mts`, and
-  each segment's `build`), README.txt and the slab's log (`QB_MTS ...`).
+- **Recorded** in `liquid_setup.json` (`mts_every`: OUTER/INNER, `mts_split`, and since MTS-2 `mts_source` and
+  `mts_why`), run.json (`physics.engine.mts`, and each segment's `build`), README.txt and the slab's log
+  (`QB_MTS ...`).
 
 **Measured** (2026-12-06, `Runs\mts-bench-2026-12-06`). The 10,088-atom C8F18 slab (OPLS-AA/PF, LJ-PME, rc 12 Å)
 from the end state of a 12-ns run. Every variant started from the same state and ran 20 ps of dynamics alone,
@@ -2603,9 +2776,26 @@ every 40 fs and the test area every 200 fs):
   16.11 ± 0.27 at 1 fs and 16.13 ± 0.34 at plain 2 fs. In production the MacBook ran 1.36 x faster than plain
   2 fs and the workstation about 1.15 x.
 
-So MTS 4 / 2 is a validated option for these slabs, not a default: it pays most where the dynamics take most of the
-time, as on the Mac (nonbonded 4 / 2 at a 2 fs step: as fast as plain 3 fs, which read σ about 5 % low and is not
-recommended). On a GPU whose σ samples go to the double-precision context (the workstation), it gains 10-15 %.
+MTS 4 / 2 pays most where the dynamics take most of the time, as on the Mac (nonbonded 4 / 2 at a 2 fs step: as fast
+as plain 3 fs, which read σ about 5 % low and is not offered). On a GPU whose σ samples go to the double-precision
+context (the workstation), it gains 10-15 %.
+
+**Two more liquids, and the default (2026-12-24).** MTS 4 / 2 against plain 2 fs on the workstation (OpenCL mixed
+precision), two 1x slabs each way, the means of each pair:
+
+| liquid | σ, 4 / 2 minus plain 2 fs, mN/m | slab-centre density, 4 / 2 minus plain 2 fs |
+|---|---:|---:|
+| perfluorodecalin | −1.7 ± 1.8 | +0.02 % |
+| perfluorodibutyl ether | −0.4 ± 1.2 | +0.04 % |
+
+The slabs ran 1.08 to 1.11 times faster. With the C8F18 set above that makes three liquids on which σ at 4 / 2 agrees
+with plain 2 fs within the errors, a ring compound and an ether among them, so 4 / 2 became the default for molecules
+without hydrogen at 2 fs (MTS-2).
+
+What these tests can and cannot show: with two runs each way the difference in σ is known to about ±1.2 to ±1.8 mN/m,
+so a shift of σ under about 2 mN/m would not show in them. The C8F18 set is tighter (+0.33 ± 0.60 against plain
+2 fs). The density is the sharp check: it agrees within 0.04 %. If a result hangs on less than 2 mN/m, run the liquid
+both ways (`--mts off`) or compare its density.
 
 ## Not available yet
 

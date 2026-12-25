@@ -206,6 +206,33 @@ file; optional notifications and per-machine bars.
   folder and the workers' jobs have the live counts); molecules moved to another machine by work sharing still count
   in a batch's ETA until it ends.
 
+## FIX-14: Three faults found on 2026-12-24 · in-PR 2026-12-25 (branch `fix/resume-doi-reference`)
+1. **A run with results but no segment in `run.json`.** `supervisor.choose_checkpoint` and `choose_openmm_checkpoint` returned "start" whenever the part had no
+   segment, so `md resume` began at step 0 over what was there. It happened to a solvation run whose engine had been started by hand and was stopped by a restart
+   of the machine. Now `supervisor.unrecorded_results` finds a part's outputs and checkpoints, `fits_outputs` tells whether a checkpoint can belong to the outputs
+   (each output must reach the checkpoint, give or take one of its own intervals), and `Supervisor._unrecorded_start` decides before anything is touched:
+   `md run` refuses, `md resume` continues from the newest checkpoint that fits or refuses. The segment's `start` gets `"unrecorded": true`. A LAMMPS binary restart
+   is tried in this case although nothing says which build wrote it. A part that always starts again (`resume: "rerun"`, the pull) is left alone.
+   Tests: `tests/test_md_unrecorded.py`, one folder of each kind with made-up results, and a real OpenMM run that is killed and resumed.
+   `md run --engine` no longer rewrites such a folder for the other engine either.
+   Open: `md run --start-over` for a user who does want to begin again in the same folder. Today that takes a new folder.
+   Open: a campaign starts such a folder with `md run`, which refuses it, up to `MAX_STARTS` times. It takes a `md resume` by hand.
+   Limit: a checkpoint is matched to the outputs by steps only. An output file that is missing altogether does not count against it, because some files begin late.
+2. **DOIs with brackets.** `quantabench.doi` makes the links: the address percent-encoded, the DOI shown as printed. `md.write_up` and the Measured properties
+   window use it; the Methods guide did it rightly already and now shares the code. `write_up.recorded_reference` cut a DOI at a semicolon.
+   The molecule sheet and the user guide build no links from DOIs.
+3. **"Measured" for a typed-in number.** `chem.measured.looked_up` reads from a folder's reference note whether a value came from the look-up
+   (`references` writes "looked up: PROPERTY VALUE, SOURCE"). The reports ask it. Folders written before keep working: their notes have the same words.
+   Open: the fits `md ff-step` and `md ff-surrogate` take any value to compare with as their target and do not say when it was typed in.
+   Open: the options' help texts still say "measured density" and the like, which is what they are meant for.
+
+## FIX-15: The window and a worker thread wait for each other (Windows) · in-PR 2026-12-25
+CI, windows-latest, `test_gui_table.py::test_a_failing_panel_does_not_stop_the_window`, 2026-12-25: hung for 7 minutes, native stacks from
+`tests/hang_watchdog.py`. The GUI thread: a dock tab bar's deferred delete -> `~QAbstractAnimation` -> `~QObject`, which holds one of Qt's signal-slot
+locks -> `Sbk_GetPyOverride` -> waiting for the GIL. The worker thread: `workers._Runner.run` -> `QObject::moveToThread`, called with the GIL held ->
+waiting for that lock. `gui.workers.start` no longer moves the worker: `_Thread.run` calls `worker.run()`, and the worker lives in the GUI thread. A test
+refuses `moveToThread` anywhere in `gui/`.
+
 ## FIX-13: A dialog destroyed while its worker thread is ending · in-PR 2026-12-24 (branch `fix/worker-teardown`)
 macOS CI aborted once in 25 runs, in the garbage collection after `tests/test_gui_measured.py`. A worker reports its result, the dialog is closed and collected, and its
 QThread, a child of the dialog, has not ended yet: Qt aborts the process. `gui.workers` now keeps the running threads of an owner and waits for them (5 s at most) when the
@@ -283,6 +310,18 @@ densities ask for (set 2a: doubling the fluorine's epsilon closes only half the 
 - **Next groups of the same kind:** CHF2 (18 of the 64 fluorinated surface tension liquids that nothing types yet) and the ester O next to a CF2 (23 with the
   ketone and the acid).
 
+## FF-1g: Perfluoroether torsions that turn · refit in-PR 2026-12-25 (branch `feat/ether-torsions`); the liquids and the default are open
+Black et al.'s torsions beside the O give barriers of 9 to 13 kcal/mol in the whole force field, 3 to 5 in quantum chemistry. Their single terms carry the
+whole profile of the rotation (Supporting Information, Figures S1 to S4), so the other terms on the bond come on top (docs/FORCEFIELDS.md).
+- **Done:** `--ether-torsions black2017|refit2026` and the same choice in Simulate; five torsions refitted to DFT energies on xTB scans; the published set
+  stays the default and selectable by name.
+- **Left, on a GPU:** perfluorodibutyl ether with the refit from an all-trans and an all-gauche start, at least 3 ns each, until both have the same gauche
+  share and density; HFE-7000's density again, because its perfluoroalkyl side changes; perfluorodiglyme against the paper's measured densities (Table S8).
+- **needs-Brandon:** the default. It is one line, `PFE_TORSIONS_DEFAULT` in `md/oplsaa_pf.py`; tests hold for either value.
+- **Open:** the O-CF2-O and -CF2CH2OH torsions (not refitted, still handed); C-C-O-C near 90 and 180 degrees; geometries at the DFT level (one barrier checked,
+  0.2 kcal/mol higher); the C-C-C-O barrier beside a gauche C-C-C-C (5.7 kcal/mol in the refit, no DFT value); a sourced
+  density of perfluorodibutyl ether.
+
 ## FF-1d: FF-1's perfluorodiglyme reads 5 % dense and 18 % over-bound · explained 2026-12-24; a test run and a decision are left
 **The cause: a protocol, not a typing error (2026-12-24, from the paper's methods).** Black et al. fitted the ether O's Lennard-Jones parameters with
 "a truncated/shifted form of the Lennard-Jones potential" at 12 Å (their eq 4) and name no tail correction. Our runs add the long-range part, as
@@ -331,6 +370,17 @@ command, so it can reuse these typings only if the same variable is set there.
   4. Cationic and zwitterionic molecules (OPLS-AA/PF has no ammonium heads); two components in one film.
   5. The solvation box (one molecule in water, NPT) with Packmol; SIMULATE_DESIGN.md §9 and §15.1.
   6. The same on LAMMPS (`fix rigid/small` or SHAKE, `pppm/disp/tip4p`).
+
+## PARITY-1: What the command line can do, the window can do · audit and first gaps in-PR 2026-12-25; the ranked gaps are open
+Brandon (2026-12-24): "I want to make sure features available via command line are also on the GUI." `docs/dev/CLI_GUI_PARITY.md`
+has every command and option with where it is in the window, from `docs/dev/cli_gui_parity.toml`; `tests/test_cli_gui_parity.py`
+walks the real parser and fails on a command or option without a line. Closed in the first PR: the overrides file in the Simulate
+set-up, and one option each in Bond strengths, Binding energy, pKa, Molecule sheet, Surface tension isotherm and Structure
+(`gui.collapsible.more_options`: one closed "More options" section per window).
+- **Rule:** a new command or option adds its line to the TOML file in the same PR, and a control unless there is a reason.
+- **Left:** the ranked list in the document, 16 rows. First: more options of the MD set-up, measured values typed by hand,
+  several runs in one table, how σ is analysed, a force-field fitting window (design note in the document).
+- **needs-Brandon:** which rows to build next.
 
 ## FIND-1: Find a property: from a question to the way to answer it · in-PR 2026-12-24 (branch `feat/property-finder`)
 `finder.PROPERTIES` (one row per property with its routes) and `finder.MISSING`; `gui.finder_dialog`, `quantabench-cli find`, the
@@ -668,6 +718,17 @@ Done in the branch:
   `gui.user_guide_window.help_search_items` (each chapter and `##` section; Enter: `MainWindow.show_user_guide`),
   registered by `user_guide_window.install` with the window's panels.
 - Tests: `tests/test_gui_help_search.py`. Screenshots: `docs/dev/screenshots/UI-10/`.
+
+## UI-13: The windows of 2026-12-24 looked at on macOS · in-PR 2026-12-24
+
+A script opened every window and dock merged on 2026-12-24 on the MacBook and under xvfb, saved each as a picture and listed text that
+does not fit, fields without a tooltip, the tab order and the menus with their keys. Fixed in the PR: the workspace icons at 2x, form
+fields that stay small on macOS (`gui.forms.grow`), the Machines dock as the widest thing in the window, the doubled text in its Split
+list, the black plots of the Structure window. Tests: `tests/test_gui_walk_fixes.py`.
+**Left** (needs-Brandon, in the PR text): the window is still wider than a 13-inch screen (1440 points) in Calculate and Simulate, set by
+the Pipeline dock, the playback bar and the Jobs dock; `gui.forms.grow` is not yet on Settings, the job dialog and the older table
+windows; where the main button goes (Compute beside the fields, Look up left of Close); whether the tick boxes of a list are drawn in the
+dark mode of macOS (in the pictures only the first row's is, in a bare Qt list too).
 
 ## UI-11: The View and Tools menus in groups · in-PR 2026-12-24 (branch `feat/menu-order`)
 
@@ -1343,6 +1404,29 @@ panel's fourth kind and the `liquid-transport` template, the live plot, the writ
   dependence on the box's length (one run at twice the length); campaigns of such runs; temperatures other than one per
   folder (an Arrhenius line).
 
+## RUN-QUEUE-1: A run queue for MD that goes on when the window is closed · in-PR 2026-12-25
+Brandon approved it on 2026-12-24 ("yes you can do all the above items you recommended"). Until now a night of runs needed a hand-written script per set.
+`md/run_queue.py`, `cli_md_queue.py`, `gui/run_queue_panel.py`, `tests/test_md_run_queue.py`, `tests/test_gui_run_queue_panel.py`.
+- **Left:** the frame rerun in double precision after a single-precision run (`md surface-tension --rerun`) as an option per run; a start on another
+  computer through its worker; a watchdog on the temperature like the campaign's (the engine's own guards stop a blow-up); a Write and queue button in
+  Simulate's Review step; the assistants' tools (`mcp_tools`); **Run** in Simulate waiting for the queue instead of sharing the GPU.
+
+## MD-REPEATS-1: Compare the repeats of a liquid and flag the ones that are not repeats · in-PR 2026-12-25
+Found by hand on 2026-12-25 in a campaign of slab runs: two liquids had repeats that were not repeats. One ether was built twice from
+different conformers, and a C-C-C-O torsion never changed state in the whole run, so the two runs differ in density by several times
+what the other liquids' repeats do. A ring compound whose SMILES leaves cis and trans open was built as trans twice and as cis once.
+The app should catch both without a person looking.
+`md.repeats` (`read`, `compare`, `pair_flags`, `pooled_flags`, `Cache`), `quantabench-cli md compare`, `gui.repeats_dialog` (Simulate >
+Runs > Compare repeats..., Tools > Compare MD repeats..., the key map's `tools.compare_repeats`), `campaign.repeat_flags` with the
+Repeats column of `status.md` and `summary.csv`. The torsions are `md.liquid_structure`'s. Tests: `tests/test_md_repeats.py`.
+- **Left:** bulk-liquid, transport and water-slab folders; words for an isomer (cis, trans) beside its SMILES; the Campaigns dock does not
+  show the column yet; the assistants' tools (`mcp_tools`) have no entry for it; the torsion states are read from the last structure only,
+  not from the frames, so a run without `slab_final.data` gets no torsion flag; a build does not write down the isomer it made yet
+  (`md compare` reads `start.isomers` or `isomeric_smiles` from `liquid_setup.json` when a build does).
+- **Seen on the way:** pyqtgraph 0.14 ignores `enableAutoSIPrefix(False)` for values under 1, so an axis of densities near 0.6 g/cm³ reads
+  "620". The repeats window sets the ranges empty as well; the isotherm, measured-properties and structure windows and the Runs plot
+  ("x0.001") still have it.
+
 ## MD-STRUCT-1: How a simulated liquid and its surface are built · in-PR 2026-12-24 (branch `feat/liquid-structure`)
 Brandon (2026-12-23): "more computational recipes to calculate different properties". `md.liquid_structure`, `md structure`,
 `gui.liquid_structure_dialog` (Simulate > Runs > Structure...), the Methods guide's `md-structure`, Find a property; the assistants'
@@ -1671,6 +1755,42 @@ docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, 
   - CHF2 / HFC / HFE groups from class-specific force fields where they fit OPLS-AA's forms; the H-F cross term
     for semifluorinated molecules (`pair_coeff i j` in the writers and OpenMM).
   - Aqueous PFAS: a water model matched to the ions; PFCA anion heads beyond TFA.
+
+## CONF-START-1: A flexible molecule's liquid starts from several conformers · in-PR 2026-12-24
+Found 2026-12-24 in finished runs: two builds of perfluorodibutyl ether had started from different single conformers
+(a C-C-C-O torsion near 53° in one, near 170° in the other), and that torsion (`pfe OS-CF-CF-CF`) never changed state
+in 371 molecules over 13 ns at 298 K. The repeats were different liquids.
+- **Built:** `conformers` "auto" is the default (`md.liquid.conformers_auto`): up to 8 distinct conformers within
+  `conformer_window` when the molecule has a backbone torsion, Boltzmann-weighted by MMFF94s at T, from a search with
+  a fixed seed, with turned-end-group copies left out; one conformer otherwise. `--conformers 1` is the old start.
+  Slabs, bulk liquids, viscosity runs, `md setup`, campaigns (`conformers` in campaign.json). Recorded with its reason.
+- **Honest limits:** MMFF94s energies are not the run's force field's populations. For the ether, MMFF94s puts part of
+  the molecules in gauche C-C-O-C states that the finished builds never had; whether those relax is not tested.
+  Ring puckers are not mixed. SLAB-START-1's test (+0.45 ± 0.80 mN/m on C8F18) was on a liquid whose torsions relax.
+- **Open:** rebuild the two affected liquids or not (Brandon). Equal weights instead of MMFF94s Boltzmann weights. A
+  short high-temperature stage for liquids the check flags (the melt-and-cool exists: `--anneal-temperature`). Weights
+  from the run's own force field (a gas-phase run of the typed molecule) would make the start closer to equilibrium.
+
+## STEREO-1: Stereo that the SMILES leaves open is named and built the same for every seed · in-PR 2026-12-24
+Found 2026-12-24: perfluoro-4-isopropyl-1-methylcyclohexane's SMILES had no stereo marks, and of three builds two
+were trans and one cis, by the luck of the conformer search.
+- **Built:** `forcefield.choose_stereoisomer` (RDKit's `FindPotentialStereo`, which also finds a ring's cis/trans):
+  mirror images count as one, the lowest MMFF94s energy of the others wins (fixed seed), more than 8 go by SMILES
+  order. `TypedMolecule.stereo`, `start.stereo.built_smiles` in liquid_setup.json, a pre-flight finding (`stereo`), a
+  warning in the CLI and README.txt, `--stereo warn|error`. The conformer ensemble is of the built isomer only.
+- **Open:** a mixture of isomers in one box (the isomers share their topology and types, so the conformer machinery
+  could place them); the same warning in the `build` pipeline for QSAR runs; check the SMILES of the liquids already
+  run (a decalin written without marks is cis or trans by the same luck).
+
+## CONF-CHECK-1: The report says when a backbone torsion never moved · in-PR 2026-12-24
+- **Built:** `md.torsion_states`: one torsion per central bond that is not in a ring, between atoms that are not chain
+  ends; trans, gauche or cis by |angle| (120° and 30°); `system.data` against `slab_final.data` in
+  `md surface-tension`'s checks ("backbone torsions moved") and against `bulk_final.data` in `md bulk-properties`'
+  notes. Warns when every molecule started in one state that is not trans and 99 % stayed, or a mixed start changed in
+  fewer than 1 % of the molecules.
+- **Open:** a start that is all trans and stuck passes, since it looks like a stiff torsion (only a second build or a
+  barrier estimate can tell). The check runs on finished slabs only; a running slab's last frame could be used. A
+  transition rate from the frames would be a better measure than two snapshots. Ring puckers.
 
 ## SLAB-START-1: The liquid slab's start: random orientations, a conformer ensemble, melt-and-cool, isotropy checks · done 2026-11-30 (PR #77)
 Brandon (2026-11-29): "Let's make those improvements and do a few reruns to see how the answer compares." Why: every
@@ -2053,6 +2173,14 @@ Brandon (2026-11-29) agreed to extend the methods guide with the MD force fields
 - **Brandon, 2026-12-02:** screenshots in chapters 20 and 40, once the app's windows settle (#81 Q4, #84 Q3): done
   2026-12-24, by a script (`scripts/user_guide_shots.py`; run it again when a dock changes and look at every picture);
   chapter 60 names GitHub issues and links the developer documents (done, the 2026-12-02 follow-ups).
+- **2026-12-25, an audit after the 36 merges of 2026-12-24:** every feature of that day against the guide (a recipe with the
+  window and the command, a picture, the menu paths, an entry in Find a property). The menu paths were read from the built
+  window's actions and all matched; the Tools and View lists of chapter 20 were the old ones. Added: two recipes (a force field
+  that fits, the methods section), six pictures, the Tools windows' table, the hydrofluoroethers, the solvation and
+  water-surface folders' files; one wrong command fixed (`columns --with`). FIND-1: three entries more, two stale "not in
+  QuantaBench" lines gone. **Open:** six pictures have no method in the script (binding, bonds, isotherm, pka, structure,
+  surface-activity); no picture yet of the viscosity plot, of Look up measured values (it needs the network) or of the
+  solvation and water-surface set-ups.
 Brandon (2026-11-29) agreed to a User guide beside the Methods guide (DOC-1): the Methods guide says what the methods
 are, the User guide how to use the app.
 - **Format** (fixed, so chapters can be written in parallel): one Markdown file per chapter in
@@ -3129,7 +3257,15 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
 - BIND-1c: CREST's NCI mode or `xtb dock` for large hosts, where 60 rigid starts are few. α-, β- and γ-cyclodextrin have their open
   ring and starts through it since 2026-12-24.
 - BIND-1e: `scripts/binding_benchmark.py` with g-xTB and CPCM-X on NOVA: nine PFAS on a benzyltributylammonium site (Wahman et al. 2023), six quaternary
-  ammoniums (Jiang et al. 2024), PFBA to PFOA in β-cyclodextrin, two ion pairs. A site with one or two styrene units beside it is the next model.
+  ammoniums (Jiang et al. 2025), PFBA to PFOA in β-cyclodextrin, two ion pairs. A site with one or two styrene units beside it is the next model. With GFN2-xTB
+  all four sets have run (docs/BINDING.md).
+- **BIND-1f, a molecule alone searched as hard as the pair · code in-PR 2026-12-25, the full test is open:** the β-cyclodextrin set came out in the reverse order (rank
+  correlation −0.90, n = 5). The ring used alone was 11.4 kcal/mol above the lowest ring known. Now `binding._improve` cuts both molecules out of the poses, relaxes them alone, takes a lower
+  shape as the reference (`_adopt`) and lays it into the poses; `screen` shares the molecules alone, sets earlier pairs against a shape found later (`Binding.rebase`) and searches them
+  again (`_search_again`). The stored rings are new. In the search energy, on the old poses, the rank correlation goes from −0.60 to 0.30 and a CF2 from +0.9 to −0.2 kcal/mol, where
+  −1.3 is measured (docs/BINDING.md). Open: the whole set with `scripts/binding_benchmark.py` on the workstation, into a new results file, and the other three sets, which are from the old recipe.
+- BIND-1g: weigh the shapes of a molecule alone by their free energies, as the poses are (at most RT ln 3 = 0.65 kcal/mol today).
+- BIND-1h: the lowest β ring has its CH2OH arms at 115 degrees. Check it with g-xTB or a density functional. If it is an artefact of GFN2-xTB with ALPB, the search needs another level.
 - BIND-1d: a build's list as guests from the table, and the result as a column.
 
 ### ISO-1: Surface tension against concentration · in-PR 2026-12-24 (branch `feat/isotherm`)
@@ -3169,7 +3305,9 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
 - **COL-1, more columns for a table · in-PR 2026-12-24 (branch `feat/computed-columns`):** `chem.extra_columns`, `quantabench-cli columns`, Columns > Compute more
   columns.... **Left:** the binding free energy to a chosen group as a column (minutes a molecule); the machines of `workers` for a long list.
 - **MD-FEP-1, free energy of solvation from a simulation · in-PR 2026-12-24 (branch `feat/solvation`):** `md.solvation`, `md.alchemy`, `md.solvation_analysis`,
-  `md solvation`, `md solvation-energy`, the Simulate dock's kind (docs/SOLVATION_MD.md). **Left:** a validation set of about ten molecules on a GPU (FreeSolv's
+  `md solvation`, `md solvation-energy`, the Simulate dock's kind (docs/SOLVATION_MD.md). Methane in TIP4P, two short CPU runs: 2.23 ± 0.14 and 2.40 ± 0.10
+  kcal/mol, measured 1.99 (2026-12-25). **Left:** methane with the default settings on a GPU, and a published value for the 1996 parameters in TIP4P to
+  compare it with (Jorgensen 2024's 2.60 is for the latest OPLS-AA, whose methane was changed in 2022); a polar molecule for the charge leg; a validation set of about ten molecules on a GPU (FreeSolv's
   fluorinated ones, 6:2 FTOH, hexafluoropropanol) in TIP4P/2005 against TIP4P; the methods paragraph (`md write-up`) for this kind; a live plot of
   the windows; replica exchange between windows; ions with their finite-size corrections; LJ-PME for the liquid.
 - **PKA-1, computed pKa · in-PR 2026-12-24 (branch `feat/pka`):** `chem.pka`, `quantabench-cli pka`, Tools > pKa... (docs/PKA.md). **Left:** the macroscopic
@@ -3711,6 +3849,21 @@ the run: `c6f14_oplsaa_openmm_ljpme_fp64\`.
   series of the new molecule); the `--rerun openmm-gpu` idea from GPU-SCREEN-1 (the double context could rerun the
   frames on the GPU); with double samples the frame rerun is a confirmation only (per frame within 0.07 mN/m of LAMMPS
   here), so fewer saved frames would do.
+
+### MTS-2: MTS 4/2 fs is the default for liquids without hydrogen · in-PR 2026-12-24
+Brandon approved it on 2026-12-24 after two more liquids (perfluorodecalin, perfluorodibutyl ether) agreed with plain
+2 fs: docs/ENGINES.md, "Multiple time stepping".
+- **Built:** `md.liquid.default_mts` decides when a liquid-slab folder is written without `--mts`: 4/2 fs (nonbonded
+  split) on OpenMM for a molecule without hydrogen at 2 fs, when the outer step is within a quarter of the fastest
+  bond's period and the slab's intervals are even; else off. `--mts off` and Simulate's Multiple time stepping row turn
+  it off. Recorded as `mts_source` and `mts_why`. Campaigns follow it (`mts` in campaign.json; a liquid with a run built
+  without MTS keeps its runs alike). The methods text names the films that ran with it. Existing folders are untouched.
+- **Limits, said in the docs:** two runs each way cannot show a shift of σ under about 2 mN/m; the density (within
+  0.04 %) is the sharp check. Plain 3 fs reads about 5 % low and is not offered.
+- **Open:** `md liquid-slab` itself has no time-step option, so its folders stay at 1 fs without MTS (a `--timestep 2`
+  there would make the default reachable from that command). MTS in the bulk NPT and in the bulk-liquid recipe (MTS-1's
+  follow-up) is still not built. A third liquid with a polar group (a perfluoro ketone or nitrile has a faster bond;
+  the writer turns MTS off where the fastest bond is too fast for 4 fs) has not been run both ways.
 
 ### MTS-1: Multiple time stepping for OpenMM slabs · done 2026-12-08: the opt-in option, validated 2026-12-07
 From the QuantaBench chat (2026-12-06): does evaluating the expensive forces less often speed up the OpenMM slabs

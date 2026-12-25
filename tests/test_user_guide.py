@@ -1,6 +1,7 @@
 """The User guide (USER-GUIDE-1): every chapter's header and links, the loader and its search, ``quantabench-cli guide``
 and Help > User guide... (offscreen)."""
 
+import re
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,107 @@ HEADER = "---\ntitle: {title}\norder: {order}\nkeywords: {kw}\n---\n"
 
 def _write(folder: Path, name: str, text: str) -> None:
     (folder / name).write_text(text, encoding="utf-8")
+
+
+# ================================================================================ what the chapters tell the reader to do
+_PLACEHOLDER = re.compile(r"\.\.\.|[\[|<]|\b(?:DIR|FILE|NAME|SMILES|RUN|RUN_DIR|CHAPTER|COMPOUND|KEY|MOLECULE|TEXT|JOB|KIND|VALUE|PS|N|K)\b")
+_QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
+
+
+def _commands(chapter):
+    """(line, command) for every ``quantabench-cli ...`` of a chapter, in a code block or in backticks, that is written out in full
+    (no DIR, FILE or [option] in it). A command that goes on after a backslash is one command."""
+    text = re.sub(r"\\\n\s*", " ", chapter.body)
+    fence = False
+    for n, line in enumerate(text.split("\n"), 1):
+        if line.lstrip().startswith("```"):
+            fence = not fence
+            continue
+        found = [line.strip()] if fence and line.strip().startswith("quantabench-cli ") else \
+            [] if fence else re.findall(r"`(quantabench-cli [^`]+)`", line)
+        for c in found:
+            c = c.split(" #")[0].strip()
+            if not _PLACEHOLDER.search(_QUOTED.sub("", c)):
+                yield n, c
+
+
+def test_every_command_in_the_guide_is_one_the_command_line_takes():
+    """A chapter written before an option was renamed would send the reader to an error (``columns --with``, 2026-12-25). A command
+    named without its arguments ("`quantabench-cli pubchem` adds ...") is fine: only an option or a choice that does not exist fails."""
+    import contextlib
+    import io
+    import shlex
+
+    from quantabench import cli
+
+    parser = cli.build_parser()
+    checked, bad = 0, []
+    for c in ug.list_chapters():
+        if c.number == "50":                                    # generated, and it lists options, not commands to run
+            continue
+        for n, command in _commands(c):
+            err = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    parser.parse_args(shlex.split(command)[1:])
+            except SystemExit as exc:
+                said = err.getvalue().strip().splitlines()[-1:] or [""]
+                if exc.code and "the following arguments are required" not in said[0]:
+                    bad.append(f"{c.path.name}:{n}: {command}: {said[0]}")
+            checked += 1
+    assert not bad, "\n".join(bad)
+    assert checked > 100
+
+
+_MENU_PATH = re.compile(r"\b(File|Edit|Build|View|Tools|Help)\*{0,2} > ")
+#: menus that fill themselves when they open, the guide's own placeholder, and Help's search (a menu entry on macOS only, a field elsewhere)
+_DYNAMIC = ("view > pop out panel", "view > (a dock's name)", "file > open recent project", "help > search menus and settings")
+
+
+@gui
+def test_every_menu_path_in_the_guide_is_in_the_window(tmp_path):
+    """"Tools > pKa..." in a chapter has to be where the window has it: the menus were regrouped once (UI-11) and will be again."""
+    pytest.importorskip("PySide6")
+    import time
+
+    from quantabench import settings as sm
+    from quantabench.gui.main_window import MainWindow
+
+    def plain(text):
+        return " ".join(text.replace("**", "").replace("*", "").replace("`", "").replace("&", "").split()).lower()
+
+    app = _app()
+    w = MainWindow(sm.Settings(output_dir=str(tmp_path)))
+    try:
+        have = set()
+
+        def walk(menu, path):
+            for a in menu.actions():
+                if a.isSeparator() or not a.text():
+                    continue
+                here = [*path, a.text()]
+                have.add(plain(" > ".join(here)))
+                have.add(plain(" > ".join(here)).rstrip("."))
+                if a.menu() is not None:
+                    walk(a.menu(), here)
+
+        for a in w.menuBar().actions():
+            if a.menu() is not None:
+                walk(a.menu(), [a.text()])
+        assert "tools > find a property..." in have and "view > workspace > build" in have
+        bad = []
+        for c in ug.list_chapters():
+            raw = " ".join(" ".join(line for _i, line in ug._outside_code(c.body)).split())     # a path may wrap over two lines
+            for m in _MENU_PATH.finditer(raw):
+                rest = plain(raw[m.start():m.start() + 120])
+                if not any(rest.startswith(h) for h in have) and not rest.startswith(_DYNAMIC):
+                    bad.append(f"{c.path.name}: {raw[m.start():m.start() + 60]!r}")
+        assert not bad, "\n".join(bad)
+    finally:
+        w.close()
+        t = time.time()
+        while not w.closed and time.time() - t < 30:
+            app.processEvents()
 
 
 # ============================================================================================ the chapters

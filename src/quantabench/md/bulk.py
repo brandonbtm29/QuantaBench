@@ -63,6 +63,8 @@ class BulkLiquidConfig:
     density: float | None = None             # g/cm³ to pack at; None: the estimate
     packing: str = "auto"
     seed: int = 20261120
+    conformers: int | str = "auto"           # the start's conformers, as md.liquid.LiquidSlabConfig (CONF-START-1)
+    stereo: str = "warn"                     # stereo the SMILES leaves open: warn | error (STEREO-1)
     # the gas phase
     gas: bool = True
     gas_copies: int = 64
@@ -124,7 +126,8 @@ def liquid_config(tm: TypedMolecule, density: float, cfg: BulkLiquidConfig) -> L
                              density=cfg.density, packing=cfg.packing, seed=int(cfg.seed), engine=cfg.engine,
                              bulk_ns=float(cfg.equil_ns) + float(cfg.production_ns), dump_every=0, frame_every=0,
                              kb_every=0, ta_every=0, reference_density=cfg.reference_density,
-                             reference_note=cfg.reference_note)
+                             reference_note=cfg.reference_note, conformers=cfg.conformers,
+                             stereo=cfg.stereo)
     if float(cfg.timestep) != float(out.timestep):
         out = L.at_timestep(out, float(cfg.timestep))
     if cfg.frames_ps:
