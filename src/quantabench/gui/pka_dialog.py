@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..chem import pka as X
+from .forms import grow
 
 WHAT = ("In water at 25 °C, each group on its own with the rest of the molecule neutral. For a base the number is the pKa of its cation: "
         "where it lies above the pH, the base carries its proton. The ± is the mean error for that kind of group.")
@@ -80,6 +81,7 @@ class PkaDialog(QDialog):
         rel.addWidget(self.find_btn)
         self.ph = QDoubleSpinBox()
         self.ph.setObjectName("pka_ph")
+        self.ph.setToolTip("The pH of the water the 'Charged at the pH' column is for")
         self.ph.setRange(-2.0, 16.0)
         self.ph.setSingleStep(0.5)
         self.ph.setValue(7.4)
@@ -99,7 +101,7 @@ class PkaDialog(QDialog):
         self.bar.hide()
         row.addWidget(self.bar, 1)
         row.addWidget(self.go)
-        form = QFormLayout()
+        form = grow(QFormLayout())
         form.addRow("Molecule", self.smiles)
         form.addRow("Measured relative", rel)
         form.addRow("pH", row)

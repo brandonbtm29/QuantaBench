@@ -2,6 +2,21 @@
 
 ## Unreleased (after 0.3.0)
 
+### The new windows on a Mac (UI-13, 2026-12-24)
+A walk through every window and dock added on 2026-12-24, on macOS and on Linux, and what it turned up.
+- Fixed: on a Retina screen the five workspace icons at the left showed only their top left quarter.
+- Fixed: on macOS the fields of the new windows kept their smallest size, so a SMILES field showed a dozen characters and a list's
+  text was cut (Partition coefficients, pKa, Bond strengths, Binding energy, Molecule sheet, Surface tension isotherm, Monolayer
+  calculator, the Simulate steps, the Surface builder, the table's two look-up windows, the Machines dock). They fill their row
+  now, as on Windows and Linux.
+- Fixed: the Machines dock set the smallest size of the whole window. In the Calculate workspace the window could not be made
+  narrower than 1734 points on a MacBook, wider than its 1728-point screen. The dock scrolls now and its four buttons stand in
+  two rows, and the Simulate dock's OVITO button has a short name. The smallest window in Calculate is 1636 x 785 points there
+  now, in Simulate 1486 x 817.
+- Fixed: in the Machines dock on macOS the Split list showed its text twice, one over the other.
+- The plots of Simulate > Runs > Structure... are in the window's colours before the first result too, not black.
+- Build > Model Kit (Build mode) is spelled like the dock. Tooltips on a dozen fields that said little by themselves.
+
 ### A dialog closed at the wrong moment, and how good binding energies are (FIX-13, BIND-1, 2026-12-24)
 - Fixed: a dialog that was closed in the moment its background thread ended could take the whole program down ("QThread: Destroyed while thread is still
   running"). It now waits for the thread first. Seen as a rare crash of the tests on macOS.

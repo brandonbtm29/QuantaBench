@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -53,6 +54,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
@@ -60,6 +62,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from .forms import grow
 
 COLUMNS = ("Machine", "Status", "Split", "Share", "Run", "Hardware", "Throughput (molecules/h)", "MD (ns/day)",
            "Updated", "Progress")
@@ -163,7 +167,18 @@ class MachinesPanel(QWidget):
         # (``JobMonitor.update_machine_bars``); the Progress column is shown when Settings.jobs.machine_bars is on
         self.progress: dict[str, tuple[float | None, str]] = {}
         self.progress_on = False
-        lay = QVBoxLayout(self)
+        # the panel scrolls when its dock is small, so it never sets the smallest size of the window (it used to make the
+        # Calculate workspace wider than a 16-inch MacBook's screen)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        inner = QWidget()
+        scroll = QScrollArea()
+        scroll.setObjectName("machines_scroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(inner)
+        outer.addWidget(scroll)
+        lay = QVBoxLayout(inner)
         lay.addWidget(self._md_notice_box())
         self.here = QLabel()
         self.here.setWordWrap(True)
@@ -182,6 +197,7 @@ class MachinesPanel(QWidget):
         self.table.setColumnWidth(COL["Progress"], 220)
         self.table.setColumnHidden(COL["Progress"], True)
         self.table.itemSelectionChanged.connect(self._selection_changed)
+        self.table.setMinimumHeight(90)
         lay.addWidget(self.table, 1)
         lay.addWidget(self._budget_box())
         self.note = QLabel()
@@ -201,11 +217,12 @@ class MachinesPanel(QWidget):
                                      "QuantaBench with MD-BENCH-3). Any time, also after Not now.")
         self.md_bench_btn.clicked.connect(self.run_md_benchmark_selected)
         folder = QPushButton("Open registry folder")
+        folder.setToolTip("The folder with one file per machine: what each computer has and how fast it measured")
         folder.clicked.connect(self._open_registry)
-        row.addWidget(self.refresh_btn)
-        row.addWidget(self.bench_btn)
-        row.addWidget(self.md_bench_btn)
-        row.addWidget(folder)
+        grid = QGridLayout()                 # two rows: four buttons side by side were wider than the dock
+        for i, b in enumerate((self.refresh_btn, self.bench_btn, self.md_bench_btn, folder)):
+            grid.addWidget(b, i // 2, i % 2)
+        row.addLayout(grid)
         row.addStretch(1)
         lay.addLayout(row)
         self.refresh()
@@ -520,7 +537,7 @@ class MachinesPanel(QWidget):
     def _budget_box(self) -> QGroupBox:
         box = QGroupBox("Processing budget")
         self.budget_box = box
-        form = QFormLayout(box)
+        form = grow(QFormLayout(box))
         self.budget_machine = QLabel("Select a machine")
         form.addRow("Machine", self.budget_machine)
         self.priority = QComboBox()
@@ -865,6 +882,7 @@ class MachinesPanel(QWidget):
 
     def _split_widget(self, key: str, s) -> QWidget:
         box = QWidget()
+        box.setAutoFillBackground(True)      # covers the cell's own text, which showed through the list on macOS
         lay = QHBoxLayout(box)
         lay.setContentsMargins(0, 0, 0, 0)
         c = s.machine_control_for(key)

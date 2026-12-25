@@ -1200,7 +1200,7 @@ def install(win) -> None:
     win.a_undo, win.a_redo = undo, redo
     build = _menu(win, "Build")
     if build is not None:
-        a = keymap.bind(win, QAction("Model kit (Build mode)", win), "build.model_kit",
+        a = keymap.bind(win, QAction("Model Kit (Build mode)", win), "build.model_kit",
                         "Build or edit in the 3D view with the Model Kit")
         a.triggered.connect(lambda _checked=False: win.set_view_mode("build"))
         build.addAction(a)

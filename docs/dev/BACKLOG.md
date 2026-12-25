@@ -669,6 +669,17 @@ Done in the branch:
   registered by `user_guide_window.install` with the window's panels.
 - Tests: `tests/test_gui_help_search.py`. Screenshots: `docs/dev/screenshots/UI-10/`.
 
+## UI-13: The windows of 2026-12-24 looked at on macOS · in-PR 2026-12-24
+
+A script opened every window and dock merged on 2026-12-24 on the MacBook and under xvfb, saved each as a picture and listed text that
+does not fit, fields without a tooltip, the tab order and the menus with their keys. Fixed in the PR: the workspace icons at 2x, form
+fields that stay small on macOS (`gui.forms.grow`), the Machines dock as the widest thing in the window, the doubled text in its Split
+list, the black plots of the Structure window. Tests: `tests/test_gui_walk_fixes.py`.
+**Left** (needs-Brandon, in the PR text): the window is still wider than a 13-inch screen (1440 points) in Calculate and Simulate, set by
+the Pipeline dock, the playback bar and the Jobs dock; `gui.forms.grow` is not yet on Settings, the job dialog and the older table
+windows; where the main button goes (Compute beside the fields, Look up left of Close); whether the tick boxes of a list are drawn in the
+dark mode of macOS (in the pictures only the first row's is, in a bare Qt list too).
+
 ## UI-11: The View and Tools menus in groups · in-PR 2026-12-24 (branch `feat/menu-order`)
 
 `gui.menu_order` sorts what the panels added. **Left:** the Build menu, and the molecule list's right-click menu with the calculators.

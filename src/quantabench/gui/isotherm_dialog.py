@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from ..analysis import isotherm as I
 from ..chem import surface_activity as S
+from .forms import grow
 
 HINT = "c (mM)\tsurface tension (mN/m)\n0\t72.0\n0.1\t71.2\n0.3\t69.5\n1\t64.9\n..."
 WHAT = ("Paste a table with a column of concentrations and one of surface tensions, titles included, or open a CSV file. "
@@ -85,6 +86,7 @@ class IsothermDialog(QDialog):
             return box
 
         self.unit = combo("isotherm_unit", UNITS)
+        self.unit.setToolTip("The unit of the first column. From the column's title: read from a title such as c (mM)")
         self.kind = combo("isotherm_kind", KINDS)
         self.kind.setToolTip("Gibbs' n: 1 or 2. An ionic surfactant alone brings its counterion to the surface with it, so the same "
                              "slope means half as many molecules there")
@@ -116,7 +118,7 @@ class IsothermDialog(QDialog):
         self.no_films_btn = QPushButton("Remove films")
         self.no_films_btn.clicked.connect(self._remove_films)
         self.no_films_btn.setEnabled(False)
-        form = QFormLayout()
+        form = grow(QFormLayout())
         form.addRow("Concentrations in", self.unit)
         form.addRow("Molar mass", self.mass)
         form.addRow("Surfactant", self.kind)

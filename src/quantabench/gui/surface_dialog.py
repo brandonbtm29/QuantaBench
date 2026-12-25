@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from ..build import surfaces
 from . import workers
+from .forms import grow
 
 BOND_WARN_A = 0.5     # Å; a hand move that changes a bonded distance more than this split the molecule
 
@@ -45,7 +46,7 @@ class SurfaceDialog(QDialog):
         self.gpu = gpu
         self.system = None
         self._previewed = False
-        form = QFormLayout()
+        form = grow(QFormLayout())
         self.nx, self.ny = QSpinBox(), QSpinBox()
         for w, v in ((self.nx, 16), (self.ny, 9)):
             w.setRange(1, 200)

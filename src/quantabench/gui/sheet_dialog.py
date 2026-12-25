@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..chem import sheet as S
+from .forms import grow
 
 WHAT = "The recipes' numbers beside the measured ones, on one page to read, to save or to print."
 SCHEME = "qb-sheet"
@@ -109,6 +110,7 @@ class SheetDialog(QDialog):
             checks.addWidget(box)
         self.ph = QDoubleSpinBox()
         self.ph.setObjectName("sheet_ph")
+        self.ph.setToolTip("The pH of the water that the sheet's values at a pH are for")
         self.ph.setRange(-2.0, 16.0)
         self.ph.setSingleStep(0.5)
         self.ph.setValue(7.4)
@@ -123,7 +125,7 @@ class SheetDialog(QDialog):
         row.addWidget(self.bar, 1)
         row.addStretch(0)
         row.addWidget(self.go)
-        form = QFormLayout()
+        form = grow(QFormLayout())
         form.addRow("Molecule", self.molecule)
         form.addRow("Title", self.title)
         form.addRow("What", checks)
