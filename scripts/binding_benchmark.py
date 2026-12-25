@@ -61,7 +61,7 @@ def _resin() -> tuple:
 SETS = {s.key: s for s in (
     Set("resin", "PFAS on a strong-base resin", "Wahman et al. 2023, 10.1021/acsestwater.3c00396", _resin(), "relative",
         "Three gel resins, their mean logarithm; PSR2 Plus carries tributylammonium groups, which the model is."),
-    Set("quaternary", "Quaternary ammoniums of different size, PFOS", "Jiang et al. 2024, 10.1016/j.watres.2024.122749",
+    Set("quaternary", "Quaternary ammoniums of different size, PFOS", "Jiang et al. 2025, 10.1016/j.watres.2024.122749",
         tuple(("-".join(map(str, c)), f"{'-'.join(map(str, c))}={benzylammonium(*c)}", PFAS["PFOS"], rank)
               for c, rank in (((12, 1, 1), 1.0), ((8, 1, 1), 2.0), ((4, 4, 4), 3.0), ((4, 1, 1), 4.5), ((2, 2, 2), 4.5), ((1, 1, 1), 6.0))), "rank",
         "The order of the resins' selectivity for seven PFAS; the numbers are the carbons of the three chains on the nitrogen."),

@@ -3129,7 +3129,13 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
 - BIND-1c: CREST's NCI mode or `xtb dock` for large hosts, where 60 rigid starts are few. α-, β- and γ-cyclodextrin have their open
   ring and starts through it since 2026-12-24.
 - BIND-1e: `scripts/binding_benchmark.py` with g-xTB and CPCM-X on NOVA: nine PFAS on a benzyltributylammonium site (Wahman et al. 2023), six quaternary
-  ammoniums (Jiang et al. 2024), PFBA to PFOA in β-cyclodextrin, two ion pairs. A site with one or two styrene units beside it is the next model.
+  ammoniums (Jiang et al. 2025), PFBA to PFOA in β-cyclodextrin, two ion pairs. A site with one or two styrene units beside it is the next model. With GFN2-xTB
+  all four sets have run (docs/BINDING.md).
+- **BIND-1f, a molecule alone searched as hard as the pair · open (found 2026-12-25):** the β-cyclodextrin set came out in the reverse order (rank correlation
+  −0.90, n = 5) with values 2 to 9 kcal/mol too negative. The ring cut out of the best poses is up to 15 kcal/mol lower (GFN2-xTB, ALPB) than the stored ring that
+  is used alone, by a different amount for each guest. Since 2026-12-25 a result says so in a note (`binding.lower_alone`, `Pose.strain_kcal`). To do: relax the
+  host cut out of every refined pose by itself and take the lowest shape found, over all the guests of a screen, as the host alone; the same for the guest.
+  Then run the cyclodextrin set again, and replace its rule of 1 kcal/mol per CF2 by measured values for each acid.
 - BIND-1d: a build's list as guests from the table, and the result as a column.
 
 ### ISO-1: Surface tension against concentration · in-PR 2026-12-24 (branch `feat/isotherm`)

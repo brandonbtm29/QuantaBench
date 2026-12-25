@@ -17,9 +17,15 @@ The method:
    and the free energy of solvation from CPCM-X, or from ALPB where xtb has no CPCM-X.
 4. ΔG for 1 mol/L of each; the poses are weighed by their free energies.
 
-**What the number is good for.** Differences between groups for one PFAS, or between PFAS for one group. The absolute value of a pair
-of opposite ions in water is a small difference between two numbers of a hundred kcal/mol and more, and a continuum has no room for a
-bridging water; expect errors of several kcal/mol. docs/BINDING.md has the tests.
+**What the number is good for.** A first guess at differences between groups for one PFAS, or between PFAS for one group. The absolute
+value of a pair of opposite ions in water is a small difference between two numbers of a hundred kcal/mol and more, and a continuum has no
+room for a bridging water; expect errors of several kcal/mol. docs/BINDING.md has the tests: with GFN2-xTB and CPCM-X sulfonates against
+carboxylates on one site come out right, the length of a perfluoroalkyl chain for the most part, the chains on a quaternary nitrogen and
+the acids in β-cyclodextrin do not.
+
+**A molecule alone must be in its lowest shape.** Each pose records what its shape in the pair costs each molecule (``Pose.strain_kcal``).
+Below zero the search for the molecule alone missed a better shape, and that much is wrongly counted as binding: the result then carries a
+note (``lower_alone``). β-cyclodextrin does this by up to 15 kcal/mol (BIND-1f).
 """
 
 from __future__ import annotations
@@ -83,6 +89,7 @@ HOSTS: dict[str, Group] = {g.key: g for g in (
     Group("alpha-cyclodextrin", "α-cyclodextrin", ""), Group("beta-cyclodextrin", "β-cyclodextrin", ""),
     Group("gamma-cyclodextrin", "γ-cyclodextrin", ""),
 )}
+STRAIN_NOTE_KCAL = 2.0                                          # a molecule this much lower in the pair's shape than alone gets a note
 HOLLOW_A = 1.8                                                  # Å between the middle of a host and its nearest atom's surface that make a hollow
 
 
@@ -120,6 +127,7 @@ class Pose:
     contacts: list[str] = field(default_factory=list)
     pairs: list[tuple[int, int]] = field(default_factory=list)                  # the contacts' atoms
     counterpoise_kcal: float | None = None   # what the basis set superposition adds to ΔE (already in energy_kcal)
+    strain_kcal: tuple[float, float] | None = None    # host, guest: its shape in the pair against the molecule alone (``_strain``)
 
     @property
     def free_kcal(self) -> float:
@@ -171,6 +179,7 @@ class Binding:
     def to_dict(self) -> dict:
         return {**row(self), "poses": [{"dG_kcal": p.free_kcal, "dE_kcal": p.energy_kcal, "thermal_kcal": p.thermal_kcal,
                                         "solvation_kcal": p.solvation_kcal, "counterpoise_kcal": p.counterpoise_kcal,
+                                        "strain_kcal": list(p.strain_kcal) if p.strain_kcal else None,
                                         "contacts": p.contacts, "xyz": self.xyz(i)} for i, p in enumerate(self.poses)]}
 
 
@@ -409,11 +418,12 @@ def _bind(host: Molecule, guest: Molecule, s: Setup, tell, should_stop) -> Bindi
             de += cp
         solv = _solvation(numbers, pos, charge, s, should_stop) - host.solvation_kcal - guest.solvation_kcal
         poses.append(Pose(de, thermal - host.thermal_kcal - guest.thermal_kcal + STANDARD_STATE_KCAL, solv, pos,
-                          *contacts(numbers, pos, n), cp))
+                          *contacts(numbers, pos, n), cp, _strain(host, guest, pos, s, should_stop)))
     if not poses:
         raise BindingError(f"{title}: no pose kept its bonds; a proton moves between these two")
     tell(f"{title}: frequencies, energies and solvation", 2)
     poses.sort(key=lambda p: p.free_kcal)
+    notes += lower_alone((host.name, guest.name), poses[0].strain_kcal)
     return Binding(host.name, guest.name, host.smiles, guest.smiles, (host.charge, guest.charge), s.level, s.solvent, s.solvation_model,
                    numbers, poses, bonds, n, len(starts), notes)
 
@@ -604,6 +614,27 @@ def _energy(numbers, positions, charge: int, s: Setup, should_stop, ghosts: Sequ
         return B.level_energy(numbers, positions, s.level, d, charge=charge, threads=s.threads, ghosts=ghosts, should_stop=should_stop)
 
 
+def _strain(host: Molecule, guest: Molecule, pos: np.ndarray, s: Setup, should_stop) -> tuple[float, float]:
+    """What its shape in the pair costs each molecule (host, guest; kcal/mol): the energy at the level and the solvation of the molecule
+    cut out of the pair, less those of the molecule alone. Above 0 when the molecule alone is in its lowest shape; below 0 the search
+    for it alone missed a better one, and ΔG is too negative by as much (``lower_alone``)."""
+    n = len(host.numbers)
+    out = []
+    for m, x in ((host, pos[:n]), (guest, pos[n:])):
+        if len(m.numbers) == 1:
+            out.append(0.0)
+            continue
+        out.append((_energy(m.numbers, x, m.charge, s, should_stop) - m.energy_ev) * KCAL_PER_EV
+                   + _solvation(m.numbers, x, m.charge, s, should_stop) - m.solvation_kcal)
+    return out[0], out[1]
+
+
+def lower_alone(names: Sequence[str], strain: Sequence[float] | None) -> list[str]:
+    """A note for each molecule that is more than ``STRAIN_NOTE_KCAL`` lower in the pair's shape than alone."""
+    return [f"{name} alone is not in its lowest shape: cut out of the best pose it is {-x:.1f} kcal/mol lower by itself, so ΔG is too "
+            "negative by about as much" for name, x in zip(names, strain or (), strict=False) if x < -STRAIN_NOTE_KCAL]
+
+
 def _counterpoise(host: Molecule, guest: Molecule, pos: np.ndarray, s: Setup, should_stop) -> float:
     """Boys and Bernardi's correction (kcal/mol, above 0): what each molecule gains in the complex from the other's basis functions."""
     n = len(host.numbers)
@@ -673,5 +704,5 @@ def report(results: Sequence[Binding]) -> list[str]:
                        + ", ".join(p.contacts))
         out += [f"  note, {b.host}: {n}" for b in mine for n in b.notes]
     if len(results) > 1:
-        out += ["", "  Compare the rows with each other; the absolute numbers are several kcal/mol uncertain."]
+        out += ["", "  Compare the rows with each other; a difference below 2 kcal/mol is none, and the absolute numbers are several kcal/mol uncertain."]
     return out

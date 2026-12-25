@@ -133,7 +133,8 @@ PROPERTIES: tuple[Property, ...] = (
              "amide, ...) or to another molecule, in water, another solvent or the gas phase.", "kcal/mol, log K",
              "binding-to-a-functional-group",
              (Route(QUANTUM, "Sixty start poses, GFN2-xTB geometries and frequencies, better energies, a solvation model",
-                    "For ranking groups or molecules: the absolute numbers are several kcal/mol uncertain.", "minutes a pair",
+                    "A first guess at the order of groups or molecules: differences below 2 kcal/mol are none, the absolute numbers are several kcal/mol "
+                    "uncertain.", "minutes a pair",
                     "Tools > Binding energy...", 'quantabench-cli binding "{smiles}" --groups', "dialog:binding"),),
              "host guest complex dimer interaction energy association constant affinity sorbent resin ion exchange amine ammonium cyclodextrin "
              "counterpoise noncovalent hydrogen bond ion pair"),

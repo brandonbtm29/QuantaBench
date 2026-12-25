@@ -36,7 +36,8 @@ from ..chem import partition as P
 from .pose_view import PoseView
 
 WHAT = ("The free energy of holding the molecule against each group as a 1:1 pair, at 25 °C and 1 mol/L; below 0 it binds. Compare the rows "
-        "with each other: the absolute numbers are several kcal/mol uncertain. Draw the molecule as it is at the pH, PFOA as its anion.")
+        "with each other and take their order as a first guess: a difference below 2 kcal/mol is none, and the absolute numbers are several "
+        "kcal/mol uncertain. Draw the molecule as it is at the pH, PFOA as its anion.")
 LEVELS = (("g-xTB", "gxtb"), ("GFN2-xTB (rough)", "gfn2"), ("wB97M-V/def2-TZVPPD (Psi4)", "wb97m-v/def2-tzvppd"),
           ("M06-2X/def2-TZVP (Psi4)", "m06-2x/def2-tzvp"))
 HEADERS = ("With", "ΔG", "log K", "ΔE", "Thermal", "Solvation", "Closest contacts")
