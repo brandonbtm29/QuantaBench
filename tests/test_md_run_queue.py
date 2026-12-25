@@ -466,3 +466,26 @@ def test_what_a_time_did_stays_when_the_times_change(runs):
     assert ov["paused"] and ov["pause_at"] is None and "it goes on at" in Q.headline(ov)
     Q.resume(start_here=False)
     assert not Q.overview()["paused"] and Q.load().set_at > time.time() - 60
+
+
+def test_a_time_to_go_on_lifts_a_hold_as_resume_does(runs):
+    """FIX-17: a run that was paused by itself kept the queue waiting past the time somebody had set to go on."""
+    Q.add(runs[:1])
+    q = Q.load()
+    q.paused, q.set_at, q.resume_at = True, clock("2027-01-01 12:00"), clock("2027-01-01 23:00")
+    state = {"hold": {"why": "r1 was paused by itself", "resumes": q.resumes, "at": clock("2027-01-01 10:00")}}
+    assert Q._hold(q, state, clock("2027-01-01 22:59")) and not Q._hold(q, state, clock("2027-01-01 23:00"))
+    state["hold"]["at"] = clock("2027-01-01 23:30")                      # paused by itself after that: it holds again
+    assert Q._hold(q, state, clock("2027-01-02 01:00"))
+
+
+def test_a_lifted_hold_stays_lifted_when_the_times_change(runs):
+    Q.add(runs[:1])
+    now = time.time()
+    q = Q.load()
+    q.paused, q.set_at, q.resume_at = True, now - 200.0, now - 100.0
+    Q.save(q)
+    state = {"hold": {"why": "r1 was paused by itself", "resumes": q.resumes, "at": now - 300.0}}
+    assert not Q._hold(q, state)
+    Q.plan(pause_at=now + 3600.0)
+    assert not Q._hold(Q.load(), state) and not Q.blocked(Q.load())["paused"]

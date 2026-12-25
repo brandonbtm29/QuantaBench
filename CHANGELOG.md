@@ -2,6 +2,13 @@
 
 ## Unreleased (after 0.3.0)
 
+### Three recipes run again where OpenMM has a Python of its own (FIX-17, 2026-12-25)
+- Viscosity (`md transport`), solvation (`md solvation`) and one molecule through the surface of water (`md water-surface`) stopped at the first line of their
+  main part with `No module named 'rdkit'` when OpenMM lives in its own small environment (`envs/openmm.yml`), as it does on Windows and macOS. The liquid
+  part before it is kept: `quantabench-cli md resume FOLDER` goes on from there. Liquids, slabs and films on water were not affected.
+- A test now loads everything an OpenMM run imports with numpy and openmm alone, and runs a very short viscosity run that way.
+- Run queue: a time to go on now also lifts a hold, as **Resume** does. A run that had been paused by itself kept the queue waiting past that time.
+
 ### OpenMM is found whatever lies in the temporary folder (FIX-16, 2026-12-25)
 - QuantaBench checked for OpenMM from the computer's shared temporary folder. Python looks for its modules in the current folder first, so a file called `re.py`
   that another program had left there made the check fail, and with it every OpenMM run. The checks now run in an empty folder of their own, and OpenMM's

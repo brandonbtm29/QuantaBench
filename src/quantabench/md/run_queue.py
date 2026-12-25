@@ -23,7 +23,8 @@ liquid). One MD run at a time: the queue waits while another one goes on this co
   can be told once to pause at a time and to go on at a time. When it is time, the current run stops with a checkpoint (or finishes first,
   ``finish_first``), and later goes on from there. ``blocked`` works this out from ``queue.json`` and the clock alone, so the window, the
   command line and the queue's process agree. **Resume** outside the hours holds until they end the next time.
-* A run that somebody pauses by itself (Jobs dock, ``md pause``) holds the queue until Resume: it is not started again behind their back.
+* A run that somebody pauses by itself (Jobs dock, ``md pause``) holds the queue until Resume, by hand or at the time that was set to go on:
+  it is not started again behind their back.
 * A run that ends before it simulates anything (no OpenMM, a broken setup) has failed, with the program's last line as the reason, also
   one that was to go on from its checkpoint; Try again lets it wait once more.
 * A run that ends without finishing (the computer was switched off) is resumed, up to ``MAX_STARTS`` times. One that fails or blows up is
@@ -519,6 +520,8 @@ def plan(machine: str | None = None, *, pause_at: float | None | str = "", resum
     q = load(machine)
     b = blocked(q)
     q.set_at = b["since"]                                   # what a time that is over has done stays
+    if q.resume_at and b["since"] == q.resume_at:
+        q.resumes += 1                                      # it was a Resume: a hold from before it stays lifted
     if b["by"] == "time":
         q.paused, q.changed = True, b["why"]
     elif not b["paused"] or b["by"] == "hours":
@@ -673,10 +676,14 @@ def overview(machine: str | None = None) -> dict:
             "conflicts": [p.name for p in conflicts(q.machine)]}
 
 
-def _hold(q: Queue, state: Mapping) -> str:
-    """Why the queue's process waits for Resume, or "" (it was not asked to go on since)."""
+def _hold(q: Queue, state: Mapping, now: float | None = None) -> str:
+    """Why the queue's process waits for Resume, or "" (it was not asked to go on since, by hand or with a time that has come)."""
     h = state.get("hold") or {}
-    return str(h.get("why") or "") if h and int(h.get("resumes", -1)) == q.resumes else ""
+    if not h or int(h.get("resumes", -1)) != q.resumes:
+        return ""
+    if q.resume_at and max(float(h.get("at") or 0.0), q.set_at) < q.resume_at <= (time.time() if now is None else now):
+        return ""
+    return str(h.get("why") or "")
 
 
 def clock_text(t: float | None, now: float | None = None) -> str:
@@ -846,7 +853,7 @@ class Worker:
                 e = self._next(q)
                 if e is None and not self.stay:
                     break
-                hold = _hold(q, self.state)
+                hold = _hold(q, self.state, self.now())
                 rest = blocked(q, self.now())
                 if e is None:
                     self.doing("waiting for new runs")
@@ -940,7 +947,7 @@ class Worker:
             self.note(e, state="paused", starts=starts)          # a run that stops every morning is not one that keeps ending
             now = load()
             if not asked and not blocked(now, self.now())["paused"]:             # somebody paused this run, not the queue: ask before it goes on
-                self.state["hold"] = {"why": f"{e.name} was paused by itself. Resume continues it", "resumes": now.resumes}
+                self.state["hold"] = {"why": f"{e.name} was paused by itself. Resume continues it", "resumes": now.resumes, "at": self.now()}
                 self.write()
             return None
         if how == "failed" or proc.poll() not in (0, None) and not st.get("segments"):
@@ -995,7 +1002,7 @@ class Worker:
         with contextlib.suppress(QueueError):
             now = load()
         if now.on_failure == "stop" and self._next(now) is not None:
-            self.state["hold"] = {"why": f"{e.name} failed. Resume goes on with the next run", "resumes": now.resumes}
+            self.state["hold"] = {"why": f"{e.name} failed. Resume goes on with the next run", "resumes": now.resumes, "at": self.now()}
             self.write()
 
 

@@ -56,7 +56,10 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-from rdkit import Chem
+try:
+    from rdkit import Chem
+except ModuleNotFoundError:             # OpenMM's own Python: see forcefield.py
+    Chem = None
 
 from . import oplsaa as O
 
