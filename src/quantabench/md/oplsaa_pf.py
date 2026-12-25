@@ -19,7 +19,8 @@ What it covers (the design note, docs/FORCEFIELDS.md, has the reasons and the va
   fluorinated carbon's charge adjusted for neutrality: ``SILVA_RULE``);
 * perfluoroethers (perfluoropolyethers, CF2-O-CF2, with -CF2CH2OH ends) from Black et al. 2017's OPLS-AA-based
   PFPE parameters (``PFE_*``; torsions with phase angles, so such a molecule is written with ``dihedral_style
-  fourier``, every OPLS torsion converted exactly);
+  fourier``, every OPLS torsion converted exactly). ``PFE_TORSION_SETS``: as published (the default), or with the five
+  torsions beside the O refitted to relaxed quantum chemistry scans (FF-1g, ``PFE_REFIT``);
 * dialkyl ethers (OPLS-AA), and hydrofluoroethers R-O-CFn (HFE-7000 to HFE-7500): OPLS-AA's ether on one side of the O, Black et al.'s
   perfluoroether on the other, with the terms across the O fitted to quantum chemistry (``HFE_RULE``, ``HFE_DIHEDRALS``);
 * perfluoroalkanesulfonate anions (CF3SO3-, CnF2n+1SO3-) and trifluoroacetate from CL&P (Canongia Lopes & Pádua),
@@ -90,7 +91,7 @@ REFERENCES = {
                  "an all-atom force field for molecular simulations and validation with new experimental vapor "
                  "pressures and liquid densities. J. Phys. Chem. B 2017, 121, 6588-6600. doi:10.1021/acs.jpcb.7b00891 "
                  f"(numbers from the authors' foyer file PFE.xml, mosdef-hub/forcefield_perfluoroethers commit "
-                 f"{PFE_COMMIT[:10]}; the paper's SI tables were not compared)",
+                 f"{PFE_COMMIT[:10]}; its torsions equal Tables S3 and S4 of the paper's Supporting Information)",
 }
 
 ETHERS_SI = "https://www.rsc.org/suppdata/sm/c4/c4sm02275k/c4sm02275k2.pdf"
@@ -510,6 +511,35 @@ PFE_DIHEDRALS: dict[tuple[str, str, str, str], tuple[tuple[tuple[int, float, flo
     ("H", "CT", "OH", "H"): (((0, 0.0, 0.0), (1, 0.0, 0.0), (2, 3.14159, 0.0), (3, 0.0, 0.99579),
                               (4, 3.14159, 0.0)), 147),
 }
+
+#: FF-1g: which torsions a perfluoroether's C-C and C-O bonds get. ``black2017``: PFE.xml as it is (``PFE_DIHEDRALS``).
+#: ``refit2026``: ``PFE_REFIT`` in place of five of them. THE DEFAULT IS THIS ONE LINE (Brandon's decision, docs/FORCEFIELDS.md).
+PFE_TORSIONS_DEFAULT = "black2017"
+PFE_TORSION_SETS = {
+    "black2017": "Black et al. 2017's torsions as published (PFE.xml); in the whole force field the barriers of the bonds beside the O are 9 to 13 "
+                 "kcal/mol, so a liquid keeps the conformers it starts with",
+    "refit2026": "the torsions about the C-C and C-O bonds beside a perfluoroether O refitted to relaxed quantum chemistry scans, the same for +phi and "
+                 "-phi (QuantaBench, FF-1g); all other parameters as published",
+}
+PFE_REFIT_QM = ("relaxed scans of CF3CF2CF2OCF3, CF3OCF2CF2OCF3, C2F5OC2F5 and CF3CF2OCF3 at wB97X-D3(BJ)/def2-TZVPP on GFN2-xTB geometries")
+PFE_REFIT_WHY = ("Black et al. 2017's torsions about the bonds beside a perfluoroether O give barriers of 9 to 13 kcal/mol when all terms of the force field act "
+                 "together, against 3 to 5 from quantum chemistry: these five were refitted (option ether_torsions=refit2026), everything else is as published")
+#: OPLS V1..V4 in kJ/mol, by PFE.xml class (as ``HFE_DIHEDRALS``); fitted to ``PFE_REFIT_QM`` by scripts/ether_torsions.py (docs/FORCEFIELDS.md)
+PFE_REFIT: dict[tuple[str, str, str, str], tuple[float, float, float, float]] = {
+    ("OS", "CF", "CF", "F"): (0.0, 0.0, 1.491, 0.0),
+    ("OS", "CF", "CF", "CF"): (6.981, 0.303, -3.814, 0.0),
+    ("OS", "CF", "CF", "OS"): (14.101, 0.824, 1.388, 0.0),
+    ("F", "CF", "OS", "CF"): (0.0, 0.0, 0.326, 0.0),
+    ("CF", "CF", "OS", "CF"): (11.055, 2.134, -0.722, 0.0),
+}
+
+
+def check_pfe_torsions(name: str | None) -> str:
+    """The perfluoroether torsion set ``name`` (None: the default), or a ValueError that lists the choices."""
+    name = PFE_TORSIONS_DEFAULT if name is None else name
+    if name not in PFE_TORSION_SETS:
+        raise ValueError(f"perfluoroether torsions {name!r}: choose {' or '.join(PFE_TORSION_SETS)}")
+    return name
 
 
 def pfe_class(t: str) -> str:
@@ -1120,12 +1150,13 @@ def _opls(v_kj: tuple[float, ...]) -> tuple[float, float, float, float]:
     return tuple(x / KJ_PER_KCAL + 0.0 for x in v_kj)   # type: ignore[return-value]
 
 
-def dihedral_parameters(a: str, b: str, c: str, d: str, fccf: str = O.FCCF_DEFAULT) -> Term:
+def dihedral_parameters(a: str, b: str, c: str, d: str, fccf: str = O.FCCF_DEFAULT, ether: str | None = None) -> Term:
     """The proper dihedral a-b-c-d (type names), looked up in this order (``fccf``: the F-C-C-F torsion option,
     ``md.oplsaa.FCCF_TORSIONS``; with "wj2001" step 5's GROMACS F-CT-CT-F becomes Watkins & Jorgensen's own term,
-    which steps 0 and 1 already give):
+    which steps 0 and 1 already give; ``ether``: the perfluoroether torsion set, ``PFE_TORSION_SETS``, None for the default):
 
-    0. a term touching a perfluoroether atom (pfpe_*): Black et al.'s PFE.xml by class;
+    0. a term touching a perfluoroether atom (pfpe_*): Black et al.'s PFE.xml by class, or with ``ether="refit2026"`` the
+       refit of ``PFE_REFIT`` for the five terms it holds (label "pfe-refit ...");
     1. a term touching a CL&P anion head: CL&P by class;
     2. four W&J perfluoroalkyl carbons: Watkins & Jorgensen's C-C-C-C torsion (as ``md.oplsaa``; also through the
        CF2 of Silva's -CF2CH2OH and the O-bonded carbons of a perfluoroether, which have no C-C-C-C term of their own);
@@ -1147,6 +1178,9 @@ def dihedral_parameters(a: str, b: str, c: str, d: str, fccf: str = O.FCCF_DEFAU
         k = _lookup(PFE_DIHEDRALS, _pfe_key(tt))
         if k:
             terms, line = PFE_DIHEDRALS[k]
+            if check_pfe_torsions(ether) == "refit2026" and k in PFE_REFIT:
+                return Term("opls", _opls(PFE_REFIT[k]), "pfe-refit " + "-".join(k),
+                            f"fitted to {PFE_REFIT_QM} (docs/FORCEFIELDS.md, FF-1g); replaces PFE.xml line {line}", transfer=PFE_REFIT_WHY)
             return pfe_torsion(terms, "pfe " + "-".join(k), line)
     if _touches_clp(tt):
         k = _lookup(CLP_DIHEDRALS, tuple(_clp(t) for t in tt))

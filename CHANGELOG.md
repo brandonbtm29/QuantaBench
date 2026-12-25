@@ -160,6 +160,15 @@ A walk through every window and dock added on 2026-12-24, on macOS and on Linux,
   so half of each makes a neutral molecule. The C-O-C angle and the torsions about the O's two bonds are fitted to quantum chemistry. Such a molecule is labelled
   `transferred`; compare its density with a measured one before a slab (HFE-7000's agrees: 1.402 ± 0.005 against 1.404 g/cm³). Why, and what is refused: docs/FORCEFIELDS.md.
 
+### Perfluoroether bonds that can turn (FF-1g, 2026-12-25)
+- **`--ether-torsions refit2026`** (every `md` command that sets up a run) and Simulate > Set up > Force field > Perfluoroether torsions: a refit of five
+  torsions beside the O of a perfluoroether. With the published set (`black2017`, still the default) these bonds have barriers of 9 to 13 kcal/mol in the
+  whole force field, against 3 to 5 in quantum chemistry, so a simulated liquid keeps the conformers it was built with. The refit follows the quantum
+  chemistry scans within 0.05 to 0.33 kcal/mol (rms) and is the same for both directions of rotation. It also acts on the perfluoroalkyl side of
+  hydrofluoroethers. No liquid property has been compared yet.
+- A perfluoroether's notes say which set it has and what that means. ff.params, run.json and the methods paragraph name the refit. docs/FORCEFIELDS.md has
+  the scans, the fit, what the paper's own tables and figures show, and a figure. `scripts/ether_torsions.py` repeats all of it.
+
 ### Adsorption to the surface of water from a simulation (MD-PMF-1, 2026-12-24)
 - **`quantabench-cli md water-surface`** and Simulate > Set up > One molecule through the surface of water hold a molecule at every depth in turn, from the
   vapour down into the water, and **`md surface-energy`** gives the free energy at each, K_ia with its error, and for a neutral molecule log Kaw. A second copy goes

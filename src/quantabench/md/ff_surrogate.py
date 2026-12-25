@@ -107,6 +107,8 @@ def plain(runs: Sequence[Run]) -> TypedMolecule:
     tm = runs[0].tm
     if tm.forcefield in OPLS_BACKENDS:
         kw = {"fccf_torsion": tm.options["fccf_torsion"]} if tm.options.get("fccf_torsion") else {}
+        if tm.forcefield == "oplsaa-pf" and tm.options.get("ether_torsions"):
+            kw["ether_torsions"] = tm.options["ether_torsions"]
         try:
             new = type_molecule(tm.smiles, tm.name, tm.forcefield, **kw)
         except ForceFieldError as exc:

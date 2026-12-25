@@ -20,7 +20,8 @@ C6F14 = "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F"
 
 
 def typed(smiles: str) -> F.TypedMolecule:
-    return F.type_oplsaa_pf(Chem.AddHs(Chem.MolFromSmiles(smiles)), smiles, smiles)
+    """``smiles`` with the published parameters, whichever perfluoroether torsions are the default (FF-1g)."""
+    return F.type_oplsaa_pf(Chem.AddHs(Chem.MolFromSmiles(smiles)), smiles, smiles, ether_torsions="black2017")
 
 
 def _same_model(a: F.TypedMolecule, b: F.TypedMolecule) -> None:

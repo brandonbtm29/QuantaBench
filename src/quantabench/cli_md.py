@@ -77,6 +77,8 @@ def register(msub) -> None:
                     help="oplsaa / oplsaa-pf: the F-C-C-F torsion of fluoroalkyl chains: gromacs (default; GROMACS' "
                          "1,2-difluoride term, V3 = 0, as the validated pilots ran) or wj2001 (Watkins & Jorgensen "
                          "2001's own term, V3 = 0.25 kcal/mol)")
+    ls.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"],
+                    help="oplsaa-pf: the torsions beside a perfluoroether O: black2017 (as published; such bonds do not turn at room temperature) or refit2026 (refitted to quantum chemistry, FF-1g); default: md.oplsaa_pf.PFE_TORSIONS_DEFAULT")
     ls.add_argument("--offxml", default=None, help="with --ff openff: the SMIRNOFF file (default openff-2.3.0.offxml)")
     ls.add_argument("--overrides", metavar="FILE.json",
                     help="JSON file of parameters to replace, with their source: Lennard-Jones and charges by atom type, "
@@ -606,7 +608,8 @@ def _liquid_slab(args) -> int:
         mol = F.prepare_molecule(args.smiles, seed=args.seed)
         rho, how = F.estimate_density(mol)
         tm = F.type_molecule(args.smiles, args.name, args.ff, mol=mol, offxml=args.offxml or F.DEFAULT_OPENFF,
-                             overrides=overrides, fccf_torsion=getattr(args, "fccf_torsion", "gromacs"))
+                             overrides=overrides, fccf_torsion=getattr(args, "fccf_torsion", "gromacs"),
+                             ether_torsions=getattr(args, "ether_torsions", None))
     except F.ForceFieldError as exc:
         print(f"Refused: {exc}", file=sys.stderr)
         return 2

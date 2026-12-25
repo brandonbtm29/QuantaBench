@@ -310,6 +310,18 @@ densities ask for (set 2a: doubling the fluorine's epsilon closes only half the 
 - **Next groups of the same kind:** CHF2 (18 of the 64 fluorinated surface tension liquids that nothing types yet) and the ester O next to a CF2 (23 with the
   ketone and the acid).
 
+## FF-1g: Perfluoroether torsions that turn · refit in-PR 2026-12-25 (branch `feat/ether-torsions`); the liquids and the default are open
+Black et al.'s torsions beside the O give barriers of 9 to 13 kcal/mol in the whole force field, 3 to 5 in quantum chemistry. Their single terms carry the
+whole profile of the rotation (Supporting Information, Figures S1 to S4), so the other terms on the bond come on top (docs/FORCEFIELDS.md).
+- **Done:** `--ether-torsions black2017|refit2026` and the same choice in Simulate; five torsions refitted to DFT energies on xTB scans; the published set
+  stays the default and selectable by name.
+- **Left, on a GPU:** perfluorodibutyl ether with the refit from an all-trans and an all-gauche start, at least 3 ns each, until both have the same gauche
+  share and density; HFE-7000's density again, because its perfluoroalkyl side changes; perfluorodiglyme against the paper's measured densities (Table S8).
+- **needs-Brandon:** the default. It is one line, `PFE_TORSIONS_DEFAULT` in `md/oplsaa_pf.py`; tests hold for either value.
+- **Open:** the O-CF2-O and -CF2CH2OH torsions (not refitted, still handed); C-C-O-C near 90 and 180 degrees; geometries at the DFT level (one barrier checked,
+  0.2 kcal/mol higher); the C-C-C-O barrier beside a gauche C-C-C-C (5.7 kcal/mol in the refit, no DFT value); a sourced
+  density of perfluorodibutyl ether.
+
 ## FF-1d: FF-1's perfluorodiglyme reads 5 % dense and 18 % over-bound · explained 2026-12-24; a test run and a decision are left
 **The cause: a protocol, not a typing error (2026-12-24, from the paper's methods).** Black et al. fitted the ether O's Lennard-Jones parameters with
 "a truncated/shifted form of the Lennard-Jones potential" at 12 Å (their eq 4) and name no tail correction. Our runs add the long-range part, as

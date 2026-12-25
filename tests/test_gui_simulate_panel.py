@@ -235,6 +235,30 @@ def test_surface_kind_and_reattach(tmp_path):
         _close(app, w)
 
 
+def test_the_perfluoroether_torsions_are_a_choice_of_the_form(tmp_path):
+    """FF-1g: the torsion set of ``--ether-torsions`` is read, restored, typed again on a change, and off for a force field without it."""
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        assert [p.ether_box.itemData(i) for i in range(p.ether_box.count())] == ["", "black2017", "refit2026"]
+        p.set_molecule("FC(F)(F)C(F)(F)C(F)(F)OC(F)(F)F", "ether")
+        assert p.read_form().ether_torsions == ""
+        before = p._key(p.read_form())
+        _select(p.ether_box, "refit2026")
+        ch = p.read_form()
+        assert ch.ether_torsions == "refit2026" and p._key(ch) != before
+        p.check_typing()
+        assert _wait(app, lambda: not p.busy)
+        assert "✓" in p.type_status.text()
+        _select(p.ff_box, "gaff2")
+        assert not p.ether_box.isEnabled() and p.read_form().torsion_options()["ether_torsions"] is None
+        _select(p.ff_box, "oplsaa-pf")
+        assert p.ether_box.isEnabled()
+    finally:
+        _close(app, w)
+
+
 def test_setup_templates_fill_the_form(tmp_path):
     """SIM-2: the Protocol step's templates: planned ones listed but not selectable, the validated recipe fills the
     force field, engine, long range and packing, the 2 fs one is refused for a molecule with hydrogen, the rigid pull

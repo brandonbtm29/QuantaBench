@@ -363,6 +363,11 @@ class SimulatePanel(QWidget):
         self.fccf_box = _combo((("gromacs", "GROMACS' 1,2-difluoride term (V3 = 0; the validated runs)"),
                                 ("wj2001", "Watkins & Jorgensen 2001 (V3 = 0.25 kcal/mol)")), "simulate_fccf")
         form.addRow("F-C-C-F torsion", self.fccf_box)
+        self.ether_box = _combo((("", "the default"), ("black2017", "Black et al. 2017, as published (stiff: conformers stay as built)"),
+                                 ("refit2026", "refitted to quantum chemistry (FF-1g)")), "simulate_ether_torsions")
+        self.ether_box.setToolTip("Torsions beside the O of a perfluoroether or hydrofluoroether (oplsaa-pf). "
+                                  "As published, these bonds do not turn at room temperature. See docs/FORCEFIELDS.md.")
+        form.addRow("Perfluoroether torsions", self.ether_box)
         check = QHBoxLayout()
         self.type_btn = QPushButton("Check typing")
         self.type_btn.setObjectName("simulate_type_btn")
@@ -397,7 +402,7 @@ class SimulatePanel(QWidget):
         self.lr_text = _label("The recommendation for this setup is shown after Check (Review step).",
                               "simulate_lr_text", gray=True)
         lay.addWidget(self.lr_text)
-        for box in (self.ff_box, self.fccf_box, self.lr_box, self.purpose, self.coulomb):
+        for box in (self.ff_box, self.fccf_box, self.ether_box, self.lr_box, self.purpose, self.coulomb):
             box.currentIndexChanged.connect(self._changed)
         self.cutoff_on.toggled.connect(self._changed)
         self.cutoff.valueChanged.connect(self._changed)
@@ -871,7 +876,8 @@ class SimulatePanel(QWidget):
             density=float(self.density.value()) if self.density_on.isChecked() else None,
             packing=self.packing.currentData(), orientation=self.orientation.currentData(),
             conformers=self.conformers_box.currentData(), stereo=self.stereo_box.currentData(),
-            ff=self.ff_box.currentData(), fccf_torsion=self.fccf_box.currentData(), overrides_file=self.overrides_edit.text().strip(),
+            ff=self.ff_box.currentData(), fccf_torsion=self.fccf_box.currentData(), ether_torsions=self.ether_box.currentData(),
+            overrides_file=self.overrides_edit.text().strip(),
             long_range=self.lr_box.currentData(), cutoff=cutoff, purpose=self.purpose.currentData(),
             coulomb_accuracy=self.coulomb.currentData(), engine=self.engine_box.currentData(),
             bulk_ns=float(self.bulk_ns.value()), settle_ns=float(self.settle_ns.value()),
@@ -927,6 +933,7 @@ class SimulatePanel(QWidget):
             _select(self.stereo_box, ch.stereo or "warn")
             _select(self.ff_box, ch.ff)
             _select(self.fccf_box, ch.fccf_torsion)
+            _select(self.ether_box, ch.ether_torsions)
             self.overrides_edit.setText(ch.overrides_file)
             _select(self.lr_box, ch.long_range)
             self.cutoff_on.setChecked(ch.cutoff is not None)
@@ -1006,6 +1013,7 @@ class SimulatePanel(QWidget):
         self.density.setEnabled(self.density_on.isChecked())
         self.cutoff.setEnabled(self.cutoff_on.isChecked())
         self.fccf_box.setEnabled(ch.ff in ("", "oplsaa", "oplsaa-pf"))
+        self.ether_box.setEnabled(ch.ff in ("", "oplsaa-pf"))
         key = self._key(ch)
         if key != self._typed_key:
             self.typed, self._typed_key = None, None
@@ -1149,7 +1157,7 @@ class SimulatePanel(QWidget):
             self.win.log(f"Simulate: {what} failed: {msg}")
 
     def _key(self, ch: SIM.SlabChoices) -> tuple:
-        return (ch.smiles, ch.ff, ch.fccf_torsion, self._overrides_stamp(ch.overrides_file), ch.seed, (ch.kind, ch.film, ch.water) if ch.on_water else ())
+        return (ch.smiles, ch.ff, ch.fccf_torsion, ch.ether_torsions, self._overrides_stamp(ch.overrides_file), ch.seed, (ch.kind, ch.film, ch.water) if ch.on_water else ())
 
     def check_typing(self) -> None:
         """Type the molecule with the chosen force field on a worker thread (Force field step)."""

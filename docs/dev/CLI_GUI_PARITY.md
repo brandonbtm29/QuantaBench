@@ -127,7 +127,7 @@ Table when both are done. The pairing is `pair`'s code. Size: one to two days, m
 
 <!-- parity tables: begin (scripts/write_parity_doc.py) -->
 
-quantabench-cli has 106 commands and groups with 1076 options. 37 are in the window in full, 36 in part, 6 not at all, and 27 stay on the command line by choice. Of the 813 options of the commands in the window, 539 have a control, 53 are fixed there, 142 cannot be reached and 79 stay on the command line by choice.
+quantabench-cli has 106 commands and groups with 1082 options. 37 are in the window in full, 36 in part, 6 not at all, and 27 stay on the command line by choice. Of the 819 options of the commands in the window, 545 have a control, 53 are fixed there, 142 cannot be reached and 79 stay on the command line by choice.
 
 ## Every command
 
@@ -598,6 +598,7 @@ Simulate dock > Set up: Bulk liquid (density, heat of vaporization).
 | `--out` | control | Review and write > Folder |
 | `--ff` | control | Force field > Force field |
 | `--fccf-torsion` | control | Force field > F-C-C-F torsion |
+| `--ether-torsions` | control | Force field > Perfluoroether torsions |
 | `--offxml` | not reachable | OpenFF always with its default file |
 | `--overrides` | control | Force field > More options > Parameter overrides |
 | `--temperature` | control | System > Temperature |
@@ -661,6 +662,7 @@ Simulate dock > Set up: Solvation energy.
 | `--water` | control | System > Water model |
 | `--ff` | control | Force field > Force field |
 | `--fccf-torsion` | control | Force field > F-C-C-F torsion |
+| `--ether-torsions` | control | Force field > Perfluoroether torsions |
 | `--overrides` | control | Force field > More options > Parameter overrides |
 | `--temperature` | control | System > Temperature |
 | `--pressure` | not reachable | 1 atm |
@@ -698,6 +700,7 @@ Simulate dock > Set up: Viscosity and diffusion.
 | `--out` | control | Review and write > Folder |
 | `--ff` | control | Force field > Force field |
 | `--fccf-torsion` | control | Force field > F-C-C-F torsion |
+| `--ether-torsions` | control | Force field > Perfluoroether torsions |
 | `--offxml` | not reachable | OpenFF always with its default file |
 | `--overrides` | control | Force field > More options > Parameter overrides |
 | `--temperature` | control | System > Temperature |
@@ -749,6 +752,7 @@ Simulate dock > Set up: Film on water; Water and another liquid.
 | `--cation` | control | System > Counter-ion |
 | `--ff` | control | Force field > Force field |
 | `--fccf-torsion` | control | Force field > F-C-C-F torsion |
+| `--ether-torsions` | control | Force field > Perfluoroether torsions |
 | `--overrides` | control | Force field > More options > Parameter overrides |
 | `--temperature` | control | System > Temperature |
 | `--lateral` | control | System > Box (lateral) |
@@ -792,6 +796,7 @@ Simulate dock > Set up: Surface energy (one molecule through the surface).
 | `--water` | control | System > Water model |
 | `--ff` | control | Force field > Force field |
 | `--fccf-torsion` | control | Force field > F-C-C-F torsion |
+| `--ether-torsions` | control | Force field > Perfluoroether torsions |
 | `--overrides` | control | Force field > More options > Parameter overrides |
 | `--cation` | control | System > Counter-ion |
 | `--temperature` | control | System > Temperature |
@@ -846,6 +851,7 @@ Simulate dock > Set up: Liquid slab (surface tension).
 | `--out` | control | Review and write > Folder |
 | `--ff` | control | Force field > Force field |
 | `--fccf-torsion` | control | Force field > F-C-C-F torsion |
+| `--ether-torsions` | control | Force field > Perfluoroether torsions |
 | `--offxml` | not reachable | OpenFF always with its default file |
 | `--overrides` | control | Force field > More options > Parameter overrides |
 | `--long-range` | control | Force field > Van der Waals |

@@ -1998,7 +1998,13 @@ _ENTRIES: tuple[Entry, ...] = (
         "carries its type's published charge, and they must add up to the molecule's formal charge, with one value "
         "derived by Silva et al.'s published rule. Each molecule is labelled with its tier: `published` (it follows a "
         "published recipe), `composed` (published groups that no paper combined) or `transferred` (one labelled "
-        "transfer).",
+        "transfer). "
+        "The torsions beside a perfluoroether's O come in two sets (`--ether-torsions`). `black2017`, the default, is Black et al.'s as "
+        "published: with all terms of the force field together these bonds have barriers of 9 to 13 kcal/mol, 3 to 5 in quantum "
+        "chemistry, so they do not turn at room temperature and a liquid keeps the conformers it was built with. `refit2026` replaces "
+        "five of them by a fit to relaxed scans (ωB97X-D3(BJ)/def2-TZVPP energies on GFN2-xTB geometries); such a molecule is labelled "
+        "`transferred`, and no liquid property has been compared with it yet. The same choice acts on the perfluoroalkyl side of a "
+        "hydrofluoroether.",
         "The default's fallback: without `--ff`, a molecule `oplsaa` refuses but `oplsaa-pf` types gets `oplsaa-pf`, "
         "with a NOTE, and the force field asked for, the one used and why go into README.txt, `liquid_setup.json`, "
         "`run.json` and `ff.params`; `--ff oplsaa` keeps the strict behaviour. Coverage: 32 of the 93 "
@@ -2034,7 +2040,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "Li⁺, Na⁺, K⁺ (OPLS-AA's, from Åqvist) and the sulfonate and trifluoroacetate anions, for films on explicit "
         "water ([[md-water-film]], [[md-water-ions]]).",
         (R_PADUA, R_SILVA2016, R_BLACK2017),
-        aliases=("opls-aa/pf", "oplsaa/pf", "opls-pf", "ff-1", "fccf-torsion", "F-C-C-F torsion", "pfas force field"),
+        aliases=("opls-aa/pf", "oplsaa/pf", "opls-pf", "ff-1", "fccf-torsion", "F-C-C-F torsion", "ether-torsions", "perfluoroether torsions",
+                 "pfas force field"),
         see_also=("oplsaa", "mdff-overview", "openff-sage", "st-vs-experiment"),
     ),
     Entry(

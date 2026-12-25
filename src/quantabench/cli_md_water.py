@@ -26,6 +26,7 @@ def register(msub) -> None:
     w.add_argument("--ff", default=None, help="force field of the molecule: oplsaa-pf (default), openff, gaff2")
     w.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
                    help="oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
+    w.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="oplsaa-pf: the torsions beside a perfluoroether O (as md liquid-slab)")
     w.add_argument("--overrides", metavar="FILE.json", help="parameters of the molecule to replace (as md liquid-slab)")
     w.add_argument("--temperature", type=float, default=298.15, help="K (default 298.15)")
     w.add_argument("--lateral", type=float, default=40.0, help="width of the box, Å (default 40)")
@@ -83,9 +84,9 @@ def _water_slab(args) -> int:
         film = None
         if args.smiles:
             film = WS.type_film(args.smiles, args.name, args.ff, overrides=_read_overrides(args.overrides),
-                                fccf_torsion=args.fccf_torsion)
-        oil = WS.type_oil(args.oil, args.oil_name, args.ff, density=args.oil_density, fccf_torsion=args.fccf_torsion) if args.oil \
-            else None
+                                fccf_torsion=args.fccf_torsion, ether_torsions=args.ether_torsions)
+        oil = WS.type_oil(args.oil, args.oil_name, args.ff, density=args.oil_density, fccf_torsion=args.fccf_torsion,
+                          ether_torsions=args.ether_torsions) if args.oil else None
         s = WS.write_water_slab(film, args.out, ch, oil=oil, force=args.force)
     except (F.ForceFieldError, ValueError, RuntimeError, ImportError, OSError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)

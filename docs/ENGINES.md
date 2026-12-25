@@ -1395,7 +1395,7 @@ A pure liquid's surface tension σ from a liquid-vapour slab in LAMMPS, starting
 
 ```
 quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name c6f14 -o c6f14_ewald \
-    [--ff oplsaa|oplsaa-pf|openff|gaff2] [--fccf-torsion gromacs|wj2001] \
+    [--ff oplsaa|oplsaa-pf|openff|gaff2] [--fccf-torsion gromacs|wj2001] [--ether-torsions black2017|refit2026] \
     [--long-range auto|ewald|cutoff] [--cutoff RC] [--purpose screen|reference] \
     [--gpu auto|yes|no] [--size pilot|full] [--molecules N] [--refs measured] [--sigma-ref 12.23 --density-ref 1.67 --ref-note "..."]
 cd c6f14_ewald && lmp -in in.bulk && lmp -in in.slab          # README.txt: OpenMP, MPI and GPU commands
@@ -1687,6 +1687,11 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   term (V1 -2.5, V3 0 kcal/mol), what the validated C6F14 pilots ran; `wj2001` is Watkins & Jorgensen's own term
   (Table 5: V3 0.25 kcal/mol). The choice is in ff.params (a header line, and the term's label `F-CT-CT-F W&J 2001`),
   liquid_setup.json and run.json (`options`). C6F14's bulk density with either: docs/FORCEFIELDS.md, caveat 2.
+- **The torsions beside a perfluoroether's O** (`--ether-torsions`, `oplsaa-pf`; every `md` command that takes `--fccf-torsion`, and Simulate > Set up).
+  `black2017` is Black et al.'s set as published, `refit2026` our refit of five of its torsions to quantum chemistry. With the published set these bonds do
+  not turn at room temperature, so a liquid keeps the conformers it was built with. It matters for perfluoroethers and for the perfluoroalkyl side of
+  hydrofluoroethers; no other molecule changes. The choice is in ff.params, liquid_setup.json and run.json (`options`) and in the methods paragraph.
+  Why, and the checks: docs/FORCEFIELDS.md.
 - **Where the OPLS-AA/PF numbers come from.** `md/oplsaa_pf.py` keeps each value as GROMACS' oplsaa.ff or CL&P's
   il.ff (github.com/paduagroup/clandp, commit 898c19d5a4, MIT) or Black et al.'s PFE.xml
   (github.com/mosdef-hub/forcefield_perfluoroethers, commit f8fa0aff6c) writes it, with its line;

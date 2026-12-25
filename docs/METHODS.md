@@ -2240,7 +2240,13 @@ pressure](#md-water-film); the liquid slab takes neutral molecules). Charges are
 atom carries its type's published charge, and they must add up to the molecule's formal charge, with one value
 derived by Silva et al.'s published rule. Each molecule is labelled with its tier: `published` (it follows a
 published recipe), `composed` (published groups that no paper combined) or `transferred` (one labelled
-transfer).
+transfer). The torsions beside a perfluoroether's O come in two sets (`--ether-torsions`). `black2017`, the
+default, is Black et al.'s as published: with all terms of the force field together these bonds have barriers
+of 9 to 13 kcal/mol, 3 to 5 in quantum chemistry, so they do not turn at room temperature and a liquid keeps
+the conformers it was built with. `refit2026` replaces five of them by a fit to relaxed scans
+(ωB97X-D3(BJ)/def2-TZVPP energies on GFN2-xTB geometries); such a molecule is labelled `transferred`, and no
+liquid property has been compared with it yet. The same choice acts on the perfluoroalkyl side of a
+hydrofluoroether.
 
 - **Use for:** The fluorinated liquids its published groups cover: perfluoroalkanes, semifluorinated chains,
   fluoroaromatics, alkyl fluorides, n:1 FTOHs, perfluoroethers.
@@ -2296,8 +2302,8 @@ transfer).
     all-atom force field for molecular simulations and validation with new experimental vapor pressures and
     liquid densities. J. Phys. Chem. B 121, 6588-6600 (2017).
     [doi:10.1021/acs.jpcb.7b00891](https://doi.org/10.1021/acs.jpcb.7b00891)
-- **Also found as:** `opls-aa/pf`, `oplsaa/pf`, `opls-pf`, `ff-1`, `fccf-torsion`, `F-C-C-F torsion`, `pfas
-  force field`
+- **Also found as:** `opls-aa/pf`, `oplsaa/pf`, `opls-pf`, `ff-1`, `fccf-torsion`, `F-C-C-F torsion`,
+  `ether-torsions`, `perfluoroether torsions`, `pfas force field`
 
 <a id="openff-sage"></a>
 

@@ -22,6 +22,7 @@ def register(msub) -> None:
     p.add_argument("--water", choices=list(W.MODELS), default=W.DEFAULT, help="water model (default %(default)s)")
     p.add_argument("--ff", default=None, help="force field: oplsaa-pf (default), openff, gaff2")
     p.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"], help="oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
+    p.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="oplsaa-pf: the torsions beside a perfluoroether O (as md liquid-slab)")
     p.add_argument("--overrides", metavar="FILE.json", help="parameters of the molecule to replace (as md liquid-slab)")
     p.add_argument("--cation", choices=list(W.CATIONS), default="Na", help="an anion's counter-ion (default Na)")
     p.add_argument("--temperature", type=float, default=d.temperature, help="K (default 298.15)")
@@ -74,7 +75,8 @@ def _setup(args) -> int:
                           seed=args.seed, reference_log_kia=ref,
                           reference_note=note if ref is not None else "")
     try:
-        tm = type_film(args.smiles, args.name, args.ff, overrides=_read_overrides(args.overrides), fccf_torsion=args.fccf_torsion)
+        tm = type_film(args.smiles, args.name, args.ff, overrides=_read_overrides(args.overrides), fccf_torsion=args.fccf_torsion,
+                       ether_torsions=args.ether_torsions)
         s = WS.write_water_surface(tm, args.out, ch, force=args.force)
     except (F.ForceFieldError, ValueError, RuntimeError, ImportError, OSError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)

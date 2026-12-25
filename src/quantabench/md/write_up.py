@@ -473,6 +473,12 @@ def _model(runs: Sequence[Facts], G, known) -> str:
         s += (f" In {which} parameters differ from the published force field: " + "; or ".join(sets) + "."
               if len(sets) <= 3 else f" In {which} parameters differ from the published force field, in {len(sets)} different "
               "ways: the supporting information should list them.")
+    refit = [f for f in runs if (f.molecule.get("options") or {}).get("ether_torsions") == "refit2026"]
+    if refit:                                             # FF-1g: not the published torsions, so the paragraph says so
+        which = "" if len(refit) == len(runs) else f" In {_n(len(refit))} of the runs"
+        s += ((which + " the" if which else " The") + " torsions about the C-C and C-O bonds next to a perfluoroether oxygen were not the published "
+              "ones: they were refitted to relaxed torsion scans of small perfluoroethers at the ωB97X-D3(BJ)/def2-TZVPP level on GFN2-xTB "
+              "geometries (QuantaBench's set refit2026), with all other parameters unchanged.")
     return s
 
 

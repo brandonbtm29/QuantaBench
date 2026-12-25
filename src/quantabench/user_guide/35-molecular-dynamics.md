@@ -108,6 +108,12 @@ and surface tension, and the branched HFE-7300 and HFE-7500, have not been compa
 before a slab. Refused: an O next to a CHF or CHF2 group, in a ring, on a benzene ring or beside a C=O. More in [the MD force fields' chapter](methods:mdff-overview) and
 [docs/FORCEFIELDS.md](../../../docs/FORCEFIELDS.md).
 
+**Perfluoroethers start stiff.** With the published torsions the bonds beside the O have barriers of 9 to 13 kcal/mol, where
+quantum chemistry gives 3 to 5. They do not turn at room temperature, so the liquid keeps the shapes it was built with.
+`--ether-torsions refit2026`, or **Perfluoroether torsions** in Simulate's Force field step, uses five torsions refitted to
+quantum chemistry. No liquid property has been compared with them yet, so the published set stays the default. For a study
+that compares runs, use the same set in all of them.
+
 ### Trying other parameters
 
 `--overrides FILE.json`, or **Parameter overrides** under More options in the Simulate dock's Force field step, replaces

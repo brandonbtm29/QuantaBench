@@ -71,6 +71,7 @@ class SlabChoices:
     # force field
     ff: str = ""                            # "" = the default (oplsaa, switching to oplsaa-pf when it refuses)
     fccf_torsion: str = "gromacs"           # OPLS-AA's F-C-C-F torsion: gromacs | wj2001
+    ether_torsions: str = ""                # oplsaa-pf's torsions beside a perfluoroether O: "" = the default | black2017 | refit2026
     overrides_file: str = ""                # a JSON file of parameters to replace (``--overrides``), "" = none
     # long range (md.long_range)
     long_range: str = "auto"                # auto | ewald | cutoff
@@ -163,6 +164,11 @@ class SlabChoices:
     @property
     def transport(self) -> bool:
         return self.kind == "liquid-transport"
+
+    def torsion_options(self) -> dict:
+        """The torsion options of ``md.forcefield.type_molecule`` (a perfluoroether set only where ``oplsaa-pf`` can be used)."""
+        return {"fccf_torsion": self.fccf_torsion or "gromacs",
+                "ether_torsions": (self.ether_torsions or None) if self.ff in ("", "oplsaa-pf") else None}
 
     @property
     def on_water(self) -> bool:
@@ -298,20 +304,20 @@ def type_choices(ch: SlabChoices) -> Typed:
         from .solvation import type_solute
         from .water_slab import WATER_DENSITY
 
-        return Typed(type_solute(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs", **more), mol, WATER_DENSITY,
+        return Typed(type_solute(ch.smiles, ch.name, ch.ff or None, mol=mol, **ch.torsion_options(), **more), mol, WATER_DENSITY,
                      "water at 25 °C")
     if ch.beside_water:
         from .water_slab import type_oil
 
-        o = type_oil(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs", **more)
+        o = type_oil(ch.smiles, ch.name, ch.ff or None, mol=mol, **ch.torsion_options(), **more)
         return Typed(o.tm, mol, o.density, o.source)
     if ch.on_water or ch.crossing:
         from .water_slab import WATER_DENSITY, type_film
 
-        tm = type_film(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs", **more)
+        tm = type_film(ch.smiles, ch.name, ch.ff or None, mol=mol, **ch.torsion_options(), **more)
         return Typed(tm, mol, WATER_DENSITY, "water at 25 °C")
     rho, how = F.estimate_density(mol)
-    tm = F.type_molecule(ch.smiles, ch.name, ch.ff or None, mol=mol, fccf_torsion=ch.fccf_torsion or "gromacs", **more)
+    tm = F.type_molecule(ch.smiles, ch.name, ch.ff or None, mol=mol, **ch.torsion_options(), **more)
     return Typed(tm, mol, float(rho), how)
 
 
@@ -451,7 +457,7 @@ def solvent_of(ch: SlabChoices):
 
     if not ch.solvent.strip():
         return SV.water_solvent(ch.water)
-    return SV.type_solvent(ch.solvent.strip(), "", ch.ff or None, density=ch.density, fccf_torsion=ch.fccf_torsion or "gromacs")
+    return SV.type_solvent(ch.solvent.strip(), "", ch.ff or None, density=ch.density, **ch.torsion_options())
 
 
 @dataclass

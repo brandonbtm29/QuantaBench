@@ -978,6 +978,9 @@ def _ff_choice_comments(tm: TypedMolecule) -> list[str]:
     if "fccf_torsion" in tm.options:
         out.append(f"# Option fccf_torsion = {tm.options['fccf_torsion']} (F-C-C-F torsion; "
                    f"{tm.options.get('fccf_dihedrals', 0)} per molecule).")
+    if "ether_torsions" in tm.options:
+        out.append(f"# Option ether_torsions = {tm.options['ether_torsions']} (torsions beside a perfluoroether O; "
+                   f"{tm.options.get('ether_dihedrals', 0)} per molecule).")
     out += [f"# Override: {k}: {override_text(v)}." for k, v in tm.overrides.items()]
     return [_ascii(x) for x in out]
 

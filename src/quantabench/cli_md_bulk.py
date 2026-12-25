@@ -19,6 +19,8 @@ def register(msub) -> None:
                                               "where it refuses), oplsaa-pf, openff, gaff2")
     b.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
                    help="oplsaa / oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
+    b.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"],
+                   help="oplsaa-pf: the torsions beside a perfluoroether O: black2017 (as published; such bonds do not turn at room temperature) or refit2026 (refitted to quantum chemistry, FF-1g); default: md.oplsaa_pf.PFE_TORSIONS_DEFAULT")
     b.add_argument("--offxml", default=None, help="with --ff openff: the SMIRNOFF file")
     b.add_argument("--overrides", metavar="FILE.json", help="parameters to replace (as md liquid-slab)")
     b.add_argument("--temperature", type=float, default=298.15, help="K (default 298.15)")
@@ -83,7 +85,7 @@ def _bulk_liquid(args) -> int:
         mol = F.prepare_molecule(args.smiles, seed=args.seed)
         rho, how = F.estimate_density(mol)
         tm = F.type_molecule(args.smiles, args.name, args.ff, mol=mol, offxml=args.offxml or F.DEFAULT_OPENFF,
-                             overrides=overrides, fccf_torsion=args.fccf_torsion)
+                             overrides=overrides, fccf_torsion=args.fccf_torsion, ether_torsions=args.ether_torsions)
         s = B.write_bulk_liquid(tm, args.out, ch, density_estimate=rho, density_source=how, force=args.force)
     except (ValueError, RuntimeError, ImportError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)

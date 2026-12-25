@@ -131,6 +131,14 @@ def test_changed_parameters_are_said_with_both_values(tmp_path):
     assert ("say", "Force field") in topics and ("say", "Measured values") in topics
 
 
+def test_the_refitted_perfluoroether_torsions_are_said(tmp_path):
+    said = "torsions about the C-C and C-O bonds next to a perfluoroether oxygen were not the published ones"
+    for name in ("black2017", "refit2026"):
+        tm = F.type_molecule("FC(F)(F)C(F)(F)C(F)(F)OC(F)(F)F", "ether", "oplsaa-pf", ether_torsions=name)
+        text = W.write_up([_slab(tm, tmp_path / name, ref=None)]).text()
+        assert (said in text) == (name == "refit2026"), name
+
+
 # ------------------------------------------------------------------------------------------------ the checklist
 def _status(w, topic):
     return [i.status for i in w.items if i.topic == topic]
