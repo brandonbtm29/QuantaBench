@@ -312,4 +312,8 @@ def test_the_command(runs, capsys):
 
 
 def test_a_real_process_works_an_empty_queue(settings_dir):
-    assert Q.start() == "The queue had nothing to do." and not Q.worker_alive()
+    assert Q.start() in ("The queue had nothing to do.", "The queue is at work.")     # the second when it is seen before it ends
+    t = time.time()
+    while Q.worker_alive() and time.time() - t < 60:
+        time.sleep(0.1)
+    assert not Q.worker_alive() and Q.load_state()["worker"]["ended"]
