@@ -2,6 +2,10 @@
 
 ## Unreleased (after 0.3.0)
 
+### A running job no longer blinks out of the Jobs dock on Windows (JOBS-PROGRESS-2, 2026-12-25)
+- Reading a job's progress file in the instant its writer replaced it failed on Windows, and the job was gone until the
+  next look. The reader tries again for up to 0.1 s. It showed as a test that failed once in a while on GitHub.
+
 ### The User guide after a day of new features (USER-GUIDE-1, FIND-1, 2026-12-25)
 - **Two new recipes in "How do I calculate ...?":** "A force field that fits your liquid" (which parameter to change, and an overrides file with
   charges and torsions, with what the folder then says) and "The methods section of a paper" (`md write-up`).
