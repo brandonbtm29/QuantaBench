@@ -99,7 +99,7 @@ default) shrinks the dock to one row for a molecule with a single conformer, so 
   structure, and Clean up the 2D layout or the 3D structure.
 - **View**, in groups: what the views show (Workspace, Show 2D, Hydrogens in 2D, Mouse mode, Open in OVITO viewport);
   a toggle per dock, in the order of the workspaces (Molecules, Model Kit, Sketch and Appearance; Pipeline, Simulate,
-  Jobs, Machines and Campaigns; Results, Spectra, Table, Plot, Surfaces panel and Library); then the arrangement (Fold
+  Jobs, Run queue, Machines and Campaigns; Results, Spectra, Table, Plot, Surfaces panel and Library); then the arrangement (Fold
   Results for one conformer, Pop out panel, Dock all panels, Reset layout and Reset all workspace layouts:
   [Arranging the docks](#arranging-the-docks)).
 - **Tools**, in four groups:

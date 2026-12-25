@@ -2,6 +2,17 @@
 
 ## Unreleased (after 0.3.0)
 
+### A run queue for MD that goes on when the window is closed (RUN-QUEUE-1, 2026-12-25)
+- **View > Run queue**, a tab beside Jobs in the Simulate workspace: a list of run folders that this computer works through one after another. Each run
+  gets its analysis when it is done, and its result stands in the list with the start and end times. The runs that wait show when they are expected to
+  start and end.
+- It is a process of its own, so a night of runs no longer needs an open window or a script. **Pause after this run**, **Pause now** and **Resume** work
+  at any time. After a failed run it goes on with the next one, or waits, as you choose. A run that was cut off continues from its checkpoint.
+- **Add to queue** in Simulate's Runs step, **Add runs...** in the dock, and `quantabench-cli md queue` with `add`, `start`, `pause`, `resume`, `move`,
+  `remove`, `retry`, `clear` and `on-failure`.
+- Computers that share the settings folder see and change each other's queues. Only Start has to be pressed on the computer itself.
+- The Simulate workspace's saved arrangement starts afresh once, because it has a new dock.
+
 ### A running job no longer blinks out of the Jobs dock on Windows (JOBS-PROGRESS-2, 2026-12-25)
 - Reading a job's progress file in the instant its writer replaced it failed on Windows, and the job was gone until the
   next look. The reader tries again for up to 0.1 s. It showed as a test that failed once in a while on GitHub.

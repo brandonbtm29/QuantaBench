@@ -127,7 +127,7 @@ Table when both are done. The pairing is `pair`'s code. Size: one to two days, m
 
 <!-- parity tables: begin (scripts/write_parity_doc.py) -->
 
-quantabench-cli has 94 commands and groups with 1050 options. 26 are in the window in full, 36 in part, 6 not at all, and 26 stay on the command line by choice. Of the 788 options of the commands in the window, 516 have a control, 53 are fixed there, 142 cannot be reached and 77 stay on the command line by choice.
+quantabench-cli has 106 commands and groups with 1076 options. 37 are in the window in full, 36 in part, 6 not at all, and 27 stay on the command line by choice. Of the 813 options of the commands in the window, 539 have a control, 53 are fixed there, 142 cannot be reached and 79 stay on the command line by choice.
 
 ## Every command
 
@@ -173,6 +173,18 @@ quantabench-cli has 94 commands and groups with 1050 options. 26 are in the wind
 | `md templates` | in the window | Simulate dock > Protocol > Template, with the ⓘ beside it |
 | `md setup` | in the window, options missing | Simulate dock > Protocol > Template |
 | `md compare` | in the window | Simulate dock > Runs > Compare repeats..., Tools > Compare MD repeats... |
+| `md queue` | in the window | Run queue dock |
+| `md queue list` | in the window | Run queue dock |
+| `md queue add` | in the window | Run queue dock > Add runs..., Simulate > Runs > Add to queue |
+| `md queue remove` | in the window | Run queue dock > Remove |
+| `md queue move` | in the window | Run queue dock > Up, Down |
+| `md queue retry` | in the window | Run queue dock > right-click a failed run > Try again |
+| `md queue clear` | in the window | Run queue dock > right-click > Take the finished runs off the list |
+| `md queue on-failure` | in the window | Run queue dock > After a failed run |
+| `md queue start` | in the window | Run queue dock > Start |
+| `md queue work` | command line by choice | machine set-up: what Start runs in the background |
+| `md queue pause` | in the window | Run queue dock > Pause after this run |
+| `md queue resume` | in the window | Run queue dock > Resume |
 | `md test-area` | not in the window | σ by the test-area method on saved frames: an expert cross-check with no button; an OpenMM run already writes its own test-area samples |
 | `update` | in the window, options missing | Help > Check for updates... |
 | `machines` | in the window, options missing | Machines dock |
@@ -1038,6 +1050,101 @@ Simulate dock > Runs > Compare repeats..., Tools > Compare MD repeats....
 | `--out` | control | Save |
 | `--no-structure` | fixed in the window | the structures are always read |
 | `--quiet` | command line by choice | progress text of the terminal |
+
+### `md queue list`
+
+Run queue dock.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `--machine` | control | Computer |
+| `--json` | command line by choice | output for scripts |
+| `--log` | control | Log |
+
+### `md queue add`
+
+Run queue dock > Add runs..., Simulate > Runs > Add to queue.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `--machine` | control | Computer |
+| `dirs` | control | the list, Folder... |
+| `--first` | control | Before the runs that wait |
+| `--variant` | control | More options > Engine variant |
+| `--priority` | control | More options > Priority |
+| `--no-analysis` | control | Make each run's analysis when it is done |
+| `--code` | control | More options > Runs with (a code folder beside the runs, or this QuantaBench) |
+| `--start` | control | Start |
+
+### `md queue remove`
+
+Run queue dock > Remove.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `--machine` | control | Computer |
+| `runs` | control | the selected runs |
+
+### `md queue move`
+
+Run queue dock > Up, Down.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `--machine` | control | Computer |
+| `run` | control | the selected run |
+| `place` | control | Up, Down |
+
+### `md queue retry`
+
+Run queue dock > right-click a failed run > Try again.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `--machine` | control | Computer |
+| `run` | control | the run clicked |
+
+### `md queue clear`
+
+Run queue dock > right-click > Take the finished runs off the list.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `--machine` | control | Computer |
+
+### `md queue on-failure`
+
+Run queue dock > After a failed run.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `--machine` | control | Computer |
+| `what` | control | After a failed run |
+
+### `md queue start`
+
+Run queue dock > Start.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `--stay` | command line by choice | for a log-in task |
+
+### `md queue pause`
+
+Run queue dock > Pause after this run.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `--machine` | control | Computer |
+| `--now` | control | Pause now |
+
+### `md queue resume`
+
+Run queue dock > Resume.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `--machine` | control | Computer |
 
 ### `update`
 

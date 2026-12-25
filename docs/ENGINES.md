@@ -1824,8 +1824,8 @@ steps, one open at a time, each with a one-line summary:
    Writing runs the checks again and refuses an error; **Write and run** submits the folder as an MD job.
 6. **Runs:** the MD run folders under the output folder (two levels), the selected run's state, ns, ns/day and ETA,
    a plot of its temperature, potential energy, density or pressure over the simulated time from the engine's logs
-   (`md.simulate.thermo_series`; refreshed every 5 s while the step is open), **Run**/**Resume**, **Pause**, **Stop
-   now**, **Open folder** and **Surface tension** (`md surface-tension` on a worker thread: σ ± error in the panel,
+   (`md.simulate.thermo_series`; refreshed every 5 s while the step is open), **Run**/**Resume**, **Add to queue** (the run queue below),
+   **Pause**, **Stop now**, **Open folder** and **Surface tension** (`md surface-tension` on a worker thread: σ ± error in the panel,
    `surface_tension.md` in the folder).
 
 Not in the panel yet: the frames on the playback bar, Open in OVITO for a run, Add to table (σ_md into the Analyze
@@ -2106,6 +2106,47 @@ of them spread over the production, and runs nothing. It writes `liquid_structur
   2006 (J. Phys. Chem. B 110, 21198) had 16 to 27 % in heptane and decane. Measured, by X-ray scattering of heptane to
   eicosane: 45 ± 8 % (Habenschuss and Narten 1990, J. Chem. Phys. 92, 5692). OPLS-AA's chains are too straight, which its
   later versions correct (L-OPLS, OPLS/2020).
+
+### Many runs, one after another (`md queue`; RUN-QUEUE-1)
+
+```
+quantabench-cli md queue add DIR [DIR...] [--first] [--variant V] [--priority P] [--no-analysis] [--code DIR|none] [--start]
+quantabench-cli md queue                      # the list; also: list [--json] [--log]
+quantabench-cli md queue start [--stay] | pause [--now] | resume | on-failure continue|stop
+quantabench-cli md queue move RUN PLACE | remove RUN... | retry RUN | clear
+```
+
+`md.run_queue` works through run folders on one computer, one at a time, in a process of its own (`md queue work`). The window's side is the
+Run queue dock (`gui.run_queue_panel`). It starts each run as `md run` does, or as `md resume` when the folder has segments, and afterwards
+makes the analysis that Simulate's Runs step makes for that kind of run.
+
+**Files**, in `run_queue/<computer>/` of the settings folder:
+
+| File | Written by | Holds |
+|---|---|---|
+| `queue.json` | the window and `md queue`, on any computer that shares the settings folder | the runs in order with their options, `paused`, `on_failure`, and `resumes`, a count that goes up with each Resume |
+| `state.json` | only the queue's process | per run: state, start, end, starts, error, the result in a line, and its speed; what the process waits for; its pid and heartbeat |
+| `queue.log`, `queue.out` | only the queue's process | what happened when; the output of the process |
+
+No file is written from both sides, so a synced folder makes no conflict unless two people change one queue at the same moment. The dock
+says so when SyncThing has left a conflict copy. Folders are kept relative to the home folder (`~/...`).
+
+**When it waits.** While `md run`, `md resume` or an OpenMM part of another run goes on this computer (`campaign.gpu_busy`, two free looks 10 s
+apart before the next start); while it is paused; and when it holds. It holds after a run that somebody paused by itself, and after a failed one
+with `on-failure stop`. Resume ends a hold.
+
+**What ends a run's turn.** `done`: the analysis, then the next run. `paused`: it keeps its place and is continued first. Cut off (the computer
+restarted, the process was killed): resumed, up to 6 starts, or 2 that ended within 3 minutes. `failed`: marked with the reason and never started
+again by itself. `retry` lets it wait again, except after a blow-up: that needs a new folder with another seed.
+
+**The expected times** come from the runs this queue has finished in one go: atoms times steps per hour, the median of the last seven, with
+everything a run needs, also its analysis. The run that goes on now uses its own ETA. Without a finished run there is no estimate.
+
+**A frozen version.** A folder `code` with a `quantabench` package in it, in the run folder, beside it, or beside its parent, is put first on the
+run's `PYTHONPATH`. The queue's own process and the analysis use the installed version.
+
+The process ends when nothing waits. `--stay` keeps it for runs that are added later, for example as a log-in task. On Windows, a queue started
+over SSH can end with the SSH session. Start it from the window or as a scheduled task there.
 
 ### Do the repeats agree? (`md compare`; MD-REPEATS-1)
 

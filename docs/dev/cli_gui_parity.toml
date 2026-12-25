@@ -400,6 +400,89 @@ gui = "Simulate dock > Runs > Surface energy"
 ["md surface-energy".options]
 "dirs" = "gap: one run at a time (Runs > Surface energy); a table of several folders only on the command line"
 
+["md queue"]
+state = "gui"
+gui = "Run queue dock"
+
+["md queue list"]
+state = "gui"
+gui = "Run queue dock"
+["md queue list".options]
+"--machine" = "control: Computer"
+"--json" = "cli: output for scripts"
+"--log" = "control: Log"
+
+["md queue add"]
+state = "gui"
+gui = "Run queue dock > Add runs..., Simulate > Runs > Add to queue"
+["md queue add".options]
+"dirs" = "control: the list, Folder..."
+"--machine" = "control: Computer"
+"--first" = "control: Before the runs that wait"
+"--variant" = "control: More options > Engine variant"
+"--priority" = "control: More options > Priority"
+"--no-analysis" = "control: Make each run's analysis when it is done"
+"--code" = "control: More options > Runs with (a code folder beside the runs, or this QuantaBench)"
+"--start" = "control: Start"
+
+["md queue remove"]
+state = "gui"
+gui = "Run queue dock > Remove"
+["md queue remove".options]
+"runs" = "control: the selected runs"
+"--machine" = "control: Computer"
+
+["md queue move"]
+state = "gui"
+gui = "Run queue dock > Up, Down"
+["md queue move".options]
+"run" = "control: the selected run"
+"place" = "control: Up, Down"
+"--machine" = "control: Computer"
+
+["md queue retry"]
+state = "gui"
+gui = "Run queue dock > right-click a failed run > Try again"
+["md queue retry".options]
+"run" = "control: the run clicked"
+"--machine" = "control: Computer"
+
+["md queue clear"]
+state = "gui"
+gui = "Run queue dock > right-click > Take the finished runs off the list"
+["md queue clear".options]
+"--machine" = "control: Computer"
+
+["md queue on-failure"]
+state = "gui"
+gui = "Run queue dock > After a failed run"
+["md queue on-failure".options]
+"what" = "control: After a failed run"
+"--machine" = "control: Computer"
+
+["md queue start"]
+state = "gui"
+gui = "Run queue dock > Start"
+["md queue start".options]
+"--stay" = "cli: for a log-in task"
+
+["md queue work"]
+state = "cli"
+why = "machine set-up: what Start runs in the background"
+
+["md queue pause"]
+state = "gui"
+gui = "Run queue dock > Pause after this run"
+["md queue pause".options]
+"--now" = "control: Pause now"
+"--machine" = "control: Computer"
+
+["md queue resume"]
+state = "gui"
+gui = "Run queue dock > Resume"
+["md queue resume".options]
+"--machine" = "control: Computer"
+
 ["md compare"]
 state = "gui"
 gui = "Simulate dock > Runs > Compare repeats..., Tools > Compare MD repeats..."

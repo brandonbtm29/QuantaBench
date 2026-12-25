@@ -239,7 +239,8 @@ closer look.
 ![A slab's surface tension converging in the Runs step](img/simulate-runs.png)
 
 `md status DIR` shows the speed, the time left and any alerts in a terminal. One MD run at a time on a computer's GPU is
-the rule: two share the card and both take longer.
+the rule: two share the card and both take longer. For several runs in a row, **Add to queue** puts the selected run into the
+[run queue](30-running-jobs.md#many-md-runs-one-after-another), which goes on when the window is closed.
 
 **Many liquids** are a [campaign](../../../docs/CAMPAIGNS.md): one `campaign.json` with the liquids, the box sizes and
 the number of replicas, a folder that your computers sync, and `quantabench-cli campaign work DIR` on each of them. It

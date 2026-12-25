@@ -352,9 +352,10 @@ def register(msub) -> None:
     su.add_argument("--force", action="store_true",
                     help="write the folder even when a pre-flight check finds an error (recorded as overridden)")
     su.set_defaults(func=_md_setup)
-    from . import cli_md_repeats  # md compare (MD-REPEATS-1)
+    from . import cli_md_queue, cli_md_repeats  # md queue (RUN-QUEUE-1), md compare (MD-REPEATS-1)
 
     cli_md_repeats.register(msub)
+    cli_md_queue.register(msub)
 
 
 def add_refs_flag(p) -> None:

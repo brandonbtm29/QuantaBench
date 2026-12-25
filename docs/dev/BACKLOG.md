@@ -1385,6 +1385,13 @@ panel's fourth kind and the `liquid-transport` template, the live plot, the writ
   dependence on the box's length (one run at twice the length); campaigns of such runs; temperatures other than one per
   folder (an Arrhenius line).
 
+## RUN-QUEUE-1: A run queue for MD that goes on when the window is closed · in-PR 2026-12-25
+Brandon approved it on 2026-12-24 ("yes you can do all the above items you recommended"). Until now a night of runs needed a hand-written script per set.
+`md/run_queue.py`, `cli_md_queue.py`, `gui/run_queue_panel.py`, `tests/test_md_run_queue.py`, `tests/test_gui_run_queue_panel.py`.
+- **Left:** the frame rerun in double precision after a single-precision run (`md surface-tension --rerun`) as an option per run; a start on another
+  computer through its worker; a watchdog on the temperature like the campaign's (the engine's own guards stop a blow-up); a Write and queue button in
+  Simulate's Review step; the assistants' tools (`mcp_tools`); **Run** in Simulate waiting for the queue instead of sharing the GPU.
+
 ## MD-REPEATS-1: Compare the repeats of a liquid and flag the ones that are not repeats · in-PR 2026-12-25
 Found by hand on 2026-12-25 in a campaign of slab runs: two liquids had repeats that were not repeats. One ether was built twice from
 different conformers, and a C-C-C-O torsion never changed state in the whole run, so the two runs differ in density by several times

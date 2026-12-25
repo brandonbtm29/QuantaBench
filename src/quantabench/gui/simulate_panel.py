@@ -665,7 +665,11 @@ class SimulatePanel(QWidget):
         refresh = QPushButton("Refresh")
         refresh.setObjectName("simulate_runs_refresh")
         refresh.clicked.connect(lambda _c=False: self.scan_runs())
+        self.open_btn = QPushButton("Open folder")
+        self.open_btn.setObjectName("simulate_open_btn")
+        self.open_btn.clicked.connect(lambda _c=False: self.open_selected())
         top.addWidget(self.run_box, 1)
+        top.addWidget(self.open_btn)
         top.addWidget(refresh)
         lay.addLayout(top)
         self.run_status = _label("No run selected.", "simulate_run_status")
@@ -726,10 +730,12 @@ class SimulatePanel(QWidget):
         self.stop_btn.setObjectName("simulate_stop_btn")
         self.stop_btn.setToolTip("Stop the engine now; Resume continues from the last restart file")
         self.stop_btn.clicked.connect(lambda _c=False: self.pause_selected(now=True))
-        self.open_btn = QPushButton("Open folder")
-        self.open_btn.setObjectName("simulate_open_btn")
-        self.open_btn.clicked.connect(lambda _c=False: self.open_selected())
-        for b in (self.run_btn, self.pause_btn, self.stop_btn, self.open_btn):
+        self.queue_btn = QPushButton("Add to queue")
+        self.queue_btn.setObjectName("simulate_queue_btn")
+        self.queue_btn.setToolTip("Put the run into the run queue: it runs after the ones before it, also with this window closed "
+                                  "(View > Run queue; quantabench-cli md queue add)")
+        self.queue_btn.clicked.connect(lambda _c=False: self.queue_selected())
+        for b in (self.run_btn, self.queue_btn, self.pause_btn, self.stop_btn):
             buttons.addWidget(b)
         buttons.addStretch(1)
         lay.addLayout(buttons)
@@ -1520,6 +1526,7 @@ class SimulatePanel(QWidget):
         alive = bool(st.get("alive"))
         self.run_btn.setText("Resume" if (st.get("segments") or st.get("unrecorded")) and state != "done" else "Run")
         self.run_btn.setEnabled(bool(folder) and job is None and not alive and state not in ("done", "unknown", None))
+        self.queue_btn.setEnabled(self.run_btn.isEnabled() and getattr(self.win, "run_queue_panel", None) is not None)
         self.pause_btn.setEnabled(bool(folder) and (alive or job is not None) and state in ("running",))
         self.stop_btn.setEnabled(bool(folder) and (alive or job is not None))
         self.open_btn.setEnabled(bool(folder))
@@ -1561,6 +1568,30 @@ class SimulatePanel(QWidget):
     def run_selected(self):
         folder = self.selected_run()
         return self.submit(folder) if folder else None
+
+    def queue_selected(self) -> bool:
+        """The selected run at the end of the run queue (``gui.run_queue_panel``), and the queue in front."""
+        folder, panel = self.selected_run(), getattr(self.win, "run_queue_panel", None)
+        if not folder or panel is None:
+            return False
+        panel.add([folder])
+        dock = getattr(self.win, "run_queue_dock", None)
+        if dock is not None:
+            dock.show()
+            dock.raise_()
+        return True
+
+    def show_run(self, folder: str) -> None:
+        """The run in the Runs step, whether the last scan found it or not."""
+        folder = str(folder)
+        if all(r["folder"] != folder for r in self.runs):
+            self.runs.insert(0, {"folder": folder, "state": ""})
+        self._fill_runs(select=folder)
+        self.steps.open("runs")
+        dock = getattr(self.win, "simulate_dock", None)
+        if dock is not None:
+            dock.show()
+            dock.raise_()
 
     def pause_selected(self, now: bool = False) -> bool:
         folder = self.selected_run()

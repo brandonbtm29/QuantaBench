@@ -1,7 +1,7 @@
 ---
 title: Running jobs
 order: 30
-keywords: job, jobs dock, queue, new job, run, F5, review, cancel, resume, progress bar, ETA, estimating, stalled, stopped, notification, outside runs, assistant, Claude, MCP, Model Context Protocol, MD run, status bar, Ctrl+J
+keywords: job, jobs dock, queue, new job, run, F5, review, cancel, resume, progress bar, ETA, estimating, stalled, stopped, notification, outside runs, assistant, Claude, MCP, Model Context Protocol, MD run, run queue, overnight, one after another, status bar, Ctrl+J
 ---
 
 # Running jobs
@@ -10,7 +10,7 @@ Every build QuantaBench runs is a **job**: a list of molecules, the settings to 
 that keeps the results. This chapter covers:
 
 - starting a job: Run (F5) with the review before it, and Build > New job... (Ctrl+J);
-- MD runs as jobs;
+- MD runs as jobs, and many of them one after another;
 - the queue and the **Jobs** dock;
 - progress bars and ETAs, and what "~" and "estimating..." mean;
 - cancelling and resuming;
@@ -74,6 +74,40 @@ is a job of its own, run by a supervisor process beside the window: its progress
 left, and it lists its stages (the bulk liquid, the slab's settle time, the production). One MD job runs at a time on
 this computer, beside the window's builds. Closing the window leaves an MD run going; Run MD folder... on a folder
 that is already running follows it instead of starting it again.
+
+### Many MD runs, one after another
+
+The Jobs dock forgets its waiting runs when the window closes. For a night or a week of runs use the **Run queue** dock
+(View > Run queue, a tab beside Jobs in the Simulate workspace):
+
+1. Write the run folders first, with **Write** in the Simulate dock or an `md` set-up command.
+2. **Add to queue** in Simulate's Runs step puts the selected one at the end of the queue. **Add runs...** in the dock lists all
+   that are written and not finished.
+3. **Start**. The queue is a process of its own: close the window, and it goes on.
+
+![The Run queue dock: one run done, one failed, one running and two that wait, on made-up runs](img/run-queue.png)
+
+After each run it makes the analysis, for a slab the surface tension, and puts the result into the last column. The start and
+end times with a ~ are estimates from the runs this queue has finished, so the first run has none.
+
+- **Pause after this run** lets the current run finish and starts no other. **Pause now** stops the current one at its next
+  pause point with a checkpoint. **Resume** goes on.
+- A run that fails or blows up is marked with the reason, and the next one starts. Choose "wait for Resume" beside **After a
+  failed run** to look first. Right-click > **Try again** lets a failed run wait again, but not one that blew up: write that one
+  again with another seed.
+- A run that was cut off, by a restart for example, continues from its last checkpoint. After a restart press **Start** once more.
+- If you pause the running one by itself, in the Jobs dock or with `md pause`, the queue waits for Resume.
+- One MD run at a time: the queue waits while another run goes on this computer. The other way round nothing waits: **Run** in the
+  Simulate dock starts at once, also beside a run of the queue.
+- Runs that belong together can keep one version of QuantaBench. Put a copy of the `quantabench` package into a folder `code`
+  beside them, and the queue runs them with that copy.
+
+Computers that share the settings folder see each other's queues: choose the computer at the top left. You can add, move and
+pause there. Only Start has to be pressed on the computer itself. The run folders must be at the same place under the home folder
+of both, as in a synced folder.
+
+Runs of one liquid with replicas, seeds and a summary table are better off as a
+[campaign](35-molecular-dynamics.md#running-it).
 
 ## The queue and the Jobs dock
 
@@ -195,6 +229,7 @@ These change only what the window shows; no job runs differently.
 | build a list of molecules | `quantabench-cli build ...` (`--resume RUN_DIR` continues a run folder) |
 | run a long batch in phases, resumable | `quantabench-cli batch run ...` |
 | run, pause or resume an MD folder | `quantabench-cli md run DIR`, `md pause DIR`, `md resume DIR` |
+| run many MD folders one after another | `quantabench-cli md queue add DIR... --start`, then `md queue`, `md queue pause`, `md queue resume` |
 | see where every run in a folder is | `python -m quantabench.job_progress FOLDER` (`--hours 48`, `--json`) |
 | see this computer's load live | `quantabench-cli monitor` |
 
