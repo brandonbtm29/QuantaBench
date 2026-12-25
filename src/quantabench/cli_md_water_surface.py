@@ -63,6 +63,10 @@ def _setup(args) -> int:
 
         ref, note = measured(args.smiles)
         print(f"Measured value to compare with: {'' if ref is None else f'log K_ia {ref:.2f}, '}{note}")
+        if ref is not None:
+            from .chem.measured import looked_up_note
+
+            note = looked_up_note("log_kia", f"{ref:.2f}", note)
     ch = WS.SurfaceConfig(temperature=args.temperature, water=args.water, lateral=args.lateral, thickness=args.thickness, depth=args.depth,
                           per_side=args.per_side,
                           height=args.height or d.height, height_ion=args.height or d.height_ion, spacing=args.spacing, cation=args.cation,

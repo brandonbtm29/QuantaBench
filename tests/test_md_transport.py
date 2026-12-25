@@ -180,7 +180,8 @@ def test_properties_come_back_from_a_synthetic_run(done, capsys):
     assert r["reference"]["viscosity"]["percent"] == pytest.approx(100 * (e["eta_mPa_s"] / 0.297 - 1))
     assert cli.main(["md", "transport-properties", str(done)]) == 0
     out = capsys.readouterr().out
-    assert "| Viscosity (mPa·s) | 0.3" in out and "Measured values: handbook." in out and "agree within their errors" in out
+    assert "| Viscosity (mPa·s) | 0.3" in out and "agree within their errors" in out
+    assert "given 0.297" in out and "are reference values given at set-up, not looked up: handbook." in out
     assert json.loads((done / "transport_properties.json").read_text(encoding="utf-8"))["viscosity"]["how"] == "mean"
     assert SIM.folder_kind(done) == "liquid-transport" and SIM.ANALYSES["liquid-transport"].has_outputs(done)
     assert "viscosity 0.3" in SIM.transport_line(r) and "self-diffusion" in SIM.transport_line(r)

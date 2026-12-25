@@ -64,6 +64,11 @@ def test_table_sources_and_temperature(monkeypatch, tmp_path):
     dlg._open_article(dlg.sources.item(0, 0))
     dlg._open_article(dlg.sources.item(1, 0))                 # a handbook has no DOI to open
     assert opened == ["https://doi.org/10.1/b"]
+    from PySide6.QtCore import Qt
+
+    dlg.sources.item(0, 0).setData(Qt.ItemDataRole.UserRole, "10.1002/(SICI)1096-987X(199905)20:7<720::AID-JCC7>3.0.CO;2-X")
+    dlg._open_article(dlg.sources.item(0, 0))                 # a DOI with brackets goes out encoded, or the browser gets half of it
+    assert opened[-1] == "https://doi.org/10.1002/%28SICI%291096-987X%28199905%2920%3A7%3C720%3A%3AAID-JCC7%3E3.0.CO%3B2-X"
     _select(dlg, "Heat of vaporization")                      # derived: the plot shows the vapour pressures behind it
     assert "Vapour pressure" in dlg.plot.getPlotItem().getAxis("left").labelText
     _select(dlg, "Density")

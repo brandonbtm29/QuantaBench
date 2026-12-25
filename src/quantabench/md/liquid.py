@@ -1744,6 +1744,14 @@ def set_engine(folder: str | Path, engine: str, **openmm_settings) -> sim.Run:
             return run
         raise sim.RunError(f"{folder}: the run has started on {run.engine}; its engine can only change before the "
                            "first segment (write a new folder)")
+    if run is not None and run.engine != engine and (part := run.next_part()) is not None:
+        from . import supervisor as SV
+
+        found = SV.unrecorded_results(folder, run, part)
+        if found["outputs"] or found["checkpoints"]:
+            raise sim.RunError(f"{folder}: part {part.name} has results that run.json does not record "
+                               f"({SV.describe_unrecorded(found)}); its engine can only change before the run has started "
+                               "(write a new folder)")
     meta = read_setup(folder)
     if meta.get("kind") == "water-slab":
         if engine == "openmm":
@@ -2130,8 +2138,11 @@ def _readme(tm: TypedMolecule, cfg: LiquidSlabConfig, s: LiquidSetup, counts: di
           "  NOT appear for the slab (it would mean a molecule was split when the box was opened).",
           ]
     if cfg.reference_sigma or cfg.reference_density:
-        L += ["", "REFERENCE VALUES (for the analysis)",
-              f"  sigma {cfg.reference_sigma} mN/m, density {cfg.reference_density} g/cm3. {cfg.reference_note}"]
+        from ..chem import measured as MS
+
+        said = [f"{name} {value} {unit} ({MS.reference_label(cfg.reference_note, key)})" for name, value, unit, key in
+                (("sigma", cfg.reference_sigma, "mN/m", "surface_tension"), ("density", cfg.reference_density, "g/cm3", "density")) if value]
+        L += ["", "VALUES TO COMPARE WITH (for the analysis)", f"  {', '.join(said)}. {cfg.reference_note}".rstrip()]
     if s.findings:                      # SIM-3: what the pre-flight checks found (all of them: run.json)
         from . import preflight as PF
 

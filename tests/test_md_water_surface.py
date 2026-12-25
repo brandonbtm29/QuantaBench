@@ -165,7 +165,7 @@ def test_an_ion_has_no_gas(tmp_path):
     assert r.gas_kcal is None and r.log_kaw is None and r.charge == -1
     assert r.log_kia == pytest.approx(math.log10(exact(None, 6.0)), abs=0.06)
     text = "\n".join(A.lines(r))
-    assert "measured log K_ia -6.00" in text and "made up" in text and "estimated from its size and charge" in text
+    assert "reference value given at set-up, log K_ia -6.00" in text and ": made up" in text and "measured" not in text and "estimated from its size and charge" in text
 
 
 def test_what_the_report_warns_of(tmp_path):

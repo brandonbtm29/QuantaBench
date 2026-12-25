@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import re
 
 import pytest
 from conftest import HAS_DISPLAY
@@ -96,7 +97,7 @@ def test_replicas_are_pooled_and_time_steps_told_apart(hexane, perfluoropentane,
     assert "17.5 ± 0.5" in W.table_markdown(w.rows) and "17.89" in W.table_markdown(w.rows)
     got = list(csv.DictReader(io.StringIO(W.table_csv(w.rows))))
     assert len(got) == 2 and float(got[0]["sigma_measured"]) == 17.89
-    assert W.differences(w.rows)[0].startswith("σ is 0.52 mN/m from the measured value on average")
+    assert W.differences(w.rows)[0].startswith("σ is 0.52 mN/m from the reference value on average")    # typed in with "Jasper 1972"
 
 
 def test_engines_and_kinds_get_paragraphs_of_their_own(hexane, tmp_path):
@@ -243,3 +244,54 @@ def test_window_ticks_the_replicas_and_saves(hexane, perfluoropentane, tmp_path)
     dlg.none_btn.click()
     assert dlg.write_up is None and not dlg.save_btn.isEnabled()
     dlg.deleteLater()
+
+
+MMFF94S = "10.1002/(SICI)1096-987X(199905)20:7<720::AID-JCC7>3.0.CO;2-X"
+ENCODED = "https://doi.org/10.1002/%28SICI%291096-987X%28199905%2920%3A7%3C720%3A%3AAID-JCC7%3E3.0.CO%3B2-X"
+
+
+def test_a_doi_with_brackets_is_linked_whole():
+    """Halgren's MMFF94s paper showed as plain text with only ``720::AID-JCC7`` linked (2026-12-24)."""
+    from quantabench import doi as D
+    from quantabench.chem import method_guide as G
+
+    assert D.url(MMFF94S) == ENCODED and D.url(" 10.1021/jp8051149 ") == "https://doi.org/10.1021/jp8051149"
+    assert D.text("10.1021/jp8051149") == "https://doi.org/10.1021/jp8051149" and D.text(MMFF94S) == f"doi:{MMFF94S} ({ENCODED})"
+    assert D.markdown(MMFF94S) == f"[doi:{MMFF94S.replace('<', chr(92) + '<').replace('>', chr(92) + '>')}]({ENCODED})"
+    assert D.markdown("10.1/a_b[c]") == r"[doi:10.1/a\_b\[c\]](https://doi.org/10.1/a_b%5Bc%5D)"
+    halgren = next(r for n, r in vars(G).items() if n.startswith("R_") and getattr(r, "doi", "") == MMFF94S)
+    assert halgren.url == ENCODED
+    r = W._from_guide(halgren)
+    assert r.citation().endswith(f"1999, 20, 720-729. doi:{MMFF94S} ({ENCODED})")
+    assert r.citation(markdown=True).endswith(f"]({ENCODED})") and "https://doi.org/10.1002/(" not in r.citation(markdown=True)
+    assert f"doi = {{{MMFF94S}}}" in W.bibtex([r])                                   # BibTeX takes the DOI as it is printed
+    plain = W.Ref("10.1021/jp8051149", "Tsige, Grest", "2008", "T", "J. Phys. Chem. C", "112", "5029-5035", "10.1021/jp8051149")
+    assert plain.citation().endswith("5029-5035. https://doi.org/10.1021/jp8051149")         # an ordinary DOI reads as before
+    assert plain.citation(markdown=True).endswith("[doi:10.1021/jp8051149](https://doi.org/10.1021/jp8051149)")
+    assert W.recorded_reference(f"Someone. doi: {MMFF94S}; a note").title.startswith("MMFF VI")      # the guide knows it by the whole DOI
+    other = MMFF94S.replace("JCC7", "JCC9")                                           # one the guide does not have
+    own = W.recorded_reference(f"Someone. doi: {other}; a note")
+    assert own.doi == other and own.citation() == f"Someone. doi: {other}; a note ({D.url(other)})"
+    assert own.citation(markdown=True) == f"Someone. {D.markdown(other)}; a note"
+    assert W.recorded_reference("A. doi:10.1016/S0009-2614(98)00036-0).").doi == "10.1016/S0009-2614(98)00036-0"
+    assert W.recorded_reference("(A, doi:10.1000/xyz123).").doi == "10.1000/xyz123"
+    w = W.WriteUp([], [("h", ["p"])], [r, plain, W.Ref("x", text="a handbook")], [], [], "number")
+    assert w.reference_list().splitlines()[2] == "3. a handbook" and ENCODED in w.reference_list()
+    assert f"]({ENCODED})" in w.markdown() and "https://doi.org/10.1002/(SICI)" not in w.markdown()
+
+
+@pytest.mark.skipif(not HAS_DISPLAY, reason="needs a display")
+def test_the_window_shows_the_whole_doi_as_one_link():
+    from PySide6.QtGui import QTextDocument
+    from PySide6.QtWidgets import QApplication
+
+    from quantabench.chem import method_guide as G
+
+    app = QApplication.instance() or QApplication([])
+    halgren = next(r for n, r in vars(G).items() if n.startswith("R_") and getattr(r, "doi", "") == MMFF94S)
+    w = W.WriteUp([], [("h", ["p"])], [W._from_guide(halgren)], [], [], "number")
+    doc = QTextDocument()
+    doc.setMarkdown(w.markdown())
+    links = re.findall(r'<a href="([^"]*)">(.*?)</a>', doc.toHtml())
+    assert (ENCODED, f"doi:{MMFF94S}") in [(a, re.sub("<[^>]+>", "", b).replace("&lt;", "<").replace("&gt;", ">")) for a, b in links]
+    assert not any("AID-JCC7" in a and a != ENCODED for a, _b in links) and app is not None

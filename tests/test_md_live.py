@@ -115,7 +115,7 @@ def test_the_runs_step_shows_sigma_as_it_converges(tmp_path):
         p.steps.open("runs")
         assert _wait(app, lambda: p.run_box.count() == 1, 30)
         assert p.plot_box.currentData() == "sigma" and p.plot_points == 24                  # chosen by itself
-        assert p.live_label.text().startswith("σ so far") and "(measured 12.23)" in p.live_label.text()
+        assert p.live_label.text().startswith("σ so far") and "(given 12.23)" in p.live_label.text()
         assert p.ref_line.isVisible() and p.ref_line.value() == 12.23 and p.start_line.value() == 2.0
         assert len(p.curve.getData()[0]) == 16 and len(p.band[0].getData()[0]) == 13
         _select(p.plot_box, "Temp")

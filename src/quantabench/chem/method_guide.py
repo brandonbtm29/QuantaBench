@@ -30,7 +30,6 @@ import html as _html
 import re
 import textwrap
 import unicodedata
-import urllib.parse
 from dataclasses import dataclass, field, replace
 
 FAMILIES: tuple[str, ...] = (
@@ -64,7 +63,9 @@ class Reference:
 
     @property
     def url(self) -> str:
-        return "https://doi.org/" + urllib.parse.quote(self.doi, safe="/")
+        from .. import doi
+
+        return doi.url(self.doi)
 
     def citation(self) -> str:
         where = ", ".join(x for x in (self.volume, self.pages) if x)

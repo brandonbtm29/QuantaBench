@@ -248,10 +248,74 @@ def references(smiles: str, kind: str, temperature_K: float = 298.15, given: Ite
         first = e.sources[0].source if e.sources else ""
         said.append(f"{T.PROPERTIES[k].words} {e.text()}" + (f", {first}" if first else "")
                     + (f" and {len(e.sources) - 1} more" if len(e.sources) > 1 else ""))
-    note = "looked up: " + "; ".join(said) if said else ""
+    note = LOOKED_UP + "; ".join(said) if said else ""
     if missing:
-        note += ("; " if note else "") + "nothing measured was found for " + " and ".join(missing)
+        note += ("; " if note else "") + NOT_FOUND + " and ".join(missing)
     return out, note
+
+
+#: how the note of an MD folder marks the values that ``references`` found; the rest of the note is what the user typed
+LOOKED_UP = "looked up: "
+NOT_FOUND = "nothing measured was found for "
+#: what a report calls a value to compare with that was typed in when the folder was set up
+GIVEN = "reference value given at set-up"
+_BRUSSEAU = "Brusseau 2019, doi:10.1016/j.watres.2018.12.057"      # ``surface_activity.measured``'s source, as folders before 2026-12-25 have it
+
+
+def reference_words(key: str) -> str:
+    return "log K_ia" if key == "log_kia" else T.PROPERTIES[key].words
+
+
+def looked_up_note(key: str, value_text: str, source: str) -> str:
+    """The note of one value that was looked up, as ``references`` writes it and ``looked_up`` reads it."""
+    return f"{LOOKED_UP}{reference_words(key)} {value_text}" + (f", {source}" if source else "")
+
+
+def split_note(note: str) -> tuple[str, list[str]]:
+    """(what the user typed, the entries that were looked up) of a folder's reference note."""
+    own, _, found = (note or "").partition(LOOKED_UP)
+    if not _:
+        own, found = note or "", ""
+    own = own.split(NOT_FOUND)[0]
+    entries = [x.strip() for x in found.split(NOT_FOUND)[0].split("; ") if x.strip()]
+    return own.strip().rstrip(";").strip(), entries
+
+
+def looked_up(note: str, key: str) -> bool:
+    """Whether the value of property ``key`` that a folder's report compares with came from the measured-data look-up, by the folder's
+    note. A value that was typed in at set-up, with or without a note of its own, did not."""
+    words = reference_words(key)
+    if any(e.startswith(words + " ") for e in split_note(note)[1]):
+        return True
+    return key == "log_kia" and _BRUSSEAU in (note or "")
+
+
+def reference_label(note: str, key: str) -> str:
+    """"measured" for a value that was looked up, with its source in the note; else ``GIVEN``. A report must not call a number
+    "measured" because somebody typed it into the field for a measured value."""
+    return "measured" if looked_up(note, key) else GIVEN
+
+
+def reference_foot(note: str, keys: Iterable[str]) -> list[str]:
+    """Sentences for the foot of a report: where each of the values it compares with is from."""
+    keys = list(keys)
+    own, found = split_note(note)
+    if not found and _BRUSSEAU in (note or ""):
+        own, found = "", [note.strip()]
+    given = [reference_words(k) for k in keys if not looked_up(note, k)]
+    out = []
+    if found:
+        out.append("Measured, looked up: " + "; ".join(found) + ".")
+    if given:
+        names = " and ".join(given)
+        kind = f"is a {GIVEN}" if len(given) == 1 else f"are {GIVEN.replace('value', 'values')}"
+        out.append(f"The {names} to compare with {kind}, not looked up"
+                   + (f": {own}." if own else ", and no source was noted."))
+    elif own:
+        out.append(f"Note: {own}.")
+    if NOT_FOUND in (note or ""):
+        out.append("Nothing measured was found for " + note.split(NOT_FOUND, 1)[1].rstrip(". ") + ".")
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ a molecule list

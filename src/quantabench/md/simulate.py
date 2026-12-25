@@ -819,6 +819,8 @@ def with_references(ch: SlabChoices, **kwargs) -> SlabChoices:
         from ..chem import surface_activity as SA
 
         value, note = SA.measured(ch.smiles) if ch.logkia_ref is None else (ch.logkia_ref, "")
+        if value is not None and note:
+            note = measured.looked_up_note("log_kia", f"{value:.2f}", note)
         return replace(ch, logkia_ref=value, ref_note="; ".join(x for x in (ch.ref_note, note) if x))
     given = [f for f in measured.MD_REFERENCES.get(ch.kind, {}) if getattr(ch, f) is not None]
     try:

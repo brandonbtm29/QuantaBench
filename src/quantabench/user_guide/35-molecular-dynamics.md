@@ -50,7 +50,9 @@ the fourth power of the density, so a liquid that is 5 % too thin comes out abou
 2. **Check that the force field can type the molecule.** In the Simulate dock's Force field step, **Check typing**; or
    just write the folder: a molecule it has no published parameters for is refused, with the group that is missing.
 3. **Write and run it**, with the measured values beside, so the report compares. `--refs measured` looks them up (in the
-   window, the box in the Protocol step); `--density-ref` and `--dhvap-ref` give your own:
+   window, the box in the Protocol step); `--density-ref` and `--dhvap-ref` give your own. The report calls a value
+   "measured" only when it was looked up, and then names its source. A number you give is a "reference value given at
+   set-up" there, with your `--ref-note`, so say in the note where it is from:
 
    ```
    quantabench-cli md bulk-liquid --smiles CCCCCF --name fluoropentane --refs measured -o fluoropentane-bulk
@@ -223,9 +225,15 @@ night on it.
 does not need the window: close it, and the next window finds the run again. `md pause DIR` stops it at a checkpoint
 and `md resume DIR` goes on, on the same computer or, for an OpenMM run, on another one that sees the folder.
 
+A folder can hold results that its `run.json` knows nothing of: the engine was started by hand instead of with
+`md run`, or the computer restarted before the first record was written. `md status DIR` says so. `md run` then
+refuses, because it would begin at step 0 and write over them. `md resume` goes on from the newest checkpoint that
+fits the results, cuts the output files back to that step so that nothing is counted twice, and records the
+segment. When no checkpoint fits, it refuses too and changes nothing.
+
 While it runs, the Runs step plots what it has measured so far: for a slab the surface tension, one point per 0.25 ns,
 with the running mean and its error from the end of the settling time (the dotted line) on, and a dashed line at the
-measured value when the folder has one. A mean that still drifts after 5 ns of production needs a longer run, not a
+value to compare with when the folder has one (the line under the plot says whether it was looked up, "measured", or "given"). A mean that still drifts after 5 ns of production needs a longer run, not a
 closer look.
 
 ![A slab's surface tension converging in the Runs step](img/simulate-runs.png)

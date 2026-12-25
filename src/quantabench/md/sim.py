@@ -580,6 +580,48 @@ def cut_outputs(folder: str | Path, part: Part, step: int) -> dict[str, int]:
     return out
 
 
+def output_reach(path: str | Path, kind: str) -> tuple[int, int | None, int]:
+    """How far an output file goes: (rows, the last row's step, the steps between its last two rows; 0 when it has
+    fewer than two). A missing or unreadable file and a ``print`` file, whose rows carry no step, give (0, None, 0)."""
+    path = Path(path)
+    if kind == "print" or not path.is_file():
+        return 0, None, 0
+    steps: list[int] = []
+    try:
+        if kind == "dcd":
+            from . import dcd
+
+            steps = dcd.frame_steps(path)
+        else:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                want, prev = 0, ""
+                for line in fh:
+                    s = line.strip()
+                    if kind == "dump":
+                        if prev.startswith("ITEM: TIMESTEP") and (v := _step_of(s)) is not None:
+                            steps.append(v)
+                        prev = s
+                        continue
+                    if not s or s.startswith("#"):
+                        continue
+                    if kind == "ave/chunk" and want > 0:
+                        want -= 1
+                        continue
+                    if (v := _step_of(s)) is not None:
+                        steps.append(v)
+                    if kind == "ave/chunk":
+                        t = s.split()
+                        try:
+                            want = int(float(t[1]))
+                        except (IndexError, ValueError):
+                            want = 0
+    except (OSError, ValueError, struct.error):
+        return 0, None, 0
+    if not steps:
+        return 0, None, 0
+    return len(steps), steps[-1], (steps[-1] - steps[-2] if len(steps) > 1 else 0)
+
+
 # ------------------------------------------------------------------------------------------- merge by step
 def merge_by_step(rows: Iterable[Sequence[float]]) -> list[Sequence[float]]:
     """Rows keyed by their first column (a step), the last occurrence of each step kept, in step order: what a

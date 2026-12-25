@@ -378,7 +378,7 @@ def test_the_interfacial_tension_and_both_densities_come_back(pair, tmp_path, ca
     assert s["oil"]["density_g_cm3"] == pytest.approx(loose, rel=0.35)
     assert cli.main(["md", "water-slab-properties", str(d)]) == 0
     out = capsys.readouterr().out
-    assert "Interfacial tension (mN/m)" in out and "measured: 50.00" in out and "hexane density away from the water" in out
+    assert "Interfacial tension (mN/m)" in out and "reference value given at set-up: 50.00" in out and "set-up: made up." in out and "hexane density away from the water" in out
     from quantabench.md import write_up as WU
 
     with pytest.raises(WU.WriteUpError, match="another liquid"):

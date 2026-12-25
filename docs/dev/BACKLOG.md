@@ -206,6 +206,26 @@ file; optional notifications and per-machine bars.
   folder and the workers' jobs have the live counts); molecules moved to another machine by work sharing still count
   in a batch's ETA until it ends.
 
+## FIX-14: Three faults found on 2026-12-24 · in-PR 2026-12-25 (branch `fix/resume-doi-reference`)
+1. **A run with results but no segment in `run.json`.** `supervisor.choose_checkpoint` and `choose_openmm_checkpoint` returned "start" whenever the part had no
+   segment, so `md resume` began at step 0 over what was there. It happened to a solvation run whose engine had been started by hand and was stopped by a restart
+   of the machine. Now `supervisor.unrecorded_results` finds a part's outputs and checkpoints, `fits_outputs` tells whether a checkpoint can belong to the outputs
+   (each output must reach the checkpoint, give or take one of its own intervals), and `Supervisor._unrecorded_start` decides before anything is touched:
+   `md run` refuses, `md resume` continues from the newest checkpoint that fits or refuses. The segment's `start` gets `"unrecorded": true`. A LAMMPS binary restart
+   is tried in this case although nothing says which build wrote it. A part that always starts again (`resume: "rerun"`, the pull) is left alone.
+   Tests: `tests/test_md_unrecorded.py`, one folder of each kind with made-up results, and a real OpenMM run that is killed and resumed.
+   `md run --engine` no longer rewrites such a folder for the other engine either.
+   Open: `md run --start-over` for a user who does want to begin again in the same folder. Today that takes a new folder.
+   Open: a campaign starts such a folder with `md run`, which refuses it, up to `MAX_STARTS` times. It takes a `md resume` by hand.
+   Limit: a checkpoint is matched to the outputs by steps only. An output file that is missing altogether does not count against it, because some files begin late.
+2. **DOIs with brackets.** `quantabench.doi` makes the links: the address percent-encoded, the DOI shown as printed. `md.write_up` and the Measured properties
+   window use it; the Methods guide did it rightly already and now shares the code. `write_up.recorded_reference` cut a DOI at a semicolon.
+   The molecule sheet and the user guide build no links from DOIs.
+3. **"Measured" for a typed-in number.** `chem.measured.looked_up` reads from a folder's reference note whether a value came from the look-up
+   (`references` writes "looked up: PROPERTY VALUE, SOURCE"). The reports ask it. Folders written before keep working: their notes have the same words.
+   Open: the fits `md ff-step` and `md ff-surrogate` take any value to compare with as their target and do not say when it was typed in.
+   Open: the options' help texts still say "measured density" and the like, which is what they are meant for.
+
 ## FIX-13: A dialog destroyed while its worker thread is ending · in-PR 2026-12-24 (branch `fix/worker-teardown`)
 macOS CI aborted once in 25 runs, in the garbage collection after `tests/test_gui_measured.py`. A worker reports its result, the dialog is closed and collected, and its
 QThread, a child of the dialog, has not ended yet: Qt aborts the process. `gui.workers` now keeps the running threads of an owner and waits for them (5 s at most) when the

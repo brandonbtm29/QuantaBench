@@ -218,13 +218,34 @@ def _pm(value, se, digits: int, unit: str = "") -> str:
     return f"{value:.{digits}f}{err}{' ' + unit if unit else ''}"
 
 
+def reference_foot(ref: Mapping, keys: Mapping[str, str]) -> list[str]:
+    """The lines under a report's table that say where each value to compare with is from: looked up (measured, with its source) or
+    given at set-up. ``keys``: the report's name of a value -> the property (``chem.thermoml.PROPERTIES``)."""
+    from ..chem import measured as MS
+
+    have = [prop for name, prop in keys.items() if ref.get(name)]
+    if not have:
+        return []
+    return ["", *MS.reference_foot(str(ref.get("note") or ""), have)]
+
+
+def against_text(ref: Mapping, name: str, prop: str, digits: int) -> str:
+    """"measured 0.6548 (+0.3 %)" or "given 0.65 (+1.0 %)" for a report's table: never "measured" for a number typed in at set-up."""
+    from ..chem import measured as MS
+
+    x = ref.get(name)
+    if not x:
+        return ""
+    word = "measured" if MS.looked_up(str(ref.get("note") or ""), prop) else "given"
+    return f"{word} {x['measured']:.{digits}f} ({x['percent']:+.1f} %)"
+
+
 def table_rows(r: Mapping) -> list[tuple[str, str, str]]:
-    """(property, value ± error, measured and difference) rows."""
+    """(property, value ± error, the value to compare with and the difference) rows."""
     ref = r.get("reference") or {}
 
     def against(key: str, digits: int) -> str:
-        x = ref.get(key)
-        return f"{x['measured']:.{digits}f} ({x['percent']:+.1f} %)" if x else ""
+        return against_text(ref, key, {"density": "density", "dHvap": "heat_of_vaporization"}[key], digits)
 
     rows = [("Density (g/cm³)", _pm(r["density_g_cm3"], r["density_se"], 4), against("density", 4)),
             ("Molar volume (cm³/mol)", _pm(r["molar_volume_cm3"], r["molar_volume_se"], 2), "")]
@@ -248,11 +269,9 @@ def format_report(r: Mapping) -> str:
     out = [f"# {r['name']}: bulk liquid at {r['temperature_K']:g} K and {r['pressure_atm']:g} atm", "",
            f"{r['molecules']} molecules, {r['npt_ns']:.2f} ns of NPT with the first {r['dropped_ns']:.2f} ns dropped, "
            f"{r['engine']}. {r['forcefield']}.{done}", "",
-           "| Property | Simulated | Measured (difference) |", "|---|---|---|"]
+           "| Property | Simulated | To compare with (difference) |", "|---|---|---|"]
     out += [f"| {a} | {b} | {c} |" for a, b, c in table_rows(r)]
-    note = (r.get("reference") or {}).get("note")
-    if note:
-        out += ["", f"Measured values: {note}."]
+    out += reference_foot(r.get("reference") or {}, {"density": "density", "dHvap": "heat_of_vaporization"})
     out += ["", "± is one standard error. The heat of vaporization has no corrections for polarization, quantum vibrations "
             "or the vapour's non-ideality."]
     if r.get("notes"):

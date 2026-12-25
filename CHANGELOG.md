@@ -102,6 +102,21 @@ A walk through every window and dock added on 2026-12-24, on macOS and on Linux,
   goes (`--r-max`). More options is closed until asked for, so each window looks as it did.
 - **docs/dev/CLI_GUI_PARITY.md** lists every command and option of `quantabench-cli` with where it is in the window, and ranks the
   gaps that are left. A test fails when a new command or option has no line in `docs/dev/cli_gui_parity.toml`.
+### Three faults found on 2026-12-24 (FIX-14)
+- Fixed: **`md resume` could start a run again from step 0 and write over its results.** This happened when the folder had results but `run.json` had
+  no record of a segment: the engine had been started by hand, or the computer restarted first. `md resume` now goes on from the newest checkpoint
+  that fits the output files, cuts them back to that step, and records the segment. With no such checkpoint it refuses and changes nothing.
+  `md run` refuses such a folder and points to `md resume`. `md status` says when a folder is in this state, and the Run button reads Resume.
+  It holds for every kind of run: slab, bulk liquid, viscosity, solvation, one molecule through the surface, film on water and two liquids.
+- Fixed: **a DOI with brackets was linked only in part** in the write-up of MD runs (`md write-up`, Simulate > Runs > Write up...). Halgren's
+  MMFF94s paper, `10.1002/(SICI)1096-987X(199905)20:7<720::AID-JCC7>3.0.CO;2-X`, showed as plain text with `720::AID-JCC7` as the only link. The
+  window and the Markdown file now show the DOI as printed and link it whole. The plain reference list gives such a DOI and the address that works.
+  A DOI with a semicolon in a folder's own reference line is no longer cut at the semicolon. Tools > Measured properties opens such a DOI rightly too.
+- Fixed: **a report called a number "measured" that somebody had typed in.** A value to compare with is "measured" only when QuantaBench looked it up,
+  and then its source stands beside it. One given at set-up (`--sigma-ref`, `--density-ref`, `--dhvap-ref`, `--viscosity-ref`, `--diffusion-ref`,
+  `--reference`, `--reference-tension`, or the fields in the window) is a "reference value given at set-up", with its note or the words "no source noted".
+  This holds for the reports of slabs, bulk liquids, viscosity, solvation, the surface of water and water against another liquid, for the write-up's table
+  and for the line under the live plot.
 
 ### A dialog closed at the wrong moment, and how good binding energies are (FIX-13, BIND-1, 2026-12-24)
 - Fixed: a dialog that was closed in the moment its background thread ended could take the whole program down ("QThread: Destroyed while thread is still
