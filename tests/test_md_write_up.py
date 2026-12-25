@@ -65,7 +65,8 @@ def test_one_slab_in_words(perfluoropentane, tmp_path):
                  "OpenMM 8.6.1 [", "OpenCL platform, mixed precision", "a time step of 2 fs", "Langevin", "Monte Carlo barostat",
                  "summed without a cutoff", "real-space range of 12 Å", "every 40 fs of production, in double precision",
                  "ten blocks of 1 ns", "10,001 saved configurations", "within 0.01 mN/m", "test-area method",
-                 "No bond or angle was constrained."):
+                 "No bond or angle was constrained.",
+                 "In the film the nonbonded forces were evaluated every 4 fs and the others every step"):   # MTS-2
         assert part in text, part
     assert "\N{EM DASH}" not in w.markdown() and "\N{EN DASH}" not in text and "⟦" not in w.markdown() and "None" not in text
     # numbered in the order of the text, each entry once, every number in the list
@@ -82,6 +83,9 @@ def test_replicas_are_pooled_and_time_steps_told_apart(hexane, perfluoropentane,
     text = w.text()
     assert "The 2 liquids were described" in text
     assert "1 fs for the molecules with hydrogen and 2 fs for those without" in text
+    # MTS-2: the film without hydrogen ran at 4/2 fs by default; one paragraph still, and it says which films
+    assert len(w.groups) == 1 and "multiple time steps" not in w.groups[0][0]
+    assert "In the films of the molecules without hydrogen the nonbonded forces were evaluated every 4 fs" in text
     assert "simulated one to two times from independent starts" in text and "Each box held" in text
     rows = {r["liquid"]: r for r in w.rows}
     assert rows["hexane"]["runs"] == 2 and rows["hexane"]["sigma"] == pytest.approx(17.5)

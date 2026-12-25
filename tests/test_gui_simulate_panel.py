@@ -269,6 +269,17 @@ def test_setup_templates_fill_the_form(tmp_path):
         p.run_review()
         assert _wait(app, lambda: not p.busy and p.review is not None)
         assert not p.review.errors and p.review.config.timestep == 2.0
+        # MTS-2: 4/2 fs by default without hydrogen at 2 fs, said in the review; the Protocol step turns it off
+        assert p.review.config.mts_every == 2 and p.review.config.mts_source == "default"
+        assert any(line.startswith("multiple time stepping: 4/2 fs") for line in p.review.lines())
+        assert p.mts_box.isVisibleTo(p) or p.protocol_form.isRowVisible(p.mts_box)
+        _select(p.mts_box, "off")
+        ch = p.read_form()
+        assert (ch.mts_every, ch.mts_source) == (1, "set")
+        p.set_form(ch)
+        assert p.mts_box.currentData() == "off"
+        _select(p.mts_box, "")
+        assert p.read_form().mts_source == ""
         # a 2 fs time step chosen by hand with hydrogen: said at once, and the review refuses it
         p.set_molecule("CCCCCC", "hexane")
         assert "hydrogen" in p.template_help.text()

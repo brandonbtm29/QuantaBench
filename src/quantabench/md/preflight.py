@@ -921,6 +921,12 @@ def _mts(ctx: _Ctx) -> list[Finding]:
     return [Finding(fid, "ok", what + f" (outer step at most {MTS_OUTER_FRACTION:g} of it)", values=vals)]
 
 
+def fastest_free_bond(tm, constrained: bool = False):
+    """(period fs, bond label, has H, molecule) of the fastest free harmonic bond of a typed molecule (or its dict),
+    or None: what the ``timestep`` and ``mts`` checks compare the steps with (``md.liquid.default_mts`` asks too)."""
+    return _fastest_bond(SimpleNamespace(molecules=[(_mol_dict(tm), 1)]), constrained)
+
+
 def _fastest_bond(ctx: _Ctx, constrained: bool):
     """(period fs, bond label, has H, molecule) of the fastest free harmonic bond, or None."""
     best = None                                       # (period, label, has_h, molecule)

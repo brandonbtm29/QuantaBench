@@ -2654,15 +2654,20 @@ flexible one.
   fs: 15.4 steps at 2 fs), and 2 fs was tested on two such liquids: four C8F18 slabs at 2 fs gave 16.02 ± 0.34
   mN/m against 16.15 ± 0.28 from seven at 1 fs, with bulk densities of 1.7545-1.7598 g/cm³ against 1.7557, and
   a C6F14 slab 12.84 ± 0.46 against 12.52 ± 0.39. So for these hydrogen-free liquids 2 fs gives the same σ; 1
-  fs stays the default, and `md liquid-slab` has no time-step option yet. With free C-H bonds 2 fs is too
-  long: the pre-flight check counts the steps per period of the fastest free bond and refuses fewer than 7 (a
-  free C-H bond at 2 fs gets 5.7), warns below 9 and notes 9-10. A step that is too long shows as a drifting
-  total energy in NVE, heat the thermostat has to keep removing, or a run that stops with lost or out-of-range
-  atoms.
+  fs stays the default, and `md liquid-slab` has no time-step option yet (the `liquid-slab-2fs` template,
+  Simulate and campaigns give 2 fs). With free C-H bonds 2 fs is too long: the pre-flight check counts the
+  steps per period of the fastest free bond and refuses fewer than 7 (a free C-H bond at 2 fs gets 5.7), warns
+  below 9 and notes 9-10. A step that is too long shows as a drifting total energy in NVE, heat the thermostat
+  has to keep removing, or a run that stops with lost or out-of-range atoms.
 - **Cost:** A run costs its number of steps: the slab's 13 ns at 1 fs are 13 million steps. Doubling the step
   halves the cost of the dynamics but not of what is sampled per fs (double-precision σ samples, the test
   area): a whole C8F18 run was 1.19 times faster at 2 fs on a Radeon RX 9060 XT with both, and 1.62 times on
-  an Apple M3 Max without either.
+  an Apple M3 Max without either. Multiple time stepping goes one step further: the cheap bonded forces every
+  step and the expensive nonbonded ones every second step. On OpenMM a slab of a molecule without hydrogen at
+  2 fs uses it by default (4/2 fs; `--mts off` turns it off). Against plain 2 fs it gave the same σ within the
+  errors on C8F18 (+0.33 ± 0.60 mN/m), perfluorodecalin (−1.7 ± 1.8) and perfluorodibutyl ether (−0.4 ± 1.2),
+  and the same density within 0.04 % on the last two. Pairs of runs like these cannot show a shift of σ under
+  about 2 mN/m; the density is the sharp check. A plain 3 fs step read σ about 5 % low and is not offered.
 - **Dispersion:** Not applicable.
 - **Solvation:** Rigid water models (TIP4P/2005, SPC/E) are constrained by design, and films on water run at 2
   fs with their X-H bonds rigid too ([A film on water: surface tension and surface pressure](#md-water-film)).

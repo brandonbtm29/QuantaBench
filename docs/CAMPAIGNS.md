@@ -58,6 +58,10 @@ machine works it out from the spec and the synced files, and two machines with t
 - **The recipe** is the validated template (`md templates`): `liquid-slab-validated` at 1 fs, `liquid-slab-2fs` at 2 fs
   (OPLS-AA/PF, LJ-PME, 1 ns bulk, 2 ns settle, 10 ns production), with the size's box edge and the slot's seed.
   `production_ns` changes the production for every run.
+- **Multiple time stepping** (`mts`, MTS-2): `auto` (the default) follows `md setup`: 4/2 fs for a molecule without
+  hydrogen at 2 fs, off otherwise. A liquid that already has a run built without it in this campaign keeps its later
+  runs without it, so a campaign that was under way when the default changed does not mix the two within one liquid.
+  `"mts": "off"` turns it off for every run. Each run's `liquid_setup.json` says what it used and why.
 - **Seeds.** `seed + 1000 x the liquid's place + 100 x the size's place + 10 x (replica - 1) + (attempt - 1)`: every
   run of the campaign has its own.
 - **Machines** are named as `quantabench-cli machines` names them (`supervisor.machine_name()`). `max_area` (in

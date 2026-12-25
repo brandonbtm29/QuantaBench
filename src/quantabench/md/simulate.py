@@ -94,8 +94,11 @@ class SlabChoices:
     settle_ns: float = 2.0
     production_ns: float = 10.0
     timestep: float = 1.0                   # fs; 2 fs only for molecules without hydrogen (SIM-2's template)
-    mts_every: int = 1                      # OpenMM, opt-in (MTS-1): the slab's slow forces every this many steps
+    mts_every: int = 1                      # OpenMM (MTS-1): the slab's slow forces every this many steps
     mts_split: str = "nonbonded"            # ... which forces are slow: nonbonded | reciprocal
+    mts_source: str = ""                    # "" = the writer decides (MTS-2, md.liquid.default_mts: 4/2 fs without
+                                            # hydrogen at 2 fs on OpenMM, else off) | "set" (--mts ..., --mts off)
+    mts_why: str = ""
     seed: int = 20261120
     # what the report compares against
     sigma_ref: float | None = None
@@ -318,7 +321,8 @@ def base_config(ch: SlabChoices, engine: str):
                              settle_ns=float(ch.settle_ns), production_ns=float(ch.production_ns), seed=int(ch.seed),
                              reference_sigma=ch.sigma_ref, reference_density=ch.density_ref,
                              reference_note=ch.ref_note, orientation=ch.orientation, engine=engine,
-                             mts_every=int(ch.mts_every or 1), mts_split=ch.mts_split or "nonbonded")
+                             mts_every=int(ch.mts_every or 1), mts_split=ch.mts_split or "nonbonded",
+                             mts_source=ch.mts_source or "", mts_why=ch.mts_why or "")
     if float(ch.timestep) != float(cfg.timestep):
         cfg = L.at_timestep(cfg, float(ch.timestep))
     return cfg
@@ -514,6 +518,8 @@ class Review:
                f"{float(cfg.vacuum):g} Å of vacuum on each side",
                f"engine {self.engine} ({self.engine_why}); time step {float(cfg.timestep):g} fs",
                self.long_range["recommendation"]["summary"]]
+        if self.engine == "openmm" and (int(cfg.mts_every) > 1 or cfg.mts_source):
+            out.insert(3, f"multiple time stepping: {cfg.mts_text()}")
         from . import long_range as LR
 
         chosen = LR.settings_of(cfg)
@@ -566,7 +572,7 @@ def bulk_stage_rows(ch: SlabChoices, engine: str = "lammps", packing: str = "lat
         return _protocol_rows(TR.protocol_for(lc, packing == "lattice", TR.flow_record(tc, lc), tc.equil_ns))
     bc = bulk_config(ch, engine)
     bc.check()
-    cfg = base_config(replace(ch, settle_ns=0.0, mts_every=1, bulk_ns=float(ch.bulk_ns) + float(ch.production_ns)), engine)
+    cfg = base_config(replace(ch, settle_ns=0.0, mts_every=1, mts_source="", mts_why="", bulk_ns=float(ch.bulk_ns) + float(ch.production_ns)), engine)
     cfg = replace(cfg, dispersion=bc.dispersion, cutoff=bc.cutoff).resolved()
     gas = {"copies": bc.gas_copies, "equil_ps": bc.gas_equil_ps, "ns": bc.gas_ns, "warmup_ps": 5.0} if bc.gas else None
     return _protocol_rows(B.protocol_for(cfg, packing == "lattice", gas, bc.equil_ns))
@@ -608,7 +614,7 @@ def review(ch: SlabChoices, typed: Typed | None = None, *, folder: str | Path | 
     if ch.crossing:
         return _review_crossing(ch, typed, folder=folder, estimate=estimate)
     cfg, record, (eng, why) = build_config(ch, typed, engine)
-    cfg = cfg.resolved()
+    cfg = L.default_mts(typed.tm, cfg.resolved())          # MTS-2: as the writer will decide it
     rho = float(ch.density or typed.density)
     n, target = L.plan_box(typed.tm, rho, cfg, check=False)
     meta = {"n_molecules": n, "n_atoms": n * typed.tm.n_atoms, "box_target_A": list(target),

@@ -2498,19 +2498,42 @@ RX 9060 XT (OpenCL, mixed precision, one CPU thread) with LJ-PME at the spacing 
   ~7 ms mixed (an estimate: about 2.5 times the run's time at 20-fs samples), and sampling less often loses precision
   (10-block error 0.63 mN/m at 20 fs, 1.10 at 100 fs). The test-area estimate, also mixed precision: 13.05 ± 0.62.
 
-### Multiple time stepping (`--mts`; MTS-1, opt-in)
+### Multiple time stepping (`--mts`; MTS-1, the default without hydrogen at 2 fs: MTS-2)
 
 ```
+quantabench-cli md setup --template liquid-slab-2fs --smiles ... -o DIR                 # no hydrogen, 2 fs: 4/2 by default
+quantabench-cli md setup --template liquid-slab-2fs --smiles ... -o DIR --mts off       # every force every step
 quantabench-cli md setup --template liquid-slab-2fs --smiles ... -o DIR --mts 4/2 [--mts-split nonbonded|reciprocal]
 quantabench-cli md liquid-slab --smiles ... -o DIR --engine openmm --mts 2/1             # its folders are at 1 fs
 ```
 
-Off by default. With `--mts OUTER/INNER` the slab's NVT evaluates the slow forces every OUTER fs and the other forces
-and the Langevin thermostat every INNER fs, which must be the folder's time step (1 fs from `md liquid-slab`, 2 fs from
-the `liquid-slab-2fs` template, for molecules without hydrogen). The slow forces (`--mts-split`): **nonbonded** (the
+With multiple time stepping the slab's NVT evaluates the slow forces every OUTER fs and the other forces and the
+Langevin thermostat every INNER fs, which must be the folder's time step (1 fs from `md liquid-slab`, 2 fs from the
+`liquid-slab-2fs` template, for molecules without hydrogen). The slow forces (`--mts-split`): **nonbonded** (the
 default: the `NonbondedForce`, direct and reciprocal space with the 1-4 pairs, and the geometric LJ table; the bonded
 terms are fast) or **reciprocal** (only the `NonbondedForce`'s reciprocal space, the Coulomb PME and LJ-PME meshes, put
 in force group 7; everything else is fast). The bulk runs without it.
+
+**The default (MTS-2, 2026-12-24).** When a liquid-slab folder is written without `--mts`, the writer decides
+(`md.liquid.default_mts`):
+
+- **4/2 fs, nonbonded split** when all of these hold: the engine is OpenMM, the molecule has no hydrogen, the time
+  step is 2 fs, the 4 fs outer step is at most a quarter of the fastest bond's period (the pre-flight check's own
+  limit), and every interval of the slab counted in steps is a multiple of two.
+- **Off** in every other case: a molecule with hydrogen (1 fs, every force every step, as before), a 1 fs folder
+  (`md liquid-slab` writes those, so this command's folders stay as they were), LAMMPS.
+- `--mts off` turns it off, and `--mts OUTER/INNER` sets another. A choice that is set always wins. In Simulate the
+  Protocol step has a Multiple time stepping row (Default or Off), and the Review says what the folder will use.
+- The choice and its reason are recorded as the test-area default records its own: `mts_every`, `mts_split`,
+  `mts_source` (`default` or `set`) and `mts_why` in `liquid_setup.json`'s `config`, in run.json
+  (`physics.engine`, and each slab segment's `build`), in README.txt and in the build's printout.
+- **Folders that exist do not change.** The choice is made once, when a folder is written. A folder written before
+  MTS-2 has no `mts_source`, and a run or a resume reads its `mts_every` as it is, so a folder built without MTS
+  resumes without it. `md run --engine` on a folder that has not started decides again only where the writer had
+  decided (a `default`), never for an older folder.
+- **Campaigns** (docs/CAMPAIGNS.md) follow the default. A liquid that already has a run built without MTS in the
+  same campaign keeps its later runs without it, so the replicas of one liquid stay one method. `"mts": "off"` in
+  campaign.json turns it off for every run.
 
 - **The integrator** (`md.openmm_engine.mts_integrator`): two-level BAOAB-RESPA, the scheme of OpenMM's
   `MTSLangevinIntegrator` (Tuckerman et al. 1992; Lagardère et al. 2019), B(slow, Δt/2) [B(fast, h/2) A(h/2) O(h)
@@ -2530,8 +2553,9 @@ in force group 7; everything else is fast). The bulk runs without it.
 - **Pre-flight** (`mts`): the slow forces' step against the fastest free bond's period: half of it or more is an error
   (resonance), over a quarter a warning (what was measured, below: 4 and 8 fs against C-F's 30.8 fs). The inner step
   is the time step, which the `timestep` check covers.
-- **Recorded** in `liquid_setup.json` (`mts_every`: OUTER/INNER, `mts_split`), run.json (`physics.engine.mts`, and
-  each segment's `build`), README.txt and the slab's log (`QB_MTS ...`).
+- **Recorded** in `liquid_setup.json` (`mts_every`: OUTER/INNER, `mts_split`, and since MTS-2 `mts_source` and
+  `mts_why`), run.json (`physics.engine.mts`, and each segment's `build`), README.txt and the slab's log
+  (`QB_MTS ...`).
 
 **Measured** (2026-12-06, `Runs\mts-bench-2026-12-06`). The 10,088-atom C8F18 slab (OPLS-AA/PF, LJ-PME, rc 12 Å)
 from the end state of a 12-ns run. Every variant started from the same state and ran 20 ps of dynamics alone,
@@ -2603,9 +2627,26 @@ every 40 fs and the test area every 200 fs):
   16.11 ± 0.27 at 1 fs and 16.13 ± 0.34 at plain 2 fs. In production the MacBook ran 1.36 x faster than plain
   2 fs and the workstation about 1.15 x.
 
-So MTS 4 / 2 is a validated option for these slabs, not a default: it pays most where the dynamics take most of the
-time, as on the Mac (nonbonded 4 / 2 at a 2 fs step: as fast as plain 3 fs, which read σ about 5 % low and is not
-recommended). On a GPU whose σ samples go to the double-precision context (the workstation), it gains 10-15 %.
+MTS 4 / 2 pays most where the dynamics take most of the time, as on the Mac (nonbonded 4 / 2 at a 2 fs step: as fast
+as plain 3 fs, which read σ about 5 % low and is not offered). On a GPU whose σ samples go to the double-precision
+context (the workstation), it gains 10-15 %.
+
+**Two more liquids, and the default (2026-12-24).** MTS 4 / 2 against plain 2 fs on the workstation (OpenCL mixed
+precision), two 1x slabs each way, the means of each pair:
+
+| liquid | σ, 4 / 2 minus plain 2 fs, mN/m | slab-centre density, 4 / 2 minus plain 2 fs |
+|---|---:|---:|
+| perfluorodecalin | −1.7 ± 1.8 | +0.02 % |
+| perfluorodibutyl ether | −0.4 ± 1.2 | +0.04 % |
+
+The slabs ran 1.08 to 1.11 times faster. With the C8F18 set above that makes three liquids on which σ at 4 / 2 agrees
+with plain 2 fs within the errors, a ring compound and an ether among them, so 4 / 2 became the default for molecules
+without hydrogen at 2 fs (MTS-2).
+
+What these tests can and cannot show: with two runs each way the difference in σ is known to about ±1.2 to ±1.8 mN/m,
+so a shift of σ under about 2 mN/m would not show in them. The C8F18 set is tighter (+0.33 ± 0.60 against plain
+2 fs). The density is the sharp check: it agrees within 0.04 %. If a result hangs on less than 2 mN/m, run the liquid
+both ways (`--mts off`) or compare its density.
 
 ## Not available yet
 

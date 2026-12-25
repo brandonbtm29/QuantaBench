@@ -431,6 +431,15 @@ class SimulatePanel(QWidget):
         self.timestep_box = _combo(((1.0, "1 fs"), (2.0, "2 fs (molecules without hydrogen)")), "simulate_timestep")
         self.timestep_box.setToolTip(TPL.TIMESTEP_HELP)
         form.addRow("Time step", self.timestep_box)
+        # MTS-2: the slab's multiple time stepping, the writer's default or off (the Review says which, and why)
+        self.mts_box = _combo((("", "Default (4/2 fs without hydrogen at 2 fs, OpenMM)"), ("off", "Off")), "simulate_mts")
+        self.mts_box.setToolTip("Multiple time stepping in the slab on OpenMM: the nonbonded forces every 4 fs, the bonded "
+                                "ones and the thermostat every 2 fs. The default uses it for a molecule without hydrogen at "
+                                "the 2 fs time step and nowhere else. On four perfluorinated liquids it gave the same "
+                                "surface tension and density as plain 2 fs within the errors, about 1.1 times faster on a "
+                                "GPU that takes its surface-tension samples in double precision and 1.3 times on an Apple "
+                                "GPU. Off: every force every step. The Review step says what a folder will use, and why.")
+        form.addRow("Multiple time stepping", self.mts_box)
         self.seed = QSpinBox()
         self.seed.setObjectName("simulate_seed")
         self.seed.setRange(1, 2_000_000_000)
@@ -457,6 +466,7 @@ class SimulatePanel(QWidget):
         self.refs_on.toggled.connect(self._changed)
         self.template_box.currentIndexChanged.connect(lambda _i: self.choose_template(self.template_box.currentData()))
         self.timestep_box.currentIndexChanged.connect(self._changed)
+        self.mts_box.currentIndexChanged.connect(self._changed)
         self._show_template(TPL.get(TPL.DEFAULT))
         return w
 
@@ -700,6 +710,7 @@ class SimulatePanel(QWidget):
         for row in (self.purpose, self.coulomb):
             self.physics_form.setRowVisible(row, slab)
         self.protocol_form.setRowVisible(self.settle_ns, not bulk and not one)
+        self.protocol_form.setRowVisible(self.mts_box, slab)
         self.protocol_form.setRowVisible(self.gas_row, bulk)
         self.protocol_form.setRowVisible(self.accelerations, flow)
         self.protocol_form.setRowVisible(self.refs_on, not water or pair)
@@ -761,7 +772,17 @@ class SimulatePanel(QWidget):
             coulomb_accuracy=self.coulomb.currentData(), engine=self.engine_box.currentData(),
             bulk_ns=float(self.bulk_ns.value()), settle_ns=float(self.settle_ns.value()),
             production_ns=float(self.production_ns.value()), timestep=float(self.timestep_box.currentData()),
+            **self._mts_choice(kind),
             seed=int(self.seed.value()), refs="measured" if self.refs_on.isChecked() else "")
+
+    def _mts_choice(self, kind: str) -> dict:
+        """The slab's multiple time stepping as the form has it (MTS-2): off, or what the choices hold (the writer's
+        default unless ``md setup --mts`` set one)."""
+        if kind == "liquid-slab" and self.mts_box.currentData() == "off":
+            return {"mts_every": 1, "mts_source": "set", "mts_why": "turned off in Simulate"}
+        if self.choices.mts_source == "set" and int(self.choices.mts_every or 1) == 1:
+            return {"mts_every": 1, "mts_source": "", "mts_why": ""}
+        return {}
 
     def set_form(self, ch: SIM.SlabChoices) -> None:
         """Put ``ch`` into the form (Apply fix, a template)."""
@@ -809,6 +830,7 @@ class SimulatePanel(QWidget):
             self.settle_ns.setValue(float(ch.settle_ns))
             self.production_ns.setValue(float(ch.production_ns))
             _select(self.timestep_box, float(ch.timestep))
+            _select(self.mts_box, "off" if ch.mts_source == "set" and int(ch.mts_every or 1) == 1 else "")
             self.seed.setValue(int(ch.seed))
             self.refs_on.setChecked(ch.refs == "measured")
         finally:

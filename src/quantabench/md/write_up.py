@@ -375,7 +375,28 @@ def with_error(value: float, se: float | None, nd: int = 2) -> str:
 
 # ------------------------------------------------------------------------------------------------ the paragraphs
 def _group_key(f: Facts) -> tuple:
-    return f.kind, f.engine, f.ewald, f.mts > 1
+    return f.kind, f.engine, f.ewald            # MTS-2: not the time stepping, which follows the molecule
+
+
+def _mts_sentence(runs: Sequence[Facts], G) -> str:
+    """Which films ran with multiple time stepping (MTS-1; the default without hydrogen at 2 fs, MTS-2), and how."""
+    on = [f for f in runs if f.mts > 1]
+    if not on:
+        return ""
+    if len(on) == len(runs):
+        where = "In the film"
+    elif not any(f.has_hydrogen for f in on) and all(f.has_hydrogen for f in runs if f.mts <= 1):
+        where = "In the films of the molecules without hydrogen"
+    else:
+        where = "In the films of " + _list(sorted(_distinct(f.name for f in on)))
+    out = []
+    for split in ("nonbonded", "reciprocal"):
+        part = [f for f in on if (f.cfg.get("mts_split") or "nonbonded") == split]
+        if part:
+            dt = [f.mts * float(f.cfg.get("timestep") or 1.0) for f in part]
+            out.append(("reciprocal-space" if split == "reciprocal" else "nonbonded")
+                       + f" forces were evaluated every {_span(dt, 'fs')}")
+    return f" {where} the " + " or the ".join(out) + " and the others every step" + _cite(G.R_RESPA, G.R_LAGARDERE) + "."
 
 
 def _timestep(runs: Sequence[Facts]) -> str:
@@ -628,11 +649,7 @@ def _dynamics(runs: Sequence[Facts], G) -> str:
               ", with the homogeneous tail correction during the bulk stage and none in the film")
     s += (", and the Coulomb interactions " + ("by particle mesh Ewald" + _cite(G.R_SPME) if openmm else
           "by the particle-particle particle-mesh method" + (f" at a relative accuracy of {_accuracy(acc)}" if acc else "")) + ".")
-    if f0.mts > 1:
-        dt = [f.mts * float(f.cfg.get("timestep") or 1.0) for f in runs]
-        s += (" In the film the " + ("reciprocal-space" if f0.cfg.get("mts_split") == "reciprocal" else "nonbonded")
-              + f" forces were evaluated every {_span(dt, 'fs')} and the others every step"
-              + _cite(G.R_RESPA, G.R_LAGARDERE) + ".")
+    s += _mts_sentence(runs, G)
     return s
 
 
@@ -1201,7 +1218,7 @@ def _heading(runs: Sequence[Facts]) -> str:
          FILM: "Films on water"}[f.kind]
     s += " in " + ("OpenMM" if f.engine == "openmm" else "LAMMPS")
     s += "" if f.ewald else " with a Lennard-Jones cutoff"
-    return s + (", multiple time steps" if f.mts > 1 else "")
+    return s + (", multiple time steps" if all(r.mts > 1 for r in runs) else "")
 
 
 def write_up(folders: Iterable[str | Path], *, cite: str = "number", strict: bool = False) -> WriteUp:

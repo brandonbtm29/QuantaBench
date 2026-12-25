@@ -360,11 +360,12 @@ def test_mts_is_opt_in_checked_and_recorded(molecules, tmp_path):
         L.LiquidSlabConfig(size="pilot", dispersion="ewald", engine="lammps", mts_every=2).resolved()
     with pytest.raises(ValueError, match="mts_split"):
         L.LiquidSlabConfig(**base, mts_every=2, mts_split="bonded").resolved()
-    assert cli_md._mts_arg("4/2") == (4.0, 2.0) and cli_md._mts_arg("off") is None
+    assert cli_md._mts_arg("4/2") == (4.0, 2.0) and cli_md._mts_arg("off") == "off"
     with pytest.raises(argparse.ArgumentTypeError):
         cli_md._mts_arg("3/2")
     ns = argparse.Namespace(mts=(2.0, 1.0), mts_split="reciprocal")
-    assert cli_md._mts_kwargs(ns) == {"mts_every": 2, "mts_split": "reciprocal"}
+    assert cli_md._mts_kwargs(ns) == {"mts_every": 2, "mts_split": "reciprocal", "mts_source": "set",
+                                      "mts_why": "--mts 2/1"}                      # MTS-2: a set choice, recorded
     with pytest.raises(SystemExit, match="INNER must be the time step"):
         cli_md._mts_kwargs(argparse.Namespace(mts=(4.0, 2.0), mts_split=None))
     with pytest.raises(SystemExit, match="needs --mts"):

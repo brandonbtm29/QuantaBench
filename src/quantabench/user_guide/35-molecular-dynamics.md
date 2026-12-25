@@ -190,6 +190,14 @@ What it sets, and when to change it:
 - **The vacuum:** 75 Å for a liquid that boils near room temperature.
 - **The time step: 1 fs.** A molecule without hydrogen may run at 2 fs (template `liquid-slab-2fs`). Anything with a C-H
   bond is refused there.
+- **Multiple time stepping: 4/2 fs for a molecule without hydrogen at 2 fs on OpenMM.** The bonded forces and the
+  thermostat go every 2 fs, the nonbonded forces every 4 fs. This is the default since 2026-12-24 and nothing you have
+  to set. A molecule with hydrogen runs at 1 fs with every force every step, as before. On perfluorodecalin and
+  perfluorodibutyl ether the surface tension agreed with plain 2 fs within the errors (−1.7 ± 1.8 and −0.4 ± 1.2 mN/m)
+  and the density within 0.04 %, and the slabs ran about 1.1 times faster on the workstation. Two runs each way cannot
+  show a shift under about 2 mN/m, so the density is the sharper check. To turn it off choose Off under Multiple time
+  stepping in the Protocol step, or give `--mts off`. The Review and the folder's README.txt say what was chosen and
+  why. A folder that already exists runs as it was written.
 - **The length:** 1 ns of bulk liquid, 2 ns for the slab to settle, 10 ns of production. Below 7 ns of production the
   report warns.
 - **Long-range dispersion: LJ-PME**, not a cutoff. With a 12 Å cutoff perfluorohexane's σ came out 31 % lower, even

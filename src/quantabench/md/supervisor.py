@@ -412,6 +412,8 @@ def openmm_build_record(info: OpenMMInfo, accel: str, sigma: str | None = None, 
         if int(cfg.get("mts_every") or 1) > 1:          # MTS-1: the slab's NVT only
             rec["mts_every"] = int(cfg["mts_every"])
             rec["mts_split"] = str(cfg.get("mts_split") or "nonbonded")
+        if cfg.get("mts_source"):                       # MTS-2: who chose it (also when it is off), and why
+            rec["mts_source"], rec["mts_why"] = str(cfg["mts_source"]), str(cfg.get("mts_why") or "")
     return rec
 
 

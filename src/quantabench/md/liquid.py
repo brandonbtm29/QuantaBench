@@ -212,11 +212,17 @@ class LiquidSlabConfig:
     ta_strain: float = 2.0e-4                # ... their ε, the relative change of each interface's area: 2e-4, as
                                              # md test-area's EPSILON (SIGMA-TA's ε test; Brandon 2026-11-30: lowered
                                              # from 5e-4, which read ~1 % high on C6F14). Older folders keep theirs.
-    # OpenMM, the slab's NVT (MTS-1, opt-in): multiple time stepping, the slow forces (mts_split: "nonbonded" or
+    # OpenMM, the slab's NVT (MTS-1): multiple time stepping, the slow forces (mts_split: "nonbonded" or
     # "reciprocal") every mts_every steps of ``timestep`` and the rest every step (md.openmm_run); 1 = off. Every
     # interval of the slab counted in steps must be a multiple of it (``resolved`` checks).
     mts_every: int = 1
     mts_split: str = "nonbonded"
+    # who chose it (MTS-2, Brandon 2026-12-24): "" = not decided yet, so the writer decides when it builds the folder
+    # (``default_mts``: 4/2 fs for a molecule without hydrogen at the 2 fs time step on OpenMM, else off); "default"
+    # = the writer's choice, with ``mts_why``; "set" = given (--mts OUTER/INNER or --mts off; an mts_every above 1
+    # counts as set). A folder written before MTS-2 has "" and is never decided again: it runs as it was written.
+    mts_source: str = ""
+    mts_why: str = ""
     # what the analysis compares against (optional, any source)
     reference_sigma: float | None = None     # mN/m
     reference_density: float | None = None   # g/cm³
@@ -241,6 +247,8 @@ class LiquidSlabConfig:
             raise ValueError(f"mts_split {self.mts_split!r}: {' or '.join(OE.MTS_SPLITS)}")
         if int(self.mts_every) > 1 and self.engine != "openmm":
             raise ValueError("multiple time stepping (--mts) is an OpenMM option: add --engine openmm")
+        if str(self.mts_source) not in MTS_SOURCES:
+            raise ValueError(f"mts_source {self.mts_source!r}: {', '.join(repr(x) for x in MTS_SOURCES)}")
         if self.orientation not in ORIENTATIONS:
             raise ValueError(f"orientation {self.orientation!r}: {' or '.join(ORIENTATIONS)}")
         if int(self.conformers) < 1:
@@ -298,12 +306,23 @@ class LiquidSlabConfig:
     def mts_text(self) -> str:
         """The slab's multiple time stepping in words (README.txt, run.json)."""
         k, dt = int(self.mts_every), float(self.timestep)
+        auto = self.mts_source == "default"
         if k == 1:
-            return "off (every force every step)"
+            return "off (every force every step)" + (f"; the default here: {self.mts_why}" if auto and self.mts_why
+                                                     else "; --mts off" if self.mts_source == "set" else "")
         slow = ("the nonbonded forces (direct and reciprocal space)" if self.mts_split == "nonbonded" else
                 "the reciprocal space of the nonbonded forces (Coulomb PME and LJ-PME meshes)")
-        return (f"{k * dt:g}/{dt:g} fs (--mts; MTS-1): in the slab, {slow} every {k} steps ({k * dt:g} fs), the "
+        who = (f"the default, MTS-2: {self.mts_why}; --mts off turns it off" if auto else "--mts; MTS-1")
+        return (f"{k * dt:g}/{dt:g} fs ({who}): in the slab, {slow} every {k} steps ({k * dt:g} fs), the "
                 f"other forces and the Langevin thermostat every {dt:g} fs (BAOAB-RESPA); the bulk without it")
+
+    def mts_record(self) -> dict:
+        """The choice for run.json and the build's printout: ``mts_every``, ``mts_split``, ``mts_source`` and
+        ``mts_why``, as ``ta_every`` records its own."""
+        k, dt = int(self.mts_every), float(self.timestep)
+        return {"mts_every": k, "mts_split": self.mts_split, "mts_outer_fs": k * dt, "mts_inner_fs": dt,
+                "mts_source": self.mts_source or ("set" if k > 1 else ""), "mts_why": self.mts_why,
+                "mts": self.mts_text()}
 
     @property
     def ta_steps(self) -> int:
@@ -436,6 +455,55 @@ def at_timestep(cfg: LiquidSlabConfig, timestep: float) -> LiquidSlabConfig:
                              f"{new:g} fs")
         changes[name] = int(round(scaled))
     return replace(cfg, **changes)
+
+
+#: MTS-2 (Brandon 2026-12-24): the default multiple time stepping of an OpenMM slab whose molecule has no hydrogen, at
+#: the 2 fs time step such liquids run at: the nonbonded forces every 2 steps (4/2 fs). Measured against plain 2 fs
+#: on four perfluorinated liquids (docs/ENGINES.md, "Multiple time stepping").
+MTS_SOURCES = ("", "default", "set")
+MTS_DEFAULT_EVERY = 2
+MTS_DEFAULT_SPLIT = "nonbonded"
+MTS_DEFAULT_TIMESTEP = 2.0
+
+
+def default_mts(tm, cfg: LiquidSlabConfig) -> LiquidSlabConfig:
+    """``cfg`` with the slab's multiple time stepping decided (MTS-2), when nobody has decided it yet.
+
+    A choice that is set stays: ``mts_source`` "set" (``--mts OUTER/INNER``, ``--mts off``) or an ``mts_every`` above
+    1. Otherwise the default: 4/2 fs (``MTS_DEFAULT_EVERY`` steps, the nonbonded split) when the engine is OpenMM, the
+    molecule has no hydrogen, the time step is 2 fs, the outer step is within the pre-flight check's quarter of the
+    fastest bond's period and every interval of the slab is a multiple of the outer step; else off. The choice and
+    its reason go to ``mts_source`` ("default") and ``mts_why``. Only the writers call this, for a new folder: a
+    folder that exists keeps what its ``liquid_setup.json`` says."""
+    if cfg.mts_source:
+        return cfg
+    if int(cfg.mts_every) > 1:
+        return replace(cfg, mts_source="set", mts_why="as set")
+    dt = float(cfg.timestep)
+    outer = MTS_DEFAULT_EVERY * MTS_DEFAULT_TIMESTEP
+
+    def off(why: str) -> LiquidSlabConfig:
+        return replace(cfg, mts_every=1, mts_source="default", mts_why=why)
+
+    if cfg.engine != "openmm":
+        return off("off, multiple time stepping is an OpenMM option")
+    if any(str(e) == "H" for e in getattr(tm, "elements", []) or []):
+        return off("off, the molecule has hydrogen")
+    if abs(dt - MTS_DEFAULT_TIMESTEP) > 1e-9:
+        return off(f"off, the time step is {dt:g} fs and the default is for {MTS_DEFAULT_TIMESTEP:g} fs")
+    from . import preflight as PF
+
+    best = PF.fastest_free_bond(tm)
+    if best is not None and outer > PF.MTS_OUTER_FRACTION * best[0]:
+        return off(f"off, the fastest bond ({best[1]}, period {best[0]:.1f} fs) is too fast for a {outer:g} fs outer "
+                   "step")
+    on = replace(cfg, mts_every=MTS_DEFAULT_EVERY, mts_split=MTS_DEFAULT_SPLIT, mts_source="default",
+                 mts_why=f"no hydrogen in the molecule and a {dt:g} fs time step")
+    try:
+        on._check_mts()
+    except ValueError as exc:
+        return off("off, " + str(exc).split(": ", 1)[-1].replace("these steps", "these intervals"))
+    return on
 
 
 # ---------------------------------------------------------------------------------------------- the box
@@ -1573,8 +1641,8 @@ def run_record(tm: TypedMolecule, cfg: LiquidSlabConfig, meta: Mapping, *, legac
                              "ta_every": "auto" if cfg.ta_every is None else int(cfg.ta_every),
                              "test_area": cfg.ta_text(),
                              "note": ENGINE_NOTE}
-        if int(cfg.mts_every) > 1:                  # MTS-1 (opt-in)
-            physics["engine"].update(mts_every=int(cfg.mts_every), mts_split=cfg.mts_split, mts=cfg.mts_text())
+        if int(cfg.mts_every) > 1 or cfg.mts_source:     # MTS-1; MTS-2: the default's choice and its reason
+            physics["engine"].update(cfg.mts_record())
         notes.append("OpenMM engine: " + ENGINE_NOTE)
     return sim.Run("liquid-slab", name=tm.name, system=system, parameterization=par, protocol=proto,
                    engine=cfg.engine, variant=variant, legacy=legacy, notes=notes)
@@ -1613,10 +1681,16 @@ def set_engine(folder: str | Path, engine: str, **openmm_settings) -> sim.Run:
     raw.setdefault("orientation", "aligned")     # written before SLAB-START-1: its lattice was aligned
     raw.update(engine=engine, **openmm_settings)
     raw["pause_every"] = None
+    again = raw.get("mts_source") == "default" and "mts_every" not in openmm_settings
+    if again:                             # MTS-2: the writer's own choice follows the engine; a set one stays, and
+        raw.update(mts_every=1, mts_source="", mts_why="")     # a folder written before MTS-2 is not decided at all
     cfg = LiquidSlabConfig(**raw).resolved()
+    tm = TypedMolecule.from_dict(meta["molecule"])
+    if again:
+        cfg = default_mts(tm, cfg)
     meta["config"] = asdict(cfg)
     (folder / "liquid_setup.json").write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
-    new = run_record(TypedMolecule.from_dict(meta["molecule"]), cfg, meta)
+    new = run_record(tm, cfg, meta)
     if run is not None:
         new.id, new.created = run.id, run.created
     new.save(folder)
@@ -1805,7 +1879,7 @@ def openmm_section(cfg: LiquidSlabConfig) -> list[str]:
             "  No on-the-fly sigma samples.",
             f"  test_area.txt: on-the-fly test-area samples (a second sigma estimate): {cfg.ta_text()}"
             if cfg.ta_steps else "  No on-the-fly test-area samples (--ta-every 0); md test-area can use the frames.",
-            f"  Multiple time stepping: {cfg.mts_text()}" if int(cfg.mts_every) > 1 else "",
+            f"  Multiple time stepping: {cfg.mts_text()}" if int(cfg.mts_every) > 1 or cfg.mts_source else "",
             "  quantabench-cli md surface-tension <this folder> first evaluates the frames in double precision (LAMMPS",
             "  rerun, else OpenMM's CPU platform) into pressure_tensor.txt, checks the on-the-fly samples against them,",
             "  and reports sigma as for a LAMMPS run."]
@@ -2070,6 +2144,7 @@ def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlab
 
     cfg = (config or LiquidSlabConfig()).resolved()
     tm.check()
+    cfg = default_mts(tm, cfg)                  # MTS-2: decided here, once, for a new folder
     if abs(tm.net_charge) > 1e-6:
         raise ForceFieldError("the molecule is not neutral")
     rho = cfg.density or density_estimate

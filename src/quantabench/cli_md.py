@@ -147,10 +147,13 @@ def register(msub) -> None:
                          "wall time on a 10,000-atom slab), off on GPUs without FP64 (Apple) and on the CPU "
                          "platform; decided per slab segment where it runs and recorded in run.json. A number is "
                          "used as given on any platform; 0 = off")
-    en.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER",
-                    help="openmm, opt-in (MTS-1): multiple time stepping in the slab, e.g. 2/1 at the 1 fs time step: "
-                         "the slow forces every OUTER fs, the rest and the thermostat every INNER fs (the folder's "
-                         "time step). Default off. See docs/ENGINES.md (Multiple time stepping)")
+    en.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER|off",
+                    help="openmm: multiple time stepping in the slab, e.g. 2/1 at the 1 fs time step: the slow "
+                         "forces every OUTER fs, the rest and the thermostat every INNER fs (the folder's time "
+                         "step); off = every force every step. Default (MTS-2): 4/2 for a molecule without hydrogen "
+                         "at a 2 fs time step, else off; this command's folders are at 1 fs, so off. What was "
+                         "chosen and why is recorded in liquid_setup.json and run.json. See docs/ENGINES.md "
+                         "(Multiple time stepping)")
     en.add_argument("--mts-split", choices=["nonbonded", "reciprocal"], default=None,
                     help="openmm --mts: the slow forces: nonbonded (default: direct and reciprocal space) or "
                          "reciprocal (only the PME meshes)")
@@ -339,9 +342,10 @@ def register(msub) -> None:
                     help="can the engine use a GPU on the machine that runs the folder (default: the template's)")
     su.add_argument("--seed", type=int, help="random seed (default 20261120)")
     add_refs_flag(su)
-    su.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER",
-                    help="openmm, opt-in (MTS-1): multiple time stepping in the slab, INNER the template's time step "
-                         "(e.g. 4/2 with liquid-slab-2fs). Default off")
+    su.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER|off",
+                    help="openmm: multiple time stepping in the slab, INNER the template's time step (e.g. 4/2 with "
+                         "liquid-slab-2fs), or off. Default (MTS-2): 4/2 for a liquid slab of a molecule without "
+                         "hydrogen at 2 fs (the liquid-slab-2fs template), else off")
     su.add_argument("--mts-split", choices=["nonbonded", "reciprocal"], default=None,
                     help="--mts: the slow forces (default nonbonded)")
     su.add_argument("--check", action="store_true",
@@ -638,6 +642,8 @@ def _liquid_slab(args) -> int:
           f"({s.density_source}); box at that density {' x '.join(f'{v:.1f}' for v in s.target_box)} A")
     print(f"  dispersion {s.config.dispersion}, cutoff {s.config.cutoff:g} A, vacuum {s.config.vacuum:g} A per side, "
           f"bulk {s.config.bulk_ns:g} ns, slab {s.config.settle_ns:g} + {s.config.production_ns:g} ns")
+    if s.config.engine == "openmm":
+        print(f"  multiple time stepping: {s.config.mts_text()}")
     for line in _start_lines(s):
         print(f"  {line}")
     _print_long_range(s.config, record)
@@ -760,13 +766,16 @@ def _ta_every_arg(text: str):
     return n
 
 
+MTS_OFF = "off"
+
+
 def _mts_arg(text: str):
-    """``--mts``: "OUTER/INNER" in fs (e.g. 2/1), or "off"."""
+    """``--mts``: "OUTER/INNER" in fs (e.g. 2/1) as (outer, inner), or "off" (also none, no, 0, 1) as "off"."""
     import argparse
 
     t = str(text).strip().lower()
-    if t in ("off", "none", "1"):
-        return None
+    if t in ("off", "none", "no", "0", "1"):
+        return MTS_OFF
     try:
         outer, inner = (float(x) for x in t.split("/"))
     except ValueError:
@@ -778,16 +787,23 @@ def _mts_arg(text: str):
 
 
 def _mts_kwargs(args, timestep: float = 1.0) -> dict:
-    """``--mts OUTER/INNER`` and ``--mts-split`` as LiquidSlabConfig fields (MTS-1): INNER must be the folder's time
-    step, and the slow forces go every OUTER / INNER steps."""
+    """``--mts`` and ``--mts-split`` as LiquidSlabConfig (or SlabChoices) fields. ``--mts OUTER/INNER`` (MTS-1): INNER
+    must be the folder's time step, and the slow forces go every OUTER / INNER steps. ``--mts off``: every force every
+    step. Either one is a set choice (``mts_source`` "set"), which the default (MTS-2, ``md.liquid.default_mts``)
+    leaves alone; without ``--mts`` nothing is returned and the writer decides."""
     mts, split = getattr(args, "mts", None), getattr(args, "mts_split", None)
     out: dict = {}
+    if mts == MTS_OFF:
+        if split:
+            raise SystemExit("--mts-split needs --mts OUTER/INNER, not --mts off")
+        return {"mts_every": 1, "mts_source": "set", "mts_why": "--mts off"}
     if mts:
         outer, inner = mts
         if abs(inner - float(timestep)) > 1e-9:
             raise SystemExit(f"--mts {outer:g}/{inner:g}: INNER must be the time step, {float(timestep):g} fs "
                              f"(e.g. --mts {2 * float(timestep):g}/{float(timestep):g})")
         out["mts_every"] = int(round(outer / inner))
+        out["mts_source"], out["mts_why"] = "set", f"--mts {outer:g}/{inner:g}"
     if split:
         if not mts:
             raise SystemExit("--mts-split needs --mts OUTER/INNER")

@@ -46,7 +46,9 @@ TIMESTEP_HELP = (
     "the errors (C8F18 −0.12 ± 0.44, C6F14 +0.32 ± 0.60 mN/m), and a run was 1.19x faster on the workstation (its σ "
     "samples in double precision and the test area cost the same per ns at either time step) and 1.62x faster on the "
     "MacBook. Every interval counted in steps is halved, so samples, frames and profile "
-    "blocks fall at the same fs as at 1 fs. The default time step stays 1 fs; this template is an option.")
+    "blocks fall at the same fs as at 1 fs. The default time step stays 1 fs; this template is an option. On OpenMM "
+    "its slab runs with multiple time stepping by default (the nonbonded forces every 4 fs, the rest every 2 fs; "
+    "md setup --mts off or Simulate's Multiple time stepping row turns it off).")
 
 #: the validated recipe in words
 VALIDATED_HELP = (

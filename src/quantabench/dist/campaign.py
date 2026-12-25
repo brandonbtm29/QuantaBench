@@ -149,6 +149,10 @@ class Spec:
     claim_wait_s: float = 120.0
     stale_claim_h: float = 48.0
     production_ns: float | None = None
+    # MTS-2: the slab's multiple time stepping. "auto" = md setup's default (4/2 fs for a molecule without hydrogen
+    # at 2 fs), except that a liquid with a run built without it in this campaign keeps its runs alike (``mts_for``);
+    # "off" = every force every step in every run
+    mts: str = "auto"
     note: str = ""
 
     # -------------------------------------------------------------------------------------- read and check
@@ -223,6 +227,8 @@ class Spec:
                 raise CampaignError(f"liquid {liq.key}: timestep {liq.timestep!r} (auto, 1 or 2)")
         if int(self.max_attempts) < 1:
             raise CampaignError("max_attempts: at least 1")
+        if str(self.mts) not in ("auto", "off"):
+            raise CampaignError(f"mts {self.mts!r} (auto or off)")
         bc = self.box_correction
         if bc is not None and not {"b", "b_se"} <= set(bc):
             raise CampaignError("box_correction needs b and b_se")
@@ -655,9 +661,35 @@ def claim_lost(spec: Spec, claims: list[Claim], runs: list[RunObs], mine: str, n
 
 
 # ------------------------------------------------------------------------------------------------ building a run
-def choices_for(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int):
+def mts_for(spec: Spec, liq: Liquid, folder: str | Path | None = None) -> dict:
+    """The ``SlabChoices`` fields of a run's multiple time stepping (MTS-2). ``mts`` "off": off. "auto": nothing, so
+    ``md setup``'s default decides (4/2 fs for a molecule without hydrogen at 2 fs on OpenMM), unless another run of
+    this liquid in the campaign (a folder beside ``folder``) was built without it at the same time step: then this
+    one is too, so that the replicas of one liquid stay one method."""
+    if str(spec.mts) == "off":
+        return {"mts_every": 1, "mts_source": "set", "mts_why": "the campaign's mts is off"}
+    if folder is None or not Path(folder).parent.is_dir():
+        return {}
+    dt = timestep_for(liq)
+    for other in sorted(Path(folder).parent.iterdir()):
+        info = parse_run_name(other.name)
+        if info is None or info["liquid"] != liq.key or other.name == Path(folder).name:
+            continue
+        try:
+            cfg = json.loads((other / "liquid_setup.json").read_text(encoding="utf-8")).get("config") or {}
+        except (OSError, ValueError):
+            continue
+        if (int(cfg.get("mts_every") or 1) == 1 and cfg.get("mts_source") != "default"
+                and abs(float(cfg.get("timestep") or 1.0) - dt) < 1e-9):
+            return {"mts_every": 1, "mts_source": "set",
+                    "mts_why": f"as {other.name}, a run of this liquid built without it in the same campaign"}
+    return {}
+
+
+def choices_for(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int, folder: str | Path | None = None):
     """The ``md setup`` choices of one run: the validated template at the liquid's time step (2 fs without hydrogen),
-    the size's box edge, the slot's seed, the liquid's references and vacuum."""
+    the size's box edge, the slot's seed, the liquid's references and vacuum, and ``mts_for``'s multiple time
+    stepping (``folder``: where the run will be written)."""
     from dataclasses import replace
 
     from ..md import simulate as SIM
@@ -674,6 +706,7 @@ def choices_for(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int):
         upd["vacuum"] = float(liq.vacuum)
     if spec.production_ns:
         upd["production_ns"] = float(spec.production_ns)
+    upd.update(mts_for(spec, liq, folder))
     return replace(ch, **upd)
 
 
@@ -681,7 +714,7 @@ def build_run(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int, folder
     """Type the molecule, check the setup (a pre-flight error stops it) and write the run folder."""
     from ..md import simulate as SIM
 
-    ch = choices_for(spec, liq, size, rep, attempt)
+    ch = choices_for(spec, liq, size, rep, attempt, folder)
     typed = SIM.type_choices(ch)
     rv = SIM.review(ch, typed, folder=folder, estimate=False)
     if rv.errors:

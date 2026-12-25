@@ -46,6 +46,20 @@ A walk through every window and dock added on 2026-12-24, on macOS and on Linux,
 - Fixed: in the Machines dock on macOS the Split list showed its text twice, one over the other.
 - The plots of Simulate > Runs > Structure... are in the window's colours before the first result too, not black.
 - Build > Model Kit (Build mode) is spelled like the dock. Tooltips on a dozen fields that said little by themselves.
+### Multiple time stepping is the default for liquids without hydrogen (MTS-2, 2026-12-24)
+- **An OpenMM liquid slab of a molecule without hydrogen at the 2 fs time step now runs at 4/2 fs by default:** the
+  nonbonded forces every 4 fs, the bonded forces and the thermostat every 2 fs. This applies to
+  `md setup --template liquid-slab-2fs`, Simulate at 2 fs and campaigns. A molecule with hydrogen keeps 1 fs with every
+  force every step, and `md liquid-slab`, whose folders are at 1 fs, is unchanged.
+- Measured against plain 2 fs on the workstation, two 1x slabs each way: perfluorodecalin σ −1.7 ± 1.8 mN/m and
+  slab-centre density +0.02 %, perfluorodibutyl ether −0.4 ± 1.2 mN/m and +0.04 %. The slabs ran 1.08 to 1.11
+  times faster. A shift of σ under about 2 mN/m would not show in these pairs. The density is the sharp check.
+- **`--mts off`** turns it off and `--mts OUTER/INNER` sets another: a set choice always wins. Simulate has a Multiple
+  time stepping row (Default or Off) in the Protocol step. `"mts": "off"` in campaign.json does it for a campaign.
+- The choice and its reason are recorded (`mts_source`, `mts_why` in liquid_setup.json and run.json, README.txt, the
+  Review), and the methods text of `md write-up` says which films ran with it.
+- Folders that exist run as they were written. In a campaign, a liquid that already has a run without it keeps its
+  later runs without it.
 
 ### A dialog closed at the wrong moment, and how good binding energies are (FIX-13, BIND-1, 2026-12-24)
 - Fixed: a dialog that was closed in the moment its background thread ended could take the whole program down ("QThread: Destroyed while thread is still

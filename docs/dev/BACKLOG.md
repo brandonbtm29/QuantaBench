@@ -3739,6 +3739,21 @@ the run: `c6f14_oplsaa_openmm_ljpme_fp64\`.
   frames on the GPU); with double samples the frame rerun is a confirmation only (per frame within 0.07 mN/m of LAMMPS
   here), so fewer saved frames would do.
 
+### MTS-2: MTS 4/2 fs is the default for liquids without hydrogen · in-PR 2026-12-24
+Brandon approved it on 2026-12-24 after two more liquids (perfluorodecalin, perfluorodibutyl ether) agreed with plain
+2 fs: docs/ENGINES.md, "Multiple time stepping".
+- **Built:** `md.liquid.default_mts` decides when a liquid-slab folder is written without `--mts`: 4/2 fs (nonbonded
+  split) on OpenMM for a molecule without hydrogen at 2 fs, when the outer step is within a quarter of the fastest
+  bond's period and the slab's intervals are even; else off. `--mts off` and Simulate's Multiple time stepping row turn
+  it off. Recorded as `mts_source` and `mts_why`. Campaigns follow it (`mts` in campaign.json; a liquid with a run built
+  without MTS keeps its runs alike). The methods text names the films that ran with it. Existing folders are untouched.
+- **Limits, said in the docs:** two runs each way cannot show a shift of σ under about 2 mN/m; the density (within
+  0.04 %) is the sharp check. Plain 3 fs reads about 5 % low and is not offered.
+- **Open:** `md liquid-slab` itself has no time-step option, so its folders stay at 1 fs without MTS (a `--timestep 2`
+  there would make the default reachable from that command). MTS in the bulk NPT and in the bulk-liquid recipe (MTS-1's
+  follow-up) is still not built. A third liquid with a polar group (a perfluoro ketone or nitrile has a faster bond;
+  the writer turns MTS off where the fastest bond is too fast for 4 fs) has not been run both ways.
+
 ### MTS-1: Multiple time stepping for OpenMM slabs · done 2026-12-08: the opt-in option, validated 2026-12-07
 From the QuantaBench chat (2026-12-06): does evaluating the expensive forces less often speed up the OpenMM slabs
 without changing σ? Report: `Runs\mts-bench-2026-12-06\README.md`.
