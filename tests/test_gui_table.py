@@ -761,7 +761,7 @@ def test_run_folder_values_are_read_off_the_gui_thread(tmp_path, built, monkeypa
 
 
 @needs_display
-def test_feature_builder_join_and_parity_persist(tmp_path, built):
+def test_feature_builder_join_and_parity_persist(tmp_path, built, monkeypatch):
     """DESC-3: the Features menu (presets that the run already has as descriptors are disabled), a CSV joined by id,
     the reduced target of the joined column, the 1:1 plot, and all of it again after a restart."""
     from PySide6.QtWidgets import QMessageBox
@@ -789,11 +789,9 @@ def test_feature_builder_join_and_parity_persist(tmp_path, built):
         want = model.values("polarizability_bosque_A3") / model.values("vdw_volume_A3_best")
         np.testing.assert_allclose(model.values("fx:alpha_per_V"), want)
         shown = []
-        QMessageBox.information = staticmethod(lambda *a, **k: shown.append(a[2]))
-        try:
+        with monkeypatch.context() as m:                 # puts the real one back (a del here took it from the later tests)
+            m.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: shown.append(a[2])))
             assert panel.add_features(["ORI"]) == [] and "needs a dipole" in shown[-1]
-        finally:
-            del QMessageBox.information
         # Join...: the dialog counts the matches; OK joins the chosen columns
         dlg = panel.join_dialog(str(csv_path), modal=False)
         assert dlg.id_box.currentData() == "ID" and "3 of the table's 5 molecules match" in dlg.status.text()

@@ -226,6 +226,13 @@ file; optional notifications and per-machine bars.
    Open: the fits `md ff-step` and `md ff-surrogate` take any value to compare with as their target and do not say when it was typed in.
    Open: the options' help texts still say "measured density" and the like, which is what they are meant for.
 
+## FIX-15: The window and a worker thread wait for each other (Windows) · in-PR 2026-12-25
+CI, windows-latest, `test_gui_table.py::test_a_failing_panel_does_not_stop_the_window`, 2026-12-25: hung for 7 minutes, native stacks from
+`tests/hang_watchdog.py`. The GUI thread: a dock tab bar's deferred delete -> `~QAbstractAnimation` -> `~QObject`, which holds one of Qt's signal-slot
+locks -> `Sbk_GetPyOverride` -> waiting for the GIL. The worker thread: `workers._Runner.run` -> `QObject::moveToThread`, called with the GIL held ->
+waiting for that lock. `gui.workers.start` no longer moves the worker: `_Thread.run` calls `worker.run()`, and the worker lives in the GUI thread. A test
+refuses `moveToThread` anywhere in `gui/`.
+
 ## FIX-13: A dialog destroyed while its worker thread is ending · in-PR 2026-12-24 (branch `fix/worker-teardown`)
 macOS CI aborted once in 25 runs, in the garbage collection after `tests/test_gui_measured.py`. A worker reports its result, the dialog is closed and collected, and its
 QThread, a child of the dialog, has not ended yet: Qt aborts the process. `gui.workers` now keeps the running threads of an owner and waits for them (5 s at most) when the

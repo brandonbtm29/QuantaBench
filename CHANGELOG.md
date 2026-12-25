@@ -2,6 +2,11 @@
 
 ## Unreleased (after 0.3.0)
 
+### A rare freeze of the window on Windows (FIX-15, 2026-12-25)
+- The window could stop answering for good when a background task ended in the same instant as a dock's tab bar went away. The two threads waited for
+  each other. A test run on GitHub caught it with the stacks of both threads. A background task's object now stays in the window's own thread the whole
+  time, so nothing has to be moved back at the end, which is where it got stuck.
+
 ### A run queue for MD that goes on when the window is closed (RUN-QUEUE-1, 2026-12-25)
 - **View > Run queue**, a tab beside Jobs in the Simulate workspace: a list of run folders that this computer works through one after another. Each run
   gets its analysis when it is done, and its result stands in the list with the start and end times. The runs that wait show when they are expected to

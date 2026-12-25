@@ -160,42 +160,34 @@ class _Relay(QObject):
             self._on_failed(msg)
 
 
-class _Runner(QObject):
-    """Runs a worker in its thread, then moves it (and itself) back to the GUI thread, so both are destroyed there
-    (``start``). Only the thread an object lives in may move it, so this happens at the end of ``run``, in the worker's
-    thread. (A closure connected to ``QThread.started`` would run in the GUI thread, where the QThread object lives.)"""
+class _Thread(QThread):
+    """Runs a worker's ``run``. The worker itself stays in the GUI thread, so nothing has to be moved back (``start``)."""
 
-    def __init__(self, worker: QObject, home):
-        super().__init__()
-        self._worker, self._home = worker, home
+    def __init__(self, owner: QObject, worker: QObject):
+        super().__init__(owner)
+        self._worker = worker
 
-    @Slot()
     def run(self) -> None:
-        worker = self._worker
-        try:
-            worker.run()
-        finally:
-            self._worker = None                 # no reference cycle with the worker (``_Keeper``)
-            worker.moveToThread(self._home)
-            self.moveToThread(self._home)
+        worker, self._worker = self._worker, None       # ``_Keeper`` holds it until this thread has ended
+        worker.run()
 
 
 class _Keeper(QObject):
-    """Holds the Python wrappers of a worker and its runner until their thread has ended, and lets go of them in the
-    GUI thread (a slot of an object that lives there). Nothing else refers to both, so no reference cycle holds them:
-    they are freed right here, never by the garbage collector in whichever thread it happens to run (FIX-5)."""
+    """Holds the Python wrapper of a worker until its thread has ended, and lets go of it in the GUI thread (a slot of
+    an object that lives there), so it is freed right here, never by the garbage collector in whichever thread it
+    happens to run (FIX-5)."""
 
-    def __init__(self, owner: QObject, alive: set, worker: QObject, runner: QObject, threads: set, thread: QThread):
+    def __init__(self, owner: QObject, alive: set, worker: QObject, threads: set, thread: QThread):
         super().__init__(owner)
-        self._alive, self._held = alive, (worker, runner)
+        self._alive, self._worker = alive, worker
         self._threads, self._thread = threads, thread
 
     @Slot()
     def release(self) -> None:
-        if self._held is not None:
-            self._alive.discard(self._held[0])
+        if self._worker is not None:
+            self._alive.discard(self._worker)
             self._threads.discard(self._thread)
-            self._held = self._thread = None
+            self._worker = self._thread = None
         self.deleteLater()
 
 
@@ -210,7 +202,6 @@ def _threads_of(owner: QObject) -> set:
         def wait(*_):                                       # holds the set, not the owner: no reference cycle
             for t in list(threads):
                 if shiboken6.isValid(t):
-                    t.quit()
                     t.wait(5000)
 
         owner.destroyed.connect(wait)
@@ -218,21 +209,23 @@ def _threads_of(owner: QObject) -> set:
 
 
 def start(worker: QObject, owner: QObject, on_done=None, on_failed=None) -> QThread:
-    """Move ``worker`` to a new QThread owned by ``owner`` and start it. Cleans up when done.
+    """Run ``worker.run`` in a new QThread owned by ``owner``. Cleans up when done.
 
     ``on_done``/``on_failed`` may be any callables (closures, lambdas): they are routed through a relay
     in the GUI thread. Connect worker signals directly only to bound methods of GUI-thread QObjects.
 
-    The worker comes back to the GUI thread when its ``run`` returns, and is destroyed there (FIX-3). Destroyed in its
-    own thread (``deleteLater`` runs when that thread ends), its ``~QObject`` held one of Qt's signal-slot locks while
-    PySide waited for the GIL to drop the Python callables connected to it, and the GUI thread, holding the GIL, waited
-    for the same lock inside a layout's ``QObject::connect``: a deadlock. CI caught it with native stacks (a project
-    reopened: ``Notes.set_notes`` -> ``setVisible`` -> ``QLayout::activate`` -> ``QObject::connect``)."""
-    thread = QThread(owner)
-    worker.moveToThread(thread)
-    runner = _Runner(worker, owner.thread())
-    runner.moveToThread(thread)
-    thread.started.connect(runner.run)                    # a slot of an object in the new thread: runs there
+    The worker object lives in the GUI thread the whole time; only its ``run`` is called in the new one. Its signals
+    still arrive in the GUI thread, because Qt compares the receiver's thread with the one that emits. Two deadlocks
+    taught this, both found in the native stacks of a hung CI run:
+
+    * FIX-3: the worker was destroyed in its own thread. Its ``~QObject`` held one of Qt's locks while PySide waited for
+      the GIL, and the GUI thread, holding the GIL, waited for the same lock inside ``QObject::connect``.
+    * FIX-15: the worker was moved back to the GUI thread at the end of ``run``. PySide keeps the GIL during
+      ``moveToThread``, which waited for a Qt lock, and the GUI thread held that lock in the ``~QObject`` of an animation
+      while PySide waited for the GIL.
+
+    So a worker's thread calls nothing of Qt but its signals' ``emit``, for which PySide lets go of the GIL."""
+    thread = _Thread(owner, worker)
     if on_done is not None or on_failed is not None:
         relay = _Relay(owner, on_done, on_failed)
         if on_done is not None:
@@ -241,20 +234,16 @@ def start(worker: QObject, owner: QObject, on_done=None, on_failed=None) -> QThr
             worker.failed.connect(relay.failed)
         thread.finished.connect(relay.deleteLater)
         worker._relay = relay
-    for sig in ("finished", "failed", "done"):
-        if hasattr(worker, sig):
-            getattr(worker, sig).connect(thread.quit)
-    thread.finished.connect(worker.deleteLater)            # the worker lives in the GUI thread again: deleted there
-    thread.finished.connect(runner.deleteLater)
+    thread.finished.connect(worker.deleteLater)            # it lives in the GUI thread: deleted there
     thread.finished.connect(thread.deleteLater)
     worker._thread = thread
-    # Python must hold the worker and its runner until their thread ends, or the wrappers are garbage-collected
-    # mid-run; it lets go in the GUI thread (_Keeper)
+    # Python must hold the worker until its thread ends, or the wrapper is garbage-collected mid-run; it lets go in
+    # the GUI thread (_Keeper)
     alive = owner.__dict__.setdefault("_live_workers", set())
     alive.add(worker)
     threads = _threads_of(owner)
     threads.add(thread)
-    keeper = _Keeper(owner, alive, worker, runner, threads, thread)
+    keeper = _Keeper(owner, alive, worker, threads, thread)
     thread.finished.connect(keeper.release)
     thread.start()
     return thread
