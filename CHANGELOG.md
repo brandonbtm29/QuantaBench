@@ -2,6 +2,18 @@
 
 ## Unreleased (after 0.3.0)
 
+### Force-field parameters for any organic molecule (FF-PIPE, 2026-12-25)
+- **`quantabench-cli ff build MOLECULE`** gives any organic molecule (a SMILES, a name or a file) OPLS-AA parameters and says where each number comes from. Published
+  values are used where they exist. A missing one is taken from the nearest group or a general rule and marked as a fallback. Charges are computed with xtb where no
+  published ones fit. The result has a grade: all published, some fallbacks or mostly fallbacks. `ff report FOLDER` prints the report again, also for an MD run.
+- **`--ff oplsaa-any`** runs the same parameters in every MD recipe, and `--ff-charges` chooses the charges in `md liquid-slab` and `md bulk-liquid`. It is never chosen automatically, and
+  `oplsaa-pf` refuses what it refused before. The grade stands in the README, the reports, the checks before a run and the methods paragraph.
+- It lists the torsions that should be fitted, the most important first, and takes the fitted values back through `--overrides`.
+- Dodecyl sulfate and other alkyl sulfates and sulfonates can be films on water now (`md water-slab --ff oplsaa-any`), from published parameters.
+- No liquid has been run with fallback parameters yet. The plan for that, group by group, is in docs/FORCEFIELDS.md.
+- The general OPLS-AA table comes from the foyer project. It is not part of QuantaBench: it is downloaded the first time it is needed (0.4 MB), checked
+  and kept. `quantabench-cli ff table --file oplsaa.xml` is for a computer without internet.
+
 ### A rare freeze of the window on Windows (FIX-15, 2026-12-25)
 - The window could stop answering for good when a background task ended in the same instant as a dock's tab bar went away. The two threads waited for
   each other. A test run on GitHub caught it with the stacks of both threads. A background task's object now stays in the window's own thread the whole
@@ -141,7 +153,6 @@ A walk through every window and dock added on 2026-12-24, on macOS and on Linux,
   `--reference`, `--reference-tension`, or the fields in the window) is a "reference value given at set-up", with its note or the words "no source noted".
   This holds for the reports of slabs, bulk liquids, viscosity, solvation, the surface of water and water against another liquid, for the write-up's table
   and for the line under the live plot.
-
 ### A dialog closed at the wrong moment, and how good binding energies are (FIX-13, BIND-1, 2026-12-24)
 - Fixed: a dialog that was closed in the moment its background thread ended could take the whole program down ("QThread: Destroyed while thread is still
   running"). It now waits for the thread first. Seen as a rare crash of the tests on macOS.

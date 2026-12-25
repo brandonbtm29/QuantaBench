@@ -109,11 +109,14 @@ def plain(runs: Sequence[Run]) -> TypedMolecule:
         kw = {"fccf_torsion": tm.options["fccf_torsion"]} if tm.options.get("fccf_torsion") else {}
         if tm.forcefield == "oplsaa-pf" and tm.options.get("ether_torsions"):
             kw["ether_torsions"] = tm.options["ether_torsions"]
+        if tm.forcefield == "oplsaa-any":                       # the same charge scheme again (md.ff_any)
+            kw["charges"] = (tm.options.get("charges") or {}).get("requested", "auto")
         try:
             new = type_molecule(tm.smiles, tm.name, tm.forcefield, **kw)
         except ForceFieldError as exc:
             raise SurrogateError(f"{runs[0].name}: {exc}") from exc
-        if new.elements == tm.elements and new.atom_types == tm.atom_types:
+        same_q = (new.options.get("charges") or {}).get("label") == (tm.options.get("charges") or {}).get("label")
+        if new.elements == tm.elements and new.atom_types == tm.atom_types and same_q:
             return new
     raise SurrogateError(f"{runs[0].name}: all runs of {tm.name} have overrides, and its force field cannot be typed again here. Add one "
                          "run without overrides")

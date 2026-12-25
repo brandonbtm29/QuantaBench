@@ -34,7 +34,7 @@ import numpy as np
 from . import dcd, sim
 from . import water as W
 from .bulk_analysis import _pm
-from .forcefield import TypedMolecule
+from .forcefield import TypedMolecule, run_label
 from .water_slab import KIND, head_atoms, tail_end
 
 JSON_NAME = "water_slab.json"
@@ -188,7 +188,7 @@ def analyze(folder: str | Path, *, block_ns: float = 1.0) -> dict:
         notes.append(f"σ from the larger and from the smaller area differ by {ta['diff_mN_m']:+.2f} mN/m")
     out = {"kind": KIND, "folder": folder.resolve().name, "name": meta["name"], "temperature_K": T, "water": meta["water"],
            "per_side": meta["per_side"], "area_per_molecule_A2": meta["area_per_molecule_A2"],
-           "oil": meta.get("oil"), "forcefield": meta["molecule"]["label"], "smiles": meta["components"][0]["smiles"] if meta["per_side"]
+           "oil": meta.get("oil"), "forcefield": run_label(meta), "smiles": meta["components"][0]["smiles"] if meta["per_side"]
            else (meta.get("oil") or {}).get("smiles", "O"), "production_ns": len(rows) * every_ns, "finished": bool(run.part_done("slab")),
            "sigma_mN_m": ta["mean_mN_m"], "sigma_se": ta["sem_mN_m"], "sigma": ta, "halves_mN_m": [a, b],
            "measured_water_mN_m": W.surface_tension(T), "notes": notes}

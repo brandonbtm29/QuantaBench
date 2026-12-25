@@ -29,6 +29,7 @@ import numpy as np
 from . import alchemy as AL
 from . import openmm_engine as OE
 from . import solvation as SV
+from .forcefield import run_label
 
 KB = OE.BOLTZ_KCAL                           # kcal/mol/K
 R = 8.31446261815324                         # J/mol/K
@@ -157,7 +158,7 @@ def analyze(folder: str | Path, *, settled: bool = True) -> Result:
     rho = (model.total_mass - solute) / vol[n - 1] / SV.AVOGADRO_A3            # the liquid alone, once the molecule is gone
     r = Result(meta["name"], meta["solute"]["smiles"], meta["solvent"]["name"], meta["solvent"]["smiles"], meta["solvent"].get("water") or "", T,
                total, error, elec, vdw, tail, halves, windows, n, n_all, rho, float(step[-1]) * float(cfg["timestep"]) / 1e6,
-               str(meta["molecule"].get("label") or ""), reference=meta["choices"].get("reference_kcal"),
+               run_label(meta), reference=meta["choices"].get("reference_kcal"),
                reference_note=meta["choices"].get("reference_note") or "")
     rtln10 = kt * math.log(10.0)
     if n < n_all:

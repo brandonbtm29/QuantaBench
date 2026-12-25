@@ -981,6 +981,10 @@ def _ff_choice_comments(tm: TypedMolecule) -> list[str]:
     if "ether_torsions" in tm.options:
         out.append(f"# Option ether_torsions = {tm.options['ether_torsions']} (torsions beside a perfluoroether O; "
                    f"{tm.options.get('ether_dihedrals', 0)} per molecule).")
+    if tm.forcefield == "oplsaa-any":                       # FF-PIPE: the grade travels with the parameters
+        from . import ff_any
+
+        out += [f"# {x}" for x in ff_any.grade_lines(tm)]
     out += [f"# Override: {k}: {override_text(v)}." for k, v in tm.overrides.items()]
     return [_ascii(x) for x in out]
 

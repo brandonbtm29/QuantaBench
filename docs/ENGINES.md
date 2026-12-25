@@ -1395,7 +1395,7 @@ A pure liquid's surface tension σ from a liquid-vapour slab in LAMMPS, starting
 
 ```
 quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name c6f14 -o c6f14_ewald \
-    [--ff oplsaa|oplsaa-pf|openff|gaff2] [--fccf-torsion gromacs|wj2001] [--ether-torsions black2017|refit2026] \
+    [--ff oplsaa|oplsaa-pf|oplsaa-any|openff|gaff2] [--fccf-torsion gromacs|wj2001] [--ether-torsions black2017|refit2026] \
     [--long-range auto|ewald|cutoff] [--cutoff RC] [--purpose screen|reference] \
     [--gpu auto|yes|no] [--size pilot|full] [--molecules N] [--refs measured] [--sigma-ref 12.23 --density-ref 1.67 --ref-note "..."]
 cd c6f14_ewald && lmp -in in.bulk && lmp -in in.slab          # README.txt: OpenMP, MPI and GPU commands
@@ -1668,6 +1668,7 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
 |---|---|---|---|---|---|
 | `oplsaa` (default) | OPLS-AA with Watkins & Jorgensen's 2001 perfluoroalkane types (opls_961-965) | the force field's | geometric, 0.5 / 0.5 | alkanes, perfluoroalkanes (CF4, branched, cyclic), benzene and fluorobenzenes (GROMACS' ring C-F types: 718/719, 727/728 next to one ring F, 720/721 between two); everything else is refused with a pointer to the others | in process, core install |
 | `oplsaa-pf` | OPLS-AA/PF (FF-1, `md.oplsaa_pf`): `oplsaa` plus published fluorinated-group parameters (GROMACS' other fluorine types, Pádua 2002's fluorocarbon/hydrocarbon junction torsions, Silva et al. 2016's 1H,1H-perfluoroalcohols, Black et al. 2017's perfluoroethers, CL&P's sulfonate and trifluoroacetate heads) | the published group charges, never redistributed | geometric, 0.5 / 0.5 | everything `oplsaa` covers (same model), plus semifluorinated chains, ring F/CF3/CH3/Br, monoalkyl fluorides, alcohols, TFE and n:1 FTOHs, dialkyl ethers, hydrofluoroethers (HFE-7000 to -7500), open-chain perfluoroethers (written with `dihedral_style fourier`); anions and Li+/Na+/K+ typed but not run as liquids | in process, core install |
+| `oplsaa-any` | OPLS-AA/any (FF-PIPE, `md.ff_any`): `oplsaa-pf` where it types the molecule, else published OPLS-AA types and terms (foyer's oplsaa.xml, CL&P's alkylsulfates and alkylsulfonates) with labelled fallbacks; every molecule gets a grade. Never chosen automatically | published where all atoms have one, else computed (0.65 × CM5 from GFN1-xTB; `--ff-charges`) | geometric, 0.5 / 0.5 | any organic molecule or anion of H, C, N, O, F, P, S, Cl, Br, I | in process; xtb for the charges |
 | `gaff2` | GAFF2 (AmberTools' gaff2.dat + parmchk2) | AM1-BCC (antechamber, sqm) | Lorentz-Berthelot, 0.5 / 0.8333 | any organic molecule | AmberTools' Python (below) |
 | `openff` | OpenFF Sage, `openff-2.3.0.offxml` (`--offxml` for another) | AM1-BCC (AmberTools sqm through the OpenFF toolkit) | Lorentz-Berthelot, 0.5 / 0.8333 | any organic molecule Sage covers | AmberTools' Python, exported by OpenFF Interchange |
 
@@ -1678,7 +1679,8 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   and the reason are in README.txt, liquid_setup.json (`forcefield`), run.json (the parameterization's component)
   and ff.params' header. An explicit `--ff oplsaa` still refuses. `oplsaa-pf` either types the molecule from
   published tables or refuses with the atom and the reason (an ester O next to CF2, a CHF2 group, chlorine, ...);
-  then the default says why both refused. Each typed molecule is labelled in README.txt and liquid_setup.json with
+  then the default says why both refused. `oplsaa-any` types such a molecule all the same, with fallbacks and a grade
+  (`quantabench-cli ff build`): not a validated force field, but a start for a fit (docs/FORCEFIELDS.md, "Parameters for any molecule"). Each typed molecule is labelled in README.txt and liquid_setup.json with
   the published recipe it follows, or as `composed` (published groups in a combination no paper validated) or
   `transferred` (one labelled transfer); check its bulk density against a measured one before a slab. `openff` and
   `gaff2` cover any organic molecule but are cross-checks only: GAFF2 put C6F14's density 10 % and its σ 2.6x too

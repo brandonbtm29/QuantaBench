@@ -78,6 +78,7 @@ times over.
 |---|---|---|
 | `oplsaa`, the default | alkanes, perfluoroalkanes, benzene and fluorobenzenes | anything else: it says what is missing |
 | `oplsaa-pf` | the same and fluorotelomer-like chains, fluoroaromatics, alkyl fluorides, alcohols and fluoroalcohols, dialkyl ethers, open-chain perfluoroethers and hydrofluoroethers such as HFE-7000 to HFE-7500, from published parameters | molecules with a group nobody has published |
+| `oplsaa-any` | any organic molecule: published numbers where there are some, marked stand-ins elsewhere, and a grade | results you want to rely on, unless the grade is "all published" and the liquid was checked |
 | `openff` | most organic molecules | not tested here on perfluorinated liquids |
 | `gaff2` | most organic molecules | perfluorinated chains: perfluorohexane's σ came out 2.6 times too high |
 
@@ -113,6 +114,36 @@ quantum chemistry gives 3 to 5. They do not turn at room temperature, so the liq
 `--ether-torsions refit2026`, or **Perfluoroether torsions** in Simulate's Force field step, uses five torsions refitted to
 quantum chemistry. No liquid property has been compared with them yet, so the published set stays the default. For a study
 that compares runs, use the same set in all of them.
+
+### A molecule that nothing here covers
+
+```
+quantabench-cli ff build "CCCCOC(=O)C(F)(F)C(F)(F)C(F)(F)F" -o butyl_hfb
+```
+
+This gives any organic molecule a set of OPLS-AA parameters and tells you where each number comes from. A molecule can also be a name or a file. The most
+important line is the grade:
+
+- **All published**: every number comes from a published table. That is where the numbers come from, not a promise that this liquid was tested.
+- **Some fallbacks**: some numbers are borrowed from the nearest group, or the charges were computed.
+- **Mostly fallbacks**: half or more of the terms are borrowed. Use it to see something move, not to measure.
+
+The first time, it downloads a table of published values from the foyer project (0.4 MB). A computer without internet takes it from a file:
+`quantabench-cli ff table --file oplsaa.xml`.
+
+The folder has the report (`ff_report.md`), the same as a table for other programs, and `torsions_to_fit.json`: the rotations that need a fit to quantum
+chemistry, the most important first. Fitted values go into `overrides_template.json`, which the runs take with `--overrides`.
+
+To run the molecule, choose the force field by name; QuantaBench never picks this one by itself:
+
+```
+quantabench-cli md bulk-liquid --smiles "CCCCOC(=O)C(F)(F)C(F)(F)C(F)(F)F" --name butyl_hfb --ff oplsaa-any -o run
+```
+
+The grade then stands in the run's README, in its reports, in the checks before the run and in the methods paragraph. Compare the density and the heat of
+vaporization with measured values before you believe anything else. The charges need xtb; without it simpler ones are used, and the report says so.
+It works for dodecyl sulfate and other alkyl sulfates and sulfonates too: `md water-slab --ff oplsaa-any`. Silicon and metals are not covered. In Simulate, choose it in the
+Force field step; where the charges come from is under More options.
 
 ### Trying other parameters
 

@@ -23,7 +23,8 @@ def register(msub) -> None:
     w.add_argument("--water", choices=list(W.MODELS), default=W.DEFAULT,
                    help="water model (default %(default)s; its surface tension is close to the measured one)")
     w.add_argument("--cation", choices=list(W.CATIONS), default="Na", help="counter-ion of an anion (default Na)")
-    w.add_argument("--ff", default=None, help="force field of the molecule: oplsaa-pf (default), openff, gaff2")
+    w.add_argument("--ff", default=None, help="force field of the molecule: oplsaa-pf (default), oplsaa-any (any organic "
+                                              "molecule or anion, dodecyl sulfate for one, with a grade), openff, gaff2")
     w.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
                    help="oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
     w.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="oplsaa-pf: the torsions beside a perfluoroether O (as md liquid-slab)")

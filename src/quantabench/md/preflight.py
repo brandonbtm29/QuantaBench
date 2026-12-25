@@ -598,6 +598,12 @@ def _guessed(ctx: _Ctx) -> list[Finding]:
             out.append(Finding(fid, "note", f"{name}: OPLS-AA/PF composed this molecule from published groups that no "
                                f"paper combined ({m.get('recipe', '')}); every term has a source, the combination "
                                "is not validated", values={"molecule": name, "tier": tier}))
+        if m.get("forcefield") == "oplsaa-any" and tier and tier != "all published":     # FF-PIPE's grade
+            out.append(Finding(fid, "warning", f"{name}: parameter grade {tier.upper()} ({m.get('recipe', '')}): this is not a "
+                               "validated force field",
+                               "read ff_report.md (quantabench-cli ff report FOLDER), fit the listed torsions, and check the liquid's "
+                               "density and heat of vaporization against measured values before trusting other results",
+                               values={"molecule": name, "grade": tier}))
         choice = m.get("ff_choice") or {}
         if choice.get("automatic"):
             out.append(Finding(fid, "note", f"{name}: force field {choice.get('used')} instead of the default "

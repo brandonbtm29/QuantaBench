@@ -371,6 +371,15 @@ R_AQVIST_IONS = _ref("Åqvist", "Ion-water interaction potentials derived from f
                      "J. Phys. Chem.", 1990, "94", "8021-8024", "10.1021/j100384a009")
 R_TIP4P2005 = _ref("Abascal, Vega", "A general purpose model for the condensed phases of water: TIP4P/2005",
                    "J. Chem. Phys.", 2005, "123", "234505", "10.1063/1.2121687")
+# (these three checked on Crossref 2026-12-25)
+R_CM5 = _ref("Marenich, Jerome, Cramer, Truhlar", "Charge Model 5: an extension of Hirshfeld population analysis for the accurate "
+             "description of molecular interactions in gaseous and condensed phases", "J. Chem. Theory Comput.", 2012, "8", "527-541",
+             "10.1021/ct200866d")
+R_CM5_OPLS = _ref("Dodda, Vilseck, Cutrona, Jorgensen", "Evaluation of CM5 charges for nonaqueous condensed-phase modeling",
+                  "J. Chem. Theory Comput.", 2015, "11", "4273-4282", "10.1021/acs.jctc.5b00414")
+R_CLP2008 = _ref("Canongia Lopes, Pádua, Shimizu", "Molecular force field for ionic liquids IV: trialkylimidazolium and "
+                 "alkoxycarbonyl-imidazolium cations; alkylsulfonate and alkylsulfate anions", "J. Phys. Chem. B", 2008, "112",
+                 "5039-5046", "10.1021/jp800281e")
 R_CALEMAN = _ref("Caleman, van Maaren, Hong, Hub, Costa, van der Spoel", "Force field benchmark of organic liquids: "
                  "density, enthalpy of vaporization, heat capacities, surface tension, isothermal compressibility, "
                  "volumetric expansion coefficient, and dielectric constant", "J. Chem. Theory Comput.", 2012, "8",
@@ -1910,7 +1919,7 @@ _ENTRIES: tuple[Entry, ...] = (
         "Lennard-Jones parameters (the mixing rule) and a scaling of the interactions of atoms three bonds apart (1-4 "
         "scaling). Unlike the [[mmff94s|conformer-search force fields]], an MD force field has to reproduce a liquid: "
         "its density, its heat of vaporization and, for QuantaBench's slabs, its surface tension. `md liquid-slab "
-        "--ff` chooses one: [[oplsaa]], [[oplsaa-pf]], [[openff-sage|openff]] or [[gaff2]] (`--list-ff` lists those "
+        "--ff` chooses one: [[oplsaa]], [[oplsaa-pf]], [[oplsaa-any]], [[openff-sage|openff]] or [[gaff2]] (`--list-ff` lists those "
         "installed). The default is `oplsaa`, which switches to `oplsaa-pf` for a molecule `oplsaa` refuses. The "
         "steered pull uses [[md-rigid-uff|rigid UFF]]; water and ions: [[md-water-ions]]. Every parameter goes into "
         "the run folder with its source (`ff.params`, README.txt, `liquid_setup.json`), so the run needs only the MD "
@@ -1918,7 +1927,7 @@ _ENTRIES: tuple[Entry, ...] = (
         "Choosing a force field, and the rules QuantaBench follows for every system (docs/SIMULATE_DESIGN.md §9). "
         "Coverage before writing: a molecule the force field cannot type is refused, with the atom and the reason, "
         "before anything is written, and the message names the force fields that might type it; nothing is typed by "
-        "guess. One force field per system: water, ions and surfaces have their own parameters, listed with their "
+        "guess, but for [[oplsaa-any]], which you have to ask for and which marks every stand-in. One force field per system: water, ions and surfaces have their own parameters, listed with their "
         "sources, but two molecular force fields never share a box, because each comes with its own mixing rule and "
         "1-4 scaling (OPLS-AA: geometric, 0.5/0.5; GAFF2 and OpenFF: Lorentz-Berthelot, 0.5/0.8333) and LAMMPS sets "
         "both once per system. Defaults per class come from benchmarks against measurements: OPLS-AA for the "
@@ -2029,7 +2038,7 @@ _ENTRIES: tuple[Entry, ...] = (
         "ethers with a CHF or CH2CF3 group at the O, perfluoroalkanoates longer than trifluoroacetate (the α-CF2 has no published "
         "type), chlorine, iodine, P and Si. In the PFAS set the most common first refusals are N (1,153 molecules), O "
         "in ethers, esters, carbonyls and acids (827), I (234), S outside a sulfonate (231) and Cl (212). A "
-        "per-molecule charge route inside OPLS-AA (1.14·CM1A-LBCC or 1.2·CM5) is the planned next step. No H-F cross "
+        "molecule it refuses can still be typed with [[oplsaa-any]], with stand-ins and a grade. No H-F cross "
         "term: semifluorinated molecules use plain geometric mixing, so their density and σ may come out high. GROMACS "
         "marks the monoalkyl fluoride types 'tentative'. Check a `composed` or `transferred` molecule's bulk density "
         "against a measured one before a slab.",
@@ -2043,6 +2052,29 @@ _ENTRIES: tuple[Entry, ...] = (
         aliases=("opls-aa/pf", "oplsaa/pf", "opls-pf", "ff-1", "fccf-torsion", "F-C-C-F torsion", "ether-torsions", "perfluoroether torsions",
                  "pfas force field"),
         see_also=("oplsaa", "mdff-overview", "openff-sage", "st-vs-experiment"),
+    ),
+    Entry(
+        "oplsaa-any", "OPLS-AA/any (oplsaa-any)", _FAMILY_MDFF,
+        "OPLS-AA for any organic molecule: published numbers where they exist, marked stand-ins elsewhere, and a grade.",
+        "Gives a molecule [[oplsaa-pf]] refuses a set of OPLS-AA parameters all the same (FF-PIPE, `md.ff_any`). What `oplsaa-pf` types comes out "
+        "identical. Otherwise each atom gets its published OPLS-AA type (GROMACS' and foyer's tables, foyer's downloaded on first use, CL&P's alkylsulfate and alkylsulfonate "
+        "anions) or, where its group has none, the nearest one; a missing bond, angle or torsion is read from the nearest classes, or taken "
+        "from the whole table. Published charges are used when every atom has one and they add up; if not, the charges of the whole molecule are "
+        "computed: 0.65 times the CM5 charges xtb prints for GFN1-xTB, a scale fitted to OPLS-AA's own charges on twelve liquids. The usual 1.2 belongs to "
+        "CM5 from a density functional calculation and makes xtb's far too large.",
+        "A first model of a molecule with an ester, a CHF2 end, a perfluoroamine N, chlorine and so on, and the start of a fit: "
+        "`quantabench-cli ff build MOLECULE -o FOLDER` writes every parameter with its source, the torsions to fit, the most important first, and a file that "
+        "takes the fitted values back. Films of dodecyl sulfate and other alkyl sulfates and sulfonates, all from published parameters.",
+        "Read the grade: all published, some fallbacks or mostly fallbacks. It is part of the force field's name in every report. No liquid has been run with fallback "
+        "parameters yet, so density and heat of vaporization come first. Perfluoroalkyl charges come out about a quarter too large with the one scale. All published "
+        "means that the numbers come from papers, not that they were tested together. Sodium may sit too close to a sulfate head, as in other OPLS-AA models of SDS. "
+        "Silicon, boron and metals are refused. Never chosen automatically (docs/FORCEFIELDS.md).",
+        "Typing takes milliseconds; the charges take one GFN1-xTB optimization, seconds to minutes. Without xtb it falls back to MMFF94 charges and says so.",
+        "As [[oplsaa]]: Lennard-Jones 12-6, geometric mixing; a slab needs full long-range dispersion ([[st-long-range]]).",
+        "Neutral molecules in liquids; anions as films on explicit water ([[md-water-film]]).",
+        (R_CM5, R_CM5_OPLS, R_CLP2008),
+        aliases=("opls-aa/any", "ff build", "ff report", "ff-charges", "fallback parameters", "ligpargen", "cm5", "ff-pipe"),
+        see_also=("oplsaa-pf", "mdff-overview", "md-ff-fit"),
     ),
     Entry(
         "openff-sage", "OpenFF Sage (openff)", _FAMILY_MDFF,
@@ -3076,6 +3108,8 @@ DECISIONS: dict[str, tuple[str, str, str]] = {
         "", "The fluorinated liquids its published groups cover: perfluoroalkanes, semifluorinated chains, "
         "fluoroaromatics, alkyl fluorides, n:1 FTOHs, perfluoroethers.",
         "Esters, amides, acids, CHF2 groups and most other functional PFAS: no published groups (it refuses them)."),
+    "oplsaa-any": ("", "A first model of a molecule OPLS-AA/PF refuses, and the start of a fit; films of alkyl sulfates and sulfonates.",
+                   "Results to rely on, unless the grade is \"all published\" and the liquid's density was checked."),
     "openff-sage": ("", "A cross-check on molecules the OPLS-AA backends refuse, marked as not benchmarked.",
                     "Fluorocarbon densities and σ until a bulk-density check says otherwise."),
     "gaff2": ("", "A cross-check for general organic liquids.",

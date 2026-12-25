@@ -1504,6 +1504,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .cli_pubchem import register as register_pubchem
 
     register_pubchem(sub)       # pubchem enrich, pubchem lookup (quantabench.cli_pubchem)
+    from .cli_ff import register as register_ff
+
+    register_ff(sub)            # ff build, ff report: parameters for any molecule (quantabench.cli_ff, FF-PIPE)
     from .cli_measured import register as register_measured
 
     register_measured(sub)      # measured: NIST's ThermoML Archive (quantabench.cli_measured)

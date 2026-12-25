@@ -402,11 +402,13 @@ class SimulatePanel(QWidget):
         self.lr_text = _label("The recommendation for this setup is shown after Check (Review step).",
                               "simulate_lr_text", gray=True)
         lay.addWidget(self.lr_text)
-        for box in (self.ff_box, self.fccf_box, self.ether_box, self.lr_box, self.purpose, self.coulomb):
+        for box in (self.ff_box, self.fccf_box, self.ether_box, self.charges_box, self.lr_box, self.purpose, self.coulomb):
             box.currentIndexChanged.connect(self._changed)
+        self.ff_box.currentIndexChanged.connect(lambda _i: self.charges_box.setEnabled(self.ff_box.currentData() == "oplsaa-any"))
+        self.charges_box.setEnabled(False)
         self.cutoff_on.toggled.connect(self._changed)
         self.cutoff.valueChanged.connect(self._changed)
-        tab_chain(self.fccf_box, self.type_btn, self.sec_ff_more.toggle, self.overrides_edit, self.overrides_browse, self.lr_box)
+        tab_chain(self.fccf_box, self.type_btn, self.sec_ff_more.toggle, self.overrides_edit, self.overrides_browse, self.charges_box, self.lr_box)
         return w
 
     def _build_ff_more(self) -> QWidget:
@@ -427,6 +429,10 @@ class SimulatePanel(QWidget):
         self.overrides_status = _label("", "simulate_overrides_status", gray=True)
         form.addRow("", self.overrides_status)
         self.overrides_edit.editingFinished.connect(self._on_overrides)
+        self.charges_box = _combo(SIM.CHARGE_LABELS.items(), "simulate_ff_charges")
+        self.charges_box.setToolTip("Where the charges come from, for the force field for any molecule only: the others have their own. A pure "
+                                    "liquid's slab, bulk or viscosity set-up (quantabench-cli md liquid-slab --ff-charges)")
+        form.addRow("Charges", self.charges_box)
         return self.sec_ff_more
 
     def _browse_overrides(self) -> None:
@@ -877,7 +883,7 @@ class SimulatePanel(QWidget):
             packing=self.packing.currentData(), orientation=self.orientation.currentData(),
             conformers=self.conformers_box.currentData(), stereo=self.stereo_box.currentData(),
             ff=self.ff_box.currentData(), fccf_torsion=self.fccf_box.currentData(), ether_torsions=self.ether_box.currentData(),
-            overrides_file=self.overrides_edit.text().strip(),
+            overrides_file=self.overrides_edit.text().strip(), ff_charges=self.charges_box.currentData(),
             long_range=self.lr_box.currentData(), cutoff=cutoff, purpose=self.purpose.currentData(),
             coulomb_accuracy=self.coulomb.currentData(), engine=self.engine_box.currentData(),
             bulk_ns=float(self.bulk_ns.value()), settle_ns=float(self.settle_ns.value()),
@@ -935,6 +941,7 @@ class SimulatePanel(QWidget):
             _select(self.fccf_box, ch.fccf_torsion)
             _select(self.ether_box, ch.ether_torsions)
             self.overrides_edit.setText(ch.overrides_file)
+            _select(self.charges_box, ch.ff_charges)
             _select(self.lr_box, ch.long_range)
             self.cutoff_on.setChecked(ch.cutoff is not None)
             if ch.cutoff is not None:
@@ -1157,7 +1164,7 @@ class SimulatePanel(QWidget):
             self.win.log(f"Simulate: {what} failed: {msg}")
 
     def _key(self, ch: SIM.SlabChoices) -> tuple:
-        return (ch.smiles, ch.ff, ch.fccf_torsion, ch.ether_torsions, self._overrides_stamp(ch.overrides_file), ch.seed, (ch.kind, ch.film, ch.water) if ch.on_water else ())
+        return (ch.smiles, ch.ff, ch.fccf_torsion, ch.ether_torsions, self._overrides_stamp(ch.overrides_file), ch.ff_charges, ch.seed, (ch.kind, ch.film, ch.water) if ch.on_water else ())
 
     def check_typing(self) -> None:
         """Type the molecule with the chosen force field on a worker thread (Force field step)."""

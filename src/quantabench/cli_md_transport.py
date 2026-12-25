@@ -16,7 +16,7 @@ def register(msub) -> None:
     b.add_argument("--name", default="", help="a short name for files and reports")
     b.add_argument("-o", "--out", required=True, help="the folder to write")
     b.add_argument("--ff", default=None, help="force field, as md liquid-slab's: oplsaa (default, switching to oplsaa-pf "
-                                              "where it refuses), oplsaa-pf, openff, gaff2")
+                                              "where it refuses), oplsaa-pf, oplsaa-any, openff, gaff2")
     b.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
                    help="oplsaa / oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
     b.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"],

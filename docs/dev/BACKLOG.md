@@ -1843,7 +1843,7 @@ Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked
   liquid and property from every run of the refit, values and gradients, cross-checked by leaving runs out; the best set and the runs to do next with their
   overrides. **Left:** σ as a third property once its gradients are there; first use on the C-F charge and ring runs of Dec 24.
 
-## FF-PIPE: Force-field development as a feature: a pipeline in the app, in its own Force Fields workspace · planned 2026-11-28
+## FF-PIPE: Force-field development as a feature: a pipeline in the app, in its own Force Fields workspace · planned 2026-11-28 · the per-molecule step in-PR 2026-12-25
 Brandon (2026-11-28): "As part of the development plan for QuantaBench, I think developing custom force fields
 should be a feature that has pipeline. Do you think that should go on the MD/Simulate tab or somewhere else?"
 - What FF-3 does by hand becomes a pipeline for any class of molecules:
@@ -1864,6 +1864,13 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
   plots. Simulate keeps the per-molecule step (type one molecule, give it FF-2 charges) as a node of the
   parameterization builder, with a link that opens a fit.
 - Order: after FF-3 has been done once from the CLI, so the pipeline follows a protocol that worked.
+- **The per-molecule step · in-PR 2026-12-25 (branch `feat/ff-any`):** `md.ff_any`, `md.ff_charges`, `quantabench-cli ff build` / `ff report`, `--ff oplsaa-any`, `--ff-charges`,
+  `scripts/ff_census.py` (which groups a list of molecules needs, and the best order to add them), `scripts/check_charge_scale.py`, `tests/test_md_ff_any.py`. foyer's general table is fetched on first use (`md.ff_table`, `ff table`; Brandon, 2026-12-25), not shipped.
+  Any organic molecule gets parameters with their sources and a grade. It types the 61 fluorinated σ liquids `oplsaa-pf` refuses: 40 with some fallbacks, 21 with mostly fallbacks.
+- **Left:** (1) the validation plan of docs/FORCEFIELDS.md on a GPU, the charge scheme first; (2) a command for the relaxed torsion scan and the fit, which is done by hand now;
+  (3) charges that keep the published values of the atoms that have them and compute only the rest, because one scale for all of a molecule makes perfluoroalkyl charges too large;
+  (4) CM5 from a real Hirshfeld analysis, for which no installed program has the numbers; (5) silicon, 103 molecules of the PFAS list; (6) the workspace itself: docs/FORCE_FIELD_WORKSPACE.md.
+- **Open questions (in the PR):** the default charge scheme, and which group is validated first.
 
 ## SIGMA-ERR-1: σ's error bar from 0.5-ns blocks and the blocking plateau · in-PR 2026-12-15 (branch `feat/sigma-block-errors`); the headline is needs-Brandon
 The Dec 10-11 error checks (no correlations past ~100 ps; 20 blocks of 0.5 ns give ±16 % on the error bar instead of
