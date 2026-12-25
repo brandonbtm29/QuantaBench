@@ -185,6 +185,7 @@ why = "the detachment work and peak force of a pull are not shown in the window"
 state = "partial"
 gui = "Simulate dock > Set up: Bulk liquid (density, heat of vaporization)"
 ["md bulk-liquid".options]
+"--ff-charges" = "control: Force field > More options > Charges"
 "--smiles" = "control: System > Molecule (Use selected)"
 "--name" = "fixed: the molecule's name in the Molecules dock"
 "--out" = "control: Review and write > Folder"
@@ -480,12 +481,23 @@ state = "gui"
 gui = "Run queue dock > Pause after this run"
 ["md queue pause".options]
 "--now" = "control: Pause now"
+"--at" = "control: Times... > Pause once at"
 "--machine" = "control: Computer"
 
 ["md queue resume"]
 state = "gui"
 gui = "Run queue dock > Resume"
 ["md queue resume".options]
+"--at" = "control: Times... > Go on once at"
+"--machine" = "control: Computer"
+
+["md queue hours"]
+state = "gui"
+gui = "Run queue dock > Times..."
+["md queue hours".options]
+"hours" = "control: Works"
+"--finish-first" = "control: Let the current run finish first"
+"--checkpoint" = "control: Let the current run finish first"
 "--machine" = "control: Computer"
 
 ["md compare"]
@@ -513,6 +525,7 @@ gui = "Simulate dock > Runs > Write up..."
 state = "partial"
 gui = "Simulate dock > Set up: Liquid slab (surface tension)"
 ["md liquid-slab".options]
+"--ff-charges" = "control: Force field > More options > Charges"
 "--smiles" = "control: System > Molecule (Use selected)"
 "--name" = "fixed: the molecule's name in the Molecules dock"
 "--out" = "control: Review and write > Folder"
@@ -1129,3 +1142,19 @@ gui = "Tools > Settings..."
 "--md-sigma-error" = "gap: which error bar σ is reported with"
 "--machine" = "cli: machine set-up: another machine's values"
 "--show-token" = "control: Machines > Shared token"
+
+["ff"]
+state = "none"
+why = "the group of the two below"
+
+["ff build"]
+state = "none"
+why = "planned for the Force Fields workspace (docs/FORCE_FIELD_WORKSPACE.md); Simulate types a molecule with the same parameters"
+
+["ff table"]
+state = "cli"
+why = "only for a computer without internet: the window fetches the table by itself the first time"
+
+["ff report"]
+state = "none"
+why = "planned for the Force Fields workspace; an MD run folder has ff_report.md"

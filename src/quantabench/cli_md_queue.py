@@ -9,6 +9,9 @@ EPILOG = """examples:
   quantabench-cli md queue                      what runs, what waits, when it is done
   quantabench-cli md queue pause --now          stop the current run at its next pause point
   quantabench-cli md queue resume
+  quantabench-cli md queue pause --at 11:00     the computer is yours from 11:00: the run stops with a checkpoint
+  quantabench-cli md queue resume --at 23:00    ... and the queue goes on tonight
+  quantabench-cli md queue hours 22:00-07:00    work at night only
 A run is named by its number in the list, its folder's name or its id."""
 
 
@@ -52,7 +55,18 @@ def register(msub) -> None:
     a.add_argument("--stay", action="store_true", help="stay when nothing waits any more, for runs that are added later")
     a = sub.add_parser("pause", parents=[machine], help="start no new run; the current one finishes")
     a.add_argument("--now", action="store_true", help="also stop the current run at its next pause point, with a checkpoint")
-    sub.add_parser("resume", parents=[machine], help="go on, with a paused run first where it stands in the list")
+    a.add_argument("--at", default="", metavar="TIME", help="pause at this time instead (11:00, 2027-01-02 08:00, +3h): the current run then stops with a "
+                                                            "checkpoint; 'never' takes the time away")
+    a = sub.add_parser("resume", parents=[machine], help="go on, with a paused run first where it stands in the list")
+    a.add_argument("--at", default="", metavar="TIME", help="go on at this time instead, by itself (23:00, +8h); 'never' takes the time away")
+    a = sub.add_parser("hours", parents=[machine], help="the hours the queue may work",
+                       description="The hours the queue may work. Outside them it rests: the current run stops with a checkpoint and goes on from there. "
+                                   "Without anything it shows the queue's times.")
+    a.add_argument("hours", nargs="?", default="", metavar="HOURS", help="HH:MM-HH:MM (22:00-07:00 goes over midnight), machine: the computer's Time window "
+                                                                         "in Machines (the default), or any")
+    g = a.add_mutually_exclusive_group()
+    g.add_argument("--finish-first", action="store_true", default=None, help="when it is time to pause, let the current run finish")
+    g.add_argument("--checkpoint", dest="finish_first", action="store_false", help="when it is time to pause, stop the current run with a checkpoint (the default)")
 
 
 def table(ov: dict) -> str:
@@ -71,6 +85,10 @@ def about(Q, t) -> str:
     return f"~{Q.clock_text(t)}" if t else ""
 
 
+def at(Q, text: str) -> float | None:
+    return None if text.strip().lower() == "never" else Q.parse_time(text)
+
+
 def run(args) -> int:
     from .md import run_queue as Q
 
@@ -85,6 +103,8 @@ def run(args) -> int:
             print(f"{ov['machine']}: {Q.headline(ov)}")
             if ov["rows"]:
                 print(table(ov))
+            if ov["next_pause"] or ov["resume_at"] or ov["rest"]["by"] in ("time", "hours"):
+                print(ov["plan"])
             for name in ov["conflicts"]:
                 print(f"warning: {name}: two computers changed the queue at the same time; the list above may lack one of the changes", file=sys.stderr)
             if args.log:
@@ -112,9 +132,12 @@ def run(args) -> int:
         elif cmd == "work":
             Q.Worker(stay=args.stay).work()
         elif cmd == "pause":
-            print("\n".join(Q.pause(machine, now=args.now)))
+            print("\n".join(Q.plan(machine, pause_at=at(Q, args.at)) if args.at else Q.pause(machine, now=args.now)))
         elif cmd == "resume":
-            print("\n".join(Q.resume(machine)))
+            print("\n".join(Q.plan(machine, resume_at=at(Q, args.at)) if args.at else Q.resume(machine)))
+        elif cmd == "hours":
+            print("\n".join(Q.plan(machine, hours=args.hours or None, finish_first=args.finish_first) if args.hours or args.finish_first is not None
+                            else [Q.plan_text(Q.load(machine))]))
     except Q.QueueError as exc:
         print(f"md queue: {exc}", file=sys.stderr)
         return 2

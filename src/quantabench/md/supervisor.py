@@ -434,7 +434,7 @@ def openmm_command(info: OpenMMInfo, part: str, log_name: str, accel: str, threa
         cmd += ["--sigma-precision", sigma]
     if sys.platform == "darwin" and Path("/usr/bin/caffeinate").is_file():
         cmd = ["/usr/bin/caffeinate", "-i", "-s", *cmd]
-    extra = {k: v for k, v in OE.openmm_env(info.path, n).items() if k in ("PYTHONPATH", "OPENMM_CPU_THREADS",
+    extra = {k: v for k, v in OE.openmm_env(info.path, n).items() if k in ("PYTHONPATH", "PYTHONSAFEPATH", "OPENMM_CPU_THREADS",
                                                                          "PYTHONUNBUFFERED")}
     return cmd, n, external.program_env(n, extra)
 

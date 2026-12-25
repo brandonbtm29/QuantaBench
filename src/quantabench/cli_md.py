@@ -2,7 +2,7 @@
 LAMMPS and their surface tension.
 
     quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name c6f14 -o DIR
-        [--ff oplsaa|oplsaa-pf|openff|gaff2] [--fccf-torsion gromacs|wj2001]
+        [--ff oplsaa|oplsaa-pf|oplsaa-any|openff|gaff2] [--fccf-torsion gromacs|wj2001]
         [--long-range auto|ewald|cutoff] [--cutoff RC] [--purpose screen|reference]
         [--gpu auto|yes|no] [--coulomb-accuracy A] [--coulomb-mesh spacing|accuracy] [--disp-grid spacing|accuracy]
         [--disp-gewald G]
@@ -72,7 +72,11 @@ def register(msub) -> None:
     ls.add_argument("-o", "--out", help="folder for system.data, ff.params, in.bulk, in.slab, README.txt")
     ls.add_argument("--ff", default=None, help="force field: oplsaa (the default; without --ff a molecule it refuses but "
                     "oplsaa-pf types gets oplsaa-pf, with a note; --ff oplsaa refuses it), oplsaa-pf (OPLS-AA + published "
-                    "fluorinated groups, FF-1), openff, gaff2 (--list-ff)")
+                    "fluorinated groups, FF-1), oplsaa-any (any organic molecule, with labelled fallbacks and a grade; never "
+                    "automatic), openff, gaff2 (--list-ff)")
+    ls.add_argument("--ff-charges", default="auto", metavar="SCHEME",
+                    help="with --ff oplsaa-any: where the charges come from (default auto: the tables' when they fit, else "
+                         "scaled CM5 charges from xtb; quantabench-cli ff build --help)")
     ls.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
                     help="oplsaa / oplsaa-pf: the F-C-C-F torsion of fluoroalkyl chains: gromacs (default; GROMACS' "
                          "1,2-difluoride term, V3 = 0, as the validated pilots ran) or wj2001 (Watkins & Jorgensen "
@@ -609,7 +613,8 @@ def _liquid_slab(args) -> int:
         rho, how = F.estimate_density(mol)
         tm = F.type_molecule(args.smiles, args.name, args.ff, mol=mol, offxml=args.offxml or F.DEFAULT_OPENFF,
                              overrides=overrides, fccf_torsion=getattr(args, "fccf_torsion", "gromacs"),
-                             ether_torsions=getattr(args, "ether_torsions", None))
+                             ether_torsions=getattr(args, "ether_torsions", None),
+                             charges=getattr(args, "ff_charges", "auto"))
     except F.ForceFieldError as exc:
         print(f"Refused: {exc}", file=sys.stderr)
         return 2

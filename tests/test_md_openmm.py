@@ -10,6 +10,7 @@ finds and a Python with OpenMM (``envs/openmm.yml``); skipped otherwise (CI has 
 
 import json
 import math
+import os
 import subprocess
 from dataclasses import replace
 from pathlib import Path
@@ -1075,3 +1076,9 @@ def test_md_engine_is_set_per_computer_and_automatic_by_default(tmp_path, monkey
         assert got == engine and why.startswith("automatic") and cli_md.default_engine() == engine
     s.set_md_engine_for("lammps")                                     # this computer's own choice wins
     assert cli_md.default_engine(with_reason=True) == ("lammps", "set for this machine")
+
+
+def test_openmm_does_not_import_from_the_run_folder():
+    """FIX-16: ``python -m`` puts the working directory first on the path; the OpenMM Python is told not to."""
+    env = OE.openmm_env("python3", 2)
+    assert env["PYTHONSAFEPATH"] == "1" and Path(env["PYTHONPATH"].split(os.pathsep)[0]) == Path(OE.__file__).resolve().parents[2]

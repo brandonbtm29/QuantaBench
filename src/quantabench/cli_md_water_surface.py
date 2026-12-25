@@ -20,7 +20,7 @@ def register(msub) -> None:
     p.add_argument("--name", default="", help="a short name for files and reports")
     p.add_argument("-o", "--out", required=True, help="the folder to write")
     p.add_argument("--water", choices=list(W.MODELS), default=W.DEFAULT, help="water model (default %(default)s)")
-    p.add_argument("--ff", default=None, help="force field: oplsaa-pf (default), openff, gaff2")
+    p.add_argument("--ff", default=None, help="force field: oplsaa-pf (default), oplsaa-any, openff, gaff2")
     p.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"], help="oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
     p.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="oplsaa-pf: the torsions beside a perfluoroether O (as md liquid-slab)")
     p.add_argument("--overrides", metavar="FILE.json", help="parameters of the molecule to replace (as md liquid-slab)")

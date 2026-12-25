@@ -451,6 +451,7 @@ def _model(runs: Sequence[Facts], G, known) -> str:
         where = "" if len(labels) == 1 else f" ({_n(len(_distinct(f.smiles for f in fs)), 'liquid')})"
         parts.append(f"{label}{cites}{where}")
     s = f"{what} described with the all-atom force field{'s' if len(parts) > 1 else ''} {_list(parts)}. "
+    s += _fallback_sentence(runs)
     mixing = _distinct(f.molecule.get("mixing") for f in runs)
     words = {"geometric": "are the geometric means of the atoms' own", "arithmetic": "follow the Lorentz-Berthelot rules",
              "sixthpower": "follow the sixth-power rules"}
@@ -480,6 +481,21 @@ def _model(runs: Sequence[Facts], G, known) -> str:
               "ones: they were refitted to relaxed torsion scans of small perfluoroethers at the ωB97X-D3(BJ)/def2-TZVPP level on GFN2-xTB "
               "geometries (QuantaBench's set refit2026), with all other parameters unchanged.")
     return s
+
+
+def _fallback_sentence(runs: Sequence[Facts]) -> str:
+    """What a methods paragraph must say when a molecule's parameters are not all published (``md.ff_any``'s grade)."""
+    seen: dict[str, str] = {}
+    for f in runs:
+        m = f.molecule
+        tier = str(m.get("tier") or "")
+        if m.get("forcefield") == "oplsaa-any" and tier and tier != "all published":
+            charges = ((m.get("options") or {}).get("charges") or {})
+            how = f" Its partial charges are {charges['label']}." if charges.get("status") == "computed" and charges.get("label") else ""
+            seen.setdefault(f.smiles or f.name, f"For {f.name}, not every parameter is a published value ({tier}: {m.get('recipe', '')}); "
+                            "the missing ones were filled in by the nearest OPLS-AA type or a generic term, each listed with its source "
+                            f"in the run's force-field report.{how} This model has not been validated against measured liquid properties. ")
+    return "".join(seen.values())
 
 
 def _field_name(f: Facts) -> str:

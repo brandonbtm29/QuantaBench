@@ -92,6 +92,10 @@ end times with a ~ are estimates from the runs this queue has finished, so the f
 
 - **Pause after this run** lets the current run finish and starts no other. **Pause now** stops the current one at its next
   pause point with a checkpoint. **Resume** goes on.
+- **Times...** lets the queue keep to the clock. It works in the hours you give it, at first the computer's time window from
+  View > Machines, and it can pause once at a time and go on once at a time: "the computer is mine from 11:00". When it is time,
+  the current run stops with a checkpoint and later goes on from there. **Resume** outside the hours lets it work until they end
+  the next time.
 - A run that fails or blows up is marked with the reason, and the next one starts. Choose "wait for Resume" beside **After a
   failed run** to look first. Right-click > **Try again** lets a failed run wait again, but not one that blew up: write that one
   again with another seed.

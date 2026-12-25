@@ -244,7 +244,7 @@ def _probe_version(info: ProgramInfo, spec: ProgramSpec, timeout: float = 15.0) 
         return ""
     # no wrapper here: the WSL one writes .qb_pid into the working directory, and a probe has no job folder
     cmd = ["wsl.exe", "-e", info.path[len(WSL_PREFIX):]] if info.via_wsl else [info.path]
-    probe = proctree.run_probe([*cmd, *spec.version_args], timeout=timeout, cwd=tempfile.gettempdir())
+    probe = proctree.run_probe([*cmd, *spec.version_args], timeout=timeout)
     m = re.search(spec.version_regex, probe.text)
     return m.group(1) if m else ""
 

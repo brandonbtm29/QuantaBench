@@ -14,6 +14,13 @@ Backends (``BACKENDS``, chosen with ``type_molecule(..., ff=)``):
     trifluoroacetate anions (CL&P). Types every molecule ``oplsaa`` types with the same types and terms. Each
     molecule is labelled with the published recipe it follows, or "composed". In process. Design note:
     docs/FORCEFIELDS.md.
+``oplsaa-any``
+    OPLS-AA/any (FF-PIPE, ``md.ff_any``): parameters for any organic molecule of H, C, N, O, F, P, S, Cl, Br and I. A
+    molecule ``oplsaa-pf`` types comes out identical; for the rest it uses published OPLS-AA types where their group is
+    present (foyer's oplsaa.xml, fetched on first use), the nearest type or a generic term elsewhere, each
+    marked as a fallback in its source, and computes charges (xtb's GFN1 CM5 charges scaled to OPLS-AA's level, ``md.ff_charges``) when the tables
+    have none that fit. The molecule carries a grade (all published, some fallbacks, mostly fallbacks) that READMEs,
+    checks and methods paragraphs repeat. Never chosen automatically. In process; xtb for the charges.
 ``openff``
     OpenFF Sage (``openff-2.3.0.offxml`` by default) with AM1-BCC charges from AmberTools' sqm, exported by
     OpenFF Interchange's LAMMPS writer. Lorentz-Berthelot mixing, 1-4 scaling 0.5 (LJ) / 0.8333 (Coulomb).
@@ -70,7 +77,7 @@ DEFAULT_OPENFF = "openff-2.3.0.offxml"
 #: the default force field, and the one used when it refuses a molecule (FF-1b)
 DEFAULT_FF = "oplsaa"
 FALLBACK_FF = "oplsaa-pf"
-OPLS_BACKENDS = ("oplsaa", "oplsaa-pf")
+OPLS_BACKENDS = ("oplsaa", "oplsaa-pf", "oplsaa-any")
 FCCF_TORSIONS = O.FCCF_TORSIONS
 STRICT_NOTE = "--ff oplsaa keeps the strict behaviour (it refuses this molecule)"
 
@@ -224,6 +231,11 @@ class TypedMolecule:
             raise ForceFieldError(f"overrides: unknown section(s) {', '.join(map(repr, unknown))} "
                                   "(lj, charges, dihedrals, source, note)")
         src = str(overrides.get("source") or "user override")
+        before = None
+        if self.forcefield == "oplsaa-any":                 # FF-PIPE: its grade is worked out again below
+            from . import ff_any
+
+            before = ff_any.before_overrides(self)
         lj = self._lj_overrides(overrides.get("lj") or {}, src)
         charges, qrec, qnotes = self._charge_overrides(overrides.get("charges") or {}, src)
         dih = self._dihedral_overrides(overrides.get("dihedrals") or {}, src)
@@ -240,6 +252,8 @@ class TypedMolecule:
         if lj or dih or charges is not None:
             what = [w for w, x in (("Lennard-Jones", lj), ("charges", charges is not None), ("torsions", dih)) if x]
             self.label += f"; {', '.join(what)} overridden ({src})"
+        if before is not None:
+            ff_any.after_overrides(self, before)
 
     def _lj_overrides(self, lj: dict, src: str) -> dict[str, LJType]:
         out = {}
@@ -824,6 +838,8 @@ BACKENDS: dict[str, Backend] = {
                                 "(fluoro)benzenes), in process", False),
     "oplsaa-pf": Backend("oplsaa-pf", "OPLS-AA/PF: oplsaa + published fluorinated groups (semifluorinated chains, "
                                       "fluoroaromatics, alkyl fluorides, (fluoro)alcohols; FF-1), in process", False),
+    "oplsaa-any": Backend("oplsaa-any", "OPLS-AA/any: oplsaa-pf where it types, else published OPLS-AA types with labelled "
+                                        "fallbacks and computed charges; graded (FF-PIPE), in process", False),
     "openff": Backend("openff", f"OpenFF Sage ({DEFAULT_OPENFF}) + AM1-BCC, through OpenFF Interchange (conda env)", True),
     "gaff2": Backend("gaff2", "GAFF2 + AM1-BCC through AmberTools antechamber/parmchk2/tleap and ParmEd (conda env)", True),
 }
@@ -845,7 +861,8 @@ def _refusal_reason(exc: Exception) -> str:
 
 def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Chem.Mol | None = None, seed: int = 42,
                   offxml: str = DEFAULT_OPENFF, overrides: dict | None = None,
-                  fccf_torsion: str = O.FCCF_DEFAULT, ions: bool = False, ether_torsions: str | None = None) -> TypedMolecule:
+                  fccf_torsion: str = O.FCCF_DEFAULT, ions: bool = False, charges: str = "auto",
+                  ether_torsions: str | None = None) -> TypedMolecule:
     """Type ``smiles`` (or ``mol``: explicit H and one conformer, atom order kept) with force field ``ff``.
 
     ``ff=None`` is the default, ``oplsaa``, and switches to ``oplsaa-pf`` when ``oplsaa`` refuses a molecule
@@ -853,7 +870,10 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
     ``fccf_torsion``: the F-C-C-F torsion of the OPLS backends, ``gromacs`` (default) or ``wj2001``. ``ions``: a charged
     molecule may pass (``md.water_slab``, which adds the counter-ions); a pure liquid of ions is refused.
     ``ether_torsions``: ``oplsaa-pf``'s torsions beside a perfluoroether O, ``black2017`` or ``refit2026`` (None: the default,
-    ``md.oplsaa_pf.PFE_TORSIONS_DEFAULT``)."""
+    ``md.oplsaa_pf.PFE_TORSIONS_DEFAULT``). ``charges``: for ``oplsaa-any`` only, where its charges come from
+    (``md.ff_any.CHARGE_CHOICES``)."""
+    if charges != "auto" and ff != "oplsaa-any":
+        raise ForceFieldError("the charges option is for --ff oplsaa-any (the other force fields have their own charges)")
     if ether_torsions is not None and ether_torsions not in PF.PFE_TORSION_SETS:
         raise ForceFieldError(f"perfluoroether torsions {ether_torsions!r}: choose {' or '.join(PF.PFE_TORSION_SETS)}")
     if ff is not None and ff != "oplsaa-pf" and ether_torsions is not None:
@@ -896,6 +916,14 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
     elif ff == "oplsaa-pf":
         tm = type_oplsaa_pf(mol, name, smiles, fccf_torsion, ether_torsions)
         choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
+    elif ff == "oplsaa-any":
+        from . import ff_any, ff_table
+
+        try:
+            tm = ff_any.type_any(mol, name, smiles, fccf=fccf_torsion, charges=charges)
+        except ff_table.TableError as exc:
+            raise ForceFieldError(str(exc)) from exc
+        choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
     else:
         tm = _type_external(mol, name, smiles, ff, offxml)
         choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
@@ -927,7 +955,23 @@ def choice_lines(tm: TypedMolecule) -> list[str]:
     if e:
         out.append(f"Perfluoroether torsions: {e}, {PF.PFE_TORSION_SETS.get(e, '')}; {tm.options.get('ether_dihedrals', 0)} dihedrals per molecule "
                    "(--ether-torsions black2017|refit2026).")
+    if tm.forcefield == "oplsaa-any":            # FF-PIPE: the grade goes wherever the force field is named
+        from . import ff_any
+
+        out += ff_any.grade_lines(tm)
     return out
+
+
+def run_label(meta: dict) -> str:
+    """The force field of a run folder in words, for the reports of its results (``meta``: its ``liquid_setup.json``): its molecule's
+    label and, in a mixture, that of every other component with graded parameters (``oplsaa-any``), so that no grade is left out."""
+    main = meta.get("molecule") or {}
+    out = [str(main.get("label") or "")]
+    for c in meta.get("components") or []:
+        m = c.get("molecule") or {}
+        if m.get("forcefield") == "oplsaa-any" and m.get("smiles") != main.get("smiles"):
+            out.append(f"{m.get('name') or c.get('name')}: {m.get('label', '')}")
+    return "; ".join(x for x in out if x)
 
 
 def molar_volume_A3(tm: TypedMolecule, density_g_cm3: float) -> float:
@@ -956,4 +1000,5 @@ def describe_backends(file=sys.stdout) -> None:
     print(f"Default (no --ff): {DEFAULT_FF}; a molecule it refuses but {FALLBACK_FF} types gets {FALLBACK_FF}, with a "
           f"note and the choice recorded in run.json; --ff {DEFAULT_FF} refuses it. Option of the OPLS-AA force "
           f"fields: --fccf-torsion gromacs (default) | wj2001. Option of oplsaa-pf: --ether-torsions "
-          f"{' | '.join(k + (' (default)' if k == PF.PFE_TORSIONS_DEFAULT else '') for k in PF.PFE_TORSION_SETS)}.", file=file)
+          f"{' | '.join(k + (' (default)' if k == PF.PFE_TORSIONS_DEFAULT else '') for k in PF.PFE_TORSION_SETS)}. "
+          "oplsaa-any is never chosen automatically: it may use fallback parameters, and says so in a grade.", file=file)

@@ -127,7 +127,7 @@ Table when both are done. The pairing is `pair`'s code. Size: one to two days, m
 
 <!-- parity tables: begin (scripts/write_parity_doc.py) -->
 
-quantabench-cli has 106 commands and groups with 1082 options. 37 are in the window in full, 36 in part, 6 not at all, and 27 stay on the command line by choice. Of the 819 options of the commands in the window, 545 have a control, 53 are fixed there, 142 cannot be reached and 79 stay on the command line by choice.
+quantabench-cli has 111 commands and groups with 1102 options. 38 are in the window in full, 36 in part, 9 not at all, and 28 stay on the command line by choice. Of the 827 options of the commands in the window, 553 have a control, 53 are fixed there, 142 cannot be reached and 79 stay on the command line by choice.
 
 ## Every command
 
@@ -185,6 +185,7 @@ quantabench-cli has 106 commands and groups with 1082 options. 37 are in the win
 | `md queue work` | command line by choice | machine set-up: what Start runs in the background |
 | `md queue pause` | in the window | Run queue dock > Pause after this run |
 | `md queue resume` | in the window | Run queue dock > Resume |
+| `md queue hours` | in the window | Run queue dock > Times... |
 | `md test-area` | not in the window | σ by the test-area method on saved frames: an expert cross-check with no button; an OpenMM run already writes its own test-area samples |
 | `update` | in the window, options missing | Help > Check for updates... |
 | `machines` | in the window, options missing | Machines dock |
@@ -217,6 +218,10 @@ quantabench-cli has 106 commands and groups with 1082 options. 37 are in the win
 | `pubchem enrich` | command line by choice | batch plumbing for QSAR tables; Table > Look up measured values and Tools > Measured properties cover single look-ups |
 | `pubchem targets` | command line by choice | batch plumbing for QSAR tables; its output joins the Table with Join columns from a CSV file |
 | `pubchem lookup` | in the window, options missing | Molecules dock > Add (a name or CAS number); Tools > Measured properties... |
+| `ff` | not in the window | the group of the two below |
+| `ff build` | not in the window | planned for the Force Fields workspace (docs/FORCE_FIELD_WORKSPACE.md); Simulate types a molecule with the same parameters |
+| `ff report` | not in the window | planned for the Force Fields workspace; an MD run folder has ff_report.md |
+| `ff table` | command line by choice | only for a computer without internet: the window fetches the table by itself the first time |
 | `measured` | in the window, options missing | Tools > Measured properties...; for a list: Table > Look up measured values |
 | `conformers` | command line by choice | the group's own entry: it only lists its commands |
 | `conformers compare` | command line by choice | developer tool: compares two programs' conformer sets for validation |
@@ -597,6 +602,7 @@ Simulate dock > Set up: Bulk liquid (density, heat of vaporization).
 | `--name` | fixed in the window | the molecule's name in the Molecules dock |
 | `--out` | control | Review and write > Folder |
 | `--ff` | control | Force field > Force field |
+| `--ff-charges` | control | Force field > More options > Charges |
 | `--fccf-torsion` | control | Force field > F-C-C-F torsion |
 | `--ether-torsions` | control | Force field > Perfluoroether torsions |
 | `--offxml` | not reachable | OpenFF always with its default file |
@@ -850,6 +856,7 @@ Simulate dock > Set up: Liquid slab (surface tension).
 | `--name` | fixed in the window | the molecule's name in the Molecules dock |
 | `--out` | control | Review and write > Folder |
 | `--ff` | control | Force field > Force field |
+| `--ff-charges` | control | Force field > More options > Charges |
 | `--fccf-torsion` | control | Force field > F-C-C-F torsion |
 | `--ether-torsions` | control | Force field > Perfluoroether torsions |
 | `--offxml` | not reachable | OpenFF always with its default file |
@@ -1143,6 +1150,7 @@ Run queue dock > Pause after this run.
 |---|---|---|
 | `--machine` | control | Computer |
 | `--now` | control | Pause now |
+| `--at` | control | Times... > Pause once at |
 
 ### `md queue resume`
 
@@ -1151,6 +1159,18 @@ Run queue dock > Resume.
 | Option | In the window | Where, or what instead |
 |---|---|---|
 | `--machine` | control | Computer |
+| `--at` | control | Times... > Go on once at |
+
+### `md queue hours`
+
+Run queue dock > Times....
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `--machine` | control | Computer |
+| `hours` | control | Works |
+| `--finish-first` | control | Let the current run finish first |
+| `--checkpoint` | control | Let the current run finish first |
 
 ### `update`
 

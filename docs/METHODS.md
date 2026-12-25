@@ -51,10 +51,11 @@ Edit the data there, not this file (a test checks that the two agree).
   estimated](#surface-activity), [Surface tension against concentration: Langmuir, Volmer,
   Frumkin](#surface-isotherm)
 - **MD force fields:** [MD force fields: which one, and the rules](#mdff-overview), [OPLS-AA
-  (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [OpenFF Sage (openff)](#openff-sage), [GAFF2
-  (gaff2)](#gaff2), [Which parameter, and which way: gradients and reweighting](#md-ff-fit), [The force field
-  all the runs point to: a surrogate of the simulations](#md-ff-surrogate), [UFF, rigid (the steered
-  pull)](#md-rigid-uff), [Water and ion models](#md-water-ions)
+  (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [OPLS-AA/any (oplsaa-any)](#oplsaa-any), [OpenFF
+  Sage (openff)](#openff-sage), [GAFF2 (gaff2)](#gaff2), [Which parameter, and which way: gradients and
+  reweighting](#md-ff-fit), [The force field all the runs point to: a surrogate of the
+  simulations](#md-ff-surrogate), [UFF, rigid (the steered pull)](#md-rigid-uff), [Water and ion
+  models](#md-water-ions)
 - **MD basics:** [Ensembles: NVE, NVT, NPT](#md-ensembles), [Thermostats and barostats: Nosé-Hoover, Langevin,
   Monte Carlo](#md-thermostats), [Time step and constraints](#md-timestep), [Equilibration: what it is and how
   long](#md-equilibration), [Long-range interactions: PME, LJ-PME, pppm/disp, cutoff + tail](#md-long-range),
@@ -2112,19 +2113,20 @@ Lennard-Jones (12-6) van der Waals terms and fixed atomic charges, with a rule f
 Lennard-Jones parameters (the mixing rule) and a scaling of the interactions of atoms three bonds apart (1-4
 scaling). Unlike the [conformer-search force fields](#mmff94s), an MD force field has to reproduce a liquid:
 its density, its heat of vaporization and, for QuantaBench's slabs, its surface tension. `md liquid-slab --ff`
-chooses one: [OPLS-AA (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [openff](#openff-sage) or
-[GAFF2 (gaff2)](#gaff2) (`--list-ff` lists those installed). The default is `oplsaa`, which switches to
-`oplsaa-pf` for a molecule `oplsaa` refuses. The steered pull uses [rigid UFF](#md-rigid-uff); water and ions:
-[Water and ion models](#md-water-ions). Every parameter goes into the run folder with its source (`ff.params`,
-README.txt, `liquid_setup.json`), so the run needs only the MD program, and anyone can check what it ran.
-Which parameter to change when a liquid comes out wrong: [Which parameter, and which way: gradients and
-reweighting](#md-ff-fit) and [The force field all the runs point to: a surrogate of the
-simulations](#md-ff-surrogate).
+chooses one: [OPLS-AA (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [OPLS-AA/any
+(oplsaa-any)](#oplsaa-any), [openff](#openff-sage) or [GAFF2 (gaff2)](#gaff2) (`--list-ff` lists those
+installed). The default is `oplsaa`, which switches to `oplsaa-pf` for a molecule `oplsaa` refuses. The
+steered pull uses [rigid UFF](#md-rigid-uff); water and ions: [Water and ion models](#md-water-ions). Every
+parameter goes into the run folder with its source (`ff.params`, README.txt, `liquid_setup.json`), so the run
+needs only the MD program, and anyone can check what it ran. Which parameter to change when a liquid comes out
+wrong: [Which parameter, and which way: gradients and reweighting](#md-ff-fit) and [The force field all the
+runs point to: a surrogate of the simulations](#md-ff-surrogate).
 
 - **Good for:** Choosing a force field, and the rules QuantaBench follows for every system
   (docs/SIMULATE\_DESIGN.md §9). Coverage before writing: a molecule the force field cannot type is refused,
   with the atom and the reason, before anything is written, and the message names the force fields that might
-  type it; nothing is typed by guess. One force field per system: water, ions and surfaces have their own
+  type it; nothing is typed by guess, but for [OPLS-AA/any (oplsaa-any)](#oplsaa-any), which you have to ask
+  for and which marks every stand-in. One force field per system: water, ions and surfaces have their own
   parameters, listed with their sources, but two molecular force fields never share a box, because each comes
   with its own mixing rule and 1-4 scaling (OPLS-AA: geometric, 0.5/0.5; GAFF2 and OpenFF: Lorentz-Berthelot,
   0.5/0.8333) and LAMMPS sets both once per system. Defaults per class come from benchmarks against
@@ -2277,10 +2279,10 @@ hydrofluoroether.
   ethers and ethers with a CHF or CH2CF3 group at the O, perfluoroalkanoates longer than trifluoroacetate (the
   α-CF2 has no published type), chlorine, iodine, P and Si. In the PFAS set the most common first refusals are
   N (1,153 molecules), O in ethers, esters, carbonyls and acids (827), I (234), S outside a sulfonate (231)
-  and Cl (212). A per-molecule charge route inside OPLS-AA (1.14·CM1A-LBCC or 1.2·CM5) is the planned next
-  step. No H-F cross term: semifluorinated molecules use plain geometric mixing, so their density and σ may
-  come out high. GROMACS marks the monoalkyl fluoride types 'tentative'. Check a `composed` or `transferred`
-  molecule's bulk density against a measured one before a slab.
+  and Cl (212). A molecule it refuses can still be typed with [OPLS-AA/any (oplsaa-any)](#oplsaa-any), with
+  stand-ins and a grade. No H-F cross term: semifluorinated molecules use plain geometric mixing, so their
+  density and σ may come out high. GROMACS marks the monoalkyl fluoride types 'tentative'. Check a `composed`
+  or `transferred` molecule's bulk density against a measured one before a slab.
 - **Cost:** Typing takes milliseconds, in process (core install). Perfluoroethers are written with
   `dihedral_style fourier` (their torsions have phase angles), which both engines read.
 - **Dispersion:** As [OPLS-AA (oplsaa)](#oplsaa): Lennard-Jones 12-6, geometric mixing; a slab needs full
@@ -2304,6 +2306,56 @@ hydrofluoroether.
     [doi:10.1021/acs.jpcb.7b00891](https://doi.org/10.1021/acs.jpcb.7b00891)
 - **Also found as:** `opls-aa/pf`, `oplsaa/pf`, `opls-pf`, `ff-1`, `fccf-torsion`, `F-C-C-F torsion`,
   `ether-torsions`, `perfluoroether torsions`, `pfas force field`
+
+<a id="oplsaa-any"></a>
+
+### OPLS-AA/any (oplsaa-any)
+
+> OPLS-AA for any organic molecule: published numbers where they exist, marked stand-ins elsewhere, and a
+> grade.
+
+Gives a molecule [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf) refuses a set of OPLS-AA parameters all the same
+(FF-PIPE, `md.ff_any`). What `oplsaa-pf` types comes out identical. Otherwise each atom gets its published
+OPLS-AA type (GROMACS' and foyer's tables, foyer's downloaded on first use, CL&P's alkylsulfate and
+alkylsulfonate anions) or, where its group has none, the nearest one; a missing bond, angle or torsion is read
+from the nearest classes, or taken from the whole table. Published charges are used when every atom has one
+and they add up; if not, the charges of the whole molecule are computed: 0.65 times the CM5 charges xtb prints
+for GFN1-xTB, a scale fitted to OPLS-AA's own charges on twelve liquids. The usual 1.2 belongs to CM5 from a
+density functional calculation and makes xtb's far too large.
+
+- **Use for:** A first model of a molecule OPLS-AA/PF refuses, and the start of a fit; films of alkyl sulfates
+  and sulfonates.
+- **Avoid for:** Results to rely on, unless the grade is "all published" and the liquid's density was checked.
+- **Good for:** A first model of a molecule with an ester, a CHF2 end, a perfluoroamine N, chlorine and so on,
+  and the start of a fit: `quantabench-cli ff build MOLECULE -o FOLDER` writes every parameter with its
+  source, the torsions to fit, the most important first, and a file that takes the fitted values back. Films
+  of dodecyl sulfate and other alkyl sulfates and sulfonates, all from published parameters.
+- **Watch out:** Read the grade: all published, some fallbacks or mostly fallbacks. It is part of the force
+  field's name in every report. No liquid has been run with fallback parameters yet, so density and heat of
+  vaporization come first. Perfluoroalkyl charges come out about a quarter too large with the one scale. All
+  published means that the numbers come from papers, not that they were tested together. Sodium may sit too
+  close to a sulfate head, as in other OPLS-AA models of SDS. Silicon, boron and metals are refused. Never
+  chosen automatically (docs/FORCEFIELDS.md).
+- **Cost:** Typing takes milliseconds; the charges take one GFN1-xTB optimization, seconds to minutes. Without
+  xtb it falls back to MMFF94 charges and says so.
+- **Dispersion:** As [OPLS-AA (oplsaa)](#oplsaa): Lennard-Jones 12-6, geometric mixing; a slab needs full
+  long-range dispersion ([Long-range dispersion and σ](#st-long-range)).
+- **Solvation:** Neutral molecules in liquids; anions as films on explicit water ([A film on water: surface
+  tension and surface pressure](#md-water-film)).
+- **See also:** [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [MD force fields: which one, and the
+  rules](#mdff-overview), [Which parameter, and which way: gradients and reweighting](#md-ff-fit)
+- **References:**
+  - Marenich, Jerome, Cramer, Truhlar. Charge Model 5: an extension of Hirshfeld population analysis for the
+    accurate description of molecular interactions in gaseous and condensed phases. J. Chem. Theory Comput. 8,
+    527-541 (2012). [doi:10.1021/ct200866d](https://doi.org/10.1021/ct200866d)
+  - Dodda, Vilseck, Cutrona, Jorgensen. Evaluation of CM5 charges for nonaqueous condensed-phase modeling. J.
+    Chem. Theory Comput. 11, 4273-4282 (2015).
+    [doi:10.1021/acs.jctc.5b00414](https://doi.org/10.1021/acs.jctc.5b00414)
+  - Canongia Lopes, Pádua, Shimizu. Molecular force field for ionic liquids IV: trialkylimidazolium and
+    alkoxycarbonyl-imidazolium cations; alkylsulfonate and alkylsulfate anions. J. Phys. Chem. B 112,
+    5039-5046 (2008). [doi:10.1021/jp800281e](https://doi.org/10.1021/jp800281e)
+- **Also found as:** `opls-aa/any`, `ff build`, `ff report`, `ff-charges`, `fallback parameters`, `ligpargen`,
+  `cm5`, `ff-pipe`
 
 <a id="openff-sage"></a>
 

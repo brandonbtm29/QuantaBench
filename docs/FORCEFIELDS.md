@@ -18,9 +18,8 @@ and σ (below). It is built as the `oplsaa-pf` force field (`md.oplsaa_pf`). It 
 simpler partly fluorinated molecules, the open-chain perfluoroethers (Black et al.'s groups [12]) and, since 2026-12-24, the
 hydrofluoroethers R-O-CFn; it does not cover most functional PFAS (esters, ring ethers, amides, sulfonamides,
 ketones, acids, CHF2 groups), because no published OPLS-AA group parameters exist for the CF2 next to those groups.
-For those the next step is a per-molecule charge route inside OPLS-AA (LigParGen's 1.14·CM1A-LBCC [17, 18] or
-1.2·CM5 [19]) with OPLS-AA Lennard-Jones and bonded terms, validated on the σ set's liquid densities before any σ
-slab. GAFF2 stays out for fluorinated liquids (pilot: σ 2.6x, density +10 %), and OpenFF Sage is a cross-check, not
+For those there is `oplsaa-any` since 2026-12-25: OPLS-AA Lennard-Jones and bonded terms with labelled fallbacks and
+charges computed per molecule. It has to be validated on liquid densities before any σ slab ("Parameters for any molecule"). GAFF2 stays out for fluorinated liquids (pilot: σ 2.6x, density +10 %), and OpenFF Sage is a cross-check, not
 the route, until a density check on perfluorocarbons says otherwise.
 
 ## What the force field has to get right
@@ -333,6 +332,120 @@ A molecule with the refit is labelled `transferred`, its torsions are called `pf
 published ones. `scripts/ether_torsions.py` prints the tables (`table`), repeats the fit (`fit`), shows a profile term by term (`decompose A`) and draws
 the figure (`figure`). The scans are in `tests/data/ether_torsions_qm.json`.
 
+## Parameters for any molecule: `--ff oplsaa-any` (FF-PIPE, 2026-12-25)
+
+`oplsaa-pf` refuses a molecule when one of its groups has no published parameters. `oplsaa-any` types it anyway, says which numbers
+are published and which are not, and gives the molecule a grade. It is a separate choice: nothing picks it for you, and `oplsaa-pf` refuses
+what it refused before. With it QuantaBench no longer needs LigParGen for a first set of parameters.
+
+```
+quantabench-cli ff build "CCCCOC(=O)C(F)(F)C(F)(F)C(F)(F)F" -o butyl_hfb      # types, charges, report, torsions to fit
+quantabench-cli ff report butyl_hfb                                           # the report again, or that of an MD run folder
+quantabench-cli md bulk-liquid --smiles "CCCCOC(=O)C(F)(F)C(F)(F)C(F)(F)F" --ff oplsaa-any -o run
+```
+
+**What it does** (`md.ff_any`, `md.ff_charges`), in this order:
+
+1. A molecule `oplsaa-pf` types comes out with the same types, charges and terms. A test compares ten molecules term by term.
+2. Every atom gets a type from `oplsaa-pf`'s tables, from the general OPLS-AA table, or from CL&P's alkylsulfate and alkylsulfonate anions [37]. A
+   rule is exact when the atom sits in the environment its type was published for. Otherwise the type is the nearest one by element, hybridisation
+   and neighbours, and is marked "by analogy".
+3. Every bond, angle and torsion is looked up in the same tables. If it is missing, the nearest bond classes are tried (by analogy). If that fails
+   too, the term is generic: a bond length or angle from the molecule's own geometry with the mean published force constant for those elements, or
+   the term-by-term median of the published torsions about that kind of bond.
+4. The published charges are used when every atom has one and they add up. Otherwise the charges of the whole molecule are computed (below), made equal on
+   equivalent atoms, and add up to the molecule's charge.
+5. The report lists every parameter with its value, source and status, and the torsions that are fallbacks, the most important first.
+
+It covers H, C, N, O, F, P, S, Cl, Br and I. Silicon, boron and metals are refused, because the tables have nothing near them.
+
+**The general table** is foyer's `oplsaa.xml` (commit 89b7fa867d): 228 atom types with a bond class, 307 bonds, 964 angles and 1,089 torsions, used without changing a
+number. It is not part of QuantaBench. foyer publishes the file under the MIT licence, but its types and values match GROMACS' OPLS-AA files, which are LGPL, so
+`md.ff_table` downloads it from foyer's repository the first time `oplsaa-any` needs it (0.4 MB), checks its SHA-256 and keeps it on the computer. On a computer
+without internet: `quantabench-cli ff table --file oplsaa.xml`.
+As a check on "exact", every atom typed so in the larger PFAS list and 72 common molecules was compared with foyer's own definition of its type, for
+the 143 of 228 definitions that RDKit could read: 90,404 of 90,512 atoms agree. Most of the rest are benzene carbons in fused rings and
+GROMACS' alkyl fluorides, which foyer defines for bromides and chlorides only.
+
+### The grade
+
+| Grade | Means |
+|---|---|
+| all published | every Lennard-Jones type, bonded term and charge comes from a published table |
+| some fallbacks | at least one value is by analogy, generic, transferred, computed or replaced by the user |
+| mostly fallbacks | half or more of the Lennard-Jones types and bonded terms are by analogy or generic |
+
+The grade is part of the force field's name, so it stands in every place that prints one: `ff build`, `ff.params`, README.txt, the run's reports (density,
+σ, viscosity, films, solvation), the Molecule sheet's own runs. The checks before a run warn about it, and the methods paragraph says that the model was not
+validated. **"All published" says where the numbers come from. It does not say that they were tested together on this liquid.** The hydrofluoroethers
+and the 1H,1H-perfluoroalcohols are "some fallbacks" here, because a few of their terms are transfers or our own fits.
+
+### The charges: why not 1.2 × CM5
+
+The common choice for OPLS-AA is 1.2 × CM5 [19, 33], with CM5 from a density functional calculation's Hirshfeld charges. No program
+QuantaBench runs gives Hirshfeld charges. xtb prints "CM5" charges for GFN1-xTB, but it adds CM5's correction to GFN1's Mulliken charges, which are
+larger to begin with. `scripts/check_charge_scale.py` compares them with the published OPLS-AA charges of twelve liquids (194 atoms; root mean square difference in e):
+
+| Charges | as they are | times 1.2 | best single scale | with that scale |
+|---|---|---|---|---|
+| CM5 from GFN1-xTB | 0.099 | 0.145 | **0.65** | **0.045** |
+| Mulliken, GFN1-xTB | 0.087 | 0.118 | 0.74 | 0.068 |
+| Mulliken, GFN2-xTB | 0.061 | 0.069 | 1.00 | 0.061 |
+| MMFF94 (no quantum chemistry) | 0.177 | 0.230 | 0.48 | 0.088 |
+
+With 1.2, HFE-7100 would have a dipole of 4.9 D against 1.5 D in the published model, so the liquid would be expected to bind far too strongly. The default is therefore
+**0.65 × xtb's CM5**. This is our calibration, not a published scheme, and no liquid has been run with it. Leaving each molecule out of the fit in turn gives 0.048
+instead of 0.045. One scale for all is a compromise: perfluorohexane alone would want 0.51, hexane, toluene, butanol, the ether and the ester 0.72 to 0.85, fluorobenzene 0.95.
+So the charges of perfluoroalkyl groups come out too large by about a quarter, and those of alkyl groups too small. Ions are not scaled.
+
+`--charges` (`ff build`) and `--ff-charges` (`md liquid-slab`, `md bulk-liquid`) choose another scheme: `cm5x1.2` or any other factor, `gfn2`, `mmff`,
+`published`. Without xtb the default falls back to MMFF94 charges and says so.
+
+### What it types
+
+| List | Molecules | As `oplsaa-pf` | Also all published | Some fallbacks | Mostly fallbacks | Refused |
+|---|---|---|---|---|---|---|
+| fluorinated liquids with a measured σ | 93 | 32 | 0 | 40 | 21 | 0 |
+| a larger PFAS list | 3,857 | 404 | 121 | 1,934 | 1,282 | 116 |
+
+Counted 2026-12-25 by typing alone. Which groups are missing, how many molecules need each, and the best order to add them: `scripts/ff_census.py LIST.csv`.
+
+### Dodecyl sulfate and other alkyl sulfates and sulfonates
+
+`oplsaa-pf` refuses them. `oplsaa-any` types them from CL&P [11, 34] with OPLS-AA's alkyl chain: all published, and each adds up to -1. `md water-slab --ff oplsaa-any` builds a
+film of them with Na+. One caution: in OPLS-AA models of sodium dodecyl sulfate micelles the sodium can bind too closely to the head's oxygens, which turned
+large micelles into flat bicelles [38, abstract only]. We do not know if this head does the same. Look at the Na-O radial distribution of a film before using its surface tension.
+
+### From a fallback to a fitted torsion
+
+`torsions_to_fit.json` ranks the bonds whose torsions are fallbacks: generic before analogy, chain before ring, and the bond that moves more atoms first.
+For each, make a relaxed scan and fit V1 to V4, as for the hydrofluoroethers above. QuantaBench has no command for the scan and the fit yet, so that step is
+done by hand. Put the values into `overrides_template.json`, say in `source` where they come from, and give the file to `--overrides`. The report then shows them as
+overridden, takes them off the list, and works out the grade again. A template that was not edited changes nothing.
+
+### Validation plan, group by group
+
+Nothing in this section has been run. A group moves into `oplsaa-pf` only after its liquids pass. For each liquid: `md bulk-liquid` at 298.15 K and 1 atm on the GPU with
+full long-range dispersion, first as `oplsaa-any` gives it, then with fitted torsions.
+
+Proposed marks: **pass** when the density is within 2 % and ΔHvap within 5 % for every liquid of the group; **refit** when the density is within 5 %; otherwise the group's
+charges or Lennard-Jones types are wrong and need work first. For comparison, the published models of FF-1 came within 0.3 to 2.5 % and, but for one alcohol, 1.4 kJ/mol (below).
+
+| Order | Group | Liquids | Measured, at 298.15 K (`quantabench-cli measured --offline`) | Still to find |
+|---|---|---|---|---|
+| 0 | the charge scheme itself, on liquids with a published model | hexane, ethyl acetate, C6F14, C6F6, HFE-7000 | the values in this document | nothing |
+| 1 | C-Cl beside C-F | R113, R123, R141b | density 1.564, 1.464, 1.234 g/cm³; ΔHvap 28.4, 26.2, 26.5 kJ/mol | nothing |
+| 2 | plain esters (published, a check of the protocol) | methyl, ethyl and butyl acetate | density 0.928, 0.894, 0.876; ΔHvap 32.3, 35.6, 43.9 | nothing |
+| 3 | CFn beside a C=O | perfluoro(2-methyl-3-pentanone); methyl and ethyl trifluoroacetate | the ketone: 1.603 and 30.0 | density and ΔHvap of the two esters |
+| 4 | O-CH2-CF | bis(2,2,2-trifluoroethyl) ether, 2,2,2-trifluoroethyl acetate | ΔHvap of the ether 35.0 | the densities, ΔHvap of the acetate |
+| 5 | CHF2 at a chain end | 2,2,3,3-tetrafluoro-1-propanol, 1,1,2,2-tetrafluoroethyl 2,2,2-trifluoroethyl ether | ΔHvap 53.6, 34.0 | the densities |
+| 6 | perfluoroamine N | perfluorotriethylamine, perfluorotributylamine | ΔHvap 34.1, 60.4 | the densities |
+| 7 | phosphate esters | trimethyl and triethyl phosphate | ΔHvap 47.5, 55.7 | the densities |
+| 8 | C-Br beside C-F | halothane, 1-bromobutane | ΔHvap 29.7, 36.6 | the densities |
+
+Groups 2 to 5 belong together: the fluorinated esters need several of them at once. NIST's ThermoML archive, where most missing densities should be, could not be reached when this table was made: run
+`quantabench-cli measured NAME` on a computer that can, before a run is queued. Row 0 comes first, because every other row depends on the charges.
+
 ## Coverage (2026-11-28, NOVA; `Runs/ff-1-2026-11-27/coverage_summary.md`, per-molecule CSVs there)
 
 | set | molecules | `oplsaa` | `oplsaa-pf` | published / composed / transferred |
@@ -409,8 +522,7 @@ What this shows:
 ## Next steps (FF-1 follow-ups, BACKLOG)
 
 1. σ slabs for the covered liquids that have measured σ, as Brandon's decision (proposal in the FF-1 report).
-2. A charge route for the groups with no published charges (LigParGen-style 1.14·CM1A-LBCC, or 1.2·CM5 from Psi4),
-   OPLS-AA LJ and bonded terms by bond type, gated by the bulk density of the σ set's esters and ethers.
+2. The charge route for groups with no published charges is `oplsaa-any` (2026-12-25). Left: its validation plan, starting with the charge scheme.
 3. CHF2 and HFC groups: the same way as the hydrofluoroethers, or from the class-specific force fields above. The
    hydrofluoroethers still need density, ΔHvap and σ of HFE-7000, -7300 and -7500 from full-length runs.
 4. The H-F cross term (pair-specific `pair_coeff i j`) for semifluorinated molecules.
@@ -490,3 +602,13 @@ What this shows:
     370, 97-133. doi:10.1016/s0166-1280(96)04566-6 (abstract only)
 35. Smith, Jaffe, Yoon. Conformations of perfluoropoly(oxyethylene) from ab initio electronic structure calculations on model molecules. Macromolecules 1995,
     28, 5804. doi:10.1021/ma00121a017 (abstract only)
+36. Dodda, Vilseck, Cutrona, Jorgensen. Evaluation of CM5 charges for nonaqueous condensed-phase modeling. J. Chem. Theory Comput. 2015, 11,
+    4273-4282. doi:10.1021/acs.jctc.5b00414 (CM5 itself: Marenich et al. 2012, 8, 527-541. doi:10.1021/ct200866d; checked 2026-12-25)
+37. Canongia Lopes, Pádua, Shimizu. Molecular force field for ionic liquids IV: trialkylimidazolium and alkoxycarbonyl-imidazolium cations; alkylsulfonate
+    and alkylsulfate anions. J. Phys. Chem. B 2008, 112, 5039-5046. doi:10.1021/jp800281e (checked 2026-12-25; the values as il.ff [11] carries them)
+38. Tang, Koenig, Larson. Molecular dynamics simulations of sodium dodecyl sulfate micelles in water: the effect of the force field. J. Phys. Chem. B
+    2014, 118, 3864-3880. doi:10.1021/jp410689m (abstract only, from PubMed; checked 2026-12-25)
+39. Price, Ostrovsky, Jorgensen. Gas-phase and liquid-state properties of esters, nitriles, and nitro compounds with the OPLS-AA force field. J. Comput. Chem.
+    2001, 22, 1340-1352. doi:10.1002/jcc.1092 (the ester types; checked 2026-12-25)
+40. Rizzo, Jorgensen. OPLS all-atom model for amines: resolution of the amine hydration problem. J. Am. Chem. Soc. 1999, 121, 4827-4836.
+    doi:10.1021/ja984106u (the amine types; checked 2026-12-25)

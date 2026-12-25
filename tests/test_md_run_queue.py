@@ -181,6 +181,20 @@ def test_a_run_that_never_starts_says_why(runs):
     assert Q.overview()["rows"][0]["error"] == "md run: no OpenMM here"
 
 
+def test_a_paused_run_that_cannot_go_on_has_failed_and_was_not_paused_by_somebody(runs):
+    """FIX-16: the check for OpenMM failed, and the queue held for 7 h because the run "was paused by itself"."""
+    end(runs[0], "paused")
+    Q.add(runs[:2])
+    (runs[0] / sim.SUPERVISOR_LOG).write_text("OpenMM: OpenMM probe failed: no module\n")
+    w = worker({"r1": ["nothing"]})
+    w.work()
+    assert w.seen == [("r1", True), ("r2", False)] and states() == ["failed", "done"]
+    assert Q.overview()["rows"][0]["error"] == "OpenMM: OpenMM probe failed: no module" and not Q.overview()["hold"]
+    Q.retry("r1")
+    worker({}).work()
+    assert states() == ["done", "done"]
+
+
 def test_a_run_paused_by_itself_holds_the_queue(runs):
     Q.add(runs[:2])
     n = [0]
@@ -317,3 +331,138 @@ def test_a_real_process_works_an_empty_queue(settings_dir):
     while Q.worker_alive() and time.time() - t < 60:
         time.sleep(0.1)
     assert not Q.worker_alive() and Q.load_state()["worker"]["ended"]
+
+
+# ------------------------------------------------------------------------------------------------ by the clock (RUN-QUEUE-2)
+def clock(text):
+    return time.mktime(time.strptime(text, "%Y-%m-%d %H:%M"))
+
+
+NIGHT = Q.Hours(22 * 60, 7 * 60)
+
+
+def test_times_and_hours_as_typed():
+    now = clock("2027-01-01 10:00")
+    assert Q.parse_time("11:00", now) == clock("2027-01-01 11:00") and Q.parse_time("9:30", now) == clock("2027-01-02 09:30")
+    assert Q.parse_time("2027-01-03 08:00", now) == clock("2027-01-03 08:00") and Q.parse_time("+90m", now) == now + 5400
+    for bad in ("", "25:00", "noon", "2027-01-03", "2026-12-31 08:00", "+0h"):
+        with pytest.raises(Q.QueueError):
+            Q.parse_time(bad, now)
+    assert [Q.check_hours(x) for x in ("22:00-7:00", "ANY", "machine", "none")] == ["22:00-07:00", "any", "machine", "any"]
+    with pytest.raises(Q.QueueError, match="time window"):
+        Q.check_hours("at night")
+
+
+def test_the_queue_rests_outside_its_hours_unless_somebody_pressed_resume():
+    q = Q.Queue("here", hours="22:00-07:00")
+    b = Q.blocked(q, clock("2027-01-01 10:00"), NIGHT)
+    assert (b["paused"], b["by"], b["until"]) == (True, "hours", clock("2027-01-01 22:00")) and "22:00-07:00" in b["why"]
+    assert not Q.blocked(q, clock("2027-01-01 23:30"), NIGHT)["paused"] and not Q.blocked(q, clock("2027-01-01 06:59"), NIGHT)["paused"]
+    q.set_at = clock("2027-01-01 09:00")                                # Resume in the morning holds until the hours end the next time
+    assert not Q.blocked(q, clock("2027-01-01 10:00"), NIGHT)["paused"] and not Q.blocked(q, clock("2027-01-02 06:00"), NIGHT)["paused"]
+    assert Q.blocked(q, clock("2027-01-02 07:00"), NIGHT)["by"] == "hours"
+    q.paused = True                                                     # Pause by hand is not lifted when the hours begin
+    b = Q.blocked(q, clock("2027-01-01 23:00"), NIGHT)
+    assert (b["by"], b["until"]) == ("user", None)
+
+
+def test_a_pause_and_a_resume_at_a_time_happen_once():
+    q = Q.Queue("here", set_at=clock("2027-01-01 08:00"), pause_at=clock("2027-01-01 11:00"), resume_at=clock("2027-01-01 23:00"))
+    at = [Q.blocked(q, clock(f"2027-01-01 {h}"), None) for h in ("10:59", "11:00", "22:59", "23:00")]
+    assert [b["paused"] for b in at] == [False, True, True, False] and at[1]["by"] == "time" and at[1]["until"] == q.resume_at
+    assert not Q.blocked(q, clock("2027-01-02 12:00"), None)["paused"]
+    q.set_at = clock("2027-01-01 11:30")                                # Resume by hand after it: the pause is over
+    assert not Q.blocked(q, clock("2027-01-01 12:00"), None)["paused"]
+
+
+def test_the_end_of_the_work_counts_the_rests():
+    q = Q.Queue("here")
+    start = clock("2027-01-01 23:00")
+    assert Q.when_done(q, start, 3600.0, None) == start + 3600
+    assert Q.when_done(q, start, 10 * 3600.0, NIGHT) == clock("2027-01-03 00:00")          # 8 h until 07:00, the last 2 from 22:00
+    q.pause_at = clock("2027-01-02 00:00")
+    assert Q.when_done(q, start, 2 * 3600.0, None) is None                                  # it waits for Resume
+    q.resume_at = clock("2027-01-02 12:00")
+    assert Q.when_done(q, start, 2 * 3600.0, None) == clock("2027-01-02 13:00")
+
+
+def test_another_computers_hours_are_in_its_own_time_zone():
+    there = Q.Hours(2 * 60, 8 * 60, offset=Q.utc_offset(clock("2027-01-01 12:00")) - 7200.0)             # two hours behind this one
+    assert not there.open(clock("2027-01-01 03:00")) and there.open(clock("2027-01-01 04:00")) and there.open(clock("2027-01-01 09:59"))
+    assert there.next_start(clock("2027-01-01 12:00")) == clock("2027-01-02 04:00") and there.text == "02:00-08:00 there"
+
+
+def test_the_machines_time_window_is_the_default(runs):
+    from quantabench import settings
+
+    assert Q.hours_of(Q.load()) is None
+    settings.update_machine(Q.machine_name(), window="02:00-08:00")
+    q = Q.load()
+    assert Q.hours_of(q) == Q.Hours(120, 480) and "from 02:00 to 08:00 (this computer's time window)" in Q.plan_text(q)
+    assert Q.plan(hours="any") == ["It works at any hour."] and Q.hours_of(Q.load()) is None
+
+
+def test_the_run_stops_with_a_checkpoint_when_it_is_time_and_goes_on_later(runs, monkeypatch):
+    asked = []
+    monkeypatch.setattr(SV, "request_pause", lambda folder, now=False: asked.append(folder.name) or "")
+    Q.add(runs[:1])
+    t = [clock("2027-01-01 10:00")]
+    q = Q.load()
+    q.pause_at, q.resume_at, q.set_at = clock("2027-01-01 11:00"), clock("2027-01-01 23:00"), t[0]
+    Q.save(q)
+
+    class Run:                                                          # ends once it is asked to, and is done at the second start
+        def __init__(self, e, resuming):
+            self.e, self.first = e, not resuming
+
+        def poll(self):
+            if self.first and not asked:
+                return None
+            end(self.e.path, "paused" if self.first else "done")
+            return 0
+
+    seen = []
+    w = Q.Worker(launch=lambda e, resuming: seen.append((resuming, t[0])) or Run(e, resuming), busy=lambda: False, analysis=lambda f: "", echo=None,
+                 poll_s=600.0, clock=lambda: t[0], now=lambda: t[0], sleep=lambda s: t.__setitem__(0, t[0] + s))
+    w.work()
+    assert asked == ["r1"] and [r for r, _t in seen] == [False, True] and seen[1][1] >= clock("2027-01-01 23:00")
+    rec = Q.load_state()["runs"][Q.load().runs[0].id]
+    assert rec["state"] == "done" and rec["starts"] == 1                  # the start that a pause ended does not count against it
+    log = "\n".join(Q.log_tail())
+    assert "asked to stop with a checkpoint: paused at" in log and "was paused by itself" not in json.dumps(Q.load_state())
+
+
+def test_finish_first_lets_the_run_end(runs, monkeypatch):
+    monkeypatch.setattr(SV, "request_pause", lambda *a, **k: pytest.fail("not to be asked"))
+    Q.add(runs[:1])
+    q = Q.load()
+    q.pause_at, q.set_at, q.finish_first = time.time() - 60, time.time() - 3600, True
+    Q.save(q)
+    assert Q.Worker(echo=None)._time_is_up(q.runs[0]) is False
+    assert "finishes first" in Q.plan(hours="22:00-07:00", pause_at=None)[0]
+
+
+def test_md_queue_pause_and_resume_at_a_time(runs, capsys):
+    Q.add(runs[:1])
+    assert cli.main(["md", "queue", "pause", "--at", "+2h"]) == 0
+    assert "pauses at" in (out := capsys.readouterr().out) and "stops with a checkpoint" in out
+    assert cli.main(["md", "queue", "resume", "--at", "+1h"]) == 2 and "later" in capsys.readouterr().err
+    assert cli.main(["md", "queue", "resume", "--at", "+9h"]) == 0 and "and goes on at" in capsys.readouterr().out
+    assert cli.main(["md", "queue", "hours", "00:00-23:59", "--finish-first"]) == 0 and "finishes first" in capsys.readouterr().out
+    q = Q.load()
+    assert not q.paused and q.pause_at and q.resume_at and q.hours == "00:00-23:59" and q.finish_first
+    assert cli.main(["md", "queue", "pause", "--at", "never"]) == 0 and Q.load().pause_at is None
+    assert cli.main(["md", "queue", "pause", "--at", "soon"]) == 2 and "is no time" in capsys.readouterr().err
+
+
+def test_what_a_time_did_stays_when_the_times_change(runs):
+    Q.add(runs[:1])
+    q = Q.load()
+    q.set_at, q.pause_at = time.time() - 7200, time.time() - 60
+    Q.save(q)
+    assert Q.overview()["what"] == "paused" and "as set" in Q.headline(Q.overview())
+    Q.plan(resume_at=time.time() + 3600)
+    ov = Q.overview()
+    assert ov["paused"] and ov["pause_at"] is None and "it goes on at" in Q.headline(ov)
+    Q.resume(start_here=False)
+    assert not Q.overview()["paused"] and Q.load().set_at > time.time() - 60

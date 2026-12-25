@@ -16,7 +16,9 @@ def register(msub) -> None:
     b.add_argument("--name", default="", help="a short name for files and reports")
     b.add_argument("-o", "--out", required=True, help="the folder to write")
     b.add_argument("--ff", default=None, help="force field, as md liquid-slab's: oplsaa (default, switching to oplsaa-pf "
-                                              "where it refuses), oplsaa-pf, openff, gaff2")
+                                              "where it refuses), oplsaa-pf, oplsaa-any, openff, gaff2")
+    b.add_argument("--ff-charges", default="auto", metavar="SCHEME",
+                   help="with --ff oplsaa-any: where the charges come from (as md liquid-slab)")
     b.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
                    help="oplsaa / oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
     b.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"],
@@ -85,7 +87,8 @@ def _bulk_liquid(args) -> int:
         mol = F.prepare_molecule(args.smiles, seed=args.seed)
         rho, how = F.estimate_density(mol)
         tm = F.type_molecule(args.smiles, args.name, args.ff, mol=mol, offxml=args.offxml or F.DEFAULT_OPENFF,
-                             overrides=overrides, fccf_torsion=args.fccf_torsion, ether_torsions=args.ether_torsions)
+                             overrides=overrides, fccf_torsion=args.fccf_torsion, ether_torsions=args.ether_torsions,
+                             charges=args.ff_charges)
         s = B.write_bulk_liquid(tm, args.out, ch, density_estimate=rho, density_source=how, force=args.force)
     except (ValueError, RuntimeError, ImportError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)

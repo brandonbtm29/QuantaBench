@@ -176,6 +176,18 @@ def test_version_probe_cannot_hang(tmp_path):
     assert time.monotonic() - t0 < 15
 
 
+def test_a_probe_does_not_import_what_lies_in_the_temporary_folder(tmp_path, monkeypatch):
+    """FIX-16: a ``re.py`` that another program had left in /tmp stopped the check for OpenMM, and three runs with it."""
+    import tempfile
+
+    (tmp_path / "re.py").write_text("raise SystemExit('the wrong re')\n")
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONSAFEPATH"}
+    probe = proctree.run_probe([sys.executable, "-c", "import os, re; print(re.__name__, os.listdir('.'))"], timeout=30, env=env)
+    assert probe.returncode == 0 and probe.stdout.startswith("re "), probe.text
+    assert [p.name for p in tmp_path.iterdir()] == ["re.py"]                # its own folder is gone again
+
+
 def test_probe_of_a_missing_program(tmp_path):
     probe = proctree.run_probe([str(tmp_path / "no_such_program")], timeout=5)
     assert probe.returncode is None and probe.error and not probe.timed_out

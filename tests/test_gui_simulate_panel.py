@@ -573,6 +573,40 @@ def test_one_molecule_in_a_liquid_kind(tmp_path):
         _close(app, w)
 
 
+def test_the_force_field_for_any_molecule_with_a_choice_of_charges(tmp_path, monkeypatch, opls_table):
+    """``--ff oplsaa-any --ff-charges`` in the Force field step: a molecule that ``oplsaa-pf`` refuses is typed, with its grade in the label."""
+    _cpu_machine(monkeypatch)
+    from quantabench.md import forcefield as F
+    from quantabench.md import simulate as SIM
+
+    app = _app()
+    w = _window(tmp_path)
+    try:
+        p = w.simulate_panel
+        _select(p.kind, "bulk-liquid")
+        p.set_molecule("CC(F)(Cl)Cl", "r141b")
+        assert not p.charges_box.isEnabled() and p.read_form().ff_charges == "auto"
+        _select(p.ff_box, "oplsaa-any")
+        assert p.charges_box.isEnabled()
+        _select(p.charges_box, "mmff")
+        ch = p.read_form()
+        assert (ch.ff, ch.ff_charges) == ("oplsaa-any", "mmff")
+        p.check_typing()
+        assert _wait(app, lambda: not p.busy and p.typed is not None, 60)
+        tm = p.typed.tm
+        assert tm.forcefield == "oplsaa-any" and "fallbacks" in tm.label
+        cli = F.type_molecule("CC(F)(Cl)Cl", "r141b", "oplsaa-any", mol=p.typed.mol, charges="mmff")
+        assert list(cli.charges) == list(tm.charges)
+        _select(p.ff_box, "oplsaa-pf")
+        assert not p.charges_box.isEnabled()
+        from dataclasses import replace
+
+        with pytest.raises(F.ForceFieldError):                       # the others have their own charges, whatever the box says
+            SIM.type_choices(replace(ch, ff="oplsaa-pf"))
+    finally:
+        _close(app, w)
+
+
 def test_parameter_overrides_file_is_checked_typed_and_recorded(tmp_path, monkeypatch):
     """PARITY-1: ``--overrides`` in the Force field step. The file is read as the command line reads it, a wrong one says why under
     the field, and the folder records each replaced parameter as ``md bulk-liquid --overrides`` does."""

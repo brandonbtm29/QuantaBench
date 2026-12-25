@@ -1,7 +1,7 @@
 """The Run queue dock (RUN-QUEUE-1): MD run folders worked through one after another, also with this window closed (``md.run_queue``).
 
     Computer [workstation (this computer) v] ether_r2 is running, 5.2 of 13 ns; 3 runs wait; all done about Sat 03:10.
-    [Add runs...] [Remove] [Up] [Down]   [Start] [Pause after this run] [Pause now]   After a failed run [go on with the next v]
+    [Add runs...] [Remove] [Up] [Down]   [Start] [Pause after this run] [Pause now] [Times...]   After a failed run [go on with the next v]
     Runs | Log
       #  Run        State    Progress       Start    End        Result
       1  ether_r1   done     13 / 13 ns     22:10    02:41      σ = 15.8 ± 0.9 mN/m
@@ -21,16 +21,18 @@ import time
 from collections.abc import Iterable
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QDateTime, Qt, QTime, QTimer, QUrl
 from PySide6.QtGui import QBrush, QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QDateTimeEdit,
     QDialog,
     QDialogButtonBox,
     QDockWidget,
     QFileDialog,
+    QFormLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -41,6 +43,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QTabWidget,
+    QTimeEdit,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -200,6 +203,116 @@ class AddRunsDialog(QDialog):
                 "priority": self.priority.currentData(), "code": self.code.currentData()}
 
 
+# ------------------------------------------------------------------------------------------------ Times...
+class TimesDialog(QDialog):
+    """When the queue may work: its hours, and once a time to pause and a time to go on (``run_queue.plan``)."""
+
+    HOURS = (("machine", "This computer's time window"), ("own", "Only these hours"), ("any", "Any hour"))
+
+    def __init__(self, ov: dict, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Times of the run queue")
+        self.setObjectName("queue_times_dialog")
+        lay = QVBoxLayout(self)
+        intro = QLabel("When it is time to pause, the current run stops with a checkpoint, and later it goes on from there.")
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+        form = QFormLayout()
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.hours = QComboBox()
+        self.hours.setObjectName("queue_hours")
+        for key, text in self.HOURS:
+            if key == "machine":
+                text += f" ({ov['machine_hours']})" if ov.get("machine_hours") else " (Machines; none set)" if ov["hours"] == "machine" else " (Machines)"
+            self.hours.addItem(text, key)
+        self.hours.setToolTip("The hours the queue may work. A computer's time window is set in View > Machines, and its worker keeps to it too")
+        form.addRow("Works", self.hours)
+        row = QHBoxLayout()
+        self.begin, self.end = QTimeEdit(), QTimeEdit()
+        own = ov["hours"] if ov["hours"] not in ("machine", "any") else "22:00-07:00"
+        for box, text, name, tip in ((self.begin, own[:5], "queue_hours_from", "From this time on, on the queue's own computer"),
+                                     (self.end, own[6:], "queue_hours_to", "Until this time. An end before the start goes over midnight")):
+            box.setObjectName(name)
+            box.setDisplayFormat("HH:mm")
+            box.setTime(QTime.fromString(text, "HH:mm"))
+            box.setToolTip(tip)
+        row.addWidget(self.begin)
+        row.addWidget(QLabel("to"))
+        row.addWidget(self.end)
+        row.addStretch(1)
+        self.own = QWidget()
+        self.own.setLayout(row)
+        row.setContentsMargins(0, 0, 0, 0)
+        form.addRow("From", self.own)
+        self.pause_on, self.pause_at = self._once(form, "Pause once at", "queue_pause_at", ov.get("pause_at"), 3,
+                                                  "The queue pauses at this time and stays so until Resume, or until the time below")
+        self.resume_on, self.resume_at = self._once(form, "Go on once at", "queue_resume_at", ov.get("resume_at"), 12,
+                                                    "The queue goes on by itself at this time, with the run that was stopped")
+        lay.addLayout(form)
+        self.finish = QCheckBox("Let the current run finish first")
+        self.finish.setObjectName("queue_finish_first")
+        self.finish.setToolTip("Off: the run stops with a checkpoint when it is time. On: it goes on until it is done, and only then the queue pauses")
+        self.finish.setChecked(bool(ov.get("finish_first")))
+        lay.addWidget(self.finish)
+        self.note = QLabel("")
+        self.note.setObjectName("queue_times_note")
+        self.note.setWordWrap(True)
+        lay.addWidget(self.note)
+        self.box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.box.accepted.connect(self.accept)
+        self.box.rejected.connect(self.reject)
+        lay.addWidget(self.box)
+        self.paused = bool(ov.get("paused")) and (ov.get("rest") or {}).get("by") != "hours"
+        self.hours.setCurrentIndex(self.hours.findData(ov["hours"] if ov["hours"] in ("machine", "any") else "own"))
+        self.hours.currentIndexChanged.connect(lambda _i: self._check())
+        for w in (self.begin, self.end):
+            w.timeChanged.connect(lambda _t: self._check())
+        for w in (self.pause_at, self.resume_at):
+            w.dateTimeChanged.connect(lambda _t: self._check())
+        for w in (self.pause_on, self.resume_on):
+            w.toggled.connect(lambda _c: self._check())
+        self._check()
+
+    def _once(self, form, text: str, name: str, t: float | None, later_h: int, tip: str):
+        on, box = QCheckBox(text), QDateTimeEdit()
+        on.setObjectName(f"{name}_on")
+        on.setToolTip(tip)
+        on.setChecked(bool(t))
+        box.setObjectName(name)
+        box.setDisplayFormat("ddd d MMM  HH:mm")
+        box.setCalendarPopup(True)
+        box.setToolTip(tip)
+        t = t or (time.time() // 3600 + 1 + later_h) * 3600
+        box.setDateTime(QDateTime.fromSecsSinceEpoch(int(t)))
+        form.addRow(on, box)
+        return on, box
+
+    def _check(self) -> None:
+        self.own.setEnabled(self.hours.currentData() == "own")
+        self.pause_at.setEnabled(self.pause_on.isChecked())
+        self.resume_at.setEnabled(self.resume_on.isChecked())
+        v, wrong = self.values(), ""
+        now = time.time()
+        if self.hours.currentData() == "own" and self.begin.time() == self.end.time():
+            wrong = "The hours begin and end at the same time."
+        elif any(t is not None and t <= now for t in (v["pause_at"], v["resume_at"])):
+            wrong = "A time here is over already."
+        elif v["pause_at"] and v["resume_at"] and v["resume_at"] <= v["pause_at"] and not self.paused:
+            wrong = "It would go on before it pauses."
+        self.note.setText(wrong)
+        self.note.setVisible(bool(wrong))
+        self.box.button(QDialogButtonBox.StandardButton.Ok).setEnabled(not wrong)
+
+    def values(self) -> dict:
+        """``run_queue.plan``'s options."""
+        def at(on, box):
+            return float(box.dateTime().toSecsSinceEpoch()) if on.isChecked() else None
+
+        key = self.hours.currentData()
+        return {"hours": f"{self.begin.time().toString('HH:mm')}-{self.end.time().toString('HH:mm')}" if key == "own" else key,
+                "pause_at": at(self.pause_on, self.pause_at), "resume_at": at(self.resume_on, self.resume_at), "finish_first": self.finish.isChecked()}
+
+
 # ------------------------------------------------------------------------------------------------ the dock
 class RunQueuePanel(QWidget):
     """The dock's widget. ``win``: the main window (its settings' output folder, ``log``)."""
@@ -242,6 +355,8 @@ class RunQueuePanel(QWidget):
                                 lambda: self.pause(False))
         self.now_btn = button("Pause now", "queue_pause_now", "The current run stops at its next pause point with a checkpoint, and Resume continues it "
                                                               "from there", lambda: self.pause(True))
+        self.times_btn = button("Times...", "queue_times", "The hours the queue may work, and once a time to pause and a time to go on "
+                                                           "(quantabench-cli md queue hours, pause --at, resume --at)", self.times)
         self.failure = QComboBox()
         self.failure.setObjectName("queue_on_failure")
         for key, text in ON_FAILURE:
@@ -252,7 +367,7 @@ class RunQueuePanel(QWidget):
         for b in (self.add_btn, self.remove_btn, self.up_btn, self.down_btn):
             row.addWidget(b)
         row.addSpacing(16)
-        for b in (self.start_btn, self.pause_btn, self.now_btn):
+        for b in (self.start_btn, self.pause_btn, self.now_btn, self.times_btn):
             row.addWidget(b)
         row.addStretch(1)
         row.addWidget(QLabel("After a failed run"))
@@ -325,6 +440,7 @@ class RunQueuePanel(QWidget):
                 self.machine_box.addItem(m, m)
         warn = f" {', '.join(ov['conflicts'])}: two computers changed this queue at the same time, look whether a change is missing." if ov["conflicts"] else ""
         self.head.setText(Q.headline(ov) + warn)
+        self.head.setToolTip(ov["plan"])
         chosen = set(self.selected())
         self.table.blockSignals(True)
         self.table.clear()
@@ -366,6 +482,7 @@ class RunQueuePanel(QWidget):
         rows = [r for r in map(self.row, self.selected()) if r]
         idle = [r for r in rows if r["state"] not in ("running",)]
         self.add_btn.setEnabled(free)
+        self.times_btn.setEnabled(bool(free and ov))
         self.remove_btn.setEnabled(free and bool(rows) and len(idle) == len(rows))
         one = rows[0] if len(rows) == 1 and rows[0]["state"] in ("waiting", "paused", "missing") else None
         above = (ov or {}).get("rows", [])[one["n"] - 2] if one and one["n"] > 1 else None
@@ -467,6 +584,15 @@ class RunQueuePanel(QWidget):
 
     def pause(self, now: bool, wait: bool = False) -> None:
         self.act(lambda m: Q.pause(m, now=now), wait=wait)
+
+    def times(self) -> None:
+        if self.ov is not None:
+            dlg = TimesDialog(self.ov, self)
+            if dlg.exec() == QDialog.DialogCode.Accepted:
+                self.set_times(**dlg.values())
+
+    def set_times(self, wait: bool = False, **values) -> None:
+        self.act(lambda m: Q.plan(m, **values), wait=wait)
 
     def on_failure(self, what: str, wait: bool = False) -> None:
         self.act(lambda m: Q.set_on_failure(what, m), wait=wait)

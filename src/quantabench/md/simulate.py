@@ -47,8 +47,15 @@ KINDS = {"liquid-slab": "Liquid slab (surface tension)",
 FF_LABELS = {"": "Default: OPLS-AA (OPLS-AA/PF where OPLS-AA refuses the molecule)",
              "oplsaa": "OPLS-AA + Watkins-Jorgensen (alkanes, perfluoroalkanes, (fluoro)benzenes)",
              "oplsaa-pf": "OPLS-AA/PF (OPLS-AA + published fluorinated groups)",
+             "oplsaa-any": "OPLS-AA for any molecule (stand-ins marked and graded; not validated)",
              "openff": "OpenFF Sage 2.3.0 + AM1-BCC (conda environment)",
              "gaff2": "GAFF2 + AM1-BCC (conda environment; not for fluorocarbon liquids)"}
+#: where the charges of "oplsaa-any" come from (``--ff-charges``; ``md.ff_any.CHARGE_CHOICES``)
+CHARGE_LABELS = {"auto": "Automatic: published where they fit, else computed",
+                 "published": "Published only (refuses a molecule without)",
+                 "cm5": "Computed: scaled CM5 from GFN1-xTB",
+                 "gfn2": "Computed: GFN2-xTB",
+                 "mmff": "Computed: MMFF94 (quick, rough)"}
 #: the long-range choices: "auto" takes the recommendation for the setup and this computer
 LONG_RANGE_LABELS = {"auto": "Recommended for this setup",
                      "ewald": "Full long-range dispersion (LAMMPS pppm/disp, OpenMM LJ-PME)",
@@ -73,6 +80,7 @@ class SlabChoices:
     fccf_torsion: str = "gromacs"           # OPLS-AA's F-C-C-F torsion: gromacs | wj2001
     ether_torsions: str = ""                # oplsaa-pf's torsions beside a perfluoroether O: "" = the default | black2017 | refit2026
     overrides_file: str = ""                # a JSON file of parameters to replace (``--overrides``), "" = none
+    ff_charges: str = "auto"                # where the charges of "oplsaa-any" come from (``--ff-charges``)
     # long range (md.long_range)
     long_range: str = "auto"                # auto | ewald | cutoff
     cutoff: float | None = None             # Å; None: the recommendation's, or the method's default
@@ -317,7 +325,8 @@ def type_choices(ch: SlabChoices) -> Typed:
         tm = type_film(ch.smiles, ch.name, ch.ff or None, mol=mol, **ch.torsion_options(), **more)
         return Typed(tm, mol, WATER_DENSITY, "water at 25 °C")
     rho, how = F.estimate_density(mol)
-    tm = F.type_molecule(ch.smiles, ch.name, ch.ff or None, mol=mol, **ch.torsion_options(), **more)
+    tm = F.type_molecule(ch.smiles, ch.name, ch.ff or None, mol=mol, **ch.torsion_options(),
+                         charges=ch.ff_charges if ch.ff == "oplsaa-any" else "auto", **more)
     return Typed(tm, mol, float(rho), how)
 
 
