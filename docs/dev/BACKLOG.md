@@ -478,6 +478,10 @@ ionice), with a test that a lane's second thread is lowered too.
   when all its threads are. macOS and Windows are unchanged. Test:
   `tests/test_priority.py::test_apply_to_pids_lowers_every_thread_of_a_running_process`.
 
+## REL-2: Tag 0.4.0 · done 2026-12-27 (tag `v0.4.0`, the first with a release page on GitHub)
+Everything since 0.3.0 (99 merged pull requests) in one release: the version, the CHANGELOG's section with a summary and what behaves differently, the README
+and the roadmap.
+
 ## REL-1: Tag 0.3.0 · done 2026-11-18 (Brandon: "complete item 8"; tag `v0.3.0`)
 0.1, 0.2 and 0.3 are all unreleased and nothing is tagged. After TELEM-1 and this status update: set the version,
 date the CHANGELOG's sections, tag, and say in the README what a release means for a project with a fork-based
