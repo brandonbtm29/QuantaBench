@@ -1,6 +1,32 @@
 # Changelog
 
-## Unreleased (after 0.3.0)
+## Unreleased (after 0.4.0)
+
+## 0.4.0 (2026-12-27)
+
+The second tagged release (`v0.4.0`): five and a half weeks of work since 0.3.0, most of it on molecular dynamics of liquids. In short:
+
+- **Liquids and their surfaces, from the window or the command line.** The Simulate workspace and `quantabench-cli md` set up, check, run and analyze liquid
+  slabs (surface tension), bulk liquids (density, heat of vaporization), viscosity and self-diffusion, films on water, water beside another liquid, solvation
+  and one molecule through the surface of water, with LAMMPS or OpenMM. Runs pause and resume, wait in a queue that goes on when the window is closed, and
+  can be spread over several computers as a campaign.
+- **Force fields for fluorinated molecules.** OPLS-AA/PF from published parameters, hydrofluoroethers, an optional refit of the perfluoroether torsions, and
+  parameters for any organic molecule with the source of every number.
+- **Properties of a molecule.** Measured values from journals, handbooks, IUPAC, PubChem and Sander's compilation; pKa, partition coefficients, bond
+  strengths, binding energies and surface tension isotherms; all of it on one page with the molecule sheet.
+- **The app.** A User guide and a search for everything, an Update button, launchers without a terminal, paste and drag-and-drop, a 3D build mode, Clean up, keys
+  of your own, and a server that lets assistants such as Claude use QuantaBench.
+
+**The same command can give another answer than in 0.3.0 or an earlier `main`:**
+
+- Liquids start from up to eight conformers (`--conformers 1` gives the old start).
+- OpenMM slabs of molecules without hydrogen at 2 fs use multiple time stepping (`--mts off`).
+- The run queue follows the computer's Time window from View > Machines.
+
+**Not validated yet:** `--ff oplsaa-any` has been run on no liquid, and binding energies in cyclodextrins missed the measured ones. Both say so in the app. IUPAC's
+pKa values are not for commercial use (CC BY-NC 4.0); QuantaBench fetches them when you ask for a measured pKa and does not contain them.
+
+Computers that share work need the same version, so update them together and restart their workers.
 
 ### Three recipes run again where OpenMM has a Python of its own (FIX-17, 2026-12-25)
 - Viscosity (`md transport`), solvation (`md solvation`) and one molecule through the surface of water (`md water-surface`) stopped at the first line of their

@@ -4,6 +4,8 @@ Status key: done, next, later. Version numbers are targets, not promises.
 
 ## Next (2026-11-28)
 
+**0.4.0 was tagged on 2026-12-27.** What it holds is in the [changelog](../CHANGELOG.md); the list below is from 2026-11-28 and was not gone through again for the release.
+
 Since 0.3.0 (tagged 2026-11-18) most of the work went into molecular dynamics, ahead of the 0.4 plan: liquid-slab MD
 and surface tension (MD-2), long-range settings with recommendations (MD-LR, MD-LR-2), MD runs as jobs (SIM-1 PR 1),
 OpenMM as a second engine (OPENMM-1) and an MD benchmark per machine (MD-BENCH-1, -2, -3). Next to it: the Update
@@ -206,7 +208,7 @@ external-engine layer (`chem/external.py`, engine plugins). See [ENGINES.md](ENG
 - [ ] GPU DFT: gpu4pyscf on NVIDIA, a HIP port when one exists.
 - [ ] More ML potentials: UMA/OMol25 (fairchem), AceFF, MACE-OFF, Egret-1; user choice per run.
 
-## 0.4: Molecular dynamics bridge (in progress, ahead of plan)
+## 0.4: Molecular dynamics bridge (0.4.0 tagged 2026-12-27; the open items below carry over)
 
 Started early for the PFAS surface-tension work. The Simulate workspace's design is in
 [SIMULATE_DESIGN.md](SIMULATE_DESIGN.md) (RES-1, approved 2026-11-23); the methods are in [ENGINES.md](ENGINES.md).
