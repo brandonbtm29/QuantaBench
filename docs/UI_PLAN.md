@@ -241,9 +241,12 @@ include a pause button on a machine and the work is redistributed?"
     This is what `grid build --weights auto` uses, saved per machine at once.
   - **Share:** the molecules of the current molecule list it would get, e.g. "28 of 40 (70 %)". It needs an
     explicit method; Auto uses the last grid of the same protocol, else the benchmark.
-  - **Run:** a Pause / Resume button. Its arrow has *Pause now*, which stops the molecules in progress at their
-    next checkpoint. This computer is paused through its pause file, which its worker, a grid build's local share
-    and this window's own batch follow; a worker through its `POST /v1/pause`.
+  - **Run:** a Pause / Resume button for all the work of that computer: its worker, its MD queue and its campaigns
+    (PAUSE-1, 2026-12-29). It works for a computer that does not answer too, because it writes the synced pause file.
+    The arrow has *Pause now*, which stops what runs at its next checkpoint, and *Pause its molecule jobs only*, the
+    worker's own pause of DIST-7 (this computer: its pause file, which a grid build's local share and this window's
+    own batch follow too; another: its worker's `POST /v1/pause`). **Pause every computer** is above the table.
+  - The same two are in Tools > Pause work, and while one holds the status bar has a button that lifts it.
   - Hardware, throughput (benchmark) and profile age, as before. The MD column (MD-BENCH-1) ends in "older
     benchmark (version N)" when a newer QuantaBench changed the MD benchmark (MD-BENCH-3).
 - **A changed MD benchmark** (MD-BENCH-3, 2026-11-23; Brandon: "just ask the user if they would like to rerun the

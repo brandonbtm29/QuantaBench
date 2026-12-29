@@ -259,6 +259,7 @@ class Shots:
 
     def do_machines(self) -> None:
         self._workspace("calculate")
+        self.win.resize(1570, 960)                        # high enough for the budget box under the table
         d = self.win.machines_dock
         d.show()
         d.raise_()
@@ -266,6 +267,7 @@ class Shots:
         self.wait(lambda: not self.win.machines_panel._busy, 20)
         self.settle(0.5)
         self.save(self.grab(), "machines")
+        self.win.resize(*SIZE)
 
     def do_monolayer(self) -> None:
         self.win.mol_list.select_id("PFBA")

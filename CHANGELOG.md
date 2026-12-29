@@ -2,6 +2,18 @@
 
 ## Unreleased (after 0.4.0)
 
+### One pause for a computer, and one for all of them (PAUSE-1, 2026-12-29)
+- **`machines pause [NAME]`** holds all the work of a computer: its worker, its MD run queue and its campaigns. **`machines pause --all`** holds every computer that
+  shares the settings folder. What runs finishes, or stops at its next checkpoint with `--now`: an MD run goes on from there later, a molecule starts
+  again from the beginning. `machines resume` ends it, and `machines paused` shows what is paused, what still runs and which computer has not confirmed it. A
+  computer that is off or offline follows when it is back.
+- **In the window:** Tools > Pause work, Pause every computer in the Machines dock, and a button in the status bar while a pause holds.
+- **The Machines dock's Pause button now holds all the work of that computer.** It held its molecule jobs alone; that is now under the arrow beside it.
+- **Pause now stops the molecule that runs in the window** also for a batch in one lane, and for a single molecule. Before, such a batch read the pause only between
+  two molecules, and a single molecule not at all.
+- `worker pause`, `md queue pause` and `campaign pause` do what they did, and stay as they are when a computer is paused and resumed. Restart the worker and the MD
+  queue after the update: programs that were started before it do not follow the new pause.
+
 ### Perfluoroethers get the refitted torsions by default (FF-1g, 2026-12-28)
 - **The same command can give another answer than in 0.4.0.** A perfluoroether, which here means carbon, fluorine and open-chain ether O and nothing else, now
   gets the five torsions that were refitted to quantum chemistry (`refit2026`). With the published ones the bonds beside the O have barriers of 9 to 13 kcal/mol,

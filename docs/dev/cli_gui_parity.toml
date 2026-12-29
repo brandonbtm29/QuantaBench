@@ -742,6 +742,26 @@ gui = "Machines dock, the selected machine"
 "--no-pause-on-battery" = "control: Pause its worker while it runs on battery"
 "--window" = "control: Time window"
 
+["machines pause"]
+state = "gui"
+gui = "Machines dock > Pause, Tools > Pause work"
+["machines pause".options]
+"name" = "control: the machine's row"
+"--all" = "control: Pause every computer"
+"--drain" = "control: Pause"
+"--now" = "control: the arrow beside Pause > Pause now"
+
+["machines resume"]
+state = "gui"
+gui = "Machines dock > Resume, Tools > Pause work, the status bar's button"
+["machines resume".options]
+"name" = "control: the machine's row"
+"--all" = "control: Resume every computer"
+
+["machines paused"]
+state = "gui"
+gui = "Machines dock > the line above the table, the Status column"
+
 ["lanes"]
 state = "cli"
 why = "developer tool: shows how a lane spec splits this machine"
@@ -751,19 +771,19 @@ state = "cli"
 why = "machine set-up: the service another computer runs so that this one can send it jobs"
 
 ["worker pause"]
-state = "partial"
-gui = "Machines dock > Pause"
+state = "gui"
+gui = "Machines dock > the arrow beside Pause > Pause its molecule jobs only"
 ["worker pause".options]
-"name" = "control: the selected machine"
-"--drain" = "fixed: running molecules finish"
-"--now" = "gap: only on the command line"
+"name" = "control: the machine's row"
+"--drain" = "control: Pause its molecule jobs only"
+"--now" = "control: Pause its molecule jobs only, now"
 "--worker" = "cli: machine set-up"
 "--state-dir" = "cli: machine set-up"
 "--allow-any-host" = "cli: machine set-up"
 
 ["worker resume"]
 state = "gui"
-gui = "Machines dock > Pause, again"
+gui = "Machines dock > Resume"
 ["worker resume".options]
 "name" = "control: the selected machine"
 "--worker" = "cli: machine set-up"

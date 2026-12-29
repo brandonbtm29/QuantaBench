@@ -264,6 +264,7 @@ class MainWindow(QMainWindow):
             campaigns_panel,
             clean_up,
             clipboard,
+            computer_pause,
             finder_dialog,
             help_search,
             import_action,
@@ -287,7 +288,7 @@ class MainWindow(QMainWindow):
         )
 
         for panel in (spectra_panel, surface_panel, table_panel, plot_panel, project_actions, import_action,
-                      machines_panel, machine_monitor, job_monitor, simulate_panel, run_queue_panel, campaigns_panel, update_action,
+                      computer_pause, machines_panel, machine_monitor, job_monitor, simulate_panel, run_queue_panel, campaigns_panel, update_action,
                       help_search, finder_dialog, user_guide_window, clipboard, sketcher_dock, model_kit, clean_up, review_panel,
                       results_fold, popout):
             try:
@@ -2345,7 +2346,7 @@ class MainWindow(QMainWindow):
         queue = getattr(self, "job_queue", None)
         if queue is not None:
             queue.ended(True, run_dir=run_dir)      # the next queued job starts after this event
-        self.last_run_dir = run_dir
+        self.last_run_dir = run_dir or self.last_run_dir
         ok = sum(r.status == "ok" for r in results)
         fell_back = fallback_count(results)
         if fell_back:

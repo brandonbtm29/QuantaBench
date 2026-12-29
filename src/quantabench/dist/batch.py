@@ -232,7 +232,7 @@ def ready_machines(spec: str, extra_workers: Sequence[str] = (), include_paused:
     """(machines for the next attempt, a note). ``spec`` 'auto': every worker that is ready, plus 'local'; 'local':
     this machine alone; else a comma list, every named worker must be ready (None and the reason otherwise)."""
     from .. import __version__
-    from . import client, profile
+    from . import client, pause, profile
 
     spec = (spec or "auto").strip()
     names = None if spec == "auto" else [m.strip() for m in spec.split(",") if m.strip() and m.strip() != "local"]
@@ -261,8 +261,9 @@ def ready_machines(spec: str, extra_workers: Sequence[str] = (), include_paused:
             why = f"unreachable ({str(getattr(ref, 'error', ''))[:80]})"
         elif q.get("hold"):
             why = f"busy: {q['hold']}"
-        elif q.get("paused") and not include_paused:
-            why = "paused"
+        elif q.get("paused") and not include_paused and not (q.get("every_only") and pause.every_lifted_just_now()):
+            # held with every computer, it goes on when this one does
+            why = "paused" + (" (it has not heard that the pause of every computer is lifted)" if q.get("every_only") else "")
         elif info.get("quantabench_version") and info.get("quantabench_version") != __version__:
             why = f"QuantaBench {info.get('quantabench_version')}, this machine {__version__}"
         elif commit and info.get("commit") and not client.same_commit(commit, str(info.get("commit"))):

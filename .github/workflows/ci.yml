@@ -21,8 +21,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     # macOS is being brought up (docs/PLATFORMS.md): report, don't block, until it is green
     continue-on-error: ${{ startsWith(matrix.os, 'macos') }}
-    # A modal dialog or a hung render would otherwise hold the runner for the 6 h default
-    timeout-minutes: 30
+    # A modal dialog or a hung render would otherwise hold the runner for the 6 h default. 45, not 30: on macOS and
+    # Windows the suite takes 25 to 29 min, and Python needs about 2 more to exit on macOS. On 2026-12-29 a macOS job
+    # whose tests had all passed was cancelled at 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -57,7 +59,7 @@ jobs:
       - name: Test (Linux, virtual display)
         if: runner.os == 'Linux'
         # thread method: a test stuck inside Qt's event loop (where the signal method never fires: the hang of
-        # 2026-11-13) is killed after 300 s with every thread's stack, instead of running into the 30 min job limit
+        # 2026-11-13) is killed after 300 s with every thread's stack, instead of running into the job's limit
         run: xvfb-run -a pytest -q --timeout=300 --timeout-method=thread
       - name: Test (Windows)
         if: runner.os == 'Windows'

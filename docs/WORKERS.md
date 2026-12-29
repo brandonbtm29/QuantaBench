@@ -22,6 +22,7 @@ Mac: quantabench-cli grid build --file pfas.csv --method gfn2-xtb --machines ben
 | `~/SyncThing/QuantaBench/Settings/settings.json` (synced) | `dist.worker_token` (the shared secret), `dist.worker_port`, `dist.worker_bind`, `dist.workers` (name -> URL overrides), `dist.machine_lanes` (each machine's own lane spec, by machine name) and `dist.lanes` (the default for a machine without one); since DIST-7 each machine's split choice, pause-on-battery and time window (`dist.machine_control`), when each per-machine value was set (`dist.machine_updated`) and the away times (`dist.away_after_s`, `away_running_after_s`, `rejoin_wait_s`) |
 | `~/SyncThing/QuantaBench/Settings/machines/<name>.json` (synced) | each machine's profile; a running worker writes its URL into `address`, which is how `grid` finds it |
 | `~/SyncThing/QuantaBench/Settings/machines/status/<name>.json` (synced) | DIST-7: what that machine's worker last said about itself (paused, last wake, battery); written only by that worker, so the Machines dock can show a closed laptop as paused |
+| `~/SyncThing/QuantaBench/Settings/pause/` (synced) | PAUSE-1: `every_computer.json`, the pause of every computer, and `computers/<name>.json`, the pause of one computer with all its work. Any computer may write them; the newest `at` counts |
 | `~/SyncThing/QuantaBench/Runs/` (synced) | run folders. Each one has a single writer: the worker that runs it |
 | Per-machine state folder (not synced) | the worker's job list and queued inputs: `%LOCALAPPDATA%\QuantaBench\worker` on Windows, `~/Library/Application Support/QuantaBench/worker` on macOS (`--state-dir` to change); since DIST-7 also `pause.json`, this machine's pause, which its worker, a `grid build`'s local share and the GUI's own batch follow |
 
@@ -36,7 +37,10 @@ quantabench-cli worker [--bind tailscale|localhost|ADDR] [--port 8765] [--lanes 
                        [--name NAME] [--state-dir DIR] [--log-file FILE] [--tailscale-wait 120]
                        [--allow-any-address] [--allow-version-mismatch]
                        [--priority normal|low|background] [--free-threads N]
-quantabench-cli worker pause [NAME] [--drain|--now]   (no NAME: this machine)   DIST-7
+quantabench-cli machines pause [NAME|--all] [--drain|--now]   all the work of a computer, or of every one   PAUSE-1
+quantabench-cli machines resume [NAME|--all]
+quantabench-cli machines paused [--json]              what is paused, what still runs, who has confirmed it
+quantabench-cli worker pause [NAME] [--drain|--now]   (no NAME: this machine)   its worker's molecule jobs alone   DIST-7
 quantabench-cli worker resume [NAME]
 quantabench-cli machines set [NAME] [--priority normal|low|background|default] [--free-threads N|default]
                        [--max-cpu PCT] [--lanes SPEC|default] [--split auto|manual|off] [--weight W]
@@ -180,6 +184,103 @@ the QSAR tranches and the CREST rebuild ran through scripts on the workstation u
   --run-dir <its run root>` with the same inputs and options continues it. Its earlier attempts count toward
   `--max-attempts`; give a higher number.
 
+## One pause for a computer, one for every computer (PAUSE-1)
+
+Brandon (2026-12-29): "Maybe a per machine pause and global pause". A computer has three kinds of work that go on without
+the window: its worker (molecule jobs), its MD run queue and the agents of its campaigns. Each has a pause of its own. Above them are two
+that hold everything: the pause of a computer, and the pause of every computer. Code: `dist/pause.py`, `gui/computer_pause.py`.
+
+```
+quantabench-cli machines pause                 # this computer: worker, MD queue, campaigns
+quantabench-cli machines pause bench-mac --now # another one, and what runs there stops at its next checkpoint
+quantabench-cli machines pause --all           # every computer that shares the settings folder
+quantabench-cli machines paused                # what is paused, what still runs, who has not confirmed it
+quantabench-cli machines resume [NAME|--all]
+```
+
+In the window: the **Machines** dock (Pause in a computer's row, **Pause every computer** above the table), **Tools > Pause work**, and,
+while a pause holds, a button in the status bar that lifts it. The Run queue and Campaigns docks say when the computer they show is paused.
+
+### It is a layer above the others
+
+The new pauses do not press the older switches. A worker, a queue or a campaign works when its own pause, its computer's and the one of every
+computer are all off. So:
+
+- Every older command and file means what it meant: `worker pause` and `pause.json`, `md queue pause` and `queue.json`, `campaign pause` and
+  the stop files. A script that pauses the worker still pauses the worker alone.
+- Resuming brings back what was there before. A queue that was paused by itself stays paused when its computer goes on.
+- **Resume every computer** leaves a computer that is paused by itself paused, and resuming one computer does not lift the pause of every
+  computer. The commands and the window say which pause still holds.
+
+### What happens to work that runs
+
+| | `--drain` (the default) | `--now` |
+|---|---|---|
+| A job of the worker | the molecules in progress finish, then the job stops and frees its lanes, memory and GPU | they stop at their next checkpoint and start again from the beginning after the resume |
+| Molecules that run in the window | the ones in progress finish; the batch holds, with its lanes, memory and GPU | the same as for the worker; the batch holds |
+| A grid that is followed | gives the paused computer's unstarted molecules to the others, as in DIST-7 below | the same, with the molecules that were stopped |
+| The MD queue | the current run finishes, with its analysis; the next one waits | the run stops at its next pause point with a checkpoint, and is continued first |
+| A campaign's agent | the current run finishes; it claims, builds and starts nothing | the run stops with a checkpoint, and is continued first |
+| MD runs started from the window | the current run finishes; queued ones wait | the run stops with a checkpoint; the window resumes it first, if it is still open and nobody has paused, resumed or cancelled that run by itself meanwhile |
+
+A stop for this pause does not count against the 6 starts of an MD run. A drain can be turned into a now at any time. The MD queue's own hours
+and times still count under a drain, so they may stop the current run before it is done. An agent under the pause waits and goes on by itself; a
+stop file ends it.
+
+While **every** computer is paused, a grid moves no molecules, because the others are about to stop as well, and `batch run` still counts the
+paused computers as ready. The same is true for the seconds in which the end of that pause has reached the computer that follows the grid and not
+yet the others: each worker says whether it is this pause alone that holds it (`every_only`). After five minutes the grid stops waiting for a computer
+that has not heard, says so in its log, and gives its molecules to the others.
+
+**Campaigns and long pauses.** A run that has not changed for `stale_claim_h` (48 h) counts as abandoned, and its slot opens for the other computers
+(docs/CAMPAIGNS.md). While every computer is paused, each agent notes in time that its unfinished runs are still its own. A computer that is paused by
+itself for that long hands its slots over, which is what the limit is for.
+
+**Not held:**
+
+- a command that somebody types in a terminal (`build`, `md run`, `md resume`), also with `--detach` and when a window follows that run;
+- an MD run that a window has started and that goes on after that window was closed. The next window that opens there follows it when it is in the output
+  folder, and then asks it to stop if the pause says "now";
+- analyses, and a benchmark that somebody starts on the computer itself (the Machines dock, `machines --bench`).
+
+`machines pause` and `machines paused` list such MD runs of this computer with the `md pause` command of each, as far as they are in the output folder (at
+most two folders deep), in a campaign there, or on the MD queue's list. A run in another folder is not found.
+
+**Benchmarks of the worker.** Its own first benchmark waits. One that it runs when the pause comes finishes, or with `--now` stops and saves nothing; the
+worker's first one then starts again after the pause. A paused worker refuses one that another computer asks for.
+
+### A computer that is off, asleep or offline
+
+The pause is a file that says how things stand, not a message, so nobody has to be reachable. The computer that sets it writes the file and
+is done. The others follow once the file has reached them (the worker looks every 2 s, the queue every 10 s, an agent every minute while it runs something).
+
+- One that is off or asleep finds the file when it is back, before or after SyncThing has brought the newest one. **It can work for the time
+  until the file has arrived.** If it must not, pause it on its own keyboard.
+- The same holds for a resume: it goes on when it hears of it.
+- `machines paused` shows who has read the pause: the worker, the queue and the agents write what they have seen into their own status files. In the
+  Machines dock, "not confirmed" is a computer whose worker or MD queue is at work and has not said so yet; the dock does not look at campaigns. What is
+  not at work has nothing to confirm.
+- Two people who press at the same time: SyncThing keeps one file and a conflict copy, and the newest change of the two counts.
+- A computer with a settings folder of its own is not covered.
+
+**A file that cannot be read** counts as it did when it could be read last; a process that starts and finds one it cannot read counts it as a
+pause, since somebody has set one there. `machines resume` writes it anew.
+
+### Programs from before this pause
+
+A worker, a queue or an agent that was started before the update does not know these files and works on. So does a campaign that runs a
+frozen copy of older code (`code/`). `machines paused` says so and names the command that stops that one: `worker pause`, `md queue pause` or
+`campaign pause`. Restart the worker and the queue after the update. An MD run that goes on while the queue or the agent is restarted is asked to
+stop by the new process, when the pause says "now". Resume in the Campaigns dock starts no agent with older code while the pause holds.
+
+### Names
+
+- **A WSL2 instance** (`bench-pc-wsl`) uses the processor and the GPU of its Windows computer, so the pause of `bench-pc` holds it as well.
+  `machines resume bench-pc-wsl` lifts its own pause alone, and says so when `bench-pc` still holds it. The buttons in the window do the same; when only
+  `bench-pc` holds the instance they name `bench-pc`, and change its pause.
+- **A worker with a name of its own** (`worker --name second`) follows the computer it runs on, and `machines paused` lists it there. The same goes
+  for an agent started with `campaign work --machine NAME`.
+
 ## Pausing a machine, a closing laptop (DIST-7)
 
 Brandon (2026-11-11): "I'm often opening and closing my laptop throughout the day. Is there a way we include a pause
@@ -188,7 +289,9 @@ button on a machine and the work is redistributed?" Code: `dist/control.py`, `wo
 
 ### Pausing by hand
 
-- **Where:** the Machines dock (a Pause / Resume button per machine; its arrow has *Pause now*),
+This is the pause of the molecule jobs alone; the one for all the work of a computer is above.
+
+- **Where:** the Machines dock (the arrow beside a machine's Pause: *Pause its molecule jobs only*),
   `quantabench-cli worker pause [NAME] [--drain|--now]` and `worker resume [NAME]`, or `POST /v1/pause`.
 - **What it means:** the machine takes no new molecules.
   - `--drain` (the default) lets the molecules in progress finish.

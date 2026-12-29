@@ -33,10 +33,12 @@ step (backlog DIST-3).
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
+from datetime import datetime
 
-from PySide6.QtCore import QEvent, QObject, Qt, QUrl
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -69,6 +71,7 @@ COLUMNS = ("Machine", "Status", "Split", "Share", "Run", "Hardware", "Throughput
            "Updated", "Progress")
 COL = {name: k for k, name in enumerate(COLUMNS)}
 SPLIT_LABELS = {"auto": "Auto (measured speed)", "manual": "Manual weight", "off": "Off"}
+LOOK_AGAIN, LOOK_AGAIN_MS = 12, 5000      # how often and when rows that are "not confirmed" are read again after a change
 PRIORITY_CHOICES = ("default", "normal", "low", "background")
 
 
@@ -153,6 +156,13 @@ class MachinesPanel(QWidget):
         self.win = win
         self._refs: dict = {}
         self._statuses: dict = {}
+        self._on: dict = {}                      # {a worker with a name of its own: the computer it runs on}
+        self._looks = 0                          # how often ``_look_again`` still looks
+        self._look_timer = QTimer(self)
+        self._look_timer.setSingleShot(True)
+        self._look_timer.setInterval(LOOK_AGAIN_MS)
+        self._look_timer.timeout.connect(self._look_again)
+        self._profiles: dict = {}
         self._checked_at = 0.0
         self._busy = False
         self._benching = False
@@ -184,6 +194,7 @@ class MachinesPanel(QWidget):
         self.here.setWordWrap(True)
         self.here.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.here)
+        lay.addLayout(self._every_row())
         self.table = QTableWidget(0, len(COLUMNS))
         self.table.setHorizontalHeaderLabels(COLUMNS)
         self.table.verticalHeader().setVisible(False)
@@ -226,6 +237,49 @@ class MachinesPanel(QWidget):
         row.addStretch(1)
         lay.addLayout(row)
         self.refresh()
+
+    # ------------------------------------------------------------------ every computer (PAUSE-1)
+    def _every_row(self) -> QHBoxLayout:
+        """What holds everywhere, and the button that pauses every computer or lets them go on."""
+        row = QHBoxLayout()
+        self.every_text = QLabel()
+        self.every_text.setObjectName("every_computer")
+        self.every_text.setWordWrap(True)
+        self.every_btn = QToolButton()
+        self.every_btn.setObjectName("pause_every_computer")
+        menu = QMenu(self.every_btn)
+        self.every_now = QAction("Pause every computer now (what runs stops at its next checkpoint)", menu)
+        self.every_now.triggered.connect(lambda _c=False: self.pause_every(True, "now"))
+        menu.addAction(self.every_now)
+        self.every_btn.setMenu(menu)
+        self.every_btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+        self.every_btn.clicked.connect(lambda _c=False: self.pause_every(not self._every))
+        row.addWidget(self.every_text, 1)
+        row.addWidget(self.every_btn)
+        self._every: dict | None = None
+        return row
+
+    def _show_every(self) -> None:
+        from ..dist import pause as P
+
+        st = P.state()
+        self._every = st["every"]
+        self.every_btn.setText("Resume every computer" if self._every else "Pause every computer")
+        self.every_now.setVisible(not (self._every and self._every["mode"] == "now"))
+        self.every_btn.setToolTip("Every computer goes on; one that is paused by itself stays paused" if self._every else
+                                  "All the work on every computer that shares this settings folder: molecule jobs, MD run queues and "
+                                  "campaigns. What runs finishes, and nothing new starts. A computer that is off or offline follows when "
+                                  "it is back. The arrow: what runs stops at its next checkpoint.")
+        self.every_text.setText(f"<b>{P.why({'every': self._every})[:1].upper()}{P.why({'every': self._every})[1:]}</b>: "
+                                f"{P.MODE_TEXT[self._every['mode']]}, and nothing new starts." if self._every else "")
+
+    def pause_every(self, paused: bool, mode: str = "drain") -> None:
+        self.win.computer_pause.set(paused, every=True, mode=mode)
+
+    def pause_computer(self, key: str, paused: bool, mode: str = "drain") -> None:
+        """Pause all the work of one computer, or let it go on (``dist.pause``): through the settings folder, so also one that does not answer."""
+        also = self._over(key)["holding"]
+        self.win.computer_pause.set(paused, machine=key if key in also else self._on.get(key, key), mode=mode)
 
     # ------------------------------------------------------------------ a changed MD benchmark (MD-BENCH-3)
     def _md_notice_row(self, run_text: str, run_tip: str) -> tuple[QFrame, QLabel, QPushButton, QPushButton]:
@@ -759,7 +813,7 @@ class MachinesPanel(QWidget):
     def refresh(self) -> None:
         """Re-read the registry (cheap: a few small JSON files), the split settings and the lane plan."""
         from .. import settings as settings_mod
-        from ..dist import control, plan, profile
+        from ..dist import control, pause, plan, profile
 
         try:
             self.here.setText(self._lane_text())
@@ -774,8 +828,10 @@ class MachinesPanel(QWidget):
             self._statuses = control.load_statuses()
         except Exception:
             self._statuses = {}
+        self._on = pause.aliases(self._statuses)
         me = plan.norm_name(profile.machine_name())
-        by_name = {plan.norm_name(p.name): p for p in profiles}
+        self._show_every()
+        self._profiles = by_name = {plan.norm_name(p.name): p for p in profiles}
         names = sorted(set(by_name) | {me}, key=lambda n: (n != me, n))     # this computer always has a row
         for n in self._refs:                     # workers known only from settings or --worker
             if plan.norm_name(n) not in by_name and plan.norm_name(n) not in names:
@@ -791,7 +847,8 @@ class MachinesPanel(QWidget):
             for r, n in enumerate(names):
                 p = by_name.get(n)
                 ref = self._refs.get(n) or next((v for k, v in self._refs.items() if plan.norm_name(k) == n), None)
-                status = self._status(ref, p, n == me, n)
+                over = self._over(n)
+                status = self._status(ref, p, n == me, n, over)
                 share = self.shares.get(n)
                 hw = _hardware(p, n == me) if p else ("", "")
                 cells = {
@@ -809,19 +866,21 @@ class MachinesPanel(QWidget):
                 }
                 for c, name in enumerate(COLUMNS):
                     item = QTableWidgetItem(cells[name])
-                    if name == "Status" and ref is not None and ref.error:
-                        item.setToolTip(ref.error)
+                    if name == "Status":
+                        item.setToolTip(self._status_tip(status, over, ref))
                     if name == "MD (ns/day)" and p is not None:
                         item.setToolTip(_md_text(p, n == me)[1])
                     if name == "Hardware" and hw[1]:
                         item.setToolTip(hw[1])
                     self.table.setItem(r, c, item)
                 self.table.setCellWidget(r, COL["Split"], self._split_widget(n, s))
-                self.table.setCellWidget(r, COL["Run"], self._pause_widget(n, n == me, ref, status))
+                self.table.setCellWidget(r, COL["Run"], self._pause_widget(n, n == me, ref, status, over))
         finally:
             self._filling = False
         self._show_progress()
         self._fit_table()
+        self._looks = LOOK_AGAIN
+        self._look_later()
         self._update_md_notice(profiles, s)
         if selected in names:
             self.select(selected)
@@ -835,6 +894,41 @@ class MachinesPanel(QWidget):
             when = time.strftime("%H:%M", time.localtime(self._checked_at)) if self._checked_at else ""
             self.note.setText(f"Workers last checked at {when}." if when else
                               "Status shows the registry only; 'Check workers' asks each worker.")
+
+    def _over(self, key: str) -> dict:
+        """The pause that holds the computer of this row; for a worker with a name of its own, the computer it runs on."""
+        from ..dist import pause
+
+        on = self._on.get(key, key)
+        return pause.state(None if on == pause.key() else on, key)
+
+    def _status_tip(self, status: str, over: dict, ref) -> str:
+        late = ("Not confirmed: its worker or its MD queue is at work and has not said yet that it has read the "
+                f"{'end of the ' if not over['paused'] else ''}pause") if "not confirmed" in status else ""
+        return "\n".join(x for x in (over["why"], late, ref.error if ref is not None else "") if x)
+
+    def _look_later(self) -> None:
+        late = [r for r in range(self.table.rowCount()) if "not confirmed" in (self.table.item(r, COL["Status"]) or QTableWidgetItem()).text()]
+        if late and self._looks > 0:
+            self._look_timer.start()
+
+    def _look_again(self) -> None:
+        """The rows that say "not confirmed" again, for a minute after the last change: a worker and an MD queue at work answer in seconds."""
+        from ..dist import control, plan, profile
+
+        self._looks -= 1
+        with contextlib.suppress(Exception):
+            self._statuses = control.load_statuses()
+        for r, key in enumerate(self._names):
+            item = self.table.item(r, COL["Status"])
+            if item is None or "not confirmed" not in item.text():
+                continue
+            ref = self._refs.get(key) or next((v for k, v in self._refs.items() if plan.norm_name(k) == key), None)
+            here, over = key == plan.norm_name(profile.machine_name()), self._over(key)
+            status = self._status(ref, self._profiles.get(key), here, key, over)
+            item.setText(status)
+            item.setToolTip(self._status_tip(status, over, ref))
+        self._look_later()
 
     # ------------------------------------------------------------------ progress per machine (JOBS-PROGRESS-1)
     def set_progress(self, by_machine: dict[str, tuple[float | None, str]], on: bool) -> None:
@@ -926,48 +1020,86 @@ class MachinesPanel(QWidget):
         self._sync_window_settings()
         self.refresh()
 
-    def _pause_widget(self, key: str, here: bool, ref, status: str) -> QWidget:
-        paused = status.startswith("paused")
-        btn = QToolButton()
-        btn.setText("Resume" if paused else "Pause")
-        btn.setToolTip("Resume: it takes molecules again" if paused else
-                       "Pause: it takes no new molecules; the ones in progress finish. A grid that follows it gives "
-                       "its unstarted molecules to the other machines. The arrow: Pause now (the molecules in "
-                       "progress stop at their next checkpoint and are handed back).")
+    def _pause_widget(self, key: str, here: bool, ref, status: str, over: dict) -> QWidget:
+        """The Run column: Pause holds all the work of the computer (its worker, its MD queue, its campaigns), Resume lifts what the
+        status shows. The arrow has "now" and the worker's own pause, for its molecule jobs alone."""
+        whole = bool(over["computer"])
         reachable = here or (ref is not None and not ref.error)
-        btn.setEnabled(reachable)
-        if not paused:
-            menu = QMenu(btn)
-            now = QAction("Pause now (stop the running molecules)", menu)
-            now.triggered.connect(lambda _c=False, k=key: self.pause(k, True, "now"))
+        alone = not over["paused"] and status.startswith("paused")            # the worker's own pause, which it lifts itself when asked
+        whose = over["name"] or self._on.get(key, "")                          # a WSL2 instance, or a worker with a name of its own
+        from ..dist import pause as P
+
+        after = P.after_lift(key, over)
+        btn = QToolButton()
+        btn.setText("Resume" if whole or alone and reachable else "Pause")
+        btn.setToolTip(f"Resume{' ' + whose if whose else ''}: all its work goes on{after}" if whole else
+                       "Resume: its worker takes molecule jobs again" if alone and reachable else
+                       f"Pause all the work of {whose or 'this computer'}: molecule jobs, its MD run queue and its campaigns. What runs finishes, and "
+                       "nothing new starts; a grid gives its unstarted molecules to the other computers. One that does not answer follows "
+                       "when it is back. The arrow: stop what runs at its next checkpoint, or pause its molecule jobs alone.")
+        menu = QMenu(btn)
+        menu.setToolTipsVisible(True)
+        if alone and reachable:                                                # the rest of its work goes on: it can be paused as well
+            for text, mode in (("Pause all its work", "drain"), ("Pause all its work now (what runs stops at its next checkpoint)", "now")):
+                act = QAction(text, menu)
+                act.triggered.connect(lambda _c=False, k=key, m=mode: self.pause_computer(k, True, m))
+                menu.addAction(act)
+        elif over["mode"] != "now":
+            now = QAction("Stop what runs, too" + (f", also on {over['name']}" if over["name"] else "") if whole else "Pause now (what runs stops at its next checkpoint)", menu)
+            now.triggered.connect(lambda _c=False, k=key: self.pause_computer(k, True, "now"))
             menu.addAction(now)
+        if not over["paused"] and not alone:
+            menu.addSeparator()
+            for text, mode in (("Pause its molecule jobs only", "drain"), ("Pause its molecule jobs only, now", "now")):
+                act = QAction(text, menu)
+                act.setEnabled(reachable)
+                act.triggered.connect(lambda _c=False, k=key, m=mode: self.pause(k, True, m))
+                menu.addAction(act)
+        elif alone and not reachable:
+            menu.addSeparator()
+            act = QAction("Resume its molecule jobs", menu)
+            act.setEnabled(False)
+            act.setToolTip("Its worker has to answer for this: Check workers")
+            menu.addAction(act)
+        if menu.actions():
             btn.setMenu(menu)
             btn.setPopupMode(QToolButton.ToolButtonPopupMode.MenuButtonPopup)
-        btn.clicked.connect(lambda _c=False, k=key, p=paused: self.pause(k, not p, "drain"))
+        if alone and reachable:
+            btn.clicked.connect(lambda _c=False, k=key: self.pause(k, False))
+        else:
+            btn.clicked.connect(lambda _c=False, k=key, p=whole: self.pause_computer(k, not p))
         return btn
 
-    def _status(self, ref, p, here: bool, key: str = "") -> str:
+    def _status(self, ref, p, here: bool, key: str = "", over: dict | None = None) -> str:
         from ..dist import control
 
+        if over and over["paused"]:
+            return (f"paused ({over['mode']}), {'every computer' if over['every'] else 'all its work'}"
+                    + (", not confirmed" if self._unconfirmed(ref, key, over) else "")
+                    + (", unreachable" if ref is not None and ref.error and not here else ""))
         if here:
             st = control.read_pause()
             if st["paused"]:
                 return f"paused ({st['mode']})" + (", on battery" if st["reason"] == "battery" else "")
-        if ref is None:
-            last = self._statuses.get(key) or {}
-            if last.get("paused"):
+        last, gone = self._statuses.get(key) or {}, self._worker_gone(key)
+        own_last = not here and last.get("own_paused", last.get("paused"))       # this computer's own pause was read above
+        if ref is None or not ref.error and gone and (last.get("event") != "stop" or here or self._since_check(last)):     # no answer, or it has ended since
+            if own_last:
                 return "paused (last said)"
+            if last.get("paused") and not gone:
+                return "resumed, not confirmed"
             if p is not None and p.address:
                 return "worker (not checked)"
             return "this computer" if here else "no worker"
         if ref.error:
-            last = self._statuses.get(key) or {}
-            return "unreachable" + (", paused (last said)" if last.get("paused") else
+            return "unreachable" + (", paused (last said)" if own_last else
                                     (f", last said {last.get('updated', '')[:16]}" if last.get("updated") else ""))
-        q = (ref.info or {}).get("queue") or {}
+        q = self._newest(ref, key)
         running, queued = len(q.get("running", [])), len(q.get("queued", []))
         pause = q.get("pause") or {}
-        state = (f"paused ({pause.get('mode', 'drain')})" if q.get("paused") else "benchmarking" if q.get("hold") else
+        own = q.get("own_paused", q.get("paused"))
+        state = (f"paused ({pause.get('mode', 'drain')})" if own else "resumed, not confirmed" if q.get("paused") else
+                 "benchmarking" if q.get("hold") else
                  "busy" if running else "idle")
         extra = f", {queued} queued" if queued else ""
         if q.get("rejoin"):
@@ -977,6 +1109,45 @@ class MachinesPanel(QWidget):
         version = (ref.info or {}).get("quantabench_version", "")
         mismatch = f", version {version} (here {__version__})" if version and version != __version__ else ""
         return f"{state}{extra}{mismatch}{_sensor_text((ref.info or {}).get('sensors'))}"
+
+    def _newest(self, ref, key: str) -> dict:
+        """What the worker said last about its queue: its answer to the last Check workers, with the pause from its status file when that
+        one is newer (it writes the file at every change of a pause)."""
+        from ..dist import pause as P
+
+        q = dict((ref.info or {}).get("queue") or {}) if ref is not None and not ref.error else {}
+        last = self._statuses.get(key) or {}
+        if q and self._since_check(last):
+            q.update({k: last[k] for k in ("paused", "own_paused", "pause", P.SEEN) if k in last})
+        return q
+
+    def _since_check(self, last: dict) -> bool:
+        """Whether a worker has written this status file since the last Check workers began (the file tells whole seconds)."""
+        with contextlib.suppress(ValueError):
+            return datetime.fromisoformat(str(last.get("updated") or "")).timestamp() >= self._checked_at
+        return False
+
+    def _worker_gone(self, key: str) -> bool:
+        """Whether the worker of this row is known to have ended: it has said so, or, on this computer, its process is no more."""
+        from ..dist import pause as P
+        from ..dist.worker import lives_here
+
+        last = self._statuses.get(key) or {}
+        return last.get("event") == "stop" or bool(last) and self._on.get(key, key) == P.key() and lives_here(last) is False
+
+    def _unconfirmed(self, ref, key: str, over: dict) -> bool:
+        """Whether something works on that computer that has not read the pause ``over`` yet: its worker, or its MD queue. What is not at
+        work says nothing, and has nothing to confirm."""
+        from ..dist import pause as P
+        from ..md import run_queue as Q
+
+        last, gone, on = self._statuses.get(key) or {}, self._worker_gone(key), self._on.get(key, key)
+        answer = {} if on == P.key() or gone and self._since_check(last) else self._newest(ref, key)
+        worker = [r for r in (answer, {} if gone else last) if r]                # what it answered, and its file
+        if worker and not any(P.confirmed(r, over) for r in worker):
+            return True
+        queue = Q.load_state(on)
+        return Q.worker_alive(on, queue) and not P.confirmed(queue, over)
 
     # ------------------------------------------------------------------ actions
     def pause(self, key: str, paused: bool, mode: str = "drain") -> None:
@@ -1038,12 +1209,13 @@ class MachinesPanel(QWidget):
         self._busy = True
         self.refresh_btn.setEnabled(False)
         self.note.setText("Checking workers...")
+        began = float(int(time.time()))         # one that is off keeps the others' answers waiting: a pause can change meanwhile
 
         def done(refs):
             self._busy = False
             self.refresh_btn.setEnabled(True)
             self._refs = dict(refs or {})
-            self._checked_at = time.time()
+            self._checked_at = began
             self.note.setText(note_after)
             self.refresh()
 
@@ -1146,6 +1318,10 @@ def install(win) -> None:
     dock.visibilityChanged.connect(panel.on_visibility)
     win.machines_dock = dock
     win.machines_panel = panel
+    ctl = getattr(win, "computer_pause", None)
+    if ctl is not None:
+        ctl.changed.connect(lambda _st: panel.refresh())
+        ctl.said.connect(panel.note.setText)
     if panel.md_notice_due():        # a release changed the MD benchmark: say so once, without a dialog (MD-BENCH-3)
         win.statusBar().showMessage("This computer's MD benchmark is from an older benchmark version: View > "
                                     "Machines asks whether to run it again", 20000)

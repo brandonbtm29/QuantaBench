@@ -88,6 +88,7 @@ def known_computers(s: settings_mod.Settings, here: str, live: tuple[str, str] |
     is {column: text}, with "key", "here" and "tip_<column>" entries. ``live``: this computer's (lane spec, run
     priority) as Compute shows them. Reads files only: no worker is asked, no hardware probed."""
     from ..dist import control, profile
+    from ..dist import pause as pause_mod
     from .machines_panel import _hardware
 
     mk = settings_mod.machine_key
@@ -99,6 +100,7 @@ def known_computers(s: settings_mod.Settings, here: str, live: tuple[str, str] |
         statuses = control.load_statuses()
     except Exception:  # noqa: BLE001
         statuses = {}
+    other = pause_mod.aliases(statuses)              # a worker with a name of its own: the computer it runs on
     by_key: dict = {}
     for p in profiles:
         by_key.setdefault(mk(p.name), p)
@@ -125,13 +127,17 @@ def known_computers(s: settings_mod.Settings, here: str, live: tuple[str, str] |
         mc = s.machine_control_for(key)
         row["Grid split"] = (f"Manual weight {mc['weight']:g}" if mc["split"] == "manual"
                              else SPLIT_TEXT.get(mc["split"], mc["split"]))
-        if mine:
+        over = pause_mod.state(None if other.get(key, key) == here else other.get(key, key), key)
+        if over["paused"]:
+            row["Paused"] = f"yes ({over['mode']}), " + ("every computer" if over["every"] else "all its work")
+            row["tip_Paused"] = over["why"]
+        elif mine:
             pause = control.read_pause()
             row["Paused"] = (f"yes ({pause['mode']})" + (", on battery" if pause["reason"] == "battery" else "")
                              if pause["paused"] else "no")
             row["tip_Paused"] = "This computer's pause file (its worker, a grid's local share and the window follow it)"
         elif st:
-            row["Paused"] = "yes (last said)" if st.get("paused") else "no (last said)"
+            row["Paused"] = "yes (last said)" if st.get("own_paused", st.get("paused")) else "no (last said)"      # no computer's pause holds now
             row["tip_Paused"] = f"What its worker last wrote in its status file ({str(st.get('updated', ''))[:19]})"
         else:
             row["Paused"] = ""
