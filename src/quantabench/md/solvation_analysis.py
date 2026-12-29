@@ -29,7 +29,7 @@ import numpy as np
 from . import alchemy as AL
 from . import openmm_engine as OE
 from . import solvation as SV
-from .forcefield import run_label
+from .forcefield import recorded_ether_torsions, run_label
 
 KB = OE.BOLTZ_KCAL                           # kcal/mol/K
 R = 8.31446261815324                         # J/mol/K
@@ -72,6 +72,7 @@ class Result:
     density: float                           # g/cm³ of the box
     ns: float
     forcefield: str = ""
+    ether_torsions: str = ""                 # the molecule's perfluoroether torsion set (FF-1g), "" without one
     log_kaw: float | None = None             # in water
     vapour_pressure_Pa: float | None = None  # in its own liquid
     vapour_pressure_error: float | None = None   # as a factor
@@ -158,7 +159,7 @@ def analyze(folder: str | Path, *, settled: bool = True) -> Result:
     rho = (model.total_mass - solute) / vol[n - 1] / SV.AVOGADRO_A3            # the liquid alone, once the molecule is gone
     r = Result(meta["name"], meta["solute"]["smiles"], meta["solvent"]["name"], meta["solvent"]["smiles"], meta["solvent"].get("water") or "", T,
                total, error, elec, vdw, tail, halves, windows, n, n_all, rho, float(step[-1]) * float(cfg["timestep"]) / 1e6,
-               run_label(meta), reference=meta["choices"].get("reference_kcal"),
+               run_label(meta), recorded_ether_torsions(meta.get("molecule") or {}), reference=meta["choices"].get("reference_kcal"),
                reference_note=meta["choices"].get("reference_note") or "")
     rtln10 = kt * math.log(10.0)
     if n < n_all:
@@ -203,6 +204,9 @@ def partition(a: Result, b: Result) -> tuple[float, float]:
         raise SolvationError(f"{a.name} and {b.name}: two different molecules")
     if abs(a.temperature - b.temperature) > 0.5:
         raise SolvationError(f"{a.name} at {a.temperature:g} K and {b.name} at {b.temperature:g} K: one temperature for both")
+    if a.ether_torsions != b.ether_torsions:
+        raise SolvationError(f"{a.name} has the perfluoroether torsions {a.ether_torsions} and {b.name} has {b.ether_torsions}: one force field for "
+                             "both (--ether-torsions)")
     k = KB * a.temperature * math.log(10.0)
     return (a.dG_kcal - b.dG_kcal) / k, math.hypot(a.error, b.error) / k
 

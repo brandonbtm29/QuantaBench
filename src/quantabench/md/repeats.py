@@ -106,10 +106,6 @@ def _g(x) -> str:
     return "" if x is None else f"{x:g}" if isinstance(x, float) else str(x)
 
 
-def _short_ff(label: str) -> str:
-    return str(label or "").split(" (")[0].split(":")[0].strip()
-
-
 def _settings(f, result: Mapping) -> dict[str, str]:
     """The settings worth a line when they differ, as text."""
     cfg, meta = f.cfg, f.meta
@@ -157,6 +153,7 @@ def read(folder: str | Path, cache: Cache | None = None, structure: bool = True)
     structures (the isomers and the torsions' states)."""
     from ..dist.campaign import sigma_of
     from . import write_up as W
+    from .forcefield import short_label
     from .own_runs import _key
 
     folder = Path(folder)
@@ -173,7 +170,7 @@ def read(folder: str | Path, cache: Cache | None = None, structure: bool = True)
     asked = _num(cfg.get("lateral"))
     start = (f.meta.get("start") or {}).get("conformers") or {}
     run = Run(folder=str(folder), name=folder.name, liquid=f.name, smiles=f.smiles, key=_key(f.smiles) or f.smiles or f.name,
-              forcefield=_short_ff(f.molecule.get("label") or ""), temperature_K=_num(cfg.get("temperature")),
+              forcefield=short_label(f.molecule), temperature_K=_num(cfg.get("temperature")),
               n_molecules=int(f.meta["n_molecules"]) if f.meta.get("n_molecules") else None,
               # the edge that was asked for tells boxes apart; the edge as it ran moves by a fraction of an Å between repeats
               lateral_A=asked if asked else (round(lateral) if lateral else None),

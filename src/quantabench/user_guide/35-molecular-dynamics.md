@@ -77,7 +77,7 @@ times over.
 | Force field | For | Not for |
 |---|---|---|
 | `oplsaa`, the default | alkanes, perfluoroalkanes, benzene and fluorobenzenes | anything else: it says what is missing |
-| `oplsaa-pf` | the same and fluorotelomer-like chains, fluoroaromatics, alkyl fluorides, alcohols and fluoroalcohols, dialkyl ethers, open-chain perfluoroethers and hydrofluoroethers such as HFE-7000 to HFE-7500, from published parameters | molecules with a group nobody has published |
+| `oplsaa-pf` | the same and fluorotelomer-like chains, fluoroaromatics, alkyl fluorides, alcohols and fluoroalcohols, dialkyl ethers, open-chain perfluoroethers and hydrofluoroethers such as HFE-7000 to HFE-7500, from published parameters, with a few fitted torsions beside an ether O | molecules with a group nobody has published |
 | `oplsaa-any` | any organic molecule: published numbers where there are some, marked stand-ins elsewhere, and a grade | results you want to rely on, unless the grade is "all published" and the liquid was checked |
 | `openff` | most organic molecules | not tested here on perfluorinated liquids |
 | `gaff2` | most organic molecules | perfluorinated chains: perfluorohexane's σ came out 2.6 times too high |
@@ -109,11 +109,14 @@ and surface tension, and the branched HFE-7300 and HFE-7500, have not been compa
 before a slab. Refused: an O next to a CHF or CHF2 group, in a ring, on a benzene ring or beside a C=O. More in [the MD force fields' chapter](methods:mdff-overview) and
 [docs/FORCEFIELDS.md](../../../docs/FORCEFIELDS.md).
 
-**Perfluoroethers start stiff.** With the published torsions the bonds beside the O have barriers of 9 to 13 kcal/mol, where
-quantum chemistry gives 3 to 5. They do not turn at room temperature, so the liquid keeps the shapes it was built with.
-`--ether-torsions refit2026`, or **Perfluoroether torsions** in Simulate's Force field step, uses five torsions refitted to
-quantum chemistry. No liquid property has been compared with them yet, so the published set stays the default. For a study
-that compares runs, use the same set in all of them.
+**Perfluoroethers have refitted torsions.** With the published torsions the bonds beside the O have barriers of 9 to 13
+kcal/mol, where quantum chemistry gives 3 to 5. They do not turn at room temperature, so the liquid keeps the shapes it was
+built with. A perfluoroether, that is a molecule of carbon, fluorine and open-chain ether O only, therefore gets five torsions
+refitted to quantum chemistry. Any other molecule, a hydrofluoroether included, keeps the published ones. Choose a set yourself
+with `--ether-torsions black2017` (published) or `refit2026`, or with **Perfluoroether torsions** in Simulate's Force field
+step. The refit is labelled `transferred`, so compare the density with a measured one before a slab. Runs set up with
+QuantaBench 0.4.0 or earlier have the published set unless you asked for the refit, and they keep it. For a study that
+compares runs, use the same set in all of them; the README of every run folder names it.
 
 ### A molecule that nothing here covers
 
@@ -160,7 +163,7 @@ Lennard-Jones parameters, charges or torsions for one run, without touching the 
 - **`charges`:** by atom type, in e. The balance type takes up the difference, so the molecule stays neutral. Or every
   atom's charge in the molecule's own order: `{"atoms": [...]}`.
 - **`dihedrals`:** by the four atom classes, the four OPLS coefficients V1 to V4 in kcal/mol. For the Fourier style of
-  GAFF2, OpenFF and the perfluoroethers, a list of `[K, n, phase]`.
+  GAFF2, OpenFF and the perfluoroethers with the published torsions, a list of `[K, n, phase]`.
 - **`lj`:** by atom type, ε in kcal/mol and σ in Å.
 
 Every replaced value is recorded with the old one, in `ff.params` too, and the report's force field line says that it

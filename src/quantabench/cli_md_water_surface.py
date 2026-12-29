@@ -22,7 +22,7 @@ def register(msub) -> None:
     p.add_argument("--water", choices=list(W.MODELS), default=W.DEFAULT, help="water model (default %(default)s)")
     p.add_argument("--ff", default=None, help="force field: oplsaa-pf (default), oplsaa-any, openff, gaff2")
     p.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"], help="oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
-    p.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="oplsaa-pf: the torsions beside a perfluoroether O (as md liquid-slab)")
+    p.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="the torsions beside a perfluoroether O (as md liquid-slab)")
     p.add_argument("--overrides", metavar="FILE.json", help="parameters of the molecule to replace (as md liquid-slab)")
     p.add_argument("--cation", choices=list(W.CATIONS), default="Na", help="an anion's counter-ion (default Na)")
     p.add_argument("--temperature", type=float, default=d.temperature, help="K (default 298.15)")

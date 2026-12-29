@@ -474,13 +474,18 @@ def _model(runs: Sequence[Facts], G, known) -> str:
         s += (f" In {which} parameters differ from the published force field: " + "; or ".join(sets) + "."
               if len(sets) <= 3 else f" In {which} parameters differ from the published force field, in {len(sets)} different "
               "ways: the supporting information should list them.")
+    return s + _refit_sentence(runs)
+
+
+def _refit_sentence(runs: Sequence[Facts]) -> str:
+    """FF-1g: what the paragraph says of runs whose perfluoroether torsions are not the published ones."""
     refit = [f for f in runs if (f.molecule.get("options") or {}).get("ether_torsions") == "refit2026"]
-    if refit:                                             # FF-1g: not the published torsions, so the paragraph says so
-        which = "" if len(refit) == len(runs) else f" In {_n(len(refit))} of the runs"
-        s += ((which + " the" if which else " The") + " torsions about the C-C and C-O bonds next to a perfluoroether oxygen were not the published "
-              "ones: they were refitted to relaxed torsion scans of small perfluoroethers at the ωB97X-D3(BJ)/def2-TZVPP level on GFN2-xTB "
-              "geometries (QuantaBench's set refit2026), with all other parameters unchanged.")
-    return s
+    if not refit:
+        return ""
+    which = "" if len(refit) == len(runs) else f" In {_n(len(refit))} of the runs"
+    return ((which + " the" if which else " The") + " torsions about the C-C and C-O bonds next to a perfluoroether oxygen were not the published "
+            "ones: they were refitted to relaxed torsion scans of small perfluoroethers at the ωB97X-D3(BJ)/def2-TZVPP level on GFN2-xTB "
+            "geometries (QuantaBench's set refit2026), with all other parameters unchanged.")
 
 
 def _fallback_sentence(runs: Sequence[Facts]) -> str:
@@ -493,7 +498,7 @@ def _fallback_sentence(runs: Sequence[Facts]) -> str:
             charges = ((m.get("options") or {}).get("charges") or {})
             how = f" Its partial charges are {charges['label']}." if charges.get("status") == "computed" and charges.get("label") else ""
             seen.setdefault(f.smiles or f.name, f"For {f.name}, not every parameter is a published value ({tier}: {m.get('recipe', '')}); "
-                            "the missing ones were filled in by the nearest OPLS-AA type or a generic term, each listed with its source "
+                            "the others come from the nearest OPLS-AA type, a generic term, a related group or a fit to quantum chemistry, each listed with its source "
                             f"in the run's force-field report.{how} This model has not been validated against measured liquid properties. ")
     return "".join(seen.values())
 
@@ -638,7 +643,7 @@ def _film_model(runs: Sequence[Facts], G, known) -> str:
     changed = _distinct(_overrides(f) for f in runs if f.molecule.get("overrides"))
     if changed:
         s += f" Parameters that differ from the published force field: {'; or '.join(changed)}."
-    return s
+    return s + _refit_sentence([f for f in runs if f.meta.get("per_side")])
 
 
 def _film_start(runs: Sequence[Facts], G) -> str:

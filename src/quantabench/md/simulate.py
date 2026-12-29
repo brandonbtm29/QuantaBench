@@ -78,7 +78,8 @@ class SlabChoices:
     # force field
     ff: str = ""                            # "" = the default (oplsaa, switching to oplsaa-pf when it refuses)
     fccf_torsion: str = "gromacs"           # OPLS-AA's F-C-C-F torsion: gromacs | wj2001
-    ether_torsions: str = ""                # oplsaa-pf's torsions beside a perfluoroether O: "" = the default | black2017 | refit2026
+    ether_torsions: str = ""                # the torsions beside a perfluoroether O: black2017 | refit2026 | "" = the molecule's
+                                            # default (md.oplsaa_pf.default_pfe_torsions: the refit for a perfluoroether only)
     overrides_file: str = ""                # a JSON file of parameters to replace (``--overrides``), "" = none
     ff_charges: str = "auto"                # where the charges of "oplsaa-any" come from (``--ff-charges``)
     # long range (md.long_range)
@@ -174,9 +175,11 @@ class SlabChoices:
         return self.kind == "liquid-transport"
 
     def torsion_options(self) -> dict:
-        """The torsion options of ``md.forcefield.type_molecule`` (a perfluoroether set only where ``oplsaa-pf`` can be used)."""
+        """The torsion options of ``md.forcefield.type_molecule`` (a perfluoroether set only where the force field has one)."""
+        from .forcefield import ETHER_BACKENDS
+
         return {"fccf_torsion": self.fccf_torsion or "gromacs",
-                "ether_torsions": (self.ether_torsions or None) if self.ff in ("", "oplsaa-pf") else None}
+                "ether_torsions": (self.ether_torsions or None) if self.ff in ("", *ETHER_BACKENDS) else None}
 
     @property
     def on_water(self) -> bool:

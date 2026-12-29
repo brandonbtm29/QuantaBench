@@ -27,7 +27,7 @@ def register(msub) -> None:
                                               "molecule or anion, dodecyl sulfate for one, with a grade), openff, gaff2")
     w.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
                    help="oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
-    w.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="oplsaa-pf: the torsions beside a perfluoroether O (as md liquid-slab)")
+    w.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="the torsions beside a perfluoroether O (as md liquid-slab)")
     w.add_argument("--overrides", metavar="FILE.json", help="parameters of the molecule to replace (as md liquid-slab)")
     w.add_argument("--temperature", type=float, default=298.15, help="K (default 298.15)")
     w.add_argument("--lateral", type=float, default=40.0, help="width of the box, Å (default 40)")

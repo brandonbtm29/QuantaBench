@@ -243,18 +243,20 @@ def test_the_perfluoroether_torsions_are_a_choice_of_the_form(tmp_path):
         p = w.simulate_panel
         assert [p.ether_box.itemData(i) for i in range(p.ether_box.count())] == ["", "black2017", "refit2026"]
         p.set_molecule("FC(F)(F)C(F)(F)C(F)(F)OC(F)(F)F", "ether")
-        assert p.read_form().ether_torsions == ""
+        assert p.read_form().ether_torsions == "" and "refit for perfluoroethers" in p.ether_box.currentText()
         before = p._key(p.read_form())
-        _select(p.ether_box, "refit2026")
-        ch = p.read_form()
-        assert ch.ether_torsions == "refit2026" and p._key(ch) != before
-        p.check_typing()
-        assert _wait(app, lambda: not p.busy)
-        assert "✓" in p.type_status.text()
+        for name, want in (("", "refit2026"), ("black2017", "black2017"), ("refit2026", "refit2026")):
+            _select(p.ether_box, name)
+            ch = p.read_form()
+            assert ch.ether_torsions == name and (p._key(ch) != before) == bool(name)
+            p.check_typing()
+            assert _wait(app, lambda: not p.busy)
+            assert "✓" in p.type_status.text() and p.typed.tm.options["ether_torsions"] == want
         _select(p.ff_box, "gaff2")
         assert not p.ether_box.isEnabled() and p.read_form().torsion_options()["ether_torsions"] is None
-        _select(p.ff_box, "oplsaa-pf")
-        assert p.ether_box.isEnabled()
+        for ff in ("oplsaa-pf", "oplsaa-any"):
+            _select(p.ff_box, ff)
+            assert p.ether_box.isEnabled(), ff
     finally:
         _close(app, w)
 

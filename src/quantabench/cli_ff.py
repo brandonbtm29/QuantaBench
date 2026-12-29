@@ -39,6 +39,7 @@ def register(sub) -> None:
                         f"error; computed whatever the tables have: {', '.join(CHARGE_CHOICES[2:])}, or cm5x<number> for CM5 with "
                         "another scale (cm5x1.2)")
     b.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"], help="as md liquid-slab")
+    b.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="as md liquid-slab")
     b.add_argument("--overrides", metavar="FILE.json", help="parameters to replace, as md liquid-slab (fitted torsions)")
     b.add_argument("--seed", type=int, default=42, help="seed of the conformer search (default 42, as the MD recipes)")
     b.add_argument("--all", action="store_true", help="print every parameter, not only the fallbacks")
@@ -77,6 +78,7 @@ def resolve(text: str) -> tuple[str, str]:
 
 def _print(tm, show_all: bool) -> None:
     from .md import ff_any as A
+    from .md import forcefield as F
 
     g, why = A.grade(tm)
     qi = tm.options.get("charges") or {}
@@ -87,6 +89,8 @@ def _print(tm, show_all: bool) -> None:
         print(f"  That means: {A.GRADES[g]}.")
     print(f"  Charges: {qi.get('label', 'the force field own charges')} ({qi.get('status', A.PUBLISHED)}); sum "
           f"{float(tm.charges.sum()):+.4f} e, molecule {f'{tm.formal_charge:+d}' if tm.formal_charge else 0}.")
+    for line in F.ether_lines(tm):
+        print(f"  {line}")
     s = A.summary(tm)
     names = {"lj": "Lennard-Jones types (per atom)", "charge": "charges (per atom)", "bond": "bonds", "angle": "angles",
              "dihedral": "torsions", "improper": "impropers"}
@@ -123,7 +127,7 @@ def _build(args) -> int:
     try:
         mol = F.prepare_molecule(smiles, seed=args.seed)
         tm = F.type_molecule(smiles, args.name or found, A.KEY, mol=mol, overrides=overrides, fccf_torsion=args.fccf_torsion,
-                             ions=True, charges=args.charges)
+                             ions=True, charges=args.charges, ether_torsions=args.ether_torsions)
     except F.ForceFieldError as exc:
         print(f"Refused: {exc}", file=sys.stderr)
         return 2
@@ -137,7 +141,10 @@ def _build(args) -> int:
     _print(tm, args.all)
     if files:
         print(f"Wrote {', '.join(f.name for f in files)} to {files[0].parent}")
-    print(f"Use it in a run with --ff {A.KEY}" + (" (ions: md water-slab)" if tm.formal_charge else "")
+    ether = args.ether_torsions if tm.options.get("ether_torsions") else ""
+    if args.ether_torsions and not ether:
+        print(f"--ether-torsions {args.ether_torsions} changes nothing: none of the terms this molecule got here is one of those torsions.")
+    print(f"Use it in a run with --ff {A.KEY}" + (f" --ether-torsions {ether}" if ether else "") + (" (ions: md water-slab)" if tm.formal_charge else "")
           + "; fitted torsions go in with --overrides.")
     return 0
 

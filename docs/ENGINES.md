@@ -1667,7 +1667,7 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
 | key | what | charges | mixing, 1-4 LJ / Coulomb | covers | runs |
 |---|---|---|---|---|---|
 | `oplsaa` (default) | OPLS-AA with Watkins & Jorgensen's 2001 perfluoroalkane types (opls_961-965) | the force field's | geometric, 0.5 / 0.5 | alkanes, perfluoroalkanes (CF4, branched, cyclic), benzene and fluorobenzenes (GROMACS' ring C-F types: 718/719, 727/728 next to one ring F, 720/721 between two); everything else is refused with a pointer to the others | in process, core install |
-| `oplsaa-pf` | OPLS-AA/PF (FF-1, `md.oplsaa_pf`): `oplsaa` plus published fluorinated-group parameters (GROMACS' other fluorine types, Pádua 2002's fluorocarbon/hydrocarbon junction torsions, Silva et al. 2016's 1H,1H-perfluoroalcohols, Black et al. 2017's perfluoroethers, CL&P's sulfonate and trifluoroacetate heads) | the published group charges, never redistributed | geometric, 0.5 / 0.5 | everything `oplsaa` covers (same model), plus semifluorinated chains, ring F/CF3/CH3/Br, monoalkyl fluorides, alcohols, TFE and n:1 FTOHs, dialkyl ethers, hydrofluoroethers (HFE-7000 to -7500), open-chain perfluoroethers (written with `dihedral_style fourier`); anions and Li+/Na+/K+ typed but not run as liquids | in process, core install |
+| `oplsaa-pf` | OPLS-AA/PF (FF-1, `md.oplsaa_pf`): `oplsaa` plus published fluorinated-group parameters (GROMACS' other fluorine types, Pádua 2002's fluorocarbon/hydrocarbon junction torsions, Silva et al. 2016's 1H,1H-perfluoroalcohols, Black et al. 2017's perfluoroethers, CL&P's sulfonate and trifluoroacetate heads) | the published group charges, never redistributed | geometric, 0.5 / 0.5 | everything `oplsaa` covers (same model), plus semifluorinated chains, ring F/CF3/CH3/Br, monoalkyl fluorides, alcohols, TFE and n:1 FTOHs, dialkyl ethers, hydrofluoroethers (HFE-7000 to -7500), open-chain perfluoroethers (with the published torsions written with `dihedral_style fourier`); anions and Li+/Na+/K+ typed but not run as liquids | in process, core install |
 | `oplsaa-any` | OPLS-AA/any (FF-PIPE, `md.ff_any`): `oplsaa-pf` where it types the molecule, else published OPLS-AA types and terms (foyer's oplsaa.xml, CL&P's alkylsulfates and alkylsulfonates) with labelled fallbacks; every molecule gets a grade. Never chosen automatically | published where all atoms have one, else computed (0.65 × CM5 from GFN1-xTB; `--ff-charges`) | geometric, 0.5 / 0.5 | any organic molecule or anion of H, C, N, O, F, P, S, Cl, Br, I | in process; xtb for the charges |
 | `gaff2` | GAFF2 (AmberTools' gaff2.dat + parmchk2) | AM1-BCC (antechamber, sqm) | Lorentz-Berthelot, 0.5 / 0.8333 | any organic molecule | AmberTools' Python (below) |
 | `openff` | OpenFF Sage, `openff-2.3.0.offxml` (`--offxml` for another) | AM1-BCC (AmberTools sqm through the OpenFF toolkit) | Lorentz-Berthelot, 0.5 / 0.8333 | any organic molecule Sage covers | AmberTools' Python, exported by OpenFF Interchange |
@@ -1689,11 +1689,13 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   term (V1 -2.5, V3 0 kcal/mol), what the validated C6F14 pilots ran; `wj2001` is Watkins & Jorgensen's own term
   (Table 5: V3 0.25 kcal/mol). The choice is in ff.params (a header line, and the term's label `F-CT-CT-F W&J 2001`),
   liquid_setup.json and run.json (`options`). C6F14's bulk density with either: docs/FORCEFIELDS.md, caveat 2.
-- **The torsions beside a perfluoroether's O** (`--ether-torsions`, `oplsaa-pf`; every `md` command that takes `--fccf-torsion`, and Simulate > Set up).
-  `black2017` is Black et al.'s set as published, `refit2026` our refit of five of its torsions to quantum chemistry. With the published set these bonds do
-  not turn at room temperature, so a liquid keeps the conformers it was built with. It matters for perfluoroethers and for the perfluoroalkyl side of
-  hydrofluoroethers; no other molecule changes. The choice is in ff.params, liquid_setup.json and run.json (`options`) and in the methods paragraph.
-  Why, and the checks: docs/FORCEFIELDS.md.
+- **The torsions beside a perfluoroether's O** (`--ether-torsions`, `oplsaa-pf` and `oplsaa-any`; every `md` command that takes `--fccf-torsion`, and
+  Simulate > Set up). `black2017` is Black et al.'s set as published, `refit2026` our refit of five of its torsions to quantum chemistry. With the published
+  set these bonds do not turn at room temperature, so a liquid keeps the conformers it was built with. Without the option the molecule decides: a
+  perfluoroether, that is carbon, fluorine and open-chain ether O only, gets the refit, and any other molecule the published set
+  (`md.oplsaa_pf.default_pfe_torsions`). The choice matters for every molecule with a fluorinated carbon on an ether O, so also for the perfluoroalkyl side
+  of a hydrofluoroether, and for no other. It is in ff.params, liquid_setup.json and run.json (`options`) and in the methods paragraph. A run folder keeps what it was built with, whatever
+  the default is when it goes on. Why, and the checks: docs/FORCEFIELDS.md.
 - **Where the OPLS-AA/PF numbers come from.** `md/oplsaa_pf.py` keeps each value as GROMACS' oplsaa.ff or CL&P's
   il.ff (github.com/paduagroup/clandp, commit 898c19d5a4, MIT) or Black et al.'s PFE.xml
   (github.com/mosdef-hub/forcefield_perfluoroethers, commit f8fa0aff6c) writes it, with its line;
@@ -1741,8 +1743,9 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   type that takes up the difference so the molecule stays neutral, or lists every atom in the molecule's order
   (`"atoms": [...]`, for example CM5 charges; a rounding miss up to 0.01 e is spread evenly, with a note).
   `dihedrals` goes by the torsion's label in ff.params, either way round, with V1 to V4 for the OPLS force fields or
-  `[[K, n, phase], ...]` for the molecules written with `dihedral_style fourier` (GAFF2, OpenFF, perfluoroethers); all
-  terms of that label are replaced. An unknown section, type or label, or charges that do not add up to the formal
+  `[[K, n, phase], ...]` for the molecules written with `dihedral_style fourier` (GAFF2, OpenFF, perfluoroethers with the
+  published torsions or with O-CF2-O); all terms of that label are replaced. `"ether_torsions": "black2017"` or `"refit2026"` says which
+  perfluoroether torsions the values belong to: the molecule gets that set, and `--ether-torsions` with the other one is refused. An unknown section, type or label, or charges that do not add up to the formal
   charge, refuse the folder. Träg & Zahn's GAFF2 fluorocarbon refit (J. Mol. Model. 2019, 25, 39) is such a torsion
   refit; its numbers are not shipped (BACKLOG FF-1c).
 

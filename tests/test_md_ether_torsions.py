@@ -1,25 +1,70 @@
 """Perfluoroether torsions of oplsaa-pf (FF-1g): the published set stays as the paper prints it and selectable by name, the
-refit is a labelled variant, and its profiles stay on the stored quantum chemistry scans."""
+refit is a labelled variant and the default for a perfluoroether only, a run keeps the set it was built with, and the refit's
+profiles stay on the stored quantum chemistry scans."""
 
 import importlib.util
 import json
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from quantabench import cli
+from quantabench.dist import campaign as C
 from quantabench.md import bulk as B
+from quantabench.md import ff_any as A
+from quantabench.md import ff_surrogate as FS
 from quantabench.md import forcefield as F
 from quantabench.md import liquid as L
 from quantabench.md import oplsaa_pf as PF
+from quantabench.md import own_runs as OR
+from quantabench.md import repeats as RP
+from quantabench.md import reweight as RW
 from quantabench.md import simulate as SIM
+from quantabench.md import solvation_analysis as SA
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "tests" / "data" / "ether_torsions_qm.json"
 PROPYL = "FC(F)(F)C(F)(F)C(F)(F)OC(F)(F)F"            # CF3CF2CF2OCF3
 HFE7000 = "COC(F)(F)C(F)(F)C(F)(F)F"
+
+#: carbon, fluorine and open-chain ether O and nothing else: the refit is the default
+PERFLUOROETHERS = {
+    "propyl": PROPYL,
+    "diethyl": "FC(F)(F)C(F)(F)OC(F)(F)C(F)(F)F",
+    "dibutyl": "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)OC(F)(F)C(F)(F)C(F)(F)C(F)(F)F",
+    "glyme": "FC(F)(F)OC(F)(F)C(F)(F)OC(F)(F)F",
+    "O-CF2-O": "FC(F)(F)OC(F)(F)OC(F)(F)F",
+    "branched": "FC(F)(F)C(F)(F)C(F)(F)OC(F)(C(F)(F)F)C(F)(F)OC(F)(F)C(F)(F)F",
+    "a carbon with four carbons": "FC(F)(F)OC(F)(F)C(F)(F)C(C(F)(F)F)(C(F)(F)F)C(F)(F)F",          # OPLS-AA's own alkane C, without H
+}
+#: the same torsions in a molecule with anything else: one C-H bond is enough for the published set
+NOT_PERFLUOROETHERS = {
+    "HFE-7000": HFE7000,
+    "HFE-7100": "COC(F)(F)C(F)(F)C(F)(F)C(F)(F)F",
+    "HFE-7200": "CCOC(F)(F)C(F)(F)C(F)(F)C(F)(F)F",
+    "HFE-7500": "CCOC(F)(C(F)(F)C(F)(F)C(F)(F)F)C(F)(C(F)(F)F)C(F)(F)F",
+    "one -CF2CH2OH end": "OCC(F)(F)OC(F)(F)C(F)(F)OC(F)(F)F",
+    "two -CF2CH2OH ends": "OCC(F)(F)OC(F)(F)C(F)(F)OC(F)(F)CO",
+    "sulfonate": "FC(F)(F)C(F)(F)OC(F)(F)C(F)(F)C(F)(F)C(F)(F)S(=O)(=O)[O-]",
+}
+#: what only oplsaa-any types, with the published torsions by analogy
+ANY_ONLY = {
+    "CHF2 end": "FC(F)C(F)(F)C(F)(F)C(F)(F)OC(F)(F)C(F)(F)F",
+    "deuterium": "[2H]C(F)(F)C(F)(F)OC(F)(F)C(F)(F)F",
+    "O-CH3 on a perfluoroether": "COC(F)(F)C(F)(F)OC(F)(F)F",
+    "acid": "FC(F)(F)C(F)(F)C(F)(F)OC(F)(C(F)(F)F)C(=O)O",
+    "chlorine": "ClC(F)(F)C(F)(F)OC(F)(F)C(F)(F)F",
+    "ring": "FC(F)(F)C(F)(F)C1(F)OC(F)(F)C(F)(F)C1(F)F",
+    "two O on a CF": "FC(F)(F)C(F)(OC(F)(F)F)OC(F)(F)F",
+}
+
+
+def _sets(tm):
+    """Which sets the molecule's refittable torsions are from, by their labels."""
+    return {k.split(" ")[0] for k in tm.dihedral_types if k.removesuffix(" ~").split(" ")[-1] in F.PFE_REFIT_LABELS and k.startswith("pfe")}
 
 #: Black et al. 2017, Supporting Information, Tables S3 and S4 (read from the PDF, 2026-12-25): V0..V4 in kcal/mol and
 #: f1..f4 in degrees of E = V0/2 + V1/2 [1 + cos(phi - f1)] + V2/2 [1 - cos(2 phi - f2)] + V3/2 [1 + cos(3 phi - f3)]
@@ -59,8 +104,8 @@ def test_one_published_term_alone_is_the_whole_profile_of_its_figure():
     assert max(three) - min(three) == pytest.approx(5.37, abs=0.01)
 
 
-def test_the_default_is_the_published_set_and_it_is_selectable_by_name():
-    assert PF.PFE_TORSIONS_DEFAULT in PF.PFE_TORSION_SETS and set(PF.PFE_TORSION_SETS) == {"black2017", "refit2026"}
+def test_the_published_set_is_selectable_by_name():
+    assert {PF.PFE_TORSIONS_DEFAULT, PF.PFE_TORSIONS_PUBLISHED} == set(PF.PFE_TORSION_SETS) == {"black2017", "refit2026"}
     named = F.type_molecule(PROPYL, ff="oplsaa-pf", ether_torsions="black2017")
     assert named.tier == "published" and named.styles["dihedral"] == "fourier"
     assert named.options["ether_torsions"] == "black2017" and named.options["ether_dihedrals"] == 9
@@ -71,10 +116,227 @@ def test_the_default_is_the_published_set_and_it_is_selectable_by_name():
             want = t.coeffs if t.style == "fourier" else PF.opls_to_fourier(t.coeffs)       # the molecule is written as fourier
             assert named.dihedral_types[label].coeffs == pytest.approx(list(want))
             assert "PFE.xml" in named.dihedral_types[label].source
-    assert any("black2017" in n and "--ether-torsions refit2026" in n for n in named.notes)
-    if PF.PFE_TORSIONS_DEFAULT == "black2017":          # the default is one line in md/oplsaa_pf.py
-        default = F.type_molecule(PROPYL, ff="oplsaa-pf")
-        assert default.dihedral_types == named.dihedral_types and default.options == named.options
+    assert any("black2017 (as asked for)" in n and "--ether-torsions refit2026" in n for n in named.notes)
+
+
+# -------------------------------------------------------------------------------------------------- the default
+@pytest.mark.parametrize("name", list(PERFLUOROETHERS))
+def test_a_perfluoroether_gets_the_refit(name):
+    smiles = PERFLUOROETHERS[name]
+    refit = F.type_molecule(smiles, ff="oplsaa-pf", ether_torsions="refit2026")
+    for ff in (None, "oplsaa-pf", "oplsaa-any"):
+        tm = F.type_molecule(smiles, ff=ff)
+        assert _sets(tm) == {"pfe-refit"} and tm.options["ether_torsions"] == "refit2026", ff
+        assert tm.dihedrals == refit.dihedrals and {k: t.coeffs for k, t in tm.dihedral_types.items()} == {
+            k: t.coeffs for k, t in refit.dihedral_types.items()}, ff
+        assert any("refit2026 (the default for a perfluoroether)" in n and "--ether-torsions black2017" in n for n in tm.notes), ff
+        old = F.type_molecule(smiles, ff=ff, ether_torsions="black2017")                       # the published set is one option away
+        assert _sets(old) == {"pfe"} and old.options["ether_torsions"] == "black2017", ff
+
+
+@pytest.mark.parametrize("name", list(NOT_PERFLUOROETHERS))
+def test_any_other_molecule_keeps_the_published_set(name):
+    smiles = NOT_PERFLUOROETHERS[name]
+    ions = name == "sulfonate"
+    want = F.type_molecule(smiles, ff="oplsaa-pf", ions=ions, ether_torsions="black2017")
+    for ff in (None, "oplsaa-pf", "oplsaa-any"):
+        tm = F.type_molecule(smiles, ff=ff, ions=ions)
+        assert _sets(tm) == {"pfe"} and tm.options["ether_torsions"] == "black2017", ff
+        assert tm.dihedral_types == want.dihedral_types and tm.dihedrals == want.dihedrals, ff
+        assert any("black2017 (the default for this molecule" in n for n in tm.notes), ff
+        by_name = F.type_molecule(smiles, ff=ff, ions=ions, ether_torsions="refit2026")          # still a choice, and said to be one
+        assert _sets(by_name) == {"pfe-refit"} and any("refit2026 (as asked for)" in n for n in by_name.notes), ff
+
+
+@pytest.mark.parametrize("name", list(ANY_ONLY))
+def test_what_only_oplsaa_any_types_keeps_the_published_set(name):
+    """A C-H (or C-D) bond, another element, an O in a ring, or a group without published types: the refit's scans say nothing about them."""
+    with pytest.raises(F.ForceFieldError):
+        F.type_molecule(ANY_ONLY[name], ff="oplsaa-pf")
+    tm = F.type_molecule(ANY_ONLY[name], ff="oplsaa-any", charges="mmff")
+    assert _sets(tm) == {"pfe"} and tm.options["ether_torsions"] == "black2017" and tm.options["ether_dihedrals"] > 0
+    assert any("the default only where OPLS-AA/PF types a molecule of carbon, fluorine and ether O alone" in n for n in tm.notes)
+    got = F.type_molecule(ANY_ONLY[name], ff="oplsaa-any", charges="mmff", ether_torsions="refit2026")
+    assert _sets(got) == {"pfe-refit"} and got.options["ether_dihedrals"] == tm.options["ether_dihedrals"]
+
+
+def test_computed_charges_do_not_change_the_set():
+    for smiles, want in ((PROPYL, "refit2026"), (PERFLUOROETHERS["glyme"], "refit2026"), (NOT_PERFLUOROETHERS["one -CF2CH2OH end"], "black2017")):
+        for charges in ("auto", "mmff"):
+            assert F.type_molecule(smiles, ff="oplsaa-any", charges=charges).options["ether_torsions"] == want, (smiles, charges)
+    with pytest.raises(F.ForceFieldError, match="choose black2017 or refit2026"):
+        A.type_any(F.prepare_molecule(PROPYL), ether="mine")
+
+
+def test_no_type_of_a_perfluoroether_carries_hydrogen():
+    """The rule is by the atoms' types: no type but those of the two families and the bare alkane carbon leaves it a perfluoroether."""
+    mine = [k for k, t in PF.TYPES.items() if t.family in PF.PFE_FAMILIES]
+    assert {PF.TYPES[k].element for k in mine} == {"C", "F", "O"} and PF.TYPES[PF.BARE_CARBON].element == "C"
+    ether = [k for k in mine if PF.TYPES[k].family == "pfpe"]
+    assert PF.default_pfe_torsions(ether) == PF.default_pfe_torsions(mine) == PF.default_pfe_torsions([*mine, PF.BARE_CARBON]) == "refit2026"
+    for other in [k for k in PF.TYPES if k not in (*mine, PF.BARE_CARBON)] + ["c3", ""]:
+        assert PF.default_pfe_torsions([*mine, other]) == "black2017", other
+    for no_ether in ([], ["opls_962", "opls_965"], ["opls_135", "opls_140"], [PF.BARE_CARBON]):
+        assert PF.default_pfe_torsions(no_ether) == "black2017"
+    # a torsion on its own does not say what molecule it is in
+    assert PF.dihedral_parameters("pfpe_180", "pfpe_139", "pfpe_139", "pfpe_965").label == "pfe OS-CF-CF-F"
+
+
+# ------------------------------------------------------------------------------ what exists keeps the set it has
+def _stored(smiles=PROPYL, ether="black2017", options=True):
+    d = json.loads(json.dumps(F.type_molecule(smiles, "liq", "oplsaa-pf", ether_torsions=ether).to_dict()))
+    if not options:                                   # typed before the refit existed
+        for key in ("ether_torsions", "ether_dihedrals"):
+            d["options"].pop(key, None)
+    return d
+
+
+def test_the_set_a_stored_molecule_has():
+    assert F.recorded_ether_torsions(_stored()) == F.recorded_ether_torsions(_stored(options=False)) == "black2017"
+    assert F.recorded_ether_torsions(_stored(ether="refit2026")) == "refit2026"
+    assert F.recorded_ether_torsions(_stored(HFE7000, options=False)) == "black2017"
+    old_any = json.loads(json.dumps(F.type_molecule(ANY_ONLY["ring"], ff="oplsaa-any", charges="mmff").to_dict()))
+    old_any["options"].pop("ether_torsions")
+    assert F.recorded_ether_torsions(old_any) == "black2017"
+    for smiles in ("CCCCCC", "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)F", "CCOCC"):
+        assert F.recorded_ether_torsions(F.type_molecule(smiles).to_dict()) == ""
+    assert F.recorded_ether_torsions({}) == ""
+    assert F.recorded_ether_torsions(F.type_molecule(PROPYL)) == "refit2026"                   # a typed molecule as well as a stored one
+
+
+@pytest.mark.parametrize("options", [True, False])
+def test_a_folder_that_exists_keeps_its_torsions(tmp_path, options):
+    """A run built with the published set reads its own files: loading it, or changing its engine, types nothing again."""
+    tm = F.type_molecule(PROPYL, "liq", "oplsaa-pf", ether_torsions="black2017")
+    L.write_liquid_slab(tm, tmp_path, L.LiquidSlabConfig(engine="openmm", packing="lattice", lateral=25.5, slab_thickness=25.5,
+                                                         dispersion="cutoff12", dump_every=0), density_estimate=1.6)
+    path = tmp_path / "liquid_setup.json"
+    if not options:
+        meta = json.loads(path.read_text(encoding="utf-8"))
+        meta["molecule"]["options"] = {k: v for k, v in meta["molecule"]["options"].items() if not k.startswith("ether")}
+        path.write_text(json.dumps(meta), encoding="utf-8")
+    before = (tmp_path / "ff.params").read_text(encoding="utf-8")
+    assert "pfe OS-CF-CF-CF" in before and "pfe-refit" not in before
+    for step in (lambda: None, lambda: L.set_engine(tmp_path, "lammps"), lambda: L.set_engine(tmp_path, "openmm")):
+        step()
+        loaded, _cfg, meta = L.load_folder(tmp_path)
+        assert _sets(loaded) == {"pfe"} and loaded.dihedral_types == tm.dihedral_types
+        assert F.recorded_ether_torsions(meta["molecule"]) == "black2017"
+        after = (tmp_path / "ff.params").read_text(encoding="utf-8")
+        assert "pfe OS-CF-CF-CF" in after and "pfe-refit" not in after
+
+
+@pytest.mark.parametrize("ff", ["oplsaa-pf", "oplsaa-any"])
+def test_the_fit_to_measurements_retypes_with_the_runs_own_set(ff):
+    def again(ether, options=True):
+        """The molecule of a run with a changed Lennard-Jones type, typed again without the change."""
+        tm = F.type_molecule(PROPYL, "liq", ff, ether_torsions=ether, overrides={"lj": {"pfpe_180": {"epsilon": 0.2}}})
+        assert tm.overrides
+        if not options:
+            tm.options = {k: v for k, v in tm.options.items() if not k.startswith("ether")}
+        return FS.plain([_run("r", tm)])
+
+    for ether in ("black2017", "refit2026"):
+        assert again(ether).dihedral_types == F.type_molecule(PROPYL, "liq", ff, ether_torsions=ether).dihedral_types, ether
+    assert _sets(again("black2017", options=False)) == {"pfe"}
+
+
+def _run(name, tm):
+    return SimpleNamespace(name=name, tm=tm, key=tm.smiles, protocol="p")
+
+
+def test_a_fit_keeps_its_set_and_takes_no_other(tmp_path):
+    """The overrides that md ff-step and md ff-surrogate write carry the set: the next run has it without being told, and not the other one."""
+    old = F.type_molecule(PROPYL, "liq", "oplsaa-pf", ether_torsions="black2017")
+    new = F.type_molecule(PROPYL, "liq", "oplsaa-pf")
+    p = RW.Parameter("epsilon", "pfpe_180")
+    o = json.loads(json.dumps(RW.next_overrides(_run("r", old), {p: 0.2}, "a step")))
+    assert o["ether_torsions"] == "black2017" and o["lj"]["pfpe_180"]["epsilon"] == 0.2
+    path = tmp_path / "o.json"
+    path.write_text(json.dumps(o), encoding="utf-8")
+    for tm in (F.type_molecule(PROPYL, "liq", overrides=o), F.type_molecule(PROPYL, "liq", "oplsaa-any", overrides=o),
+               SIM.type_choices(SIM.SlabChoices(smiles=PROPYL, overrides_file=str(path))).tm):
+        assert _sets(tm) == {"pfe"} and tm.lj_types["pfpe_180"].epsilon == 0.2
+    with pytest.raises(F.ForceFieldError, match="belong to the perfluoroether torsions black2017, and this molecule has refit2026"):
+        F.type_molecule(PROPYL, "liq", ether_torsions="refit2026", overrides=o)
+    with pytest.raises(F.ForceFieldError, match="and this molecule has none"):
+        F.type_molecule("CCCCCC", overrides={"ether_torsions": "black2017"})
+    assert "ether_torsions" not in RW.next_overrides(_run("r", F.type_molecule("CCCCF", "x", "oplsaa-pf")), {RW.Parameter("epsilon", "opls_956"): 0.06}, "s")
+    # runs of one liquid with both sets are two force fields
+    for fit in (lambda runs: RW.fit_step(runs, [p]), lambda runs: FS.build(runs)):
+        with pytest.raises(ValueError, match="a has the perfluoroether torsions black2017 and b has refit2026"):
+            fit([_run("a", old), _run("b", new)])
+    assert RW.mixed_ether_torsions([_run("a", old), _run("b", old), _run("c", F.type_molecule(HFE7000)), _run("d", F.type_molecule("CCCCCC"))]) == ""
+
+
+def test_a_campaign_keeps_one_set(tmp_path):
+    spec = C.Spec.from_dict({"name": "t", "liquids": [{"key": "pfe", "smiles": PROPYL}, {"key": "hfe", "smiles": HFE7000}], "machines": {"m": {}}})
+    liq, runs = spec.liquid("pfe"), tmp_path / "runs"
+    new = runs / C.run_name("pfe_1x_r2", 1, "m")
+    assert spec.ether_torsions == "auto" and C.ether_for(spec, liq, new) == C.ether_for(spec, liq) == {}
+    assert SIM.type_choices(C.choices_for(spec, liq, "1x", 2, 1, new)).tm.options["ether_torsions"] == "refit2026"
+
+    def built(slot, molecule):
+        folder = runs / C.run_name(slot, 1, "m")
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "liquid_setup.json").write_text(json.dumps({"config": {"timestep": 2.0}, "molecule": molecule}), encoding="utf-8")
+
+    # a hydrofluoroether's published set is its default and says nothing about this one, and neither does a folder that cannot be read
+    built("hfe_1x_r1", _stored(HFE7000))
+    (runs / C.run_name("pfe_0.5x_r1", 1, "m")).mkdir()
+    assert C.ether_for(spec, liq, new) == {}
+    # another perfluoroether with the published set does: the campaign began with it
+    for options in (True, False):
+        built("other_1x_r1", _stored(PERFLUOROETHERS["glyme"], options=options))
+        assert C.ether_for(spec, liq, new) == {"ether_torsions": "black2017"}
+        assert _sets(SIM.type_choices(C.choices_for(spec, liq, "1x", 1, 1, runs / C.run_name("pfe_1x_r1", 1, "m"))).tm) == {"pfe"}
+    built("other_1x_r1", _stored(PERFLUOROETHERS["glyme"], ether="refit2026"))
+    assert C.ether_for(spec, liq, new) == {} and C.ether_for(spec, spec.liquid("hfe"), runs / C.run_name("hfe_1x_r2", 1, "m")) == {"ether_torsions": "black2017"}
+    # the liquid's first run has the published set, recorded or from before there was a choice: the second takes it too
+    for options in (True, False):
+        built("pfe_1x_r1", _stored(options=options))
+        assert C.ether_for(spec, liq, new) == {"ether_torsions": "black2017"}
+        ch = C.choices_for(spec, liq, "1x", 2, 1, new)
+        assert ch.ether_torsions == "black2017" and _sets(SIM.type_choices(ch).tm) == {"pfe"}
+    built("pfe_1x_r1", _stored(ether="refit2026"))
+    assert C.ether_for(spec, liq, new) == {"ether_torsions": "refit2026"}
+    # a set named in campaign.json is every run's
+    named = C.Spec.from_dict({**spec.to_dict(), "ether_torsions": "black2017"})
+    assert C.choices_for(named, named.liquid("pfe"), "1x", 2, 1, new).ether_torsions == "black2017"
+    with pytest.raises(C.CampaignError, match="ether_torsions 'mine'"):
+        C.Spec.from_dict({**spec.to_dict(), "ether_torsions": "mine"})
+    assert set(C.ETHER_TORSIONS) == {"auto", *PF.PFE_TORSION_SETS}
+
+
+def test_runs_with_the_two_sets_are_not_repeats():
+    old, new = F.short_label(_stored()), F.short_label(_stored(ether="refit2026"))
+    assert old == F.short_label(_stored(options=False)) == F.short_label({"label": "OPLS-AA/PF: x (y)"}) == "OPLS-AA/PF"      # as such runs were named before
+    assert new == "OPLS-AA/PF with refit2026 ether torsions"
+    a, b = (RP.Run(folder=x, name=x, liquid="liq", smiles=PROPYL, key="K", forcefield=x, temperature_K=298.15, n_molecules=100, lateral_A=40.0,
+                   seed=1, finished=True) for x in (old, new))
+    assert a.group != b.group
+
+
+def test_the_molecule_sheet_names_the_set_of_a_mean_from_both(tmp_path):
+    for name, molecule, rho in (("old", _stored(options=False), 1.70), ("new", _stored(ether="refit2026"), 1.66)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "liquid_setup.json").write_text(json.dumps({"kind": "bulk-liquid", "config": {"temperature": 298.15}, "molecule": molecule}))
+        (tmp_path / name / "run.json").write_text(json.dumps({"state": "done"}))
+        (tmp_path / name / "bulk_properties.json").write_text(json.dumps({"density_g_cm3": rho, "density_se": 0.002}))
+    got = OR.find(tmp_path, PROPYL)["density"]
+    assert got.value == pytest.approx(1.68) and got.text == "OPLS-AA/PF with refit2026 ether torsions, OPLS-AA/PF, 2 runs"
+
+
+def test_a_partition_coefficient_needs_one_set():
+    def leg(name, ether):
+        return SA.Result(name, PROPYL, "water", "O", "", 298.15, -1.0, 0.1, 0.0, 0.0, 0.0, None, [], 1, 1, 1.0, 1.0, ether_torsions=ether)
+
+    assert SA.partition(leg("a", "refit2026"), leg("b", "refit2026"))[0] == 0.0 == SA.partition(leg("a", ""), leg("b", ""))[0]
+    with pytest.raises(SA.SolvationError, match="one force field for both"):
+        SA.partition(leg("a", "black2017"), leg("b", "refit2026"))
+
+
+# ------------------------------------------------------------------------------------------------- the refit itself
 
 
 def test_the_refit_is_a_labelled_variant():
@@ -134,6 +396,8 @@ def test_refusals_and_molecules_without_such_torsions():
         F.type_molecule("CCCCCC", ff="oplsaa", ether_torsions="refit2026")
     with pytest.raises(ValueError):
         PF.check_pfe_torsions("x")
+    with pytest.raises(F.ForceFieldError, match="for oplsaa-pf and oplsaa-any, not gaff2"):
+        F.type_molecule(PROPYL, ff="gaff2", ether_torsions="black2017")
     for smiles in ("CCCCCC", "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)F", "CCOCC"):
         tm = F.type_molecule(smiles, ether_torsions="refit2026")
         assert "ether_torsions" not in tm.options and not any("perfluoroether torsions" in n for n in tm.notes)
@@ -154,9 +418,11 @@ def test_the_choice_reaches_the_files_and_the_panel(tmp_path):
     assert SIM.SlabChoices().ether_torsions == ""
     typed = SIM.type_choices(SIM.SlabChoices(smiles=PROPYL, ether_torsions="refit2026"))
     assert typed.tm.options["ether_torsions"] == "refit2026"
-    assert SIM.type_choices(SIM.SlabChoices(smiles=PROPYL)).tm.options["ether_torsions"] == PF.PFE_TORSIONS_DEFAULT
-    for kind in ("solvation", "water-slab", "water-surface", "water-liquid"):          # every kind of set-up takes it
-        assert SIM.type_choices(SIM.SlabChoices(smiles=PROPYL, kind=kind, ether_torsions="refit2026")).tm.options["ether_torsions"] == "refit2026", kind
+    for kind in ("liquid-slab", "bulk-liquid", "transport", "solvation", "water-slab", "water-surface", "water-liquid"):   # every kind of set-up takes it
+        for ether, want in (("", "refit2026"), ("black2017", "black2017"), ("refit2026", "refit2026")):
+            assert SIM.type_choices(SIM.SlabChoices(smiles=PROPYL, kind=kind, ether_torsions=ether)).tm.options["ether_torsions"] == want, (kind, ether)
+        assert SIM.type_choices(SIM.SlabChoices(smiles=HFE7000, kind=kind)).tm.options["ether_torsions"] == "black2017", kind
+    assert SIM.SlabChoices(ff="oplsaa-any", ether_torsions="black2017").torsion_options()["ether_torsions"] == "black2017"
     # a force field that has no such torsions gets no such option
     assert SIM.SlabChoices(ff="gaff2", ether_torsions="refit2026").torsion_options()["ether_torsions"] is None
 
@@ -171,12 +437,34 @@ def test_the_cli_takes_the_option(tmp_path, capsys):
         cli.main(["md", "bulk-liquid", "--smiles", PROPYL, "-o", str(out), "--ether-torsions", "other"])
 
 
+def test_the_command_line_has_the_same_default(tmp_path, capsys):
+    base = ["md", "bulk-liquid", "--packing", "lattice", "--molecules", "125", "--no-gas", "--engine", "lammps", "--force"]
+    for name, smiles, more, refit in (("pfe", PROPYL, [], True), ("published", PROPYL, ["--ether-torsions", "black2017"], False), ("hfe", HFE7000, [], False)):
+        out = tmp_path / name
+        assert cli.main([*base, "--smiles", smiles, "-o", str(out), *more]) == 0, capsys.readouterr()
+        text = (out / "ff.params").read_text()
+        assert ("pfe-refit OS-CF-CF-F" in text) == refit and f"ether_torsions = {'refit2026' if refit else 'black2017'}" in text, name
+    capsys.readouterr()
+    for more, want in (([], "refit2026"), (["--ether-torsions", "black2017"], "black2017")):
+        assert cli.main(["ff", "build", PROPYL, *more]) == 0
+        text = capsys.readouterr().out
+        assert f"Perfluoroether torsions: {want}" in text and ("--ff oplsaa-any --ether-torsions black2017" in text) == bool(more)
+    # a hydrofluoroether with computed charges gets general torsions: the option has nothing to act on, and that is said
+    assert cli.main(["ff", "build", HFE7000, "--charges", "mmff", "--ether-torsions", "refit2026"]) == 0
+    text = capsys.readouterr().out
+    assert "--ether-torsions refit2026 changes nothing" in text and "--ff oplsaa-any;" in text
+    setup = ["md", "setup", "--template", "liquid-slab-2fs", "--smiles", PROPYL, "--check"]
+    for more, want in (([], "refit2026"), (["--ether-torsions", "black2017"], "")):
+        assert cli.main([*setup, *more]) == 0
+        assert ("refit2026" in capsys.readouterr().out) == bool(want)
+
+
 def test_every_command_with_the_other_torsion_option_has_this_one(capsys):
-    for command in ("liquid-slab", "bulk-liquid", "transport", "solvation", "water-slab", "water-surface"):
+    for command in ("setup", "liquid-slab", "bulk-liquid", "transport", "solvation", "water-slab", "water-surface"):
         with pytest.raises(SystemExit):
             cli.main(["md", command, "--help"])
         text = capsys.readouterr().out
-        assert "--fccf-torsion" in text and "--ether-torsions" in text, command
+        assert ("--fccf-torsion" in text or command == "setup") and "--ether-torsions" in text, command
 
 
 # ------------------------------------------------------------------------------------------- against the stored scans

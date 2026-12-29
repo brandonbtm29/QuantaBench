@@ -35,7 +35,7 @@ import numpy as np
 
 from . import basis_sums as B
 from . import bulk_analysis as A
-from .forcefield import ForceFieldError, TypedMolecule
+from .forcefield import ForceFieldError, TypedMolecule, recorded_ether_torsions
 
 N_BLOCKS = 20
 MIN_FRAMES = 40
@@ -380,6 +380,19 @@ class Step:
     chi2: tuple[float, float]              # the misfit before and after (straight lines), without the prior
 
 
+def mixed_ether_torsions(runs: Sequence) -> str:
+    """Why ``runs`` (each with ``name`` and ``tm``) cannot be fitted together: two of them have one molecule with different
+    perfluoroether torsions, that is with two force fields. "" when they can."""
+    seen: dict[str, tuple[str, str]] = {}
+    for r in runs:
+        ether = recorded_ether_torsions(r.tm)
+        name, first = seen.setdefault(r.tm.smiles, (r.name, ether))
+        if ether != first:
+            return (f"{name} has the perfluoroether torsions {first} and {r.name} has {ether}: two force fields for one liquid. "
+                    "Fit runs with one set, and set up the next ones with --ether-torsions")
+    return ""
+
+
 def fit_step(runs: Sequence[RunData], params: Sequence[Parameter], *, priors: Mapping[str, float] | None = None,
              tolerance: Mapping[str, float] | None = None, max_move: float = 1.0) -> Step:
     """The step of ``params``, shared by ``runs``, to the smallest Σ((y + JΔ − measured)/s)² + Σ(Δ/prior)², s² = the
@@ -389,6 +402,8 @@ def fit_step(runs: Sequence[RunData], params: Sequence[Parameter], *, priors: Ma
     params = list(params)
     if not params:
         raise ReweightError("no parameter to fit")
+    if why := mixed_ether_torsions(runs):
+        raise ReweightError(why)
     old = np.full(len(params), np.nan)
     prior = np.zeros(len(params))
     jac, res, rows = [], [], []
@@ -462,6 +477,8 @@ def next_overrides(run: RunData, changes: Mapping[Parameter, float], source: str
     """The complete ``--overrides`` of the next run of the same molecule: ``changes`` and what this run overrode."""
     new = changed(run.tm, changes)
     out: dict = {"source": source}
+    if ether := recorded_ether_torsions(run.tm):
+        out["ether_torsions"] = ether                                # the next run gets this set, whatever the default is
     base = overrides_for(run.tm, changes, source)
     lj = {t: {"epsilon": round(new.lj_types[t].epsilon, 8), "sigma": round(new.lj_types[t].sigma, 8)}
           for t in new.lj_types if t in run.tm.overrides or t in base.get("lj", {})}

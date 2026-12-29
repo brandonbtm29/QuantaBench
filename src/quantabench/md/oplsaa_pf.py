@@ -1,4 +1,4 @@
-"""OPLS-AA/PF (FF-1): OPLS-AA for fluorinated liquids and PFAS, from published parameters only.
+"""OPLS-AA/PF (FF-1): OPLS-AA for fluorinated liquids and PFAS, from published parameters; the few terms that are not are labelled.
 
 ``md.oplsaa`` types alkanes, perfluoroalkanes and (fluoro)benzenes. This module types a wider set of fluorinated
 molecules with the same force field family (OPLS-AA: geometric mixing, 1-4 scaling 0.5/0.5, the Watkins & Jorgensen
@@ -19,8 +19,9 @@ What it covers (the design note, docs/FORCEFIELDS.md, has the reasons and the va
   fluorinated carbon's charge adjusted for neutrality: ``SILVA_RULE``);
 * perfluoroethers (perfluoropolyethers, CF2-O-CF2, with -CF2CH2OH ends) from Black et al. 2017's OPLS-AA-based
   PFPE parameters (``PFE_*``; torsions with phase angles, so such a molecule is written with ``dihedral_style
-  fourier``, every OPLS torsion converted exactly). ``PFE_TORSION_SETS``: as published (the default), or with the five
-  torsions beside the O refitted to relaxed quantum chemistry scans (FF-1g, ``PFE_REFIT``);
+  fourier``, every OPLS torsion converted exactly). ``PFE_TORSION_SETS``: as published, or with the five torsions beside
+  the O refitted to relaxed quantum chemistry scans (FF-1g, ``PFE_REFIT``; the default for a perfluoroether, and only
+  for one: ``default_pfe_torsions``);
 * dialkyl ethers (OPLS-AA), and hydrofluoroethers R-O-CFn (HFE-7000 to HFE-7500): OPLS-AA's ether on one side of the O, Black et al.'s
   perfluoroether on the other, with the terms across the O fitted to quantum chemistry (``HFE_RULE``, ``HFE_DIHEDRALS``);
 * perfluoroalkanesulfonate anions (CF3SO3-, CnF2n+1SO3-) and trifluoroacetate from CL&P (Canongia Lopes & Pádua),
@@ -54,6 +55,7 @@ combined, is reported (``PFAssignment.recipe``, ``.tier``).
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 try:
@@ -516,13 +518,20 @@ PFE_DIHEDRALS: dict[tuple[str, str, str, str], tuple[tuple[tuple[int, float, flo
 }
 
 #: FF-1g: which torsions a perfluoroether's C-C and C-O bonds get. ``black2017``: PFE.xml as it is (``PFE_DIHEDRALS``).
-#: ``refit2026``: ``PFE_REFIT`` in place of five of them. THE DEFAULT IS THIS ONE LINE (Brandon's decision, docs/FORCEFIELDS.md).
-PFE_TORSIONS_DEFAULT = "black2017"
+#: ``refit2026``: ``PFE_REFIT`` in place of five of them. Which one a molecule gets when nobody chose is these two lines and
+#: ``default_pfe_torsions`` (Brandon's decision, docs/FORCEFIELDS.md): the refit for a perfluoroether, the published set for
+#: every other molecule with such bonds.
+PFE_TORSIONS_DEFAULT = "refit2026"
+PFE_TORSIONS_PUBLISHED = "black2017"
+#: the families of a perfluoroether's atoms: carbon, fluorine and ether O, nothing else (no type with an H is in them) ...
+PFE_FAMILIES = frozenset({"pfpe", "perfluoroalkane"})
+#: ... and the alkane type of a carbon with neither F nor H on it, bonded to four carbons: C(CF3)3 in a perfluoroether
+BARE_CARBON = "opls_139"
 PFE_TORSION_SETS = {
     "black2017": "Black et al. 2017's torsions as published (PFE.xml); in the whole force field the barriers of the bonds beside the O are 9 to 13 "
                  "kcal/mol, so a liquid keeps the conformers it starts with",
     "refit2026": "the torsions about the C-C and C-O bonds beside a perfluoroether O refitted to relaxed quantum chemistry scans, the same for +phi and "
-                 "-phi (QuantaBench, FF-1g); all other parameters as published",
+                 "-phi (QuantaBench, FF-1g); no other parameter changed",
 }
 PFE_REFIT_QM = ("relaxed scans of CF3CF2CF2OCF3, CF3OCF2CF2OCF3, C2F5OC2F5 and CF3CF2OCF3 at wB97X-D3(BJ)/def2-TZVPP on GFN2-xTB geometries")
 PFE_REFIT_WHY = ("Black et al. 2017's torsions about the bonds beside a perfluoroether O give barriers of 9 to 13 kcal/mol when all terms of the force field act "
@@ -537,9 +546,20 @@ PFE_REFIT: dict[tuple[str, str, str, str], tuple[float, float, float, float]] = 
 }
 
 
-def check_pfe_torsions(name: str | None) -> str:
-    """The perfluoroether torsion set ``name`` (None: the default), or a ValueError that lists the choices."""
-    name = PFE_TORSIONS_DEFAULT if name is None else name
+def default_pfe_torsions(types: Iterable[str]) -> str:
+    """The torsion set of a molecule whose atoms have ``types`` (``PFAssignment.types``) when nobody chose one. Only a
+    perfluoroether gets the refit: carbon, fluorine and ether O and nothing else. One C-H bond is enough for the published set, so
+    a hydrofluoroether (HFE-7000) and a -CF2CH2OH end keep it, and so do a perfluoroether chain on an ionic head and a molecule
+    with types from elsewhere."""
+    have = {t: TYPES.get(t) for t in types}
+    ok = all(pt is not None and pt.element != "H" and (pt.family in PFE_FAMILIES or t == BARE_CARBON) for t, pt in have.items())
+    return PFE_TORSIONS_DEFAULT if ok and any(pt.family == "pfpe" for pt in have.values()) else PFE_TORSIONS_PUBLISHED
+
+
+def check_pfe_torsions(name: str | None, types: Iterable[str] = ()) -> str:
+    """The perfluoroether torsion set ``name``, or a ValueError that lists the choices. None: ``default_pfe_torsions`` of the
+    molecule's ``types``; without them the published set, because a torsion alone does not say what molecule it is in."""
+    name = default_pfe_torsions(types) if name is None else name
     if name not in PFE_TORSION_SETS:
         raise ValueError(f"perfluoroether torsions {name!r}: choose {' or '.join(PFE_TORSION_SETS)}")
     return name
@@ -1156,7 +1176,8 @@ def _opls(v_kj: tuple[float, ...]) -> tuple[float, float, float, float]:
 def dihedral_parameters(a: str, b: str, c: str, d: str, fccf: str = O.FCCF_DEFAULT, ether: str | None = None) -> Term:
     """The proper dihedral a-b-c-d (type names), looked up in this order (``fccf``: the F-C-C-F torsion option,
     ``md.oplsaa.FCCF_TORSIONS``; with "wj2001" step 5's GROMACS F-CT-CT-F becomes Watkins & Jorgensen's own term,
-    which steps 0 and 1 already give; ``ether``: the perfluoroether torsion set, ``PFE_TORSION_SETS``, None for the default):
+    which steps 0 and 1 already give; ``ether``: the perfluoroether torsion set, ``PFE_TORSION_SETS``; None is the published
+    one, whatever the molecule, because its default is ``type_oplsaa_pf``'s to choose: ``default_pfe_torsions``):
 
     0. a term touching a perfluoroether atom (pfpe_*): Black et al.'s PFE.xml by class, or with ``ether="refit2026"`` the
        refit of ``PFE_REFIT`` for the five terms it holds (label "pfe-refit ...");

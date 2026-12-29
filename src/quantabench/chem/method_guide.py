@@ -1993,9 +1993,9 @@ _ENTRIES: tuple[Entry, ...] = (
     ),
     Entry(
         "oplsaa-pf", "OPLS-AA/PF (oplsaa-pf)", _FAMILY_MDFF,
-        "OPLS-AA for fluorinated liquids from published group parameters only: types what oplsaa refuses, or says why not.",
+        "OPLS-AA for fluorinated liquids from published group parameters: types what oplsaa refuses, or says why not.",
         "QuantaBench's OPLS-AA for fluorinated liquids and PFAS (FF-1, `md.oplsaa_pf`): the same family, with "
-        "[[oplsaa|W&J's perfluoroalkyl types]], extended only with published, OPLS-AA-compatible groups: GROMACS' "
+        "[[oplsaa|W&J's perfluoroalkyl types]], extended with published, OPLS-AA-compatible groups: GROMACS' "
         "other fluorine types (hexafluoro- and difluorobenzene, benzotrifluoride, monoalkyl fluorides, "
         "2,2,2-trifluoroethanol), Pádua's fluorocarbon/hydrocarbon junction torsions, Silva et al.'s "
         "1H,1H-perfluoroalcohols, Black et al.'s perfluoroethers and CL&P's sulfonate and trifluoroacetate heads, with "
@@ -2008,17 +2008,18 @@ _ENTRIES: tuple[Entry, ...] = (
         "derived by Silva et al.'s published rule. Each molecule is labelled with its tier: `published` (it follows a "
         "published recipe), `composed` (published groups that no paper combined) or `transferred` (one labelled "
         "transfer). "
-        "The torsions beside a perfluoroether's O come in two sets (`--ether-torsions`). `black2017`, the default, is Black et al.'s as "
+        "The torsions beside a perfluoroether's O come in two sets (`--ether-torsions`). `black2017` is Black et al.'s as "
         "published: with all terms of the force field together these bonds have barriers of 9 to 13 kcal/mol, 3 to 5 in quantum "
         "chemistry, so they do not turn at room temperature and a liquid keeps the conformers it was built with. `refit2026` replaces "
         "five of them by a fit to relaxed scans (ωB97X-D3(BJ)/def2-TZVPP energies on GFN2-xTB geometries); such a molecule is labelled "
-        "`transferred`, and no liquid property has been compared with it yet. The same choice acts on the perfluoroalkyl side of a "
-        "hydrofluoroether.",
+        "`transferred`. Since 2026-12-28 the refit is the default for a perfluoroether, which means carbon, fluorine and open-chain ether O "
+        "and nothing else. Any other molecule keeps the published set unless the option says otherwise: a hydrofluoroether, where the choice "
+        "acts on the perfluoroalkyl side, a chain with a -CF2CH2OH end, or one on an ionic head.",
         "The default's fallback: without `--ff`, a molecule `oplsaa` refuses but `oplsaa-pf` types gets `oplsaa-pf`, "
         "with a NOTE, and the force field asked for, the one used and why go into README.txt, `liquid_setup.json`, "
         "`run.json` and `ff.params`; `--ff oplsaa` keeps the strict behaviour. Coverage: 32 of the 93 "
         "fluorinated σ liquids (29 `published`, 3 hydrofluoroethers `transferred`; `oplsaa`: 19) and, on 2026-11-28, "
-        "384 of the 3,857 fluorinated molecules of the PFAS QSAR set (298 published, 66 composed, 20 transferred; `oplsaa`: 75). Accuracy, QuantaBench measured: bulk "
+        "384 of the 3,857 fluorinated molecules of the PFAS QSAR set (298 published, 66 composed, 20 transferred; `oplsaa`: 75; both counts are with the published ether torsions). Accuracy, QuantaBench measured: bulk "
         "densities 0.5-2.5 % below the measured ones (C6F14 −0.5 %, C6F6 −1.9 %, 1-fluoroheptane −2.5 %) and ΔHvap "
         "within 1 kJ/mol, but for the 3:1 FTOH's +5.6 (the recipe's own: Silva et al.'s MD has it too). σ against "
         "ThermoML reads high: in the default 40 Å box, with full long-range dispersion, C6F14 +2.4 %, C7F16 +4.6 %, "
@@ -2042,8 +2043,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "term: semifluorinated molecules use plain geometric mixing, so their density and σ may come out high. GROMACS "
         "marks the monoalkyl fluoride types 'tentative'. Check a `composed` or `transferred` molecule's bulk density "
         "against a measured one before a slab.",
-        "Typing takes milliseconds, in process (core install). Perfluoroethers are written with `dihedral_style "
-        "fourier` (their torsions have phase angles), which both engines read.",
+        "Typing takes milliseconds, in process (core install). A perfluoroether with the published torsions is written "
+        "with `dihedral_style fourier` (they have phase angles), which both engines read.",
         "As [[oplsaa]]: Lennard-Jones 12-6, geometric mixing; a slab needs full long-range dispersion "
         "([[st-long-range]]).",
         "Li⁺, Na⁺, K⁺ (OPLS-AA's, from Åqvist) and the sulfonate and trifluoroacetate anions, for films on explicit "

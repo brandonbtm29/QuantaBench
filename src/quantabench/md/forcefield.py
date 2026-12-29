@@ -8,7 +8,7 @@ Backends (``BACKENDS``, chosen with ``type_molecule(..., ff=)``):
     ``md.oplsaa`` (alkanes, perfluoroalkanes, (fluoro)benzenes; everything else is refused). Geometric mixing,
     1-4 scaling 0.5/0.5. Needs nothing beyond the core install.
 ``oplsaa-pf``
-    OPLS-AA/PF (FF-1, ``md.oplsaa_pf``): the same OPLS-AA family extended, from published tables only, to
+    OPLS-AA/PF (FF-1, ``md.oplsaa_pf``): the same OPLS-AA family extended, from published tables, to
     semifluorinated chains (Pádua 2002 junction torsions), fluorinated aromatics, monoalkyl fluorides, alcohols,
     2,2,2-trifluoroethanol and 1H,1H-perfluoroalcohols (Silva et al. 2016), and perfluoroalkanesulfonate /
     trifluoroacetate anions (CL&P). Types every molecule ``oplsaa`` types with the same types and terms. Each
@@ -37,8 +37,11 @@ never changes a molecule ``oplsaa`` covers.
 Option of the two OPLS-AA backends: ``fccf_torsion`` (``--fccf-torsion``), the F-C-C-F torsion of fluoroalkyl chains:
 ``gromacs`` (the default, GROMACS' 1,2-difluoride term with V3 = 0, as the validated pilots ran) or ``wj2001`` (Watkins
 & Jorgensen 2001's own term, V3 = 0.25 kcal/mol); recorded in ``TypedMolecule.options`` and in ff.params.
-Option of ``oplsaa-pf``: ``ether_torsions`` (``--ether-torsions``), the torsions beside a perfluoroether O: ``black2017`` (as
-published) or ``refit2026`` (refitted to relaxed quantum chemistry scans, FF-1g); the default is ``md.oplsaa_pf.PFE_TORSIONS_DEFAULT``.
+Option of ``oplsaa-pf`` (and of ``oplsaa-any``, which takes its parameters): ``ether_torsions`` (``--ether-torsions``), the
+torsions beside a perfluoroether O: ``black2017`` (as published) or ``refit2026`` (refitted to relaxed quantum chemistry scans,
+FF-1g). Without it a perfluoroether (carbon, fluorine and ether O only) gets the refit and any other molecule, such as a
+hydrofluoroether, the published set (``md.oplsaa_pf.default_pfe_torsions``). The set used is recorded in ``options``, and a run
+folder keeps the parameters it was written with.
 
 The last two are the cross-check route and cover any organic molecule their force field covers. OpenFF and
 AmberTools are conda-forge packages (no PyPI wheels), so they run in their own environment through
@@ -62,6 +65,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -82,6 +86,7 @@ DEFAULT_OPENFF = "openff-2.3.0.offxml"
 DEFAULT_FF = "oplsaa"
 FALLBACK_FF = "oplsaa-pf"
 OPLS_BACKENDS = ("oplsaa", "oplsaa-pf", "oplsaa-any")
+ETHER_BACKENDS = ("oplsaa-pf", "oplsaa-any")       # the ones that type a perfluoroether, so ``ether_torsions`` is an option of theirs
 FCCF_TORSIONS = O.FCCF_TORSIONS
 STRICT_NOTE = "--ff oplsaa keeps the strict behaviour (it refuses this molecule)"
 
@@ -222,7 +227,8 @@ class TypedMolecule:
              "lj": {"f": {"epsilon": .., "sigma": ..}},                          kcal/mol, Å, by atom type
              "charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"},  e, by atom type
              "charges": {"atoms": [q0, q1, ...]},                                or every atom, in this atom order
-             "dihedrals": {"F-CT-CT-F": [-2.5, 0.0, 0.25, 0.0]}}                 the molecule's own dihedral style
+             "dihedrals": {"F-CT-CT-F": [-2.5, 0.0, 0.25, 0.0]},                 the molecule's own dihedral style
+             "ether_torsions": "black2017"}                                      optional: the set these values belong to
 
         ``balance`` names the type whose atoms take up what the other changes add to the net charge, in equal parts;
         without it the new charges must keep the molecule at its formal charge. ``dihedrals`` goes by the label of
@@ -230,10 +236,13 @@ class TypedMolecule:
         types) and replaces every term of that label: V1..V4 (``opls``) or ``[[K, n, phase], ...]`` (``fourier``).
         Anything unknown is an error, never ignored: a section, a type, a label. Nothing is changed when one part
         is wrong."""
-        unknown = sorted(set(overrides) - {"lj", "charges", "dihedrals", "source", "note"})
+        unknown = sorted(set(overrides) - {"lj", "charges", "dihedrals", "ether_torsions", "source", "note"})
         if unknown:
             raise ForceFieldError(f"overrides: unknown section(s) {', '.join(map(repr, unknown))} "
-                                  "(lj, charges, dihedrals, source, note)")
+                                  "(lj, charges, dihedrals, ether_torsions, source, note)")
+        if (want := overrides.get("ether_torsions")) and want != recorded_ether_torsions(self):
+            raise ForceFieldError(f"overrides: they belong to the perfluoroether torsions {want}, and this molecule has "
+                                  f"{recorded_ether_torsions(self) or 'none'} (--ether-torsions {want})")
         src = str(overrides.get("source") or "user override")
         before = None
         if self.forcefield == "oplsaa-any":                 # FF-PIPE: its grade is worked out again below
@@ -645,37 +654,63 @@ def _type_oplsaa(mol: Chem.Mol, name: str, smiles: str, fccf: str = O.FCCF_DEFAU
 
 
 # ------------------------------------------------------------------------------------------- OPLS-AA/PF
-def _ether_record(tm: TypedMolecule, ether: str) -> None:
-    """Record the perfluoroether torsion set where the molecule has such torsions, and say what it means (FF-1g)."""
-    n = sum(1 for d in tm.dihedrals if d[4].removeprefix("pfe-refit ").removeprefix("pfe ") in PFE_REFIT_LABELS)
+def _ether_record(tm: TypedMolecule, ether: str, chosen: bool = False) -> None:
+    """Record the perfluoroether torsion set where the molecule has such torsions, and say what it means (FF-1g). ``chosen``: asked
+    for by name, not the molecule's default."""
+    n = sum(1 for d in tm.dihedrals if _refittable(d[4]))
     if not n:
         return
     tm.options["ether_torsions"] = ether
     tm.options["ether_dihedrals"] = n
+    how = ("as asked for" if chosen else "the default for a perfluoroether" if ether == PF.PFE_TORSIONS_DEFAULT else
+           "the default for this molecule: the refit is the default only where OPLS-AA/PF types a molecule of carbon, fluorine and ether O alone")
     if ether == "refit2026":
         tm.label += "; perfluoroether torsions refitted to quantum chemistry (FF-1g, refit2026)"
-        tm.notes.append(f"perfluoroether torsions: refit2026, {PF.PFE_TORSION_SETS[ether]}; {n} dihedrals per molecule (--ether-torsions black2017 for "
-                        "the published ones)")
+        tm.notes.append(f"perfluoroether torsions: refit2026 ({how}), {PF.PFE_TORSION_SETS[ether]}; {n} dihedrals per molecule "
+                        "(--ether-torsions black2017 for the published ones)")
         left = sorted({d[4] for d in tm.dihedrals if d[4].startswith("pfe ") and "OS" in d[4].removeprefix("pfe ").split("-")})
         if left:
             tm.notes.append(f"perfluoroether torsions not refitted, still Black et al. 2017's: {', '.join(x.removeprefix('pfe ') for x in left)}; no scan "
                             "tested them together with the refitted ones, so check this molecule's conformers first")
     else:
-        tm.notes.append(f"perfluoroether torsions: black2017, {PF.PFE_TORSION_SETS[ether]}; {n} dihedrals per molecule (--ether-torsions refit2026 for "
-                        "the refit; docs/FORCEFIELDS.md)")
+        tm.notes.append(f"perfluoroether torsions: black2017 ({how}), {PF.PFE_TORSION_SETS[ether]}; {n} dihedrals per molecule "
+                        "(--ether-torsions refit2026 for the refit; docs/FORCEFIELDS.md)")
 
 
 PFE_REFIT_LABELS = {"-".join(k) for k in PF.PFE_REFIT}
+
+
+def _refittable(label: str) -> bool:
+    """Whether a dihedral label is one of the refitted torsions, in either set ("pfe ...", "pfe-refit ..."; " ~": by analogy, oplsaa-any)."""
+    head, _, classes = str(label).removesuffix(" ~").partition(" ")
+    return head in ("pfe", "pfe-refit") and classes in PFE_REFIT_LABELS
+
+
+def recorded_ether_torsions(molecule: Mapping | TypedMolecule) -> str:
+    """The perfluoroether torsion set of a typed or stored molecule (``liquid_setup.json``'s ``molecule``): the one it records, the published one for a molecule typed before the refit existed, "" for one without such torsions. What a run was
+    built with does not follow the default."""
+    d = molecule if isinstance(molecule, Mapping) else vars(molecule)
+    if got := str((d.get("options") or {}).get("ether_torsions") or ""):
+        return got
+    return PF.PFE_TORSIONS_PUBLISHED if any(_refittable(k) for k in d.get("dihedral_types") or {}) else ""
+
+
+def short_label(molecule: Mapping) -> str:
+    """The force field of a stored molecule in a few words, for a list of runs: "OPLS-AA/PF". The refitted ether torsions are said,
+    because the same command has given either set: "OPLS-AA/PF with refit2026 ether torsions"."""
+    ether = recorded_ether_torsions(molecule)
+    return (str(molecule.get("label") or "").split(" (")[0].split(":")[0].strip()
+            + ("" if ether in ("", PF.PFE_TORSIONS_PUBLISHED) else f" with {ether} ether torsions"))
 
 
 def type_oplsaa_pf(mol: Chem.Mol, name: str = "", smiles: str = "", fccf: str = O.FCCF_DEFAULT,
                    ether_torsions: str | None = None) -> TypedMolecule:
     """OPLS-AA/PF typing of ``mol`` (explicit H, one conformer; an ion is allowed here, a liquid slab refuses it).
     ``fccf``: the F-C-C-F torsion option (``md.oplsaa.FCCF_TORSIONS``). ``ether_torsions``: the torsions beside a
-    perfluoroether O, ``md.oplsaa_pf.PFE_TORSION_SETS`` (None: ``PFE_TORSIONS_DEFAULT``)."""
+    perfluoroether O, ``md.oplsaa_pf.PFE_TORSION_SETS`` (None: the molecule's default, ``PF.default_pfe_torsions``)."""
     O.check_fccf(fccf)
     try:
-        ether = PF.check_pfe_torsions(ether_torsions)
+        PF.check_pfe_torsions(ether_torsions)
     except ValueError as exc:
         raise ForceFieldError(str(exc)) from exc
     try:
@@ -683,6 +718,7 @@ def type_oplsaa_pf(mol: Chem.Mol, name: str = "", smiles: str = "", fccf: str = 
         tier, recipe = PF.recipe_of(asg)
     except PF.PFTypingError as exc:
         raise ForceFieldError(f"OPLS-AA/PF: {exc}") from exc
+    ether = PF.check_pfe_torsions(ether_torsions, asg.types)
     smiles = smiles or Chem.MolToSmiles(Chem.RemoveHs(mol))
     name = name or smiles
     types = asg.types
@@ -767,7 +803,7 @@ def type_oplsaa_pf(mol: Chem.Mol, name: str = "", smiles: str = "", fccf: str = 
         keys += ["padua2002", "clp"]
     tm.references = [PF.REFERENCES[k] for k in dict.fromkeys(keys) if k in PF.REFERENCES]
     _fccf_record(tm, fccf)
-    _ether_record(tm, ether)
+    _ether_record(tm, ether, chosen=ether_torsions is not None)
     return tm
 
 
@@ -873,15 +909,19 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
     ``oplsaa-pf`` types (with a note; ``TypedMolecule.ff_choice`` records it). An explicit ``ff="oplsaa"`` refuses.
     ``fccf_torsion``: the F-C-C-F torsion of the OPLS backends, ``gromacs`` (default) or ``wj2001``. ``ions``: a charged
     molecule may pass (``md.water_slab``, which adds the counter-ions); a pure liquid of ions is refused.
-    ``ether_torsions``: ``oplsaa-pf``'s torsions beside a perfluoroether O, ``black2017`` or ``refit2026`` (None: the default,
-    ``md.oplsaa_pf.PFE_TORSIONS_DEFAULT``). ``charges``: for ``oplsaa-any`` only, where its charges come from
+    ``ether_torsions``: the torsions beside a perfluoroether O (``oplsaa-pf``, ``oplsaa-any``), ``black2017`` or ``refit2026``
+    (None: the set ``overrides`` names, else the refit for a perfluoroether and the published set for any other molecule:
+    ``md.oplsaa_pf.default_pfe_torsions``).
+    ``charges``: for ``oplsaa-any`` only, where its charges come from
     (``md.ff_any.CHARGE_CHOICES``)."""
     if charges != "auto" and ff != "oplsaa-any":
         raise ForceFieldError("the charges option is for --ff oplsaa-any (the other force fields have their own charges)")
+    if ether_torsions is None and overrides:
+        ether_torsions = overrides.get("ether_torsions") or None            # the next run of a fit: the set the fit began with
     if ether_torsions is not None and ether_torsions not in PF.PFE_TORSION_SETS:
         raise ForceFieldError(f"perfluoroether torsions {ether_torsions!r}: choose {' or '.join(PF.PFE_TORSION_SETS)}")
-    if ff is not None and ff != "oplsaa-pf" and ether_torsions is not None:
-        raise ForceFieldError(f"the perfluoroether torsion option is for oplsaa-pf, not {ff}")
+    if ff is not None and ff not in ETHER_BACKENDS and ether_torsions is not None:
+        raise ForceFieldError(f"the perfluoroether torsion option is for {' and '.join(ETHER_BACKENDS)}, not {ff}")
     if ff is not None and ff not in BACKENDS:
         raise ForceFieldError(f"unknown force field {ff!r} (choose from {', '.join(BACKENDS)})")
     if fccf_torsion not in FCCF_TORSIONS:
@@ -924,7 +964,7 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
         from . import ff_any, ff_table
 
         try:
-            tm = ff_any.type_any(mol, name, smiles, fccf=fccf_torsion, charges=charges)
+            tm = ff_any.type_any(mol, name, smiles, fccf=fccf_torsion, charges=charges, ether=ether_torsions)
         except ff_table.TableError as exc:
             raise ForceFieldError(str(exc)) from exc
         choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
@@ -937,6 +977,13 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
         tm.apply_overrides(overrides)
     tm.check()
     return tm
+
+
+def ether_lines(tm: TypedMolecule) -> list[str]:
+    """Which torsions a molecule with a perfluoroether O has; empty for any other."""
+    e = tm.options.get("ether_torsions")
+    return [f"Perfluoroether torsions: {e}, {PF.PFE_TORSION_SETS.get(e, '')}; {tm.options.get('ether_dihedrals', 0)} dihedrals per molecule "
+            "(--ether-torsions black2017|refit2026)."] if e else []
 
 
 def choice_lines(tm: TypedMolecule) -> list[str]:
@@ -955,10 +1002,7 @@ def choice_lines(tm: TypedMolecule) -> list[str]:
     if f and (n or f != O.FCCF_DEFAULT):          # said where it matters; always recorded in options and ff.params
         out.append(f"F-C-C-F torsion: {f}, {FCCF_TORSIONS.get(f, '')}; {n} F-C-C-F dihedrals per molecule "
                    "(--fccf-torsion gromacs|wj2001).")
-    e = tm.options.get("ether_torsions")
-    if e:
-        out.append(f"Perfluoroether torsions: {e}, {PF.PFE_TORSION_SETS.get(e, '')}; {tm.options.get('ether_dihedrals', 0)} dihedrals per molecule "
-                   "(--ether-torsions black2017|refit2026).")
+    out += ether_lines(tm)
     if tm.forcefield == "oplsaa-any":            # FF-PIPE: the grade goes wherever the force field is named
         from . import ff_any
 
@@ -1003,6 +1047,6 @@ def describe_backends(file=sys.stdout) -> None:
         print(f"{key:9s} {'yes' if ok else 'no ':3s} {b.description}" + ("" if ok else f" [{why}]"), file=file)
     print(f"Default (no --ff): {DEFAULT_FF}; a molecule it refuses but {FALLBACK_FF} types gets {FALLBACK_FF}, with a "
           f"note and the choice recorded in run.json; --ff {DEFAULT_FF} refuses it. Option of the OPLS-AA force "
-          f"fields: --fccf-torsion gromacs (default) | wj2001. Option of oplsaa-pf: --ether-torsions "
-          f"{' | '.join(k + (' (default)' if k == PF.PFE_TORSIONS_DEFAULT else '') for k in PF.PFE_TORSION_SETS)}. "
+          f"fields: --fccf-torsion gromacs (default) | wj2001. Option of {' and '.join(ETHER_BACKENDS)}: --ether-torsions "
+          f"{PF.PFE_TORSIONS_DEFAULT} (default for a perfluoroether) | {PF.PFE_TORSIONS_PUBLISHED} (default for any other molecule). "
           "oplsaa-any is never chosen automatically: it may use fallback parameters, and says so in a grade.", file=file)
