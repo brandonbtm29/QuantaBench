@@ -16,7 +16,9 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QSlider, QStyle, QToolButton, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QSlider, QStyle, QToolButton, QWidget
+
+from .elided_label import ElidedLabel
 
 #: playback rates (items per second) offered in the rate box
 RATES = (1, 2, 4, 8)
@@ -74,7 +76,7 @@ class PlaybackBar(QWidget):
         self.slider.setMinimumWidth(120)
         self.slider.valueChanged.connect(self._on_slider)
         lay.addWidget(self.slider, 1)
-        self.label = QLabel(self)
+        self.label = ElidedLabel("", self)
         self.label.setMinimumWidth(240)
         self.label.setObjectName("playback_label")
         lay.addWidget(self.label)

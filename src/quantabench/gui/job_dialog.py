@@ -53,7 +53,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..chem import recipes, solvents
-from ..chem.pipeline import BuildConfig
+from ..chem.pipeline import SOLVATION_HELP, SOLVATION_LABELS, BuildConfig
 from . import workers
 
 QM_FUNCTIONALS = ("wb97x-d", "b3lyp-d3bj", "pbe0-d3bj", "r2scan", "m06-2x", "hf")
@@ -263,6 +263,11 @@ class JobDialog(QDialog):
         for name, sv in solvents.SOLVENTS.items():
             self.w_solvent.addItem(f"{sv.label} (ε = {sv.epsilon:g})", name)
         form.addRow("Solvent", self.w_solvent)
+        self.w_solvation = QComboBox()
+        for key, label in SOLVATION_LABELS:
+            self.w_solvation.addItem(label, key)
+        self.w_solvation.setToolTip(SOLVATION_HELP)
+        form.addRow("Solvation model", self.w_solvation)
         self.level_info = _note()
         form.addRow("", self.level_info)
         self.w_charge = QSpinBox()
@@ -588,8 +593,8 @@ class JobDialog(QDialog):
 
     # ================================================================== the configuration
     def _connect_changes(self) -> None:
-        for w in (self.w_method, self.w_solvent, self.w_search, self.w_crest_method, self.w_rank, self.w_qm_func,
-                  self.w_qm_basis, self.w_qm_task, self.w_run_on, self.w_priority, self.w_gpu):
+        for w in (self.w_method, self.w_solvent, self.w_solvation, self.w_search, self.w_crest_method, self.w_rank,
+                  self.w_qm_func, self.w_qm_basis, self.w_qm_task, self.w_run_on, self.w_priority, self.w_gpu):
             w.currentIndexChanged.connect(self._changed)
         for w in (self.w_qm_func, self.w_qm_basis):
             w.editTextChanged.connect(self._changed)
@@ -612,6 +617,8 @@ class JobDialog(QDialog):
             if not _set(self.w_method, cfg.method):
                 _set(self.w_method, "auto")
             _set(self.w_solvent, solvents.canonical(cfg.solvent) if cfg.solvent else "")
+            if not _set(self.w_solvation, cfg.solvation_model):
+                _set(self.w_solvation, "alpb")
             _set(self.w_search, cfg.conformer_search)
             _set(self.w_crest_method, cfg.crest_method)
             self.w_crest_quick.setChecked(cfg.crest_quick)
@@ -643,6 +650,7 @@ class JobDialog(QDialog):
         func, basis = self.w_qm_func.currentText().strip().lower(), self.w_qm_basis.currentText().strip().lower()
         qm_method = f"{func}/{basis}" if self.w_qm_on.isChecked() and func else ""
         return replace(self.cfg, method=self.w_method.currentData() or "auto", solvent=self.w_solvent.currentData(),
+                       solvation_model=self.w_solvation.currentData() or "alpb",
                        conformer_search=self.w_search.currentData(), crest_method=self.w_crest_method.currentData(),
                        crest_quick=self.w_crest_quick.isChecked(), max_conformers=self.w_max_confs.value(),
                        crest_min_rotors=self.w_crest_min_rotors.value(),

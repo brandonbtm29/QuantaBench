@@ -122,6 +122,126 @@ def test_lj_overrides_hook(hexane):
         tm.apply_overrides({"lj": {"nope": {"epsilon": 1}}})
 
 
+@pytest.fixture(scope="module")
+def fluorobutane():
+    return F.type_molecule("FCCCC", "1-fluorobutane")
+
+
+def _copy(tm):
+    return F.TypedMolecule.from_dict(json.loads(json.dumps(tm.to_dict())))
+
+
+def test_charge_overrides_by_type_with_a_balance(fluorobutane):
+    tm = _copy(fluorobutane)
+    tm.apply_overrides({"charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"}, "source": "scan"})
+    q = dict(zip(tm.atom_types, tm.charges))
+    assert q["opls_956"] == pytest.approx(-0.264) and q["opls_957"] == pytest.approx(0.064)
+    assert q["opls_958"] == pytest.approx(0.1) and tm.net_charge == pytest.approx(0, abs=1e-9)
+    assert tm.overrides["charge opls_957"]["was"] == pytest.approx(0.02)
+    assert "balances" in tm.overrides["charge opls_957"]["source"] and "charges overridden (scan)" in tm.label
+    tm.check()
+    # a type with several atoms takes up its share on each of them
+    tm = _copy(fluorobutane)
+    tm.apply_overrides({"charges": {"types": {"opls_956": -0.24}, "balance": "opls_958"}})
+    assert [round(float(x), 6) for x, t in zip(tm.charges, tm.atom_types) if t == "opls_958"] == [0.11, 0.11]
+
+
+def test_charge_overrides_must_keep_the_net_charge(fluorobutane):
+    for spec, why in (({"types": {"opls_956": -0.264}}, "not the formal charge"),
+                      ({"types": {"opls_999": 0.1}}, "unknown atom type"),
+                      ({"types": {"opls_956": -0.2}, "balance": "opls_956"}, "both set and the balance"),
+                      ({"balance": "opls_956"}, "is empty"),
+                      ({"typos": {}}, "unknown key"),
+                      ({"atoms": [0.0]}, "1 charges for 14 atoms"),
+                      ({"atoms": [0.0] * 14, "balance": "opls_956"}, "not both")):
+        tm = _copy(fluorobutane)
+        with pytest.raises(F.ForceFieldError, match=why):
+            tm.apply_overrides({"charges": spec})
+        assert np.allclose(tm.charges, fluorobutane.charges) and not tm.overrides    # nothing changed
+
+
+def test_charge_overrides_for_every_atom(fluorobutane):
+    q = [round(float(x), 3) for x in fluorobutane.charges]
+    q[0] -= 0.004                                         # charges rounded for printing miss zero by a little
+    tm = _copy(fluorobutane)
+    tm.apply_overrides({"charges": {"atoms": q}, "source": "CM5"})
+    assert tm.net_charge == pytest.approx(0, abs=1e-9) and "spread evenly" in tm.notes[-1]
+    q[0] -= 0.2
+    with pytest.raises(F.ForceFieldError, match="not the formal charge"):
+        _copy(fluorobutane).apply_overrides({"charges": {"atoms": q}})
+
+
+def test_dihedral_overrides_opls(c6f14):
+    tm = _copy(c6f14)
+    n = len(tm.dihedrals)
+    order = list(tm.dihedral_types)
+    tm.apply_overrides({"dihedrals": {"F-CT-CT-F": [-2.5, 0, 0.25, 0]}, "source": "W&J 2001"})
+    assert tm.dihedral_types["F-CT-CT-F"].coeffs == [-2.5, 0.0, 0.25, 0.0]
+    assert "was F-CT-CT-F -2.5 0 0 0" in tm.dihedral_types["F-CT-CT-F"].source
+    assert len(tm.dihedrals) == n and list(tm.dihedral_types) == order
+    # read the other way round it is the same torsion
+    tm = _copy(c6f14)
+    tm.apply_overrides({"dihedrals": {"F-CT-CT-CT": [0.1, 0, 0, 0]}})
+    assert tm.dihedral_types["CT-CT-CT-F"].coeffs == [0.1, 0, 0, 0]
+    for spec, why in (({"X-CT-CT-X": [0, 0, 0, 0]}, "unknown dihedral"), ({"F-CT-CT-F": [1, 2]}, "four numbers"),
+                      ({"F-CT-CT-F": "abc"}, "opls wants"),
+                      ({"CT-CT-CT-F": [0, 0, 0, 0], "F-CT-CT-CT": [1, 0, 0, 0]}, "same torsion")):
+        with pytest.raises(F.ForceFieldError, match=why):
+            _copy(c6f14).apply_overrides({"dihedrals": spec})
+
+
+def test_dihedral_overrides_replace_every_fourier_term():
+    """GAFF2 lists one entry per Fourier term (``ff_driver.gaff2``): an override replaces them all, once per torsion."""
+    tm = _copy(F.type_molecule("CC", "ethane"))
+    base = [d[:4] for d in tm.dihedrals]
+    term = tm.dihedral_types["HC-CT-CT-HC"]
+    keys = ["hc-c3-c3-hc:0.15:3:0.0", "hc-c3-c3-hc:0.02:1:180.0"]
+    tm.styles["dihedral"] = "fourier"
+    tm.dihedral_types = {k: F.TermType("fourier", [float(x) for x in k.split(":")[1:]], term.source) for k in keys}
+    tm.dihedrals = [(*d, k) for d in base for k in keys]
+    tm.apply_overrides({"dihedrals": {"hc-c3-c3-hc": [[0.12, 3, 0], [0.01, 2, 180]]}, "source": "refit"})
+    assert list(tm.dihedral_types) == ["hc-c3-c3-hc"] and [d[:4] for d in tm.dihedrals] == base
+    assert tm.dihedral_types["hc-c3-c3-hc"].coeffs == [0.12, 3.0, 0.0, 0.01, 2.0, 180.0]
+    with pytest.raises(F.ForceFieldError, match="whole number"):
+        tm.apply_overrides({"dihedrals": {"hc-c3-c3-hc": [[0.12, 1.5, 0]]}})
+
+
+def test_overrides_reject_unknown_sections_and_change_nothing_on_error(fluorobutane):
+    tm = _copy(fluorobutane)
+    with pytest.raises(F.ForceFieldError, match="unknown section.*'charge'"):
+        tm.apply_overrides({"charge": {}})
+    with pytest.raises(F.ForceFieldError, match="unknown key.*'eps'"):
+        tm.apply_overrides({"lj": {"opls_956": {"eps": 0.1}}})
+    with pytest.raises(F.ForceFieldError):               # the LJ part is fine, the charges are not
+        tm.apply_overrides({"lj": {"opls_956": {"epsilon": 0.1}}, "charges": {"types": {"opls_956": -0.3}}})
+    assert tm.lj_types["opls_956"].epsilon == fluorobutane.lj_types["opls_956"].epsilon and not tm.overrides
+
+
+def test_overrides_reach_the_folder_and_its_records(tmp_path, capsys):
+    f = tmp_path / "arm.json"
+    f.write_text(json.dumps({"source": "charge arm", "lj": {"opls_956": {"epsilon": 0.0915}},
+                             "charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"},
+                             "dihedrals": {"F-CT-CT-HC": [0, 0, 0.35, 0]}}))
+    out = tmp_path / "run"
+    base = ["md", "liquid-slab", "--smiles", "FCCCC", "--packing", "lattice", "--molecules", "160", "--lateral", "30",
+            "--engine", "lammps"]
+    assert cli.main([*base, "-o", str(out), "--overrides", str(f)]) == 0
+    params = (out / "ff.params").read_text(encoding="utf-8")
+    assert "# Override: charge opls_956: -0.264 e (was -0.22); charge arm." in params
+    assert re.search(r"pair_coeff 1 1 0.0915 ", params) and re.search(r"dihedral_coeff \d+ 0 0 0.35 0 ", params)
+    atoms = (out / "system.data").read_text().split("Atoms # full")[1].split("Bonds")[0].split("\n")
+    q = [float(line.split()[3]) for line in atoms if line.strip()]
+    assert q[0] == -0.264 and q[1] == 0.064 and abs(sum(q)) < 1e-6
+    assert "Overridden parameters" in (out / "README.txt").read_text(encoding="utf-8")
+    comp = json.loads((out / "run.json").read_text(encoding="utf-8"))["parameterization"]["components"][0]
+    assert comp["charges"] == "oplsaa-pf + overrides" and "dihedral F-CT-CT-HC" in comp["overrides"]
+    tm, _cfg, _meta = L.load_folder(out)                  # a resumed segment types nothing again
+    assert tm.charges[0] == pytest.approx(-0.264)
+    f.write_text("[1]")
+    assert cli.main([*base, "-o", str(tmp_path / "x"), "--overrides", str(f)]) == 2
+    assert "not a JSON object" in capsys.readouterr().err
+
+
 def test_typed_molecule_round_trips_through_json(c6f14):
     tm = F.TypedMolecule.from_dict(json.loads(json.dumps(c6f14.to_dict())))
     tm.check()

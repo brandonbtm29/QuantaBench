@@ -690,7 +690,7 @@ def _openmm_process(folder: Path, steps: list[int], eps_list: list[float], platf
     echo(f"  test area: OpenMM {platform} platform, {n} threads, {len(steps)} frames ({py})")
     try:
         out = subprocess.run(cmd, env=OE.openmm_env(py, n), capture_output=True, text=True,  # noqa: S603
-                             timeout=30 * 86400)
+                             timeout=20 * 86400)       # poll() takes no more than 24 days
     finally:
         with contextlib.suppress(OSError):
             lst.unlink()
@@ -774,6 +774,21 @@ def sigma_pm(du_plus: np.ndarray, du_minus: np.ndarray, area: float, eps: float,
     """(σ(+ΔA), σ(−ΔA)) in mN/m."""
     return (free_energy(du_plus, kT) / area_change(area, eps) * KCAL_MOL_A2_TO_MN_M,
             free_energy(du_minus, kT) / area_change(area, -eps) * KCAL_MOL_A2_TO_MN_M)
+
+
+def linearized(rows: np.ndarray, eps: float, T: float) -> np.ndarray:
+    """Per-sample terms (mN/m, in step order) whose mean fluctuates as σ = ½(σ+ + σ−) does, to first order (the delta
+    method): ψᵢ = ½ Σ± −kT (wᵢ±/⟨w±⟩ − 1) / ΔA±, with w = exp(−ΔU/kT). σ is a log of an average, so blocks of it are
+    not plain means; these terms are, and their blocking curve gives σ's error (SIGMA-ERR-1). Rows as ``estimate``."""
+    rows = rows[np.argsort(rows[:, 0])]
+    kT = BOLTZ_KCAL * float(T)
+    a = float(rows[:, 1].mean())
+    psi = np.zeros(len(rows))
+    for col, e in ((2, eps), (3, -eps)):
+        du = rows[:, col]
+        w = np.exp(-(du - du.min()) / kT)
+        psi += 0.5 * (-kT) * (w / w.mean() - 1.0) / area_change(a, e) * KCAL_MOL_A2_TO_MN_M
+    return psi
 
 
 def _blocks(n: int, every_ns: float, block_ns: float, min_blocks: int, notes: list[str] | None = None) -> int:

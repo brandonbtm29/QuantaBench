@@ -84,6 +84,11 @@ sends it unencrypted).
 Start the first worker on one computer and wait until `settings.json` has synced to the others before you start the
 next one. Two first starts at the same time make two tokens, and SyncThing reports a conflict.
 
+**Settings > Machines** lists every computer the Settings folder knows, as last stored (nothing there asks a worker),
+and holds what the workers share: addresses typed by hand for computers the registry has none for, where a worker
+listens and on which port, the token (hidden until *Show the token*; *New token...* replaces it, and every worker then
+needs a restart once the settings have synced) and how long a grid run waits for a computer that went quiet.
+
 ### Step by step
 
 1. Install QuantaBench on the new computer, the same version as on the others, and point it at the shared Settings
@@ -144,6 +149,8 @@ with.
 
 View > **Machines** opens it, as a tab beside the Pipeline dock. At its top, a line about this computer: its lane
 setting and what it means for the current method. Below it, one row per machine, this computer first.
+
+![The Machines dock with a laptop and a workstation](img/machines.png)
 
 | Column | What it shows |
 |---|---|

@@ -106,6 +106,40 @@ def test_workspace_definitions():
 
 
 @needs_display
+def test_a_retired_tab_bar_loses_its_animations_first():
+    """Qt crashes when a dock group's tab bar is destroyed with an animation of its own (``workspaces.TabBarGuard``)."""
+    from PySide6.QtCore import QEvent, QPropertyAnimation
+    from PySide6.QtWidgets import QMainWindow, QTabBar
+
+    from quantabench.gui.workspaces import TabBarGuard
+
+    app = _app()
+    win = QMainWindow()
+    early = QTabBar(win)
+    guard = TabBarGuard(win)
+    win.show()
+    late = QTabBar(win)                                                 # as Qt makes one for a new dock group
+    late.show()
+    app.processEvents()
+    for bar in (early, late):
+        order = []
+        for ms in (0, 60_000):                                          # one that has ended, one in full flight
+            a = QPropertyAnimation(bar, b"geometry", bar)
+            a.setDuration(ms)
+            a.setEndValue(bar.geometry())
+            a.start()
+            a.destroyed.connect(lambda *_x, order=order: order.append("animation"))
+        bar.destroyed.connect(lambda *_x, order=order: order.append("bar"))
+        bar.deleteLater()
+        app.sendPostedEvents(bar, QEvent.Type.DeferredDelete)
+        assert order == ["animation", "animation", "bar"]
+    guard.watch()
+    win.close()
+    win.deleteLater()
+    app.processEvents()
+
+
+@needs_display
 def test_switching_shows_each_workspaces_docks(tmp_path):
     from PySide6.QtWidgets import QDockWidget, QTabBar
 
@@ -116,7 +150,10 @@ def test_switching_shows_each_workspaces_docks(tmp_path):
     try:
         assert w.workspaces.current == workspaces.DEFAULT          # first start: the default workspace
         assert w.workspaces.showing_default
-        assert _wait(app, lambda: abs(w.mol_dock.width() - 270) < 30, 3), w.mol_dock.width()     # its dock widths
+        # its dock widths: 270 px for the Molecules dock, or its contents' minimum where that is wider (under Qt's
+        # offscreen platform on Windows a generic fallback font makes it 354 px; CI's runners draw on screen)
+        want = max(270, w.mol_dock.minimumSizeHint().width(), w.mol_dock.minimumWidth())
+        assert _wait(app, lambda: abs(w.mol_dock.width() - want) < 30, 3), (w.mol_dock.width(), want)
         assert w.workspaces.bar.objectName() == "activity_bar" and not w.workspaces.bar.isHidden()
         for key in ("build", "calculate", "simulate", "analyze", "library", "calculate", "build"):
             w.set_workspace(key)

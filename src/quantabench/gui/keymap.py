@@ -109,7 +109,7 @@ SPECS: tuple[ActionSpec, ...] = (
     ActionSpec("build.resume", "Resume run folder", "Build"),
     ActionSpec("build.sketch", "Sketch a molecule...", "Build"),
     ActionSpec("build.surface_builder", "Surface builder...", "Build"),
-    ActionSpec("build.model_kit", "Model kit (Build mode)", "Build"),
+    ActionSpec("build.model_kit", "Model Kit (Build mode)", "Build"),
     ActionSpec("kit.minimize", "Minimize the Model Kit's structure", "Build"),
     # Clean up (BUILD-CLEAN): no keys by default, as Minimize (docs/CONTROLS.md: no key for rare commands)
     ActionSpec("build.clean_2d", "Clean up the 2D layout", "Build"),
@@ -179,6 +179,16 @@ SPECS: tuple[ActionSpec, ...] = (
     ActionSpec("tools.settings", "Settings...", "Tools", ("Ctrl+,",)),
     ActionSpec("tools.controls", "Keyboard controls...", "Tools"),
     ActionSpec("tools.hardware_report", "Hardware report", "Tools"),
+    ActionSpec("tools.find_property", "Find a property...", "Tools", ("Ctrl+Shift+F",)),
+    ActionSpec("tools.sheet", "Molecule sheet", "Tools"),
+    ActionSpec("tools.monolayer", "Monolayer calculator", "Tools"),
+    ActionSpec("tools.measured", "Measured properties", "Tools"),
+    ActionSpec("tools.partition", "Partition coefficients", "Tools"),
+    ActionSpec("tools.bond_strengths", "Bond strengths", "Tools"),
+    ActionSpec("tools.pka", "pKa", "Tools"),
+    ActionSpec("tools.binding", "Binding energy", "Tools"),
+    ActionSpec("tools.isotherm", "Surface tension isotherm", "Tools"),
+    ActionSpec("tools.compare_repeats", "Compare MD repeats", "Tools"),
     # Help > Search (UI-10): the menus, Settings, keys and the Methods guide; VS Code's Command Palette key
     ActionSpec("help.search", "Search menus and settings...", "Help", ("Ctrl+Shift+P",)),
     # no key by default for the User guide: F1 stays the Methods guide's (docs/CONTROLS.md)

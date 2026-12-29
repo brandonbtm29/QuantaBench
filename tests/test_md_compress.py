@@ -92,7 +92,7 @@ def test_lattice_bulk_input_compresses_in_runs(c6f14, tmp_path):
     """in.bulk of a lattice start: one fix deform run per box of compress_chunks, monotonic, ending at the target box;
     the runs' end steps split the stage's steps evenly and the last is compress_end, so the stage (and its time) is
     the one the single run had; every run has the guard and pause checks with its own end step."""
-    s = L.write_liquid_slab(c6f14, tmp_path, L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice"),
+    s = L.write_liquid_slab(c6f14, tmp_path, L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice", conformers=1),
                             density_estimate=1.67, force=True)
     cfg = s.config
     bulk = (tmp_path / "in.bulk").read_text(encoding="utf-8")
@@ -135,7 +135,7 @@ def test_lattice_bulk_input_compresses_in_runs(c6f14, tmp_path):
 def test_a_resumed_bulk_continues_the_runs(c6f14, tmp_path):
     """A segment resumed inside the compression: the same boxes (from liquid_setup.json's packed box), each run
     skipped once the checkpoint's step is past its end; the run it resumes in goes to its own box."""
-    cfg = L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice")
+    cfg = L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice", conformers=1)
     L.write_liquid_slab(c6f14, tmp_path, cfg, density_estimate=1.67, force=True)
     bulk = (tmp_path / "in.bulk").read_text(encoding="utf-8")
     for kind in ("restart", "data"):
@@ -158,7 +158,7 @@ def test_a_resumed_bulk_continues_the_runs(c6f14, tmp_path):
 
 def test_small_compressions_and_packmol_starts_are_unchanged(c6f14):
     """A compression within 5 % is the one run it always was, line for line; a Packmol start has none."""
-    cfg = L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice").resolved()
+    cfg = L.LiquidSlabConfig(lateral=34.0, slab_thickness=20.0, packing="lattice", conformers=1).resolved()
     one = L.bulk_input(c6f14, cfg, (34.0, 34.0, 20.0), compress_from=(35.0, 35.0, 20.5))
     old = ["# --- 3. lattice start: NVT compression to the estimated liquid density (fix deform) ---",
            "fix             nvt all nvt temp ${T} ${T} ${tdamp}",
@@ -200,7 +200,7 @@ def _tiny_bulk(folder):
     if info is None:
         pytest.skip(why)
     tm = F.type_molecule("CCCCCC", "hexane", "oplsaa")
-    cfg = L.LiquidSlabConfig(lateral=26.0, slab_thickness=16.0, packing="lattice", dispersion="cutoff12",
+    cfg = L.LiquidSlabConfig(lateral=26.0, slab_thickness=16.0, packing="lattice", conformers=1, dispersion="cutoff12",
                              thermo_every=100, warmup_ps=0.2, compress_ps=1.0, bulk_ns=0.001, pressure_every=10,
                              profile_every=10, profile_repeat=10, profile_freq=100, restart_every=1000, dump_every=0,
                              vacuum=20.0, orientation="aligned")

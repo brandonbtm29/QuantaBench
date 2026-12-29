@@ -619,6 +619,11 @@ def run_stage(result, cs, cfg, *, threads: int = 1, should_stop: Callable[[], bo
         try:
             qm["surface"] = dict(surfaces.surface_descriptors(files["density"], files["esp"], profile=True),
                                  iso_au=0.002)
+            try:       # the GIPF quantities at the literature's 0.001 au too (*_iso001), where that surface closes
+                qm["surface"].update(surfaces.gipf_at_literature_iso(files["density"], files["esp"]))
+            except Exception as exc:  # noqa: BLE001 - extra columns: note and go on
+                warnings.append(f"GIPF statistics at {surfaces.LITERATURE_ISO_AU:g} au skipped "
+                                f"({type(exc).__name__}: {str(exc).splitlines()[0] if str(exc) else ''})")
         except NotImplementedError:
             warnings.append("surface descriptors are not available yet (chem.surfaces is not implemented); "
                             "the density and ESP cubes are kept")

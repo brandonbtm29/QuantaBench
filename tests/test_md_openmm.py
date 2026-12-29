@@ -10,6 +10,7 @@ finds and a Python with OpenMM (``envs/openmm.yml``); skipped otherwise (CI has 
 
 import json
 import math
+import os
 import subprocess
 from dataclasses import replace
 from pathlib import Path
@@ -360,11 +361,12 @@ def test_mts_is_opt_in_checked_and_recorded(molecules, tmp_path):
         L.LiquidSlabConfig(size="pilot", dispersion="ewald", engine="lammps", mts_every=2).resolved()
     with pytest.raises(ValueError, match="mts_split"):
         L.LiquidSlabConfig(**base, mts_every=2, mts_split="bonded").resolved()
-    assert cli_md._mts_arg("4/2") == (4.0, 2.0) and cli_md._mts_arg("off") is None
+    assert cli_md._mts_arg("4/2") == (4.0, 2.0) and cli_md._mts_arg("off") == "off"
     with pytest.raises(argparse.ArgumentTypeError):
         cli_md._mts_arg("3/2")
     ns = argparse.Namespace(mts=(2.0, 1.0), mts_split="reciprocal")
-    assert cli_md._mts_kwargs(ns) == {"mts_every": 2, "mts_split": "reciprocal"}
+    assert cli_md._mts_kwargs(ns) == {"mts_every": 2, "mts_split": "reciprocal", "mts_source": "set",
+                                      "mts_why": "--mts 2/1"}                      # MTS-2: a set choice, recorded
     with pytest.raises(SystemExit, match="INNER must be the time step"):
         cli_md._mts_kwargs(argparse.Namespace(mts=(4.0, 2.0), mts_split=None))
     with pytest.raises(SystemExit, match="needs --mts"):
@@ -1074,3 +1076,9 @@ def test_md_engine_is_set_per_computer_and_automatic_by_default(tmp_path, monkey
         assert got == engine and why.startswith("automatic") and cli_md.default_engine() == engine
     s.set_md_engine_for("lammps")                                     # this computer's own choice wins
     assert cli_md.default_engine(with_reason=True) == ("lammps", "set for this machine")
+
+
+def test_openmm_does_not_import_from_the_run_folder():
+    """FIX-16: ``python -m`` puts the working directory first on the path; the OpenMM Python is told not to."""
+    env = OE.openmm_env("python3", 2)
+    assert env["PYTHONSAFEPATH"] == "1" and Path(env["PYTHONPATH"].split(os.pathsep)[0]) == Path(OE.__file__).resolve().parents[2]

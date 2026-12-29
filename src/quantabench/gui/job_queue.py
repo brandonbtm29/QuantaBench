@@ -601,12 +601,13 @@ def _meter_add(job: Job) -> None:
 
 def md_job(folder, *, name: str = "", resume: bool | None = None, variant: str | None = None,
            threads: int | None = None, after_blowup: bool = False) -> Job:
-    """A kind-"md" job for a run folder. ``resume`` None: continue when the run has segments and is not done."""
+    """A kind-"md" job for a run folder. ``resume`` None: continue when the run has segments, or results that run.json
+    does not record (``supervisor.unrecorded_results``), and is not done."""
     folder = Path(folder)
     if resume is None or not name:
         st = _read_md_status(folder)
         if resume is None:
-            resume = bool(st.get("segments")) and st.get("state") != "done"
+            resume = bool(st.get("segments") or st.get("unrecorded")) and st.get("state") != "done"
         name = name or f"MD: {st.get('name') or folder.name} ({st.get('template') or 'run'})"
     return Job(name=name, ids=[], cfg=None, run_dir=folder, kind="md", md_resume=bool(resume), md_variant=variant,
                md_threads=threads, md_after_blowup=bool(after_blowup), summary=f"MD run folder {folder}")
@@ -632,7 +633,7 @@ def _start_md_supervisor(job: Job):
         return None
     if st.get("state") == "done":
         raise sim.RunError("this run is already done")
-    resume = job.md_resume or (bool(st.get("segments")) and st.get("state") in sim.RESUMABLE)
+    resume = job.md_resume or (bool(st.get("segments")) and st.get("state") in sim.RESUMABLE) or bool(st.get("unrecorded"))
     job.md_resume = resume
     return SV.start_detached(folder, resume=resume, variant=job.md_variant, threads=job.md_threads,
                              after_blowup=job.md_after_blowup)

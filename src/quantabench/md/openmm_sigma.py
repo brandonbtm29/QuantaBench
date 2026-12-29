@@ -506,11 +506,16 @@ def compare_series(kb: np.ndarray, rerun_sigma: dict[int, float], skip_steps: in
             "max_abs_diff_mN_m": float(np.abs(x).max()), "ok": abs(mean) <= 0.1 + 2.0 * sem}
 
 
-def test_area_sigma(folder: str | Path, T: float, skip_steps: int, block: int) -> dict | None:
+def test_area_sigma(folder: str | Path, T: float, skip_steps: int, block: int, *, error: str = "blocks",
+                    dt_fs: float = 1.0) -> dict | None:
     """σ from the on-the-fly test-area samples ``test_area.txt`` (Gloor et al. 2005): σ± = −kT ln⟨exp(−ΔU±/kT)⟩ /
     (±ε·2A), the mean of the two, with block errors over ``block`` samples (at least 4 blocks). The estimator is
     ``md.test_area.estimate``, the one the test area of the saved frames uses (``quantabench-cli md test-area``,
-    SIGMA-TA), so the two are the same number on the same samples."""
+    SIGMA-TA), so the two are the same number on the same samples. SIGMA-ERR-1: also the error from blocks half as
+    long and the blocking plateau of the samples' linearized σ (``md.test_area.linearized``); ``error`` picks the one
+    that is ``sem_mN_m`` (``md.surface_tension.ERROR_BARS``). ``dt_fs``: the time step, for the plateau's block
+    length in ps."""
+    from . import surface_tension as ST
     from . import test_area as TA
 
     got = TA.read_on_the_fly(folder)
@@ -520,12 +525,24 @@ def test_area_sigma(folder: str | Path, T: float, skip_steps: int, block: int) -
     a = a[a[:, 0] >= skip_steps]
     if len(a) < 8:
         return None
-    est = TA.estimate(a, eps, T, 1.0, n_blocks=min(max(4, len(a) // max(1, block)), len(a)))
+    nb = min(max(4, len(a) // max(1, block)), len(a))
+    est = TA.estimate(a, eps, T, 1.0, n_blocks=nb)
     out = {"mean_mN_m": est["mean_mN_m"], "sem_mN_m": est["sem_mN_m"], "n_blocks": est["n_blocks"],
            "n_samples": est["n_frames"], "strain": eps, "sigma_plus_mN_m": est["sigma_plus_mN_m"],
            "sigma_minus_mN_m": est["sigma_minus_mN_m"], "diff_mN_m": est["diff_mN_m"],
            "diff_sem_mN_m": est["diff_sem_mN_m"],
            "method": "test-area (Gloor et al. 2005), molecules moved as wholes, nonbonded energy (on the fly)"}
+    every_ps = est["frame_every_ps"] * dt_fs              # estimate() was given a time step of 1 fs
+    out["block_ns"] = est["n_frames"] / max(1, est["n_blocks"]) * every_ps / 1e3
+    half = TA.estimate(a, eps, T, 1.0, n_blocks=min(2 * nb, len(a)))
+    plat = ST.blocking_plateau(ST.blocking_curve(TA.linearized(a, eps, T)), len(a))
+    out.update(sem_blocks_mN_m=est["sem_mN_m"], sem_half_blocks_mN_m=half["sem_mN_m"], n_half_blocks=half["n_blocks"],
+               half_block_ns=est["n_frames"] / max(1, half["n_blocks"]) * every_ps / 1e3,
+               sem_plateau_mN_m=plat["sem"] if plat else math.nan,
+               blocking_plateau=({"block_ps": plat["block_samples"] * every_ps, "n_blocks": plat["n_blocks"],
+                                  "sem_mN_m": plat["sem"], "sem_err": plat["sem_err"], "rule": ST.PLATEAU_RULE,
+                                  "series": "the samples' σ linearized (delta method)"} if plat else None))
+    ST.use_error_bar(out, error)
     setting = read_ta_setting(folder)              # TA-DEFAULT: how often, and whether it was the default
     if setting:
         out["setting"] = setting

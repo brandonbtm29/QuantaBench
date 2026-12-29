@@ -1774,7 +1774,8 @@ def phase_steps(ctx: _Ctx) -> list[tuple[str, str]]:
         return steps
     engine = Counter(ctx.engine.values()).most_common(1)[0][0] if ctx.engine else cfg.method
     solvated = engines.supports_solvent(engine, ctx.solvent) if engine in engines.all_engines() else False
-    label = pipeline.solvation_label(engine, ctx.solvent) if solvated else "gas (no implicit solvent model)"
+    model = getattr(cfg, "solvation_model", "alpb")
+    label = pipeline.solvation_label(engine, ctx.solvent, model) if solvated else "gas (no implicit solvent model)"
     rdkit_step = "gas (RDKit's MMFF94s has no solvent: the same pool in every phase)"
     n_crest = sum(uses_crest(cfg, m) for _i, m in ctx.mols)
     if cfg.conformer_search == "crest":
@@ -1789,8 +1790,8 @@ def phase_steps(ctx: _Ctx) -> list[tuple[str, str]]:
     steps = [("conformer search", search_step),
              ("refinement", f"{label} ({engine})"),
              ("conformer ranking", _rank_step_text(ctx)),
-             ("xTB properties", f"{pipeline.solvation_label('tblite-gfn1', ctx.solvent)}, tblite GFN1-xTB" if solvated
-              and "tblite-gfn1" in ctx.available else "gas (no solvated refinement or no tblite)")]
+             ("xTB properties", f"{pipeline.solvation_label('tblite-gfn1', ctx.solvent, model)}, tblite GFN1-xTB"
+              if solvated and "tblite-gfn1" in ctx.available else "gas (no solvated refinement or no tblite)")]
     if cfg.frequencies:
         steps.append(("frequencies", label if solvated and engines.plugin(engine) is not None else "gas"))
     if cfg.qm_method:

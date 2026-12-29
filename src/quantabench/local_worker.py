@@ -5,8 +5,8 @@ code with the new (docs/WORKERS.md). So Help > Check for updates and ``quantaben
 
     find(repo) -> LocalWorker | None
         The worker that holds this computer's worker lock (``<state folder>/worker.lock``, ``dist.worker``), when it
-        is alive: its process, whether it runs from ``repo`` (its working folder, its interpreter or the venv
-        launcher it came from lies in the checkout), its jobs (``jobs.json``: running, queued, paused), whether the
+        is alive: its process, whether it runs from ``repo`` (``runs_checkout``: its working folder, the venv
+        interpreter it was started as or a path on its command line lies in the checkout), its jobs (``jobs.json``: running, queued, paused), whether the
         machine is paused (``pause.json``) and what keeps it running: the macOS LaunchAgent
         (``LAUNCHD_LABEL``), the Windows scheduled task (``WINDOWS_TASK``, docs/WORKERS.md), or nothing ("manual").
         Never raises; None when no worker runs (or the lock cannot be read).
@@ -24,11 +24,14 @@ with ``--state-dir`` elsewhere is not found. No Qt here.
 from __future__ import annotations
 
 import json
+import ntpath
 import os
+import posixpath
+import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -140,20 +143,102 @@ def _jobs(folder: Path) -> tuple[list[str], list[str], list[str]]:
     return out["running"], out["queued"], out["paused"]
 
 
-def _inside(path: str | os.PathLike | None, root: Path) -> bool:
-    if not path:
+_QB_MODULE = re.compile(r"quantabench(\.|$)")
+_QB_ENTRY_POINTS = ("quantabench-cli", "quantabench")
+
+
+def _pathmod(platform: str | None):
+    """``ntpath`` for Windows paths, else ``posixpath`` (so a test can judge another OS's command lines)."""
+    return ntpath if (platform or sys.platform) == "win32" else posixpath
+
+
+def _under(path: str, root: str, mod) -> bool:
+    """``path`` is ``root`` or lies below it, by the names alone (Windows: in any letter case)."""
+    if not path or not root or not mod.isabs(path) or not mod.isabs(root):
         return False
-    try:
-        p = Path(path).resolve()
-        r = Path(root).resolve()
-    except (OSError, RuntimeError, ValueError):
+    p, r = mod.normcase(mod.normpath(path)), mod.normcase(mod.normpath(root))
+    return p == r or p.startswith(r.rstrip(mod.sep) + mod.sep)
+
+
+def _forms(path: str, resolve: Callable[[str], str] | None) -> list[str]:
+    """``path`` as given and, with ``resolve``, with its links followed too."""
+    out = [path]
+    if resolve is not None:
+        try:
+            real = resolve(path)
+        except (OSError, RuntimeError, ValueError):
+            real = ""
+        if real and real != path:
+            out.append(real)
+    return out
+
+
+def _entry_point(arg: str, mod) -> bool:
+    """``arg`` names a QuantaBench entry point: ``quantabench-cli``, ``.venv/bin/quantabench-cli``,
+    ``quantabench-cli.exe``, ``quantabench-cli-script.py``."""
+    name = mod.basename(arg).lower()
+    for suffix in (".exe", "-script.py", ".py"):
+        if name.endswith(suffix):
+            name = name[: -len(suffix)]
+            break
+    return name in _QB_ENTRY_POINTS
+
+
+def _runs_quantabench(cmdline: Sequence[str], mod) -> bool:
+    """The command line runs QuantaBench: ``-m quantabench[.cli]`` or one of its entry points."""
+    args = list(cmdline)
+    for i, a in enumerate(args):
+        if a == "-m" and i + 1 < len(args) and _QB_MODULE.match(args[i + 1]):
+            return True
+        if a.startswith("-m") and _QB_MODULE.match(a[2:]):
+            return True
+        if _entry_point(a, mod):
+            return True
+    return False
+
+
+def runs_checkout(repo: str | os.PathLike, cmdline: Sequence[str] | None = (), *, cwd: str = "", exe: str = "",
+                  launcher: str = "", parent_exe: str = "", venv: str = "", platform: str | None = None,
+                  resolve: Callable[[str], str] | None = None) -> bool | None:
+    """Does a process run the code of the checkout at ``repo``? Judged by the checkout, not the interpreter.
+
+    True when one of its paths lies in the checkout: its working folder, the venv interpreter it was started as
+    (``launcher``: ``__PYVENV_LAUNCHER__``, which both the Windows venv launcher and macOS framework Python set; the
+    Windows launcher is also its parent), its venv, its interpreter, or a path on its command line (the venv's
+    ``bin/python``, ``.venv/bin/quantabench-cli``; a relative one is taken from the working folder). Paths count as
+    given and, with ``resolve``, with their links followed: a venv's ``bin/python`` is a link to the base
+    interpreter, and on macOS the command line shows Homebrew's framework Python
+    (``.../Python.app/Contents/MacOS/Python``) in its place, so neither the interpreter nor a followed link says
+    which checkout it is.
+
+    False when it runs a venv or a QuantaBench entry point outside the checkout, or does not run QuantaBench at all.
+    None (cannot tell) when it runs QuantaBench (``-m quantabench...``) and nothing says from where, or its command
+    line could not be read (``cmdline`` None).
+    """
+    mod = _pathmod(platform)
+    roots = _forms(os.fspath(repo), resolve)
+    args = [a for a in (cmdline or ()) if a]
+    paths = [cwd, launcher, venv, parent_exe, exe, *(a for a in args if mod.isabs(a))]
+    if cwd and mod.isabs(cwd):
+        paths += [mod.join(cwd, a) for a in args
+                  if not mod.isabs(a) and (mod.sep in a or (mod.altsep and mod.altsep in a))]
+    if any(_under(f, r, mod) for p in paths if p for f in _forms(p, resolve) for r in roots):
+        return True
+    if cmdline is None:
+        return None
+    if not _runs_quantabench(args, mod):
         return False
-    return p == r or r in p.parents
+    elsewhere = launcher or venv or any(mod.isabs(a) and _entry_point(a, mod) for a in args)
+    return False if elsewhere else None
+
+
+def _resolved(path: str) -> str:
+    return str(Path(path).resolve())
 
 
 def _venv_of(path: str) -> str:
     """The venv folder an interpreter path lies in ('' when it is not in one)."""
-    if not path:
+    if not path or not os.path.isabs(path):
         return ""
     p = Path(path)
     for parent in list(p.parents)[:3]:
@@ -163,10 +248,12 @@ def _venv_of(path: str) -> str:
 
 
 def _describe_process(pid: int) -> dict:
-    """cwd, exe, the venv launcher and command line of ``pid`` (what psutil can read; never raises)."""
+    """cwd, exe, the venv launcher (and ``VIRTUAL_ENV``) and command line of ``pid`` (what psutil can read; never
+    raises). ``cmdline`` is None when it cannot be read."""
     import psutil
 
-    out: dict = {"cwd": "", "exe": "", "cmd0": "", "launcher": "", "parent_exe": "", "readable": False}
+    out: dict = {"cwd": "", "exe": "", "cmd0": "", "cmdline": None, "launcher": "", "virtual_env": "",
+                 "parent_exe": "", "readable": False}
     try:
         proc = psutil.Process(pid)
     except (psutil.Error, ValueError):
@@ -178,12 +265,16 @@ def _describe_process(pid: int) -> dict:
         except (psutil.Error, OSError):
             pass
     try:
-        cmd = proc.cmdline()
+        cmd = [str(a) for a in proc.cmdline()]
+        out["cmdline"] = cmd
         out["cmd0"] = cmd[0] if cmd else ""
+        out["readable"] = True
     except (psutil.Error, OSError):
         pass
-    try:   # Windows: a venv's python.exe is a launcher that starts the base interpreter and says so here
-        out["launcher"] = proc.environ().get("__PYVENV_LAUNCHER__", "")
+    try:   # a venv's python.exe (Windows) and macOS framework Python start the real interpreter and say so here
+        env = proc.environ()
+        out["launcher"] = env.get("__PYVENV_LAUNCHER__", "")
+        out["virtual_env"] = env.get("VIRTUAL_ENV", "")
     except (psutil.Error, OSError, AttributeError):
         pass
     try:
@@ -231,12 +322,17 @@ def find(repo: Path | None = None, folder: Path | None = None, run: Runner = _ru
             return None
         pid = int(info["pid"])
         proc = _describe_process(pid)
-        paths = [proc["cwd"], proc["exe"], proc["cmd0"], proc["launcher"], proc["parent_exe"]]
-        same: bool | None = None
-        if repo is not None:
-            same = any(_inside(p, repo) for p in paths) if proc["readable"] else None
+        cmdline = proc.get("cmdline")
+        scripts = [a for a in cmdline or () if os.path.isabs(a) and _entry_point(a, os.path)]
+        active = proc.get("virtual_env") or ""
         venv = next((v for v in (_venv_of(proc["launcher"]), _venv_of(proc["cmd0"]), _venv_of(proc["parent_exe"]),
-                                 _venv_of(proc["exe"])) if v), "")
+                                 *(_venv_of(s) for s in scripts), _venv_of(proc["exe"]),
+                                 _venv_of(os.path.join(active, "bin", "python")) if active else "")
+                     if v), "")
+        same: bool | None = None
+        if repo is not None and proc["readable"]:      # this computer's paths (``platform`` is for the service)
+            same = runs_checkout(repo, cmdline, cwd=proc["cwd"], exe=proc["exe"], launcher=proc["launcher"],
+                                 parent_exe=proc["parent_exe"], venv=venv, resolve=_resolved)
         running, queued, paused = _jobs(folder)
         from .dist import control as control_mod
 

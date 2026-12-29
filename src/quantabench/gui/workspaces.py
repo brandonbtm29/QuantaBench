@@ -23,16 +23,17 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from PySide6.QtCore import QByteArray, QObject, QSize, Qt, Signal
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPropertyAnimation, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QDockWidget, QMainWindow, QToolBar, QWidget
+from PySide6.QtWidgets import QDockWidget, QMainWindow, QTabBar, QToolBar, QWidget
 
 from . import keymap
 
 #: bump when the default layouts change incompatibly: saved arrangements of an older version are dropped
 #: (2: Analyze gained the Table and Plot docks, UI-3; 3: Calculate gained the Jobs dock, UI-5; 4: Build gained the
-#: Model Kit dock, UI-7)
-STATE_VERSION = 4
+#: Model Kit dock, UI-7; 5: Simulate gained the Campaigns dock, CAMPAIGN-2; 6: Simulate gained the Run queue
+#: dock, RUN-QUEUE-1)
+STATE_VERSION = 6
 
 
 @dataclass(frozen=True)
@@ -66,7 +67,7 @@ WORKSPACES: tuple[Workspace, ...] = (
     Workspace("simulate", "Simulate",
               "Simulate: molecular dynamics, set up step by step (a liquid slab; a molecule on a surface with the "
               "Surface builder) and run as jobs",
-              left=("molecules",), right=("simulate", "appearance"), bottom=("results", "jobs")),
+              left=("molecules",), right=("simulate", "appearance"), bottom=("results", "jobs", "run_queue", "campaigns")),
     # the table across the bottom (its plot on the right), with the selected molecule's conformers, spectra and
     # surfaces a tab away
     Workspace("analyze", "Analyze",
@@ -84,7 +85,8 @@ MANAGED = tuple(dict.fromkeys(name for w in WORKSPACES for name in w.docks))
 
 #: where a dock goes when a workspace does not use it (hidden)
 _HOME = {"molecules": Qt.DockWidgetArea.LeftDockWidgetArea, "results": Qt.DockWidgetArea.BottomDockWidgetArea,
-         "jobs": Qt.DockWidgetArea.BottomDockWidgetArea,
+         "jobs": Qt.DockWidgetArea.BottomDockWidgetArea, "campaigns": Qt.DockWidgetArea.BottomDockWidgetArea,
+         "run_queue": Qt.DockWidgetArea.BottomDockWidgetArea,
          "spectra": Qt.DockWidgetArea.BottomDockWidgetArea, "table": Qt.DockWidgetArea.BottomDockWidgetArea}
 _AREAS = (("left", Qt.DockWidgetArea.LeftDockWidgetArea), ("right", Qt.DockWidgetArea.RightDockWidgetArea),
           ("bottom", Qt.DockWidgetArea.BottomDockWidgetArea))
@@ -125,10 +127,44 @@ def icon(key: str, color: str, size: int = 28) -> QIcon:
         pm.fill(Qt.GlobalColor.transparent)
         pm.setDevicePixelRatio(scale)
         p = QPainter(pm)
-        QSvgRenderer(QByteArray(svg.encode())).render(p)
+        QSvgRenderer(QByteArray(svg.encode())).render(p, QRectF(0, 0, size, size))   # in points: the 2x pixmap is 2 x 2 pixels a point
         p.end()
         out.addPixmap(pm)
     return out
+
+
+class TabBarGuard(QObject):
+    """Keeps Qt from crashing when a main window retires the tab bar of a dock group (TEST-WIN-1).
+
+    Qt moves its docks and their tab bars with animation objects, which are children of what they move, and which it also uses
+    (with no duration) when dock animations are off. When a dock group is taken apart its tab bar goes with ``deleteLater``. If
+    one of its animations is still there then, the bar's destructor deletes it, the animation's ``destroyed`` signal makes the
+    window's layout show the other groups' tab bars, and that walks through the children of the bar that is half gone: a read
+    through a null pointer in ``QWidget::ensurePolished`` (Qt 6.12, ``qwidgetanimator.cpp`` and
+    ``QMainWindowLayout::showTabBars``). So the animations are deleted here just before their bar is, while it is whole."""
+
+    def __init__(self, win: QMainWindow):
+        super().__init__(win)
+        self.win = win
+        win.installEventFilter(self)
+        self.watch()
+
+    def watch(self) -> None:
+        """Every dock tab bar the window has now; later ones come in when Qt polishes them."""
+        for bar in self.win.findChildren(QTabBar, options=Qt.FindChildOption.FindDirectChildrenOnly):
+            bar.installEventFilter(self)            # a second time only moves the filter to the front
+
+    def eventFilter(self, obj, event) -> bool:
+        kind = event.type()
+        if kind == QEvent.Type.ChildPolished:
+            if obj is self.win and isinstance(event.child(), QTabBar):
+                event.child().installEventFilter(self)
+        elif kind == QEvent.Type.DeferredDelete and isinstance(obj, QTabBar):
+            import shiboken6
+
+            for a in obj.findChildren(QPropertyAnimation, options=Qt.FindChildOption.FindDirectChildrenOnly):
+                shiboken6.delete(a)
+        return False
 
 
 class WorkspaceManager(QObject):
@@ -143,6 +179,7 @@ class WorkspaceManager(QObject):
         self.states: dict[str, QByteArray] = {}
         #: the current workspace shows its default arrangement (not one restored from ``states``)
         self.showing_default = False
+        self.tab_bars = TabBarGuard(win)
         self.bar = QToolBar("Workspaces", win)
         self.bar.setObjectName("activity_bar")
         self.bar.setOrientation(Qt.Orientation.Vertical)
@@ -182,9 +219,8 @@ class WorkspaceManager(QObject):
 
     @contextmanager
     def _still(self):
-        """Re-arrange the docks without Qt's dock animations: a tab bar the layout retires (deleteLater) while its
-        move is still animating is destroyed under the animation, which crashes in Qt (seen on Linux in the GUI tests:
-        the animation's end shows the half-deleted widget)."""
+        """Re-arrange the docks at once, without Qt's dock animations (they would run over the next arrangement)."""
+        self.tab_bars.watch()
         was = self.win.isAnimated()
         self.win.setAnimated(False)
         try:

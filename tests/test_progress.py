@@ -132,6 +132,26 @@ def test_writer_heartbeat_and_held_back_updates(tmp_path):
 
 
 # ------------------------------------------------------------------------------------------ reading
+def test_a_file_that_is_being_replaced_is_read_again(tmp_path, monkeypatch):
+    path = tmp_path / "progress.json"
+    path.write_text('{"kind": "batch", "done": 3}', encoding="utf-8")
+    real, refused = Path.read_text, []
+
+    def busy(self, *a, **k):
+        if len(refused) < 2:                                # what Windows says while the writer swaps the file
+            refused.append(1)
+            raise PermissionError(13, "Permission denied")
+        return real(self, *a, **k)
+
+    def closed(self, *a, **k):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "read_text", busy)
+    assert JP.read(path)["done"] == 3 and len(refused) == 2
+    monkeypatch.setattr(Path, "read_text", closed)
+    assert JP.read(path) is None                            # a file that stays closed is still no record
+
+
 def test_an_md_record_from_before_the_shared_fields_is_understood():
     rec = JP.read(FIXTURES / "md_running_old" / "progress.json")
     assert rec["kind"] == "md" and rec["unit"] == "ns" and rec["done"] == pytest.approx(7.4)

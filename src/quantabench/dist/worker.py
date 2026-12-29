@@ -130,6 +130,7 @@ CHOICES: dict[str, tuple[str, ...]] = {
     "priority": ("normal", "low", "background"),
     "rank_method": ("auto", "refine", "gxtb+cpcm", "gxtb", "aimnet2", "aimnet2+cpcm", "qm"),   # chem.rank
     "ring_conformers": ("normal", "thorough"),                     # chem.conformers.RING_CONFORMERS
+    "solvation_model": ("alpb", "gbsa"),                           # chem.pipeline.SOLVATION_CHOICES
 }
 # Inclusive ranges of numeric BuildConfig fields; other numbers only need to be finite.
 RANGES: dict[str, tuple[float, float]] = {

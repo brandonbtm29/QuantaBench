@@ -13,6 +13,16 @@ Areas and volumes of the union of atom spheres (``chem.radii``):
     cpk_volume_A3   Spartan's CPK volume, the same; equal to Spartan's CPKVOLUME to 0.1 % at its geometry
     volume_A3       RDKit's grid volume with RDKit's radii (kept for older tables)
 
+Projected areas (``chem.projected_area``): the shadow of the van der Waals spheres (radii of
+``SurfaceOptions.radii_set``, no probe) on a plane, exact for each direction:
+
+    proj_area_min_A2, proj_area_max_A2   smallest and largest over orientations (a rod's end-on and side-on views)
+    proj_area_mean_A2                    mean over orientations (128 directions of a hemisphere)
+    proj_area_axis1_A2 .. axis3_A2       seen along the principal axes of the atom positions, 1 the longest
+
+Like the other 3D values they come per conformer as ``_best`` and Boltzmann-weighted as ``_boltz``. The monolayer
+calculator (``chem.monolayer``, ``quantabench-cli monolayer``) turns them into areas per molecule.
+
 Before 2026-11-06 ``sasa_A2`` passed FreeSASA's ProtOr classifier radii, which are 0 for every atom outside
 a protein residue: the value was the union of 1.4 Å probe spheres on the atom centres, not the
 solvent-accessible area. Tables written before then have that value.
@@ -26,6 +36,7 @@ import numpy as np
 from rdkit import Chem
 from rdkit.Chem import AllChem, Crippen, Descriptors, rdFreeSASA, rdMolDescriptors
 
+from . import projected_area
 from . import radii as radii_mod
 
 #: Grid spacing for sphere-union volumes (Å): about 0.2 % from the converged volume for PFAS-sized molecules.
@@ -105,8 +116,8 @@ def sphere_union_volume(positions, radii, spacing: float = VOLUME_SPACING_A) -> 
 
 
 def surface_descriptors_3d(mol: Chem.Mol, conf_id: int, opts: SurfaceOptions = DEFAULT_SURFACE) -> dict:
-    """``sasa_A2``, ``vdw_area_A2``, ``vdw_volume_A3`` (radii of ``opts``) and ``cpk_area_A2``,
-    ``cpk_volume_A3`` (Spartan's radii) of one conformer (module docstring)."""
+    """``sasa_A2``, ``vdw_area_A2``, ``vdw_volume_A3``, the ``proj_area_*_A2`` (radii of ``opts``) and
+    ``cpk_area_A2``, ``cpk_volume_A3`` (Spartan's radii) of one conformer (module docstring)."""
     z = [a.GetAtomicNum() for a in mol.GetAtoms()]
     pos = mol.GetConformer(conf_id).GetPositions()
     r = radii_mod.radii(z, opts.radii_set, dict(opts.overrides))
@@ -117,6 +128,7 @@ def surface_descriptors_3d(mol: Chem.Mol, conf_id: int, opts: SurfaceOptions = D
         "vdw_volume_A3": sphere_union_volume(pos, r),
         "cpk_area_A2": sphere_area(mol, conf_id, r_cpk, 0.0),
         "cpk_volume_A3": sphere_union_volume(pos, r_cpk),
+        **projected_area.projected_areas(pos, r),
     }
 
 

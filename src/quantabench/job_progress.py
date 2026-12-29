@@ -556,12 +556,24 @@ def prune_loose(now: float | None = None) -> int:
 
 
 # ============================================================================================ reading
+READ_TRIES = 5              # Windows refuses a read in the instant the writer swaps the file
+READ_WAIT_S = 0.02
+
+
 def read_json(path: str | Path) -> dict | None:
-    try:
-        data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) else None
+    """The dictionary in a JSON file, or None. A file that another process is just replacing is tried again: on Windows that read
+    fails with a PermissionError, and a running job would drop out of the Jobs dock until the next look."""
+    for attempt in range(READ_TRIES):
+        try:
+            data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        except PermissionError:
+            if attempt + 1 < READ_TRIES:
+                time.sleep(READ_WAIT_S)
+        except (OSError, ValueError):
+            return None
+        else:
+            return data if isinstance(data, dict) else None
+    return None
 
 
 def normalize(rec: Mapping, path: str | Path | None = None) -> dict:

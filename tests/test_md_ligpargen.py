@@ -244,6 +244,11 @@ def test_cli_ligpargen_charges(cache, tmp_path, capsys):
     assert meta["forcefield"]["options"]["ligpargen"]["charges_averaged"] is True
     assert cli.main([*base[:-2], "-o", str(tmp_path / "x"), "--ligpargen-charges", "symmetric"]) == 2
     assert "LigParGen charge option" in capsys.readouterr().err
+    bulk = ["md", "bulk-liquid", "--smiles", MTFA, "--name", "mtfa", "--packing", "lattice", "--molecules", "300",
+            "--engine", "lammps", "--force", "--ff", F.LIGPARGEN_FF, "--ligpargen-charges", "symmetric"]
+    assert cli.main([*bulk, "-o", str(tmp_path / "bulk")]) == 0               # the check to run first
+    out = capsys.readouterr().out
+    assert "averaged over symmetry-equivalent atoms" in out and LPG.COMPARISON in out
 
 
 def test_backend_listed_and_options():
@@ -251,10 +256,69 @@ def test_backend_listed_and_options():
     text = io.StringIO()
     F.describe_backends(file=text)
     assert F.LIGPARGEN_FF in text.getvalue() and "used only when asked for" in text.getvalue()
+    assert "for comparison" in F.BACKENDS[F.LIGPARGEN_FF].description and F.LIGPARGEN_FF not in (F.DEFAULT_FF, F.FALLBACK_FF)
     with pytest.raises(F.ForceFieldError, match="OPLS-AA force fields"):
         F.type_molecule(C6F14, "m", F.LIGPARGEN_FF, fccf_torsion="wj2001")
-    with pytest.raises(F.ForceFieldError, match=F.LIGPARGEN_FF):          # the default's refusal names FF-2
+    with pytest.raises(F.ForceFieldError, match=rf"{F.LIGPARGEN_FF} \(cross-checks\)"):      # named, never picked
         F.type_molecule("FC(F)(Cl)C(F)(Cl)Cl", "cfc")
+
+
+# ------------------------------------------------------------- LigParGen's header, the papers, "for comparison"
+PAPERS = ("10.1093/nar/gkx312", "10.1021/acs.jpcb.7b00272", "10.1002/jcc.20297", "10.1021/ja9621760")
+
+
+@pytest.mark.parametrize("key", sorted(p.name for p in DATA.iterdir() if p.is_dir()))
+def test_the_test_files_keep_ligpargens_header(key):
+    """The authors allow these files here with their header in place."""
+    lmp = (DATA / key / "MOL.lammps.lmp").read_text(encoding="utf-8")
+    itp = (DATA / key / "MOL.gmx.itp").read_text(encoding="utf-8")
+    assert lmp.splitlines()[0].strip() == "LAMMPS data file generated with LigParGen 3.0.1 - Jorgensen Lab"
+    assert "Generated with LigParGen 3.0.1" in itp and "William L. Jorgensen Lab" in itp
+    assert LPG.read_output(DATA / key).header == lmp.splitlines()[0].strip()
+
+
+def test_the_test_files_readme_names_the_papers_and_the_permission():
+    text = (DATA / "README.md").read_text(encoding="utf-8")
+    assert all(doi in text for doi in PAPERS) and "with the authors' permission" in text
+    assert "for comparison" in text and "not QuantaBench's license" in text
+    assert len(LPG.REFERENCES) == 4 and all(any(doi in r for r in LPG.REFERENCES) for doi in PAPERS)
+
+
+def test_the_cache_keeps_the_files_as_ligpargen_wrote_them(cache):
+    mol, entry = _seed(cache, "mtfa")
+    for ext in LPG.FILES:
+        assert (entry / f"MOL.{ext}").read_bytes() == (DATA / "mtfa" / f"MOL.{ext}").read_bytes()
+    rec = json.loads((entry / "record.json").read_text(encoding="utf-8"))      # a record from before the header was kept
+    del rec["output"]["header"]
+    (entry / "record.json").write_text(json.dumps(rec), encoding="utf-8")
+    tm = F.type_molecule(MTFA, "mtfa", F.LIGPARGEN_FF, mol=mol)
+    assert tm.options["ligpargen"]["header"].endswith("generated with LigParGen 3.0.1 - Jorgensen Lab")
+
+
+def test_said_wherever_the_parameters_are_used(cache, tmp_path):
+    """The run folder, the check before a run and the methods paragraph: LigParGen's values, for comparison."""
+    from quantabench.md import preflight as PF
+    from quantabench.md import write_up as W
+    from quantabench.md.simulate import FF_LABELS
+
+    mol, _e = _seed(cache, "mtfa")
+    tm = F.type_molecule(MTFA, "mtfa", F.LIGPARGEN_FF, mol=mol)
+    assert tm.label.endswith(": LigParGen's values, for comparison")
+    assert F.choice_lines(tm)[1:] == LPG.comparison_lines(tm) and LPG.comparison_lines(tm)[-1] == LPG.COMPARISON
+    run = tmp_path / "run"
+    s = L.write_liquid_slab(tm, run, L.LiquidSlabConfig(**SMALL), density_estimate=1.27, force=True)
+    for name in ("README.txt", "ff.params"):
+        text = " ".join((run / name).read_text(encoding="utf-8").replace("#", " ").split())
+        assert "generated with LigParGen 3.0.1 - Jorgensen Lab" in text and LPG.COMPARISON in text, name
+    readme = (run / "README.txt").read_text(encoding="utf-8")
+    assert all(doi in readme for doi in PAPERS)
+    found = [f for f in s.findings if f.id == "guessed-parameters" and f.severity == "warning"]
+    assert any(LPG.COMPARISON in f.message and "md bulk-liquid" in f.fix for f in found), PF.format_findings(s.findings)
+    text = W._fallback_sentence([W.read(run)])
+    assert "output of LigParGen 3.0.1, used for comparison" in text and "not been validated" in text
+    assert "for comparison" in FF_LABELS[F.LIGPARGEN_FF]
+    plain = F.type_molecule(C6F14, "C6F14", "oplsaa")                  # nothing of this for another force field
+    assert LPG.comparison_lines(plain) == [] and "LigParGen" not in " ".join([*plain.notes, *F.choice_lines(plain)])
 
 
 # ------------------------------------------------------------------------------- the run path (a stand-in)

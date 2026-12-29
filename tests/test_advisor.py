@@ -595,3 +595,13 @@ def test_profile_of_14000_molecules_is_quick():
     assert all(len(g.ids) <= advisor.MAX_IDS for gs in r.profile.sections.values() for g in gs)
     assert r2.counts() == r.counts()
     advisor.clear_cache()
+
+
+def test_phase_steps_follow_the_solvation_model():
+    """ENG-3: the review's "where each step runs" names the model chosen for the xtb program and tblite."""
+    r = review(["ethanol", "octane"], "water", available=TBLITE, method="tblite-gfn2", solvation_model="gbsa")
+    steps = dict(r.steps)
+    assert steps["refinement"] == "GBSA(water) (tblite-gfn2)"
+    assert steps["xTB properties"] == "GBSA(water), tblite GFN1-xTB"
+    steps = dict(review(["ethanol"], "water", available=TBLITE, method="tblite-gfn2").steps)
+    assert steps["refinement"] == "ALPB(water) (tblite-gfn2)"

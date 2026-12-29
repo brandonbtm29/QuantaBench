@@ -116,6 +116,9 @@ def validate_task(task: dict) -> dict:
     t["conformers"] = out
     t["charge"] = int(t.get("charge", 0))
     t["multiplicity"] = int(t.get("multiplicity", 1))
+    t["ghosts"] = sorted({int(i) for i in t.get("ghosts") or ()})
+    if t["ghosts"] and not (0 <= t["ghosts"][0] and t["ghosts"][-1] < n and len(t["ghosts"]) < n):
+        raise TaskError("ghosts are indices of some of the atoms")
     if t["multiplicity"] < 1:
         raise TaskError("multiplicity must be >= 1")
     for key in ("method", "basis"):
@@ -269,10 +272,12 @@ def check_level(psi4, method: str, basis: str, mol) -> None:
                         "6-31g*, cc-pvdz") from exc
 
 
-def make_molecule(psi4, symbols, positions_A, charge: int, multiplicity: int):
+def make_molecule(psi4, symbols, positions_A, charge: int, multiplicity: int, ghosts=()):
     """C1 molecule in the input frame (no recentering or reorientation), so positions, dipoles and the
-    Hessian are all in the caller's coordinates and atom order."""
-    mol = psi4.core.Molecule.from_arrays(elem=list(symbols), geom=np.asarray(positions_A, float), units="Angstrom",
+    Hessian are all in the caller's coordinates and atom order. ``ghosts``: indices of atoms that lend
+    only their basis functions (a counterpoise correction)."""
+    ghosts = set(ghosts)
+    mol = psi4.core.Molecule.from_arrays(elem=list(symbols), real=[i not in ghosts for i in range(len(symbols))], geom=np.asarray(positions_A, float), units="Angstrom",
                                          molecular_charge=charge, molecular_multiplicity=multiplicity,
                                          fix_com=True, fix_orientation=True, fix_symmetry="c1", name=MOL_NAME)
     mol.update_geometry()
@@ -742,7 +747,7 @@ def run(t: dict) -> dict:
     for i, c in enumerate(confs):
         tc = time.perf_counter()
         rec: dict = {"id": c["id"], "energy_hartree": None, "converged": False, "error": ""}
-        mol = make_molecule(psi4, t["symbols"], c["positions_A"], t["charge"], t["multiplicity"])
+        mol = make_molecule(psi4, t["symbols"], c["positions_A"], t["charge"], t["multiplicity"], t["ghosts"])
         try:
             e, wfn, conv = scf_or_opt(psi4, t, mol, pcm)
             rec.update(energy_hartree=e, converged=conv)

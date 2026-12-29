@@ -169,12 +169,10 @@ refinement, conformer ranking, properties, the QM (DFT) stage and export, each a
 dock with the computers that can take the work, their share and their processing budget. The machine monitor above
 the Run buttons shows this computer's and the workers' CPU, GPU and memory while you work.
 
-**Simulate** is molecular dynamics. Today it has the Surface builder (the selected molecule on a graphite slab,
-moved with the mouse, written as a LAMMPS steered-MD set-up) and **Run MD folder...**, which runs a folder written
-by the Surface builder, `quantabench-cli md smd` or `quantabench-cli md liquid-slab` as a job: the Jobs dock shows
-its ns, ns/day and time left, and it can pause and resume. Closing the window leaves it running. Liquid slabs for
-surface tension are set up on the command line for now; the full Simulate panel (system, force field, protocol,
-engine) is being built ([docs/SIMULATE_DESIGN.md](../../../docs/SIMULATE_DESIGN.md)).
+**Simulate** is molecular dynamics: a liquid slab for its surface tension, a bulk liquid for its density and heat of
+vaporization, or a molecule pulled off graphite, set up step by step (system, force field, protocol, engine), checked,
+run as a job and read. The run shows its result as it converges, can pause and resume, and goes on when the window is
+closed. [Molecular dynamics, from a molecule to a number](35-molecular-dynamics.md) takes one liquid all the way.
 
 **Analyze** is the molecules x properties table: one row per molecule of the list and a column for each property,
 with formula columns, ready-made features, columns joined from a CSV file, property models (QSAR) and export, plus a

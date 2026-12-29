@@ -93,6 +93,7 @@ class BuildDefaults:
     crest_min_rotors: int = 9
     crest_with_rdkit: bool = False    # where CREST runs, also refine RDKit's pool (search_rule.merge_pools)
     solvent: str = ""                 # implicit solvent for engines that support one ("" = gas phase)
+    solvation_model: str = "alpb"     # xtb program and tblite: "alpb" | "gbsa" (ALPB where GBSA has no parameters)
     qm_method: str = ""               # final QM level, e.g. "wb97x-d/def2-svp" ("" = no QM stage)
 
 
@@ -125,6 +126,10 @@ class EngineSettings:
     # (Settings > Engines saves it there), which wins over ``md_engine`` (Brandon, 2026-11-24: per computer)
     md_engine: str = "auto"
     machine_md_engine: dict[str, str] = field(default_factory=dict)
+    # the error bar `md surface-tension` reports σ with (SIGMA-ERR-1, md.surface_tension.ERROR_BARS): "blocks" (1-ns
+    # blocks, as before), "half-blocks" (0.5-ns blocks) or "plateau" (the blocking curve's plateau); all three are in
+    # surface_tension.json whichever leads
+    md_sigma_error: str = "blocks"
 
 
 @dataclass

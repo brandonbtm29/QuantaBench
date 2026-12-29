@@ -60,6 +60,7 @@ from .. import units
 from .energy_widgets import EnergySpinBox
 
 ACTOR = "qb_surface"
+BAR_ACTOR = "qb_surface_bar"           # the ESP colour bar in the 3D view (ENG-3)
 SOURCES = (("qm", "QM density isosurface"), ("vdw", "van der Waals (point charges)"),
            ("sas", "Solvent-accessible, 1.4 Å probe (point charges)"))
 # control colors (0-255), evenly spaced from the most negative to the most positive value (matplotlib order)
@@ -319,6 +320,11 @@ class SurfacePanel(QWidget):
         self.opacity_box.setSingleStep(0.05)
         self.opacity_box.setValue(0.85)
         form.addRow("Opacity", self.opacity_box)
+        self.bar_box = QCheckBox("Color bar in the 3D view")
+        self.bar_box.setToolTip("Show the ESP colour scale in the 3D view's corner, labelled in the display unit "
+                                "(Settings > Display), so a screenshot carries it")
+        self.bar_box.setChecked(True)
+        form.addRow("", self.bar_box)
         self.color_section = Section("Color", cbody, key="color", open_=False, settings_key="surfaces/color_open")
         lay.addWidget(self.color_section)
 
@@ -351,7 +357,7 @@ class SurfacePanel(QWidget):
         lay.addWidget(self.status)
         lay.addStretch(1)
         self._controls = [self.show_box, self.source_box, self.iso_box, self.color_box, self.cmap_box,
-                          self.reverse_box, self.range_box, self.range_value, self.opacity_box]
+                          self.reverse_box, self.range_box, self.range_value, self.opacity_box, self.bar_box]
         self.show_box.toggled.connect(self._schedule)
         self.show_box.toggled.connect(lambda _on: self._update_summaries())
         self.iso_box.valueChanged.connect(lambda _v: self._update_summaries())
@@ -361,6 +367,7 @@ class SurfacePanel(QWidget):
         for w in (self.color_box, self.cmap_box, self.range_box):
             w.currentIndexChanged.connect(self._restyle)
         self.reverse_box.toggled.connect(self._restyle)
+        self.bar_box.toggled.connect(self._restyle)
         self.range_value.valueChanged.connect(self._restyle)
         self.opacity_box.valueChanged.connect(self._restyle)
         self.range_value.setEnabled(False)
@@ -563,6 +570,7 @@ class SurfacePanel(QWidget):
         with QSignalBlocker(self.range_value):
             self.range_value.set_unit(self.energy.relative)
         self._update_legend()
+        self._update_bar()
         if self.current is not None:
             self._show_descriptors(self.current)
 
@@ -590,6 +598,7 @@ class SurfacePanel(QWidget):
         if self.plotter is not None:
             self.range_value.setEnabled(self.range_box.currentData() == "fixed")
         if not self.actor_shown() or self.current is None or self._actor is None:
+            self._update_bar()
             return
         actor = self._actor
         mapper = actor.GetMapper()
@@ -610,11 +619,52 @@ class SurfacePanel(QWidget):
         # a closed surface with outward normals: culling its back faces keeps a translucent shell from
         # blending its far side over the near side in the wrong order (no depth peeling needed)
         prop.SetBackfaceCulling(opacity < 0.999)
+        self._update_bar()
         self.viewer.request_render()
+
+    def bar_shown(self) -> bool:
+        return self.plotter is not None and BAR_ACTOR in self.plotter.renderer.actors
+
+    def _update_bar(self) -> None:
+        """The ESP colour bar in the 3D view's right edge: the surface's lookup table, labelled in the display unit,
+        while an ESP-colored surface is shown and "Color bar in the 3D view" is ticked."""
+        plotter = self.plotter
+        if plotter is None:
+            return
+        want = (self.bar_box.isChecked() and self.actor_shown() and self.current is not None
+                and self.current.esp is not None and self.color_box.currentData() == "esp")
+        if self.bar_shown():
+            plotter.remove_actor(BAR_ACTOR, render=False)
+        if not want:
+            return
+        import vtk
+
+        e = self.energy
+        bar = vtk.vtkScalarBarActor()
+        bar.SetLookupTable(self._lut(e.value(self.color_range(), units.KCAL, "relative")))
+        bar.SetTitle(f"ESP\n{e.label('relative')}")   # two lines: a narrow view does not clip the unit
+        bar.SetNumberOfLabels(5)
+        bar.SetLabelFormat("%.3g")
+        bar.SetOrientationToVertical()
+        bar.SetPosition(0.86, 0.12)              # normalized viewport: the right edge, clear of the axes widget
+        bar.SetWidth(0.12)
+        bar.SetHeight(0.6)
+        bar.SetBarRatio(0.3)
+        rgb = (0.92, 0.92, 0.94) if getattr(self.viewer, "_dark", True) else (0.15, 0.15, 0.18)
+        for text in (bar.GetTitleTextProperty(), bar.GetLabelTextProperty()):
+            text.SetColor(*rgb)
+            text.SetFontSize(12)
+            text.ShadowOff()
+            text.BoldOff()
+            text.ItalicOff()
+        bar.UnconstrainedFontSizeOn()
+        plotter.add_actor(bar, name=BAR_ACTOR, reset_camera=False, pickable=False, render=False)
 
     def remove_surface(self) -> None:
         if self.plotter is not None and ACTOR in self.plotter.renderer.actors:
             self.plotter.remove_actor(ACTOR, render=False)
+            if self.bar_shown():
+                self.plotter.remove_actor(BAR_ACTOR, render=False)
             self.viewer.request_render()
         self.current, self._key = None, None
         self.readout.setText("")
