@@ -2,7 +2,7 @@
 
 A comparison set: LigParGen's values beside QuantaBench's own force fields, used only when somebody asks for them and
 never chosen automatically. They are LigParGen's output, not values validated for fluorinated liquids: check a density
-or a heat of vaporization against a measured value before relying on them (``COMPARISON``; every run says so).
+or a heat of vaporization against a measured value before relying on them (``comparison_note``; every run says so).
 
 LigParGen 3 is the Jorgensen group's OPLS-AA parameter generator as a desktop app (Windows, macOS, a Linux AppImage)
 with BOSS inside and a command-line engine, ``ligpargen``. QuantaBench runs that program as the user's own (BOSS is
@@ -72,6 +72,10 @@ SITE = "https://jorgensenresearch.com/ligpargen/"
 #: what these parameters are for, said wherever they are used (README.txt, ff.params, the CLI, the pre-flight check)
 COMPARISON = ("LigParGen's values, for comparison. They are LigParGen's output and not validated for fluorinated "
               "liquids: check a density or a heat of vaporization against a measured value before relying on them.")
+#: the same where QuantaBench changed some of them (``changes_here``)
+CHANGED_COMPARISON = ("LigParGen's values with changes made in QuantaBench ({what}), for comparison. They are no longer "
+                      "LigParGen's output as it stands, and they are not validated for fluorinated liquids: check a density "
+                      "or a heat of vaporization against a measured value before relying on them.")
 #: the four papers to cite with LigParGen's parameters: the server, the charges, BOSS, OPLS-AA
 REFERENCES = [
     "Dodda, Cabeza de Vaca, Tirado-Rives, Jorgensen. LigParGen web server: an automatic OPLS-AA parameter generator "
@@ -148,21 +152,23 @@ def run(smiles: str, charge: int, cgen: str, workdir: Path, program: Program, *,
     if cp.timed_out:
         raise LigParGenError(f"LigParGen did not finish within {timeout:g} s")
     (workdir / "ligpargen.out").write_text(cp.text, encoding="utf-8")
-    why = ""
+    why, done = "", False
     summary = workdir / "out" / "summary.json"
     if summary.is_file():
         try:
             rows = json.loads(summary.read_text(encoding="utf-8"))
             row = next((r for r in rows if r.get("name") == STEM), {})
-            if not row.get("ok"):
+            done = bool(row.get("ok"))
+            if not done:
                 why = str(row.get("why") or "no reason given")
         except (ValueError, AttributeError) as exc:
             why = f"unreadable summary.json ({exc})"
     folder = workdir / "out" / STEM
-    if why or not (folder / f"{STEM}.lammps.lmp").is_file():
+    wrote = (folder / f"{STEM}.lammps.lmp").is_file()
+    if why or not wrote or (cp.returncode and not done):        # a file of a run that broke off may be incomplete
         tail = "\n".join((cp.stdout + "\n" + cp.stderr).strip().splitlines()[-8:])
         raise LigParGenError(f"LigParGen refused the molecule: {why}" if why else
-                             f"LigParGen wrote no LAMMPS file (exit {cp.returncode}):\n{tail}")
+                             f"LigParGen {'broke off' if wrote else 'wrote no LAMMPS file'} (exit {cp.returncode}):\n{tail}")
     return folder
 
 
@@ -572,8 +578,8 @@ def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str
     formal = Chem.GetFormalCharge(mol)
     if cgen == "CM1A-LBCC" and formal != 0:
         raise LigParGenError(f"1.14*CM1A-LBCC is for neutral molecules only (LigParGen's rule); this one has charge "
-                             f"{formal:+d}. LigParGen offers CM1A charges for ions (its output says 'CM1Ax1.00'), which "
-                             "typed_molecule(..., cgen='CM1A') uses; a liquid of ions is not set up")
+                             f"{formal:+d}. For an ion use --ff oplsaa-pf or --ff oplsaa-any. (LigParGen offers CM1A charges for ions; "
+                             "only Python reaches them here: md.ligpargen.typed_molecule(..., cgen='CM1A'))")
     out, perm, prov = parameters(mol, cgen, refresh=refresh, program=program)
     smiles = smiles or Chem.MolToSmiles(Chem.RemoveHs(mol))
     name = name or smiles
@@ -702,6 +708,27 @@ def provenance_line(tm: TypedMolecule) -> str:
             f"({p.get('cache_entry', '')}).")
 
 
+def changes_here(molecule) -> list[str]:
+    """What QuantaBench changed in the LigParGen values of a molecule (a ``TypedMolecule`` or its dict), in words; [] when they
+    are as LigParGen gave them, and for other force fields."""
+    d = molecule if isinstance(molecule, dict) else vars(molecule)
+    p = (d.get("options") or {}).get("ligpargen")
+    if not p:
+        return []
+    return [text for text, there in (("charges averaged over symmetry-equivalent atoms", p.get("charges_averaged")),
+                                     ("parameters replaced with --overrides", d.get("overrides"))) if there]
+
+
+def comparison_note(molecule) -> str:
+    """What the LigParGen values of a molecule (a ``TypedMolecule`` or its dict) are for: ``COMPARISON``, or
+    ``CHANGED_COMPARISON`` when some of them are no longer LigParGen's; '' for other force fields."""
+    d = molecule if isinstance(molecule, dict) else vars(molecule)
+    if not (d.get("options") or {}).get("ligpargen"):
+        return ""
+    what = changes_here(d)
+    return CHANGED_COMPARISON.format(what=", ".join(what)) if what else COMPARISON
+
+
 def comparison_lines(tm: TypedMolecule) -> list[str]:
     """What goes with a LigParGen model wherever its parameters are written or shown: where they came from,
     LigParGen's own header line, and that they are there for comparison; [] for other models."""
@@ -709,4 +736,4 @@ def comparison_lines(tm: TypedMolecule) -> list[str]:
     if not p:
         return []
     header = str(p.get("header") or "")
-    return ["Parameters: " + provenance_line(tm), *([f"LigParGen's header: {header}"] if header else []), COMPARISON]
+    return ["Parameters: " + provenance_line(tm), *([f"LigParGen's header: {header}"] if header else []), comparison_note(tm)]

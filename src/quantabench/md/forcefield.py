@@ -739,8 +739,10 @@ def ligpargen_suffix(molecule: Mapping) -> str:
 def short_label(molecule: Mapping) -> str:
     """The force field of a stored molecule in a few words, for a list of runs: "OPLS-AA/PF", or for a perfluoroether "OPLS-AA/PF
     with refit2026 ether torsions" (``ether_suffix``, ``ligpargen_suffix``)."""
-    return (str(molecule.get("label") or "").split(" (")[0].split(":")[0].strip() + ether_suffix(molecule)
-            + ligpargen_suffix(molecule))
+    lpg = (molecule.get("options") or {}).get("ligpargen")
+    if lpg:                                                 # its label names BOSS and the charges too
+        return f"OPLS-AA from LigParGen {lpg.get('version', '')}".strip() + ligpargen_suffix(molecule)
+    return str(molecule.get("label") or "").split(" (")[0].split(":")[0].strip() + ether_suffix(molecule)
 
 
 def ether_beside(overrides: Mapping | None, smiles: str, other: str) -> str | None:

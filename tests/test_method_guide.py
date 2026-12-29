@@ -81,7 +81,7 @@ def test_entries_are_complete_and_links_resolve():
             assert getattr(e, field).strip(), (e.key, field)
         summary = guide.plain(e.summary)
         assert len(summary) <= 120 and "\n" not in summary, (e.key, len(summary))    # one line in the GUI
-        assert len(e.references) <= (4 if e.key == "ligpargen" else 3), e.key    # LigParGen's authors ask for four
+        assert len(e.references) <= (4 if e.key == "ligpargen" else 3), e.key    # the server, the charges, BOSS, OPLS-AA
         for r in e.references:
             assert r.doi.startswith("10.") and r.year > 1900 and r.journal and r.authors, (e.key, r)
             assert r.url.startswith("https://doi.org/10.")

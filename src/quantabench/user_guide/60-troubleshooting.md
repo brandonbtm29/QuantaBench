@@ -417,8 +417,8 @@ is a note, because either hand is the same liquid here.
 **`md liquid-slab --ff ligpargen-cm1a-lbcc` says "LigParGen not found".** This choice gives LigParGen's values for
 comparison: OPLS-AA parameters and 1.14*CM1A-LBCC charges from your own copy of
 LigParGen 3, the Jorgensen group's desktop app (https://jorgensenresearch.com/ligpargen/). After installing it,
-QuantaBench finds its command inside the app on Windows and macOS, so nothing else is needed there; `md liquid-slab
---list-ff` shows the version it found. On Linux, or if the app is somewhere else, either use the app's About > *Set
+QuantaBench finds its command inside the app on Windows and macOS, so nothing else is needed there;
+`quantabench-cli doctor`, or *Detect now* in Settings > Engines, shows the version it found. On Linux, or if the app is somewhere else, either use the app's About > *Set
 up the ligpargen command* or point QuantaBench at it in Settings > Engines or with `quantabench-cli settings --engine-path
 ligpargen=/path/to/ligpargen`. A molecule LigParGen has typed before is kept in QuantaBench's cache (the
 `QUANTABENCH_LIGPARGEN_CACHE` variable moves it, for example to a folder two computers share), so it types even where

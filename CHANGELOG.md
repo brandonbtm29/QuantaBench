@@ -28,8 +28,9 @@
 - **`--ff ligpargen-cm1a-lbcc`** runs a molecule with the OPLS-AA parameters and 1.14*CM1A-LBCC charges your own LigParGen 3 gives it (the Jorgensen group's
   desktop app, https://jorgensenresearch.com/ligpargen/). It is there to set LigParGen's values beside `oplsaa-pf` and `oplsaa-any`. It is never the default and
   never chosen for you.
-- **The values are LigParGen's output, not validated for fluorinated liquids.** README.txt, ff.params and the check before a run say so. Compare the liquid's
-  density or heat of vaporization with a measured value first (`md bulk-liquid`).
+- **The values are LigParGen's output, not validated for fluorinated liquids.** README.txt, ff.params, the checks before a run and the methods paragraph
+  say so, and where you changed something (averaged charges, `--overrides`) they say that too. Compare the liquid's density or heat of vaporization with a
+  measured value first (`md bulk-liquid`).
 - **LigParGen is found without setup** on Windows and macOS, inside its app. A path in Settings > Engines, `QUANTABENCH_LIGPARGEN` and PATH are looked at first. If
   it is missing, the message names the download page. **Detect now** looks for it too, and the Engines page scrolls: at the size it opened, its path fields were
   squeezed flat.

@@ -32,6 +32,8 @@ The checks (``id``: what it looks at; severity):
 ``guessed-parameters``   parameters a backend transferred by analogy, marked guessed (parmchk2's ATTN) or matched by a
                          fully generic SMIRKS (warning); a composed OPLS-AA/PF recipe or an automatic force-field
                          switch (note)
+``comparison-set``       LigParGen's values (``--ff ligpargen-cm1a-lbcc``): a comparison set, not validated for
+                         fluorinated liquids (warning)
 ``stereo``               stereo the SMILES leaves open (STEREO-1): isomers that are different liquids (warning; an
                          error with ``stereo`` "error"), only mirror images (note). The isomer built is named
 ``net-charge``           each molecule's charges sum to its formal charge within 1e-4 e; a liquid is neutral; the
@@ -90,6 +92,7 @@ PHASES = ("before", "engine", "bulk", "slab", "analysis")
 TITLES = {
     "forcefield-coverage": "Force-field coverage",
     "guessed-parameters": "Missing or guessed parameters",
+    "comparison-set": "Force field for comparison",
     "net-charge": "Charges and net charge",
     "charge-symmetry": "Symmetry-equivalent charges",
     "cutoff-box": "Cutoff against half the box",
@@ -377,8 +380,8 @@ def check(system: sim.System, parameterization: sim.Parameterization, protocol: 
 
 
 #: the setup checks ``check`` runs, in order: (finding id, function)
-SETUP_CHECKS = (("forcefield-coverage", "_coverage"), ("guessed-parameters", "_guessed"), ("stereo", "_stereo"),
-                ("net-charge", "_net_charge"),
+SETUP_CHECKS = (("forcefield-coverage", "_coverage"), ("guessed-parameters", "_guessed"),
+                ("comparison-set", "_comparison_set"), ("stereo", "_stereo"), ("net-charge", "_net_charge"),
                 ("charge-symmetry", "_charge_symmetry"), ("cutoff-box", "_cutoff_box"), ("overlap", "_overlap"),
                 ("kspace", "_kspace"), ("timestep", "_timestep"), ("mts", "_mts"), ("slab-geometry", "_slab_geometry"),
                 ("thermostat", "_thermostat"), ("combining-rules", "_combining"), ("units", "_units"),
@@ -604,14 +607,6 @@ def _guessed(ctx: _Ctx) -> list[Finding]:
                                "read ff_report.md (quantabench-cli ff report FOLDER), fit the listed torsions, and check the liquid's "
                                "density and heat of vaporization against measured values before trusting other results",
                                values={"molecule": name, "grade": tier}))
-        lpg = (m.get("options") or {}).get("ligpargen")
-        if lpg:                                             # a comparison set, whatever the molecule
-            from .ligpargen import COMPARISON
-
-            out.append(Finding(fid, "warning", f"{name}: {COMPARISON}",
-                               "run the liquid's density and heat of vaporization first (quantabench-cli md bulk-liquid --ff "
-                               f"{m.get('forcefield', '')}) and compare them with measured values",
-                               values={"molecule": name, "ligpargen": lpg.get("version", "")}))
         choice = m.get("ff_choice") or {}
         if choice.get("automatic"):
             out.append(Finding(fid, "note", f"{name}: force field {choice.get('used')} instead of the default "
@@ -624,6 +619,23 @@ def _guessed(ctx: _Ctx) -> list[Finding]:
             out.append(Finding(fid, "ok", f"{name}: no parameter marked transferred, generic or guessed "
                                f"({m.get('forcefield', '?')}" + (f", {tier}" if tier else "") + ")",
                                values={"molecule": name}))
+    return out
+
+
+def _comparison_set(ctx: _Ctx) -> list[Finding]:
+    """LigParGen's values are there for comparison, whatever the molecule (``md.ligpargen.comparison_note``)."""
+    from .ligpargen import comparison_note
+
+    out = []
+    for m, _n in ctx.molecules:
+        if not (note := comparison_note(m)):
+            continue
+        fix = ("compare this run's density and heat of vaporization with measured values before using these parameters for anything else"
+               if ctx.system.kind == "bulk" else
+               f"run the liquid's density and heat of vaporization first (quantabench-cli md bulk-liquid --ff {m.get('forcefield', '')}) "
+               "and compare them with measured values")
+        out.append(Finding("comparison-set", "warning", f"{_molname(m)}: {note}", fix,
+                           values={"molecule": _molname(m), "ligpargen": m["options"]["ligpargen"].get("version", "")}))
     return out
 
 
