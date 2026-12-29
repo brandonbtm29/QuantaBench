@@ -303,11 +303,26 @@ def flexible_six_rings(mol: Chem.Mol) -> list[tuple[int, ...]]:
     return out
 
 
-def _isomer(mol: Chem.Mol, conf_id: int) -> str:
-    """The stereoisomer a conformer is, read from its coordinates (as ``md.liquid`` reads a run folder's conformers)."""
+def isomer_from_3d(mol: Chem.Mol, conf_id: int = -1) -> str:
+    """The isomeric SMILES of a conformer (explicit H) as its coordinates have it: ``md.forcefield.smiles_from_3d``, and
+    the pyramids of trivalent phosphorus and arsenic too. RDKit reads those from a SMILES and keeps them when it embeds,
+    but does not find them in coordinates. A spiro atom that is a centre only through groups further along its rings
+    stays unseen: RDKit drops it from the SMILES as well, so the normal search mixes those isomers."""
     from ..md.forcefield import smiles_from_3d
 
-    return smiles_from_3d(Chem.Mol(mol, False, int(conf_id)))      # that conformer alone: the pool can hold thousands
+    one = Chem.Mol(mol, False, int(conf_id))                       # that conformer alone: the pool can hold thousands
+    pyramids = [a for a in one.GetAtoms() if a.GetAtomicNum() in (15, 33) and a.GetDegree() == 3
+                and a.GetFormalCharge() == 0 and all(b.GetBondType() == Chem.BondType.SINGLE for b in a.GetBonds())]
+    if not pyramids:
+        return smiles_from_3d(one)
+    Chem.AssignAtomChiralTagsFromStructure(one, replaceExistingTags=True)
+    x = one.GetConformer().GetPositions()
+    for a in pyramids:
+        v = [x[b.GetOtherAtomIdx(a.GetIdx())] - x[a.GetIdx()] for b in a.GetBonds()]
+        left = float(np.dot(v[0], np.cross(v[1], v[2]))) > 0
+        a.SetChiralTag(Chem.ChiralType.CHI_TETRAHEDRAL_CCW if left else Chem.ChiralType.CHI_TETRAHEDRAL_CW)
+    Chem.AssignStereochemistry(one, cleanIt=True, force=True)      # drops the tags of atoms that are no centres
+    return Chem.MolToSmiles(Chem.RemoveHs(one))
 
 
 def twist_boats(mol: Chem.Mol, conf_ids: list[int], energies: list[float], forcefield: str,
@@ -366,16 +381,16 @@ def twist_boats(mol: Chem.Mol, conf_ids: list[int], energies: list[float], force
     starts = again = left_out = 0
     with rdBase.BlockLogs():
         for cid in seeds:
-            isomer = _isomer(mol, cid)
+            isomer = isomer_from_3d(mol, cid)
             for ring in rings:
                 for pattern in patterns:
                     starts += 1
                     nid, e = twisted(cid, ring, pattern, 1)
-                    if _isomer(mol, nid) != isomer:
+                    if isomer_from_3d(mol, nid) != isomer:
                         again += 1
                         mol.RemoveConformer(nid)
                         nid, e = twisted(cid, ring, pattern, TWIST_BOAT_STEPS)
-                        if _isomer(mol, nid) != isomer:
+                        if isomer_from_3d(mol, nid) != isomer:
                             left_out += 1
                             mol.RemoveConformer(nid)
                             continue

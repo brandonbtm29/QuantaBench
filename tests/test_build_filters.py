@@ -181,21 +181,21 @@ def test_a_thorough_search_of_decalin_keeps_its_isomer(smiles, cis):
 
 
 @pytest.mark.parametrize("smiles", ["CC(C)[C@@H]1CC[C@@H](C)C[C@H]1O", "C[C@H]1CC[C@H](C)CC1", "C[C@@H]1CCCC[C@H]1C",
-                                    "CC1CCC(C)CC1", "C[C@H]1CC[C@H](B(C)C)CC1"],
-                         ids=["menthol", "trans-1,4", "trans-1,2", "open", "borane"])
+                                    "CC1CCC(C)CC1", "C[C@H]1CC[C@H](B(C)C)CC1", "C[C@H]1CCC[P@@](C)[C@H]1C",
+                                    "C[C@H]1CC[P@](C)CC1"],
+                         ids=["menthol", "trans-1,4", "trans-1,2", "open", "borane", "phosphinane", "1,4-phosphinane"])
 def test_every_twist_boat_is_the_isomer_of_its_seed(smiles):
-    """... also where the SMILES leaves the isomer open (each seed is one) and with UFF, which has the borane."""
-    from quantabench.md.forcefield import smiles_from_3d
-
+    """... also where the SMILES leaves the isomer open (each seed is one), with UFF, which has the borane, and with trivalent
+    phosphorus, whose pyramid RDKit does not read from coordinates."""
     mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
     cs = conformers.generate(mol, 6, 10.0, 0.5, seed=42, timeout_s=0)
-    seen = {smiles_from_3d(cs.mol, c) for c in cs.conf_ids}
+    seen = {conformers.isomer_from_3d(cs.mol, c) for c in cs.conf_ids}
     assert cs.forcefield == ("UFF" if "B(" in smiles else "MMFF94s")
     assert seen == {Chem.CanonSmiles(smiles)} or smiles == "CC1CCC(C)CC1"
     for cid, e in zip(cs.conf_ids, cs.energies_kcal):
         m, notes = Chem.Mol(cs.mol), []
         ids, _e = conformers.twist_boats(m, [cid], [e], cs.forcefield, notes)
-        assert ids and {smiles_from_3d(m, i) for i in ids} == {smiles_from_3d(cs.mol, cid)}
+        assert ids and {conformers.isomer_from_3d(m, i) for i in ids} == {conformers.isomer_from_3d(cs.mol, cid)}
         assert "6 twist-boat start(s) of 1 six-membered ring(s)" in notes[0]
         assert {c.GetId() for c in m.GetConformers()} == {c.GetId() for c in cs.mol.GetConformers()} | set(ids)
 
@@ -214,7 +214,7 @@ def test_a_start_that_turns_over_twice_is_left_out(monkeypatch):
     mol = Chem.AddHs(Chem.MolFromSmiles("C[C@H]1CC[C@H](C)CC1"))
     cs = conformers.generate(mol, 1, 10.0, 0.5, seed=42, timeout_s=0)
     seed = cs.conf_ids[0]
-    monkeypatch.setattr(conformers, "_isomer", lambda _m, cid: "asked for" if cid == seed else "another")
+    monkeypatch.setattr(conformers, "isomer_from_3d", lambda _m, cid: "asked for" if cid == seed else "another")
     m, notes = Chem.Mol(cs.mol), []
     assert conformers.twist_boats(m, [seed], [0.0], "MMFF94s", notes) == ([], [])
     assert [c.GetId() for c in m.GetConformers()] == [c.GetId() for c in cs.mol.GetConformers()]

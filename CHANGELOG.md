@@ -30,7 +30,7 @@
   does: a ring may keep its shape for the whole run, and the heat of vaporization needs the same shape in the liquid and in the gas.
   `--conformer-window` sets how far above the lowest a conformer may lie. Without these options the liquid, the gas and the results are what they were.
 - **Conformers of another stereoisomer are left out** when a liquid or a slab starts from a run folder, and the notes say how many. `build --ring-conformers
-  thorough` can turn one cis/trans isomer into the other, and such a conformer went into the box unnoticed. A run whose SMILES leaves the stereo open can now be
+  thorough` could turn one cis/trans isomer into the other (FIX-18, below), and such a conformer went into the box unnoticed. A run whose SMILES leaves the stereo open can now be
   used too: its conformers of the isomer that is built are taken, and those of its mirror image are reflected.
 - The notes, README.txt and the methods paragraph of `md write-up` name the level that ranked those conformers. The paragraph said MMFF94s before.
 
