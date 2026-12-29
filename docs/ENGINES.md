@@ -2363,6 +2363,7 @@ quantabench-cli md run DIR [--ignore-preflight]   # refuses to start a folder wi
 |---|---|---|
 | Force-field coverage | an atom type without Lennard-Jones parameters, a bonded term without parameters | |
 | Missing or guessed parameters | | a term transferred by analogy (OPLS-AA/PF's `TRANSFER`), marked guessed (parmchk2's ATTN), or matched by a fully generic SMIRKS; a composed recipe or an automatic force-field switch is a note |
+| Force field for comparison | | LigParGen's values (`ligpargen-cm1a-lbcc`, `ligpargen-cm1a-lbcc-wjlj`): not validated for fluorinated liquids |
 | Charges and net charge | a molecule whose charges do not sum to its formal charge (1e-4 e); a charged liquid; a rigid-pull cell without an integral charge | a charged rigid-pull cell (PPPM's neutralizing background) |
 | Symmetry-equivalent charges | | equivalent atoms (same element and environment) more than 0.01 e apart |
 | Cutoff against half the box | rc not below half the bulk box's smallest width; a slab's lateral edge not over 2 rc + 1 Å | rc + the 2 Å skin reaching half the box; the box the barostat may reach (25 % denser, the blow-up guard's limit); a molecule longer than half the box; for the rigid pull, a surface cell under 2 rc (the adsorbate meets its images) |

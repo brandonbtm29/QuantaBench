@@ -3,6 +3,7 @@
 against FF-1's own typing; the LigParGen fixtures (tests/data/ligpargen/) let it run without LigParGen."""
 
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -103,6 +104,16 @@ def test_atoms_in_molecules_ff1_refuses(smiles, n):
 
 
 # ------------------------------------------------------------------------- the typed molecule (LigParGen fixtures)
+def _per_atom_types_listed(tm):
+    """Every type's source names as many of LigParGen's per-atom types as it has atoms, each in one place only."""
+    seen = []
+    for key, t in tm.lj_types.items():
+        names, _, more = t.source.split("LigParGen's per-atom types ")[1].partition(" and ")
+        assert len(names.split(", ")) + int((more or "0").split()[0]) == tm.atom_types.count(key), t.source
+        seen += names.split(", ")
+    assert len(seen) == len(set(seen))
+
+
 @pytest.mark.parametrize("key, n_c", [("c6f14", 6), ("c8f18", 8)])
 def test_perfluoroalkanes_take_ff1s_lj(cache, key, n_c):
     mol = _seed(cache, key)
@@ -118,6 +129,7 @@ def test_perfluoroalkanes_take_ff1s_lj(cache, key, n_c):
     f = wj.lj_types["wj_opls_965"]
     assert (f.epsilon, f.sigma) == pytest.approx((0.053, 2.95), abs=1e-9) and ff2.lj_types["lpg_F"].sigma == 2.9
     assert "Watkins" in f.source and "was lpg_F" in f.source
+    _per_atom_types_listed(wj)
     assert np.array_equal(wj.charges, ff2.charges)       # LigParGen's charges and bonded terms stay
     assert (wj.bonds, wj.angles, wj.dihedrals) == (ff2.bonds, ff2.angles, ff2.dihedrals)
     assert (wj.bond_types, wj.angle_types, wj.dihedral_types) == (ff2.bond_types, ff2.angle_types, ff2.dihedral_types)
@@ -137,6 +149,7 @@ def test_ftoh_and_mixed_molecules(cache):
         a, b = wj.lj_types[wj.atom_types[i]], ff1.lj_types[ff1.atom_types[i]]
         assert (a.epsilon, a.sigma) == pytest.approx((b.epsilon, b.sigma), abs=1e-12)
     assert {"lpg_CF", "lpg_F"} <= set(wj.lj_types)       # the CF2 next to CH2OH and its F keep LigParGen's
+    _per_atom_types_listed(wj)
     mol = _seed(cache, "ofpol")                          # FF-1 refuses it (CHF2)
     wj = F.type_molecule(SMILES["ofpol"], "ofpol", F.LIGPARGEN_WJ_FF, mol=mol)
     chf2 = next(a for a in mol.GetAtoms() if a.GetSymbol() == "C" and
@@ -195,14 +208,16 @@ def test_said_to_be_a_mix_for_comparison(cache, tmp_path):
     mol = _seed(cache, "c6f14")
     tm = F.type_molecule(SMILES["c6f14"], "c6f14", F.LIGPARGEN_WJ_FF, mol=mol)
     assert tm.label.endswith(": LigParGen's values changed by QuantaBench, for comparison")
-    assert F.choice_lines(tm)[-1] == LPG.WJ_COMPARISON != LPG.COMPARISON and "not LigParGen's" in LPG.WJ_COMPARISON
+    assert F.choice_lines(tm)[-1] == LPG.comparison_note(tm) != LPG.COMPARISON
+    note = LPG.comparison_note(tm)
+    assert "(Watkins & Jorgensen's Lennard-Jones on the perfluoroalkyl C and F)" in note and "no longer LigParGen's output" in note
     cfg = L.LiquidSlabConfig(lateral=25.5, slab_thickness=18.0, packing="lattice", dispersion="cutoff12", dump_every=0)
     s = L.write_liquid_slab(tm, tmp_path / "run", cfg, density_estimate=1.67, force=True)
     for name in ("README.txt", "ff.params"):
         text = " ".join((tmp_path / "run" / name).read_text(encoding="utf-8").replace("#", " ").split())
-        assert LPG.WJ_COMPARISON in text and "generated with LigParGen 3.0.1 - Jorgensen Lab" in text, name
+        assert note in text and "generated with LigParGen 3.0.1 - Jorgensen Lab" in text, name
         assert LPG.COMPARISON not in text
-    assert any(LPG.WJ_COMPARISON in f.message for f in s.findings if f.severity == "warning")
+    assert any(note in f.message for f in s.findings if f.id == "comparison-set" and f.severity == "warning")
     assert "20 LAMMPS atom types" not in " ".join(tm.notes) and f"leaves {len(tm.lj_types)} LAMMPS atom types" in " ".join(tm.notes)
     assert "(except the Lennard-Jones named below)" in tm.notes[0]
     said = W._fallback_sentence([W.read(tmp_path / "run")])
@@ -229,10 +244,14 @@ def test_the_three_models_are_three_groups(cache, tmp_path):
     for order in (list(kinds), list(kinds)[::-1]):
         said = W._fallback_sentence([W.read(tmp_path / name) for name in order])
         assert said.count("In the runs of c6f14 with") == 4 and said.count("were replaced by Watkins and Jorgensen's") == 2
+    latex = W.write_up([tmp_path / name for name in kinds], cite="latex").text()
+    assert "W\\&J's Lennard-Jones" in latex and not re.search(r"(?<!\\)&", latex)         # a bare & stops LaTeX
 
 
 def test_nothing_to_change_is_ligpargens_model(cache):
     """No perfluoroalkyl C or F that counts: LigParGen's values as they are, and nothing says otherwise."""
+    from quantabench.md import repeats as R
+
     mol = _seed(cache, "mtfa")
     plain = F.type_molecule(SMILES["mtfa"], "mtfa", F.LIGPARGEN_FF, mol=mol)
     tm = F.type_molecule(SMILES["mtfa"], "mtfa", F.LIGPARGEN_WJ_FF, mol=mol)
@@ -240,3 +259,4 @@ def test_nothing_to_change_is_ligpargens_model(cache):
     assert tm.label == plain.label and tm.references == plain.references
     assert F.short_label({"label": tm.label, "options": tm.options}) == F.short_label({"label": plain.label, "options": plain.options})
     assert LPG.comparison_lines(tm) == LPG.comparison_lines(plain) and any("the same model as --ff" in n for n in tm.notes)
+    assert R._ff_options({"forcefield": {"options": tm.options}}) == R._ff_options({"forcefield": {"options": plain.options}})

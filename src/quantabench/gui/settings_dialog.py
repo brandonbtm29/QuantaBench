@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -62,6 +63,23 @@ def method_label(key: str) -> str:
     info = engines.all_engines()[key]
     ok, _why = engines.available(key, quick=True)     # no torch import for a menu label
     return info.label + ("" if ok else "  (not installed)")
+
+
+class _WheelScrolls(QObject):
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt's name
+        if event.type() == QEvent.Type.Wheel and not obj.hasFocus():
+            event.ignore()                  # goes on to the page
+            return True
+        return super().eventFilter(obj, event)
+
+
+def _wheel_scrolls(page: QWidget) -> None:
+    """On a page that scrolls, the mouse wheel changes a number or a choice only after a click into it. Otherwise it scrolls the
+    page: a value that slipped under the pointer would be changed without anyone noticing."""
+    guard = _WheelScrolls(page)
+    for box in (*page.findChildren(QAbstractSpinBox), *page.findChildren(QComboBox)):
+        box.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        box.installEventFilter(guard)
 
 
 class SettingsDialog(QDialog):
@@ -1142,7 +1160,6 @@ class SettingsDialog(QDialog):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(inner)
         outside.addWidget(scroll)
         e = self.s.engines
@@ -1255,6 +1272,7 @@ class SettingsDialog(QDialog):
         mf.addRow(note)
         lay.addWidget(md)
         lay.addStretch(1)
+        _wheel_scrolls(inner)
         return w
 
     def _browse_program(self, edit: QLineEdit, title: str) -> None:

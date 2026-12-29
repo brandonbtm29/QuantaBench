@@ -2,7 +2,7 @@
 
 A comparison set: LigParGen's values beside QuantaBench's own force fields, used only when somebody asks for them and
 never chosen automatically. They are LigParGen's output, not values validated for fluorinated liquids: check a density
-or a heat of vaporization against a measured value before relying on them (``COMPARISON``; every run says so).
+or a heat of vaporization against a measured value before relying on them (``comparison_note``; every run says so).
 
 LigParGen 3 is the Jorgensen group's OPLS-AA parameter generator as a desktop app (Windows, macOS, a Linux AppImage)
 with BOSS inside and a command-line engine, ``ligpargen``. QuantaBench runs that program as the user's own (BOSS is
@@ -46,12 +46,14 @@ LigParGen's atom types, masses, charges and bonded terms stay. ``wj_lj_atoms`` p
 rules, atom by atom, so it also works on molecules FF-1 refuses as a whole:
 
 * a carbon counts when it is sp3, neutral, has no H and at least one F, and each of its other neighbours is an sp3
-  carbon or the O of an open-chain perfluoroether (between two such carbons, FF-1's Black et al. 2017 O) or
-  hydrofluoroether (between one such carbon and an alkyl one). It takes FF-1's type for it: opls_961-964 (CF3, CF2,
-  CF, CF4) or, bonded to such an O, Black et al.'s pfpe_181/189/139/141, whose LJ are W&J's numbers;
+  carbon or an open-chain ether O of one of two kinds: a perfluoroether's (between two such carbons, FF-1's Black et al.
+  2017 O) or a hydrofluoroether's (between one such carbon and a CH3 or a CH2 whose next carbon, if any, has no F). It
+  takes FF-1's type for it: opls_961-964 (CF3, CF2, CF, CF4) or, bonded to such an O, Black et al.'s
+  pfpe_181/189/139/141, whose LJ are W&J's numbers;
 * not counted, as FF-1 does not give them W&J's LJ either: a CF or CF2 with neither a perfluorinated carbon nor such an
   O beside it (an alkyl fluoride or a gem-difluoride in a hydrocarbon), a fluorinated carbon bonded to an aromatic, carbonyl or
-  other sp2 carbon, or to N, S, Cl, Br or any other O, and a CF2 or CF3 bonded to a carbon that carries
+  other sp2 carbon, or to N, S, Cl, Br or any other O (an ether O with CHF2, CHF or CH2CF3 on its other side is one), a
+  CF between two ether O, and a CF2 or CF3 bonded to a carbon that carries
   H and a heteroatom (the -CF2CH2OH and CF3CH2OH ends, where FF-1 uses the TFE / Silva et al. types; a CF there
   counts, as in FF-1);
 * mixed carbons (CHF2, CH2F) never count, and their F keep LigParGen's LJ. A CF2 between a CHF2 and a perfluorinated
@@ -102,10 +104,10 @@ SITE = "https://jorgensenresearch.com/ligpargen/"
 #: what these parameters are for, said wherever they are used (README.txt, ff.params, the CLI, the pre-flight check)
 COMPARISON = ("LigParGen's values, for comparison. They are LigParGen's output and not validated for fluorinated "
               "liquids: check a density or a heat of vaporization against a measured value before relying on them.")
-#: the same for the mix with Watkins & Jorgensen's Lennard-Jones, which is not LigParGen's output as it stands
-WJ_COMPARISON = ("LigParGen's values with Watkins & Jorgensen's Lennard-Jones on the perfluoroalkyl C and F, for comparison. "
-                 "The mix is QuantaBench's, not LigParGen's, and not validated for fluorinated liquids: check a density or a "
-                 "heat of vaporization against a measured value before relying on it.")
+#: the same where QuantaBench changed some of them (``changes_here``)
+CHANGED_COMPARISON = ("LigParGen's values with changes made in QuantaBench ({what}), for comparison. They are no longer "
+                      "LigParGen's output as it stands, and they are not validated for fluorinated liquids: check a density "
+                      "or a heat of vaporization against a measured value before relying on them.")
 #: the four papers to cite with LigParGen's parameters: the server, the charges, BOSS, OPLS-AA
 REFERENCES = [
     "Dodda, Cabeza de Vaca, Tirado-Rives, Jorgensen. LigParGen web server: an automatic OPLS-AA parameter generator "
@@ -182,21 +184,23 @@ def run(smiles: str, charge: int, cgen: str, workdir: Path, program: Program, *,
     if cp.timed_out:
         raise LigParGenError(f"LigParGen did not finish within {timeout:g} s")
     (workdir / "ligpargen.out").write_text(cp.text, encoding="utf-8")
-    why = ""
+    why, done = "", False
     summary = workdir / "out" / "summary.json"
     if summary.is_file():
         try:
             rows = json.loads(summary.read_text(encoding="utf-8"))
             row = next((r for r in rows if r.get("name") == STEM), {})
-            if not row.get("ok"):
+            done = bool(row.get("ok"))
+            if not done:
                 why = str(row.get("why") or "no reason given")
         except (ValueError, AttributeError) as exc:
             why = f"unreadable summary.json ({exc})"
     folder = workdir / "out" / STEM
-    if why or not (folder / f"{STEM}.lammps.lmp").is_file():
+    wrote = (folder / f"{STEM}.lammps.lmp").is_file()
+    if why or not wrote or (cp.returncode and not done):        # a file of a run that broke off may be incomplete
         tail = "\n".join((cp.stdout + "\n" + cp.stderr).strip().splitlines()[-8:])
         raise LigParGenError(f"LigParGen refused the molecule: {why}" if why else
-                             f"LigParGen wrote no LAMMPS file (exit {cp.returncode}):\n{tail}")
+                             f"LigParGen {'broke off' if wrote else 'wrote no LAMMPS file'} (exit {cp.returncode}):\n{tail}")
     return folder
 
 
@@ -663,23 +667,34 @@ def _use_wj_lj(tm: TypedMolecule, mol: Chem.Mol) -> int:
     from . import oplsaa_pf as PF
 
     picks = wj_lj_atoms(mol)
+    was: dict[str, dict[str, LJType]] = {}
     for i, t in picks.items():
         pt = PF.TYPES[t]
         old = tm.lj_types[tm.atom_types[i]]
         if pt.element != old.element:
             raise LigParGenError(f"atom {i}: FF-1 type {t} is {pt.element}, LigParGen's atom is {old.element}")
         key = f"wj_{t}"
-        if key not in tm.lj_types:
-            via = ("Black et al. 2017's PFE.xml repeats W&J's numbers for it" if pt.pfe else
-                   "Watkins & Jorgensen 2001")
-            tm.lj_types[key] = LJType(
-                key, pt.element, old.mass, pt.epsilon_kcal, pt.sigma_A,
-                f"Lennard-Jones of OPLS-AA/PF (FF-1) type {pt.cite()} ({via}); mass, charge and bonded terms "
-                f"from LigParGen (was {old.name}: ε {old.epsilon:.5g}, σ {old.sigma:.5g})")
+        was.setdefault(key, {})[old.name] = old
+        via = "Black et al. 2017's PFE.xml repeats W&J's numbers for it" if pt.pfe else "Watkins & Jorgensen 2001"
+        before = "; ".join(f"{o.name}: ε {o.epsilon:.5g}, σ {o.sigma:.5g}" for o in was[key].values())
+        tm.lj_types[key] = LJType(
+            key, pt.element, old.mass, pt.epsilon_kcal, pt.sigma_A,
+            f"Lennard-Jones of OPLS-AA/PF (FF-1) type {pt.cite()} ({via}); mass, charge and bonded terms "
+            f"from LigParGen (was {before})")
         tm.atom_types[i] = key
     used = set(tm.atom_types)
     tm.lj_types = {k: v for k, v in tm.lj_types.items() if k in used}
     return len(picks)
+
+
+def _name_members(tm: TypedMolecule, own: list[str], who: str) -> None:
+    """Say in each atom type's source which of LigParGen's per-atom types (``own``, by atom) are in it, after ``_use_wj_lj`` has
+    moved some of the atoms."""
+    for key, t in tm.lj_types.items():
+        m = [o for o, k in zip(own, tm.atom_types, strict=True) if k == key]
+        listed = ", ".join(m[:6]) + (f" and {len(m) - 6} more" if len(m) > 6 else "")
+        source = f"{who} OPLS-AA type {key[4:].split('_')[0]}" if key.startswith("lpg_") else t.source
+        t.source = f"{source}; LigParGen's per-atom types {listed}"
 
 
 def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str = DEFAULT_CGEN,
@@ -699,8 +714,8 @@ def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str
     formal = Chem.GetFormalCharge(mol)
     if cgen == "CM1A-LBCC" and formal != 0:
         raise LigParGenError(f"1.14*CM1A-LBCC is for neutral molecules only (LigParGen's rule); this one has charge "
-                             f"{formal:+d}. LigParGen offers CM1A charges for ions (its output says 'CM1Ax1.00'), which "
-                             "typed_molecule(..., cgen='CM1A') uses; a liquid of ions is not set up")
+                             f"{formal:+d}. For an ion use --ff oplsaa-pf or --ff oplsaa-any. (LigParGen offers CM1A charges for ions; "
+                             "only Python reaches them here: md.ligpargen.typed_molecule(..., cgen='CM1A'))")
     out, perm, prov = parameters(mol, cgen, refresh=refresh, program=program)
     smiles = smiles or Chem.MolToSmiles(Chem.RemoveHs(mol))
     name = name or smiles
@@ -710,7 +725,7 @@ def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str
     ver, boss = prov.get("version", out.version), prov.get("boss", "")
     who = f"LigParGen {ver}" + (f" (BOSS {boss})" if boss else "")
     groups: dict[tuple, str] = {}
-    members: dict[str, list[str]] = {}
+    own: list[str] = []
     lj: dict[str, LJType] = {}
     atom_types = []
     for i in range(n):
@@ -725,13 +740,8 @@ def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str
                 key = f"lpg_{sym}_{k}"
             groups[sig_key] = key
             lj[key] = LJType(key, elements[i], float(out.masses[p]), float(eps), float(sig), "")
-            members[key] = []
         atom_types.append(groups[sig_key])
-        members[groups[sig_key]].append(out.lpg_types[p] if out.lpg_types[p].startswith("opls") else out.names[p])
-    for key, t in lj.items():
-        m = members[key]
-        listed = ", ".join(m[:6]) + (f" and {len(m) - 6} more" if len(m) > 6 else "")
-        t.source = f"{who} OPLS-AA type {key[4:].split('_')[0]}; LigParGen's per-atom types {listed}"
+        own.append(out.lpg_types[p] if out.lpg_types[p].startswith("opls") else out.names[p])
     charges = np.array([out.charges[perm[i]] for i in range(n)], dtype=float)
     n_wj = len(wj_lj_atoms(mol)) if lj_mode == "wj2001" else 0          # 0: LigParGen's model as it is
     notes = [f"OPLS-AA atom types, Lennard-Jones and bonded parameters and {CHARGE_MODELS[cgen]} charges from {who}"
@@ -828,6 +838,7 @@ def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str
         else:
             notes.append("no perfluoroalkyl C or F takes Watkins & Jorgensen 2001's Lennard-Jones here: these are LigParGen's "
                          "values as they are, the same model as --ff ligpargen-cm1a-lbcc")
+    _name_members(tm, own, who)
     c = prov.get("cache", "")
     notes.append(f"LigParGen's result: {c}, cache entry {prov.get('cache_entry', '')}"
                  + (f"; LigParGen made it {prov['generated']}" if prov.get("generated") else ""))
@@ -849,11 +860,27 @@ def provenance_line(tm: TypedMolecule) -> str:
             f"({p.get('cache_entry', '')}).{wj}")
 
 
-def comparison_note(options: dict | None) -> str:
-    """What a LigParGen model is for, from its ``options`` (``COMPARISON``, or ``WJ_COMPARISON`` when some of its
-    Lennard-Jones parameters are not LigParGen's); '' for other models."""
-    o = options or {}
-    return "" if not o.get("ligpargen") else WJ_COMPARISON if o.get("wj_lj") else COMPARISON
+def changes_here(molecule) -> list[str]:
+    """What QuantaBench changed in the LigParGen values of a molecule (a ``TypedMolecule`` or its dict), in words; [] when they
+    are as LigParGen gave them, and for other force fields."""
+    d = molecule if isinstance(molecule, dict) else vars(molecule)
+    o = d.get("options") or {}
+    p = o.get("ligpargen")
+    if not p:
+        return []
+    return [text for text, there in (("Watkins & Jorgensen's Lennard-Jones on the perfluoroalkyl C and F", o.get("wj_lj")),
+                                     ("charges averaged over symmetry-equivalent atoms", p.get("charges_averaged")),
+                                     ("parameters replaced with --overrides", d.get("overrides"))) if there]
+
+
+def comparison_note(molecule) -> str:
+    """What the LigParGen values of a molecule (a ``TypedMolecule`` or its dict) are for: ``COMPARISON``, or
+    ``CHANGED_COMPARISON`` when some of them are no longer LigParGen's; '' for other force fields."""
+    d = molecule if isinstance(molecule, dict) else vars(molecule)
+    if not (d.get("options") or {}).get("ligpargen"):
+        return ""
+    what = changes_here(d)
+    return CHANGED_COMPARISON.format(what=", ".join(what)) if what else COMPARISON
 
 
 def comparison_lines(tm: TypedMolecule) -> list[str]:
@@ -863,5 +890,4 @@ def comparison_lines(tm: TypedMolecule) -> list[str]:
     if not p:
         return []
     header = str(p.get("header") or "")
-    return ["Parameters: " + provenance_line(tm), *([f"LigParGen's header: {header}"] if header else []),
-            comparison_note(tm.options)]
+    return ["Parameters: " + provenance_line(tm), *([f"LigParGen's header: {header}"] if header else []), comparison_note(tm)]

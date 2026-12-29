@@ -568,13 +568,15 @@ It is a comparison set too: a mix made here, not LigParGen's output as it stands
 Which atoms count (`md.ligpargen.wj_lj_atoms`: FF-1's rules applied atom by atom, so it also works on molecules FF-1
 refuses as a whole; the tests check it against FF-1's own typing):
 
-- a carbon that is sp3, neutral, has no H and at least one F, and whose other neighbours are sp3 carbons or the O of an
-  open-chain perfluoroether or hydrofluoroether. It takes FF-1's type: opls_961 to 964 (CF3, CF2,
+- a carbon that is sp3, neutral, has no H and at least one F, and whose other neighbours are sp3 carbons or an open-chain ether O
+  of one of two kinds: a perfluoroether's (between two such carbons) or a hydrofluoroether's (between one such carbon and a CH3
+  or a CH2 whose next carbon, if any, has no F). It takes FF-1's type: opls_961 to 964 (CF3, CF2,
   CF, CF4) or, next to such an O, Black et al.'s pfpe_181/189/139/141, whose LJ repeat W&J's numbers;
 - each F on such a carbon (opls_965, or pfpe_965 with the same numbers);
 - not counted, as FF-1 does not give them W&J's LJ either: a CF or CF2 with neither a perfluorinated carbon nor such an ether O
   next to it (an alkyl fluoride, a gem-difluoride in a hydrocarbon), a fluorinated carbon bonded to an aromatic, carbonyl or other
-  sp2 carbon or to N, S, Cl, Br or any other O, and a CF2 or CF3 bonded to a carbon that carries H and a
+  sp2 carbon or to N, S, Cl, Br or any other O (an ether O with CHF2, CHF or CH2CF3 on its other side is one), a CF between two
+  ether O, and a CF2 or CF3 bonded to a carbon that carries H and a
   heteroatom (the -CF2CH2OH and CF3CH2OH ends, where FF-1 uses the TFE and Silva et al. types; a CF there counts, as
   in FF-1);
 - mixed carbons (CHF2, CH2F) never count and their F keep BOSS's LJ. A CF2 between a CHF2 and a perfluorinated carbon counts; one whose

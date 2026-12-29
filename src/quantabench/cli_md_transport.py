@@ -26,7 +26,7 @@ def register(msub) -> None:
                    help="oplsaa-pf and oplsaa-any: the torsions beside a perfluoroether O: black2017 (as published; such bonds do not turn at room temperature) or refit2026 (refitted to quantum chemistry, FF-1g). Default: refit2026 for a perfluoroether, that is carbon, fluorine and ether O only; "
                         "black2017 for any other molecule, such as a hydrofluoroether")
     b.add_argument("--ligpargen-charges", default="raw", choices=["raw", "symmetric"],
-                   help="with --ff ligpargen-cm1a-lbcc: LigParGen's charges as it gives them, or averaged over "
+                   help="with the LigParGen force fields: LigParGen's charges as it gives them, or averaged over "
                         "symmetry-equivalent atoms (as md liquid-slab)")
     b.add_argument("--offxml", default=None, help="with --ff openff: the SMIRNOFF file")
     b.add_argument("--overrides", metavar="FILE.json", help="parameters to replace (as md liquid-slab)")

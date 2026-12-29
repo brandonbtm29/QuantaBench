@@ -250,7 +250,8 @@ def test_cli_ligpargen_charges(cache, tmp_path, capsys):
             "--engine", "lammps", "--force", "--ff", F.LIGPARGEN_FF, "--ligpargen-charges", "symmetric"]
     assert cli.main([*bulk, "-o", str(tmp_path / "bulk")]) == 0               # the check to run first
     out = capsys.readouterr().out
-    assert "averaged over symmetry-equivalent atoms" in out and LPG.COMPARISON in out
+    assert "charges averaged over symmetry-equivalent atoms), for comparison. They are no longer LigParGen's output" in out
+    assert LPG.COMPARISON not in out and "compare this run's density" in out      # not told to run what this is
     flow = ["md", "transport", *bulk[2:8], "--engine", "lammps", "--force", "--ff", F.LIGPARGEN_FF]
     assert cli.main([*flow, "--ligpargen-charges", "symmetric", "-o", str(tmp_path / "flow")]) == 0
     assert "averaged over symmetry-equivalent atoms" in capsys.readouterr().out
@@ -363,10 +364,13 @@ def test_said_wherever_the_parameters_are_used(cache, tmp_path):
         assert "generated with LigParGen 3.0.1 - Jorgensen Lab" in text and LPG.COMPARISON in text, name
     readme = (run / "README.txt").read_text(encoding="utf-8")
     assert all(doi in readme for doi in PAPERS)
-    found = [f for f in s.findings if f.id == "guessed-parameters" and f.severity == "warning"]
-    assert any(LPG.COMPARISON in f.message and "md bulk-liquid" in f.fix for f in found), PF.format_findings(s.findings)
+    (found,) = [f for f in s.findings if f.id == "comparison-set"]
+    assert found.severity == "warning" and LPG.COMPARISON in found.message and "md bulk-liquid" in found.fix, PF.format_findings(s.findings)
     text = W._fallback_sentence([W.read(run)])
     assert "output of LigParGen 3.0.1, used for comparison" in text and "not been validated" in text
+    said = [i.text for i in W.checklist([W.read(run)]) if i.topic == "Force field"]          # neither "by analogy" nor "published"
+    assert len(said) == 1 and said[0].startswith("LigParGen's values are a comparison set: say so, cite its four papers")
+    assert "1.14\\*CM1A-LBCC" in W.write_up([run]).markdown() and "1.14*CM1A" not in W.write_up([run]).markdown()
     assert "for comparison" in FF_LABELS[F.LIGPARGEN_FF]
     sentences = W._fallback_sentence([W.read(run), _averaged(run, tmp_path / "sym")])       # two models of one molecule: one each
     assert sentences.count("the output of LigParGen 3.0.1") == sentences.count("used for comparison") == 2
@@ -375,6 +379,35 @@ def test_said_wherever_the_parameters_are_used(cache, tmp_path):
     assert "In the runs of mtfa with OPLS-AA from LigParGen 3.0.1 with averaged charges, the parameters" in sentences
     plain = F.type_molecule(C6F14, "C6F14", "oplsaa")                  # nothing of this for another force field
     assert LPG.comparison_lines(plain) == [] and "LigParGen" not in " ".join([*plain.notes, *F.choice_lines(plain)])
+
+
+def test_changed_values_are_no_longer_called_ligpargens_output(cache, tmp_path):
+    """With --overrides or averaged charges the texts say that QuantaBench changed something."""
+    from quantabench.md import write_up as W
+
+    mol, _e = _seed(cache, "mtfa")
+    tm = F.type_molecule(MTFA, "mtfa", F.LIGPARGEN_FF, mol=mol, ligpargen_charges="symmetric")
+    assert LPG.changes_here(tm) == ["charges averaged over symmetry-equivalent atoms"]
+    tm = F.type_molecule(MTFA, "mtfa", F.LIGPARGEN_FF, mol=mol, overrides={"source": "a test", "lj": {"lpg_F": {"sigma": 2.95}}})
+    assert LPG.changes_here(tm) == ["parameters replaced with --overrides"] == LPG.changes_here(tm.to_dict())
+    note = LPG.comparison_note(tm)
+    assert "no longer LigParGen's output as it stands" in note and note == F.choice_lines(tm)[-1] == LPG.comparison_note(tm.to_dict())
+    s = L.write_liquid_slab(tm, tmp_path / "run", L.LiquidSlabConfig(**SMALL), density_estimate=1.27, force=True)
+    assert any(f.id == "comparison-set" and note in f.message for f in s.findings)
+    for name in ("README.txt", "ff.params"):
+        text = " ".join((tmp_path / "run" / name).read_text(encoding="utf-8").replace("#", " ").split())
+        assert note in text and LPG.COMPARISON not in text, name
+    text = W._fallback_sentence([W.read(tmp_path / "run")])
+    assert "are, apart from the changed ones, the output of LigParGen 3.0.1, used for comparison" in text
+    assert LPG.changes_here(F.type_molecule(C6F14, "C6F14", "oplsaa")) == []
+
+
+def test_short_label_without_boss_version(cache):
+    """The name of the model in ``md compare`` does not depend on whether LigParGen told BOSS's version."""
+    mol, _e = _seed(cache, "mtfa")
+    d = F.type_molecule(MTFA, "mtfa", F.LIGPARGEN_FF, mol=mol).to_dict()
+    assert F.short_label(d) == "OPLS-AA from LigParGen 3.0.1"
+    assert F.short_label(dict(d, label=d["label"].replace(" (BOSS 5.1)", ""))) == "OPLS-AA from LigParGen 3.0.1"
 
 
 # ------------------------------------------------------------------------------- the run path (a stand-in)
@@ -442,6 +475,15 @@ def test_runs_ligpargen_then_uses_its_cache(tmp_path, monkeypatch):
     assert F.type_molecule(FTOH, "ftoh", F.LIGPARGEN_FF).options["ligpargen"]["version"] == "3.0.2"
     with pytest.raises(F.ForceFieldError, match="LigParGen refused the molecule: RDKit"):
         LPG.parameters(F.prepare_molecule("CCOC(=O)C(F)(F)F"), program=fake)
+
+
+def test_a_run_that_broke_off_is_not_kept(tmp_path):
+    """A LAMMPS file beside a failed exit code and no summary may be half written: it is refused."""
+    script = tmp_path / "breaks.py"
+    script.write_text("import sys\nfrom pathlib import Path\nout = Path('out/MOL')\nout.mkdir(parents=True)\n"
+                      "(out / 'MOL.lammps.lmp').write_text('half')\nprint('no space left')\nsys.exit(3)\n", encoding="utf-8")
+    with pytest.raises(LPG.LigParGenError, match=r"broke off \(exit 3\):\nno space left"):
+        LPG.run(MTFA, 0, "CM1A-LBCC", tmp_path / "work", _Fake(str(script), "3.0.1", "5.1", "test"))
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="looks for the child with ps")
