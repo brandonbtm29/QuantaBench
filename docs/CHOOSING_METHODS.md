@@ -139,8 +139,9 @@ In a water run, not every step sees the water. The review lists it for the run's
   (Settings > Build defaults > Ring conformers, `--ring-conformers thorough`; Spartan's Conformer Rules) also makes
   twist-boats of every saturated six-membered ring from the 20 lowest conformers (*Twist-boat seeds*,
   `--twist-boat-seeds`); they join the pool when they are in the window (cyclohexane's is 5.9 kcal/mol above the
-  chair in MMFF94s). On 45 QSAR molecules with such rings, 20 seeds instead of 5 lowered the refined best conformer
-  of 6 fused polycyclics (steroids, cinchona alkaloids) by 0.1-2.8 kcal/mol; the force-field step took 2.6x as long.
+  chair in MMFF94s). Each has the stereocentres of the conformer it was made from. QuantaBench 0.4.0 and earlier could
+  turn one over, so check the isomer of an older *Thorough* build. More seeds give a larger pool and take longer: on 6
+  fused polycyclics (steroids, cinchona alkaloids) 20 seeds and 5 led to the same best conformer after the refinement.
 - **Salts as separate entries.** *Keep the counter-ions as separate entries* (Settings > Build defaults,
   `--counterion-entries`) computes the counter-ions the build removes as molecules of their own in the same run:
   K-PFOS gives PFOS⁻ and K⁺ (`kpfos_K+`, with `counterion_of` = `kpfos` in summary.csv). One entry per distinct ion.

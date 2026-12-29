@@ -528,8 +528,9 @@ class SettingsDialog(QDialog):
         self.ring_conformers.setToolTip(
             "Spartan's Conformer Rules for the RDKit search. Normal: the ring shapes ETKDG embeds and MMFF94s keeps\n"
             "(chairs; a twist-boat only where the embedding happens to make one). Thorough: for every saturated\n"
-            "six-membered ring, the 5 lowest conformers are also held at each twist-boat and optimized, so twist-boat\n"
-            "conformers within the window join the pool (Max conformers still caps it). CREST makes its own.")
+            "six-membered ring, the lowest conformers (Twist-boat seeds) are also held at each twist-boat and\n"
+            "optimized, so twist-boat conformers of the same stereoisomer within the window join the pool (Max\n"
+            "conformers still caps it). CREST makes its own.")
         form.addRow("Ring conformers", self.ring_conformers)
         self.twist_boat_seeds = QSpinBox()            # advanced: only with Thorough
         self.twist_boat_seeds.setObjectName("build_twist_boat_seeds")
@@ -538,9 +539,9 @@ class SettingsDialog(QDialog):
         self.twist_boat_seeds.setSuffix(" lowest conformers")
         self.twist_boat_seeds.setToolTip(
             "Thorough ring conformers: twist-boats are made from this many of the lowest force-field conformers.\n"
-            "20 by default: on 45 QSAR molecules with six-membered rings, 20 instead of 5 found a lower refined\n"
-            "conformer for 6 fused polycyclics (by 0.1-2.8 kcal/mol) and never a higher one; the force-field step\n"
-            "took 2.6x as long. Each seed costs 6 starts per ring. A science setting.")
+            "20 by default. More seeds give a larger pool and take longer: on 6 fused polycyclics (steroids, cinchona\n"
+            "alkaloids) the force-field step took 2 to 3.3x as long with 20 as with 5, and the best conformer after\n"
+            "the refinement was the same. Each seed costs 6 starts per ring. A science setting.")
         form.addRow("Twist-boat seeds", self.twist_boat_seeds)
         self.ring_conformers.currentIndexChanged.connect(
             lambda *_a: self.twist_boat_seeds.setEnabled(self.ring_conformers.currentData() == "thorough"))

@@ -255,7 +255,8 @@ What it sets, and when to change it:
   RUN_FOLDER` to `md liquid-slab` or `md bulk-liquid`, and every molecule has that run's lowest conformer. In a bulk liquid
   the gas copies start in it too, so the heat of vaporization compares like with like. To look for
   twisted six-membered rings, build with `--ring-conformers thorough --window 15`, and look at the ring before you use it.
-  That search can also turn one cis/trans isomer into the other; the start leaves such conformers out and says how many.
+  In 0.4.0 and earlier that search could also turn one cis/trans isomer into the other. The start leaves such conformers of an
+  older run out and says how many.
 - **Stereo.** If the SMILES leaves a stereocentre or a ring's cis/trans open, the build warns, names the isomer it
   built and builds the same one for every seed. Write `@` and `@@` into the SMILES to choose
   ([Troubleshooting](60-troubleshooting.md#md-runs)).

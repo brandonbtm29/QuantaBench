@@ -206,16 +206,47 @@ file; optional notifications and per-machine bars.
   folder and the workers' jobs have the live counts); molecules moved to another machine by work sharing still count
   in a batch's ETA until it ends.
 
-## FIX-18: The thorough ring search can turn one stereoisomer into another · ready
-Found 2026-12-28. `build --ring-conformers thorough` (`chem.conformers.twist_boats`) holds a ring at twist-boat torsions with
-a stiff restraint, and that can turn a ring's stereocentre over. The result stays in the molecule's conformers, although it is
-another isomer. With MMFF94s, the default seeds and a pool of 10 kcal/mol (the default window of 6, plus 4): cis-decalin gives
+## FIX-18: The thorough ring search can turn one stereoisomer into another · in-PR 2026-12-29
+Found 2026-12-28. `build --ring-conformers thorough` (`chem.conformers.twist_boats`) held a ring at twist-boat torsions with
+a stiff restraint, and that could turn a ring's stereocentre over. The result stayed in the molecule's conformers, although it was
+another isomer. With MMFF94s, the default seeds and a pool of 10 kcal/mol (the default window of 6, plus 4): cis-decalin gave
 2 of 6 conformers that are trans-decalin, one of them the lowest of all. Menthol 17 of 33, trans-1,4-dimethylcyclohexane 3 of 6,
 trans-1,3-dimethylcyclohexane 1 of 5. The normal search, the default, gives none in these molecules.
-- **To do:** drop a twist-boat whose isomer, read from its coordinates (`md.forcefield.smiles_from_3d`), is not its seed's, before the
-  pruning, and count it in the note. Tests on cis-decalin and menthol. Then repeat the comparison behind `TWIST_BOAT_SEEDS`
-  = 20: the lower conformers it found were all in fused polycyclics, and may have been other isomers.
-- **Also:** say in the changelog that results of thorough builds of molecules with stereocentres on six-membered rings need a check.
+- **Now:** the isomer of every twist-boat is read from its coordinates (`chem.conformers.isomer_from_3d`) and compared with its seed's. One that
+  differs is made again from the seed, with the ring turned in 8 small steps under a softer restraint. One that
+  still differs is left out before the pruning. The note counts both. Tests in `tests/test_build_filters.py`.
+- **Checked** on 89 made-up molecules with two substituents on a saturated six-membered ring, fused and bridged ones too: 79 kept a conformer of another isomer
+  before, and for 15 it was the lowest. Every shape of the right isomer that the old search kept is still found, and 720 are kept instead of 569: the wrong isomers had
+  taken places among the 12 kept per molecule in this check, raised the bar of the energy window, and made others count as duplicates. The search takes about
+  1.4 times as long.
+- **Older thorough builds need a check.** This lists the conformers of another isomer than the SMILES in a run folder `RUN`. It needs the run's SDF files, which are
+  written by default. A SMILES that marks a neutral nitrogen (`[N@]`) is always listed, because that mark cannot be read from coordinates.
+
+  ```python
+  import json
+  from pathlib import Path
+  from rdkit import Chem
+  from quantabench.chem.conformers import isomer_from_3d
+
+  for p in sorted(Path("RUN").rglob("*_summary.json")):
+      sdf = p.with_name(p.name.replace("_summary.json", "_conformers.sdf"))
+      asked = Chem.MolFromSmiles(json.loads(p.read_text(encoding="utf-8")).get("smiles") or "")
+      if not sdf.is_file() or not asked:
+          print(p.parent.name, "not checked: no conformers.sdf or no SMILES")
+          continue
+      for m in Chem.SDMolSupplier(str(sdf), removeHs=False):
+          found = isomer_from_3d(m)
+          if not Chem.MolFromSmiles(found).HasSubstructMatch(asked, useChirality=True):
+              print(p.parent.name, m.GetProp("QB_RelEnergy_kcal"), "kcal/mol is", found)
+  ```
+- **The comparison behind `TWIST_BOAT_SEEDS` = 20, repeated** for the six polycyclics whose refined conformer was lower with 20 seeds than with 5 (gas, MMFF94s, then AIMNet2 on the
+  20 lowest). The old code's best conformer was another isomer for four: mestranol by 2.8 kcal/mol, hydroquinine by 2.7, cinchonamine by 0.9, progesterone by 0.1.
+  With the right isomers 20 seeds and 5 lead to the same best conformer for all six (within 0.05 kcal/mol). The force-field step takes 2 to 3.3 times as long with 20.
+- **Open:** whether the default goes back to 5 seeds (a science setting, so Brandon's decision). The other 39 molecules of the first comparison were not repeated.
+- **Open:** in 2 of 115 molecules MMFF94s itself turned a stereocentre over when it relaxed the embedded conformers, so the normal search does it too. Both are made-up
+  polyene rings, too strained to exist. No ordinary molecule did it, so the normal search has no check.
+- **Open:** `md.forcefield.smiles_from_3d`, which `--conformers-from` uses, does not see the pyramid of trivalent phosphorus. `isomer_from_3d` does.
+- **Limit:** a spiro atom that is a stereocentre only through groups further along its rings. RDKit drops it from the SMILES, so every search mixes those isomers.
 
 ## FIX-14: Three faults found on 2026-12-24 · in-PR 2026-12-25 (branch `fix/resume-doi-reference`)
 1. **A run with results but no segment in `run.json`.** `supervisor.choose_checkpoint` and `choose_openmm_checkpoint` returned "start" whenever the part had no

@@ -188,15 +188,15 @@ resumes with the settings it was started with.
   every computer. *Command line:* for one run: `build --max-confs N`.
 - **Ring conformers**: Spartan's Conformer Rules for the RDKit search. Normal: the ring shapes ETKDG embeds and MMFF94s
   keeps (chairs; a twist-boat only where the embedding happens to make one). Thorough: for every saturated six-membered
-  ring, the 5 lowest conformers are also held at each twist-boat and optimized, so twist-boat conformers within the
-  window join the pool (Max conformers still caps it). CREST makes its own. *Choices:* Normal (the rings ETKDG and the
-  force field give); Thorough (also twist-boats of six-membered rings). *Default:* Normal (the rings ETKDG and the force
-  field give). *Stored:* `build.ring_conformers` in settings.json, shared by every computer. *Command line:* for one
-  run: `build --ring-conformers MODE`.
+  ring, the lowest conformers (Twist-boat seeds) are also held at each twist-boat and optimized, so twist-boat
+  conformers of the same stereoisomer within the window join the pool (Max conformers still caps it). CREST makes its
+  own. *Choices:* Normal (the rings ETKDG and the force field give); Thorough (also twist-boats of six-membered rings).
+  *Default:* Normal (the rings ETKDG and the force field give). *Stored:* `build.ring_conformers` in settings.json,
+  shared by every computer. *Command line:* for one run: `build --ring-conformers MODE`.
 - **Twist-boat seeds**: Thorough ring conformers: twist-boats are made from this many of the lowest force-field
-  conformers. 20 by default: on 45 QSAR molecules with six-membered rings, 20 instead of 5 found a lower refined
-  conformer for 6 fused polycyclics (by 0.1-2.8 kcal/mol) and never a higher one; the force-field step took 2.6x as
-  long. Each seed costs 6 starts per ring. A science setting. *Default:* 20 lowest conformers. *Stored:*
+  conformers. 20 by default. More seeds give a larger pool and take longer: on 6 fused polycyclics (steroids, cinchona
+  alkaloids) the force-field step took 2 to 3.3x as long with 20 as with 5, and the best conformer after the refinement
+  was the same. Each seed costs 6 starts per ring. A science setting. *Default:* 20 lowest conformers. *Stored:*
   `build.twist_boat_seeds` in settings.json, shared by every computer. *Command line:* for one run:
   `build --twist-boat-seeds N`.
 - **Energy window**: Conformers more than this above the lowest one are dropped. Shown in the relative-energy unit

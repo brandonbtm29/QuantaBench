@@ -70,9 +70,18 @@
   does: a ring may keep its shape for the whole run, and the heat of vaporization needs the same shape in the liquid and in the gas.
   `--conformer-window` sets how far above the lowest a conformer may lie. Without these options the liquid, the gas and the results are what they were.
 - **Conformers of another stereoisomer are left out** when a liquid or a slab starts from a run folder, and the notes say how many. `build --ring-conformers
-  thorough` can turn one cis/trans isomer into the other, and such a conformer went into the box unnoticed. A run whose SMILES leaves the stereo open can now be
+  thorough` could turn one cis/trans isomer into the other (FIX-18, below), and such a conformer went into the box unnoticed. A run whose SMILES leaves the stereo open can now be
   used too: its conformers of the isomer that is built are taken, and those of its mirror image are reflected.
 - The notes, README.txt and the methods paragraph of `md write-up` name the level that ranked those conformers. The paragraph said MMFF94s before.
+
+### The thorough ring search keeps the stereoisomer (FIX-18, 2026-12-29)
+- **`build --ring-conformers thorough` could return another isomer than the one asked for**, in 0.4.0 and earlier: a build of cis-decalin gave trans-decalin as its
+  best conformer. Forcing a ring into a twist-boat could turn a stereocentre over. Such a ring is now turned in small steps, and left out if a stereocentre still
+  turns over. The molecule's notes count both. Twisted rings of the right isomer are found as before, and some more. The normal search, the default, is unchanged.
+- **Check older thorough builds of molecules with a stereocentre on a saturated six-membered ring**, steroids and sugars among them. Their notes have a line that
+  begins with "thorough ring conformers". The FIX-18 entry of `docs/dev/BACKLOG.md` has a few lines of Python that list the conformers of another isomer in a run folder. A run
+  that is resumed keeps the molecules it has finished, so build those again in a new folder.
+- **Twist-boat seeds** stays at 20, but its reason was partly this fault: the lower conformers it had found over 5 seeds do not come back with the right isomers.
 
 ## 0.4.0 (2026-12-27)
 
