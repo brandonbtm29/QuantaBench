@@ -48,6 +48,8 @@ FF_LABELS = {"": "Default: OPLS-AA (OPLS-AA/PF where OPLS-AA refuses the molecul
              "oplsaa": "OPLS-AA + Watkins-Jorgensen (alkanes, perfluoroalkanes, (fluoro)benzenes)",
              "oplsaa-pf": "OPLS-AA/PF (OPLS-AA + published fluorinated groups)",
              "oplsaa-any": "OPLS-AA for any molecule (stand-ins marked and graded; not validated)",
+             "ligpargen-cm1a-lbcc": "LigParGen's values, for comparison (OPLS-AA, 1.14*CM1A-LBCC charges; needs LigParGen; not validated)",
+             "ligpargen-cm1a-lbcc-wjlj": "LigParGen's values with Watkins-Jorgensen LJ on the perfluoroalkyl C and F, for comparison (not validated)",
              "openff": "OpenFF Sage 2.3.0 + AM1-BCC (conda environment)",
              "gaff2": "GAFF2 + AM1-BCC (conda environment; not for fluorocarbon liquids)"}
 #: where the charges of "oplsaa-any" come from (``--ff-charges``; ``md.ff_any.CHARGE_CHOICES``)

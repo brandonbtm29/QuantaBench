@@ -36,6 +36,34 @@
   works as before with `--ether-torsions black2017`.
 - `md setup`, `ff build` and `--ff oplsaa-any` take `--ether-torsions` too. The methods paragraph names the refit for films on water as well.
 
+### LigParGen's values with Watkins and Jorgensen's fluorine (FF-2, 2026-12-29)
+- **`--ff ligpargen-cm1a-lbcc-wjlj`** keeps LigParGen's atom types, charges and bonded terms and gives the perfluoroalkyl carbons and their fluorines the
+  Lennard-Jones parameters `oplsaa-pf` gives them (Watkins and Jorgensen 2001). In practice the fluorines change (σ 2.90 to 2.95 Å, ε 0.060 to
+  0.053 kcal/mol). Set beside `ligpargen-cm1a-lbcc`, it shows what the Lennard-Jones alone does.
+- It is a comparison set too: a mix made here, not LigParGen's output as it stands, not validated for fluorinated liquids and never chosen for you.
+- Which atoms count follows `oplsaa-pf`'s rules atom by atom, so it works on molecules that `oplsaa-pf` refuses (docs/FORCEFIELDS.md). A molecule without such
+  atoms gets LigParGen's values as they are, and its files say so. `md compare` keeps the mix apart from LigParGen's own values.
+- LigParGen's own output for four more small molecules is among the test files, included with the authors' permission.
+
+### LigParGen's parameters and charges, for comparison (FF-2, 2026-12-29)
+- **`--ff ligpargen-cm1a-lbcc`** runs a molecule with the OPLS-AA parameters and 1.14*CM1A-LBCC charges your own LigParGen 3 gives it (the Jorgensen group's
+  desktop app, https://jorgensenresearch.com/ligpargen/). It is there to set LigParGen's values beside `oplsaa-pf` and `oplsaa-any`. It is never the default and
+  never chosen for you.
+- **The values are LigParGen's output, not validated for fluorinated liquids.** README.txt, ff.params, the checks before a run and the methods paragraph
+  say so, and where you changed something (averaged charges, `--overrides`) they say that too. Compare the liquid's density or heat of vaporization with a
+  measured value first (`md bulk-liquid`).
+- **LigParGen is found without setup** on Windows and macOS, inside its app. A path in Settings > Engines, `QUANTABENCH_LIGPARGEN` and PATH are looked at first. If
+  it is missing, the message names the download page. **Detect now** looks for it too, and the Engines page scrolls: at the size it opened, its path fields were
+  squeezed flat.
+- **Results are kept** by InChIKey, LigParGen version and charge model, with LigParGen's files unedited and their header in place
+  (`QUANTABENCH_LIGPARGEN_CACHE`, else this computer's cache folder). A computer without LigParGen uses a kept result and says so.
+- **`--ligpargen-charges symmetric`** (`md liquid-slab`, `md bulk-liquid`, `md transport`) averages the charges of atoms that are equivalent by symmetry; LigParGen's
+  own charges are the default, and `md compare` keeps the two apart. Ions are refused.
+- A run lists LigParGen's and BOSS's versions, the charge model and the four papers to cite. QuantaBench's files give the energy of LigParGen's own LAMMPS file term
+  by term for three molecules. The test files are LigParGen's own output for four small molecules, included with the authors' permission.
+- When neither `oplsaa` nor `oplsaa-pf` types a molecule, the message now names `oplsaa-any` first. The methods paragraph of a film on water gives `oplsaa-any`'s
+  grade, as a liquid's did, and a liquid run with two force fields gets the sentence for each.
+
 ### A bulk liquid that starts from given shapes (BULK-START-1, 2026-12-28)
 - **`md bulk-liquid --conformers-from RUN_FOLDER`** starts the liquid and the gas from the conformers of a QuantaBench run folder, as `md liquid-slab` could
   for its liquid. With `--conformers 1` every molecule has that run's lowest one. It is for a ring that MMFF94s puts in another shape than a better method

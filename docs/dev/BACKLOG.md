@@ -351,16 +351,15 @@ FF-1 (`oplsaa-pf`, Black et al. 2017's perfluoroether groups) gave perfluorodigl
 12 Å + tail). Measured: 1.60878 g/cm³ (Black et al. 2017, Table 3, 298.146 K) and 34.60 kJ/mol (8.27 kcal/mol,
 Table 7), so +4.9 % and +6.12 kJ/mol (+17.7 %). Black et al.'s own MD with the same parameters matched (1.614 g/cm³,
 8.26 kcal/mol). The other gate liquids are within 1.1 % in density. FF-2's diagnostic (2026-12-08) swapped in
-LigParGen's charges on FF-1's LJ and bonded terms and changed nothing (1.6804 g/cm³, 40.57 kJ/mol), so the miss is
+LigParGen's charges on FF-1's LJ and bonded terms and changed nothing, so the miss is
 probably in the LJ or bonded terms of the ether groups, in the typing, or in the protocol. Data:
 `Runs\ff-2-2026-12-06\gate\` (`gate_report.md`, `pfdiglyme_ff1\`) and `diag-2026-12-08\`.
 The comparison with PFE.xml term by term (`scripts/check_oplsaa_pf_params.py`) finds no mismatch.
 
 ## FF-2c: One LigParGen cache in SyncThing for both computers · planned (after FF-2, PR #108)
 On PR #108's branch, `md.ligpargen.cache_root()` is `QUANTABENCH_LIGPARGEN_CACHE` or else `ligpargen/` in each
-computer's own cache folder. On the workstation the variable points at `Runs\ff-2-2026-12-06\lpg-cache\` (68
-molecules, 6.6 MB: the gate's and the 64 liquids' typings), inside one study's folder. The MacBook has no `ligpargen`
-command, so it can reuse these typings only if the same variable is set there.
+computer's own cache folder. On the workstation the variable points inside one study's folder. A computer without the `ligpargen`
+command can reuse those typings only if the same variable is set there.
 - One shared folder in the synced QuantaBench folder, beside `Settings/` (for example `Cache/ligpargen/`), as the
   default when the settings live there; the variable still wins, and the per-computer cache stays the fallback.
   Move today's entries there once and point the workstation's variable at it.
@@ -1774,8 +1773,8 @@ docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, 
     0.14 at 298.15 K; C8F18 14.47 ± 0.18 at 298.35 K (was 14.50); C6F6 22.02 ± 0.18 at 298.45 K (was 22.11); C7F14
     15.10 ± 0.15 at 298.35 K (unchanged). `md.long_range.REFERENCES` / `FREIRE_C6F14`, the tests and the current docs
     use 12.23; dated records keep what they used.
-  - The charge method for groups no paper covers is FF-2's (below).
-- Next (FF-2 and later):
+  - The charge method for groups no paper covers is `oplsaa-any`'s (FF-PIPE); FF-2 (below) was meant for it until 2026-12-29 and is a comparison set now.
+- Next (the charge route is `oplsaa-any`'s since 2026-12-25; LigParGen, FF-2, is a comparison set since 2026-12-29):
   - A charge route for groups without published charges, with OPLS-AA LJ and bonded terms by bond type, gated by the
     bulk density of the σ set's esters and ethers before any slab.
     Charges (Brandon, 2026-11-28, after the literature review): 1.14·CM1A-LBCC through LigParGen (its web server
@@ -1854,13 +1853,25 @@ C6F6 +16 % with a large block scatter; C8F18's running σ climbed after ~6 ns). 
 - Next: compare with the originals (σ, block means, S per block, gauche fraction); if the start explains none of the
   excess, the force field does (FF-3).
 
+## FF-2: LigParGen's OPLS-AA parameters and charges, for comparison (`--ff ligpargen-cm1a-lbcc`) · in review (PR #108)
+Decided 2026-12-29: LigParGen stays a choice anyone can make and never a default, and its values are a comparison set, not values validated for fluorinated
+liquids. The route for molecules `oplsaa-pf` refuses is `oplsaa-any` (FF-PIPE). What it does and says: docs/FORCEFIELDS.md, "LigParGen's values, for
+comparison"; how it runs: docs/ENGINES.md.
+- Built: `md/ligpargen.py` runs the user's own LigParGen 3, reads its files, maps its atoms by the bond graph, caches by InChIKey with the files unedited, and
+  records versions, charge model, header line and the four papers. Ions are refused for liquids; `typed_molecule(..., cgen="CM1A")` types one for later work.
+- Tests: `tests/test_md_ligpargen.py` and `tests/test_md_ligpargen_wjlj.py`, on LigParGen 3.0.1's own output for eight small molecules
+  (`tests/data/ligpargen/`, with the authors' permission).
+- `--ff ligpargen-cm1a-lbcc-wjlj` (PR #118): the same with W&J's Lennard-Jones on the perfluoroalkyl C and F (`md.ligpargen.wj_lj_atoms`, FF-1's rules atom
+  by atom; `tests/test_md_ligpargen_wjlj.py` checks them against FF-1's typing). A comparison set too.
+- Next: one cache for several computers (FF-2c).
+
 ## FF-3: Our own fluorine force field, tuned to measured liquid properties · planned (Brandon, 2026-11-28)
 Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked for a literature review first (started
 2026-11-28: published fluorinated force fields and how well they do, charge models, fitting methods).
 - Goal: OPLS-AA/PF's fluorinated atom types refit so that density, ΔHvap and surface tension of many fluorinated
-  liquids come out right together, starting with the covered σ liquids (29 of 93) and growing with FF-2.
+  liquids come out right together, starting with the covered σ liquids (29 of 93) and growing with `oplsaa-any`.
 - Parameters: mainly the LJ σ and ε of the fluorinated types, perhaps the junction torsions and the F-C-C-F term;
-  charges fixed by FF-2's method; each parameter with its published value as a prior, and bounds.
+  charges fixed by `oplsaa-any`'s method; each parameter with its published value as a prior, and bounds.
 - Targets: measured density and ΔHvap (bulk NPT and gas runs) and σ (slabs, on the GPU σ screen), with ThermoML as the
   first source; alkane + perfluoroalkane mixtures as well (Brandon, 2026-11-28); QM torsion scans and dimers where the
   liquid data cannot fix a term. Training and held-out sets split by class and chain length. One fit with σ as a
@@ -1872,7 +1883,7 @@ Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked
 - Review: `Literature Reviews/2026-11-28 Fluorinated force fields for MD/` in Brandon's files (not in the repository).
 - Output: a new, versioned force field with its training data, objective history and validation table, next to
   `oplsaa-pf` (never replacing it silently).
-- Depends on FF-1b; FF-2 for the classes beyond the 29; SCHED-3 PR 2 for many runs across machines.
+- Depends on FF-1b; `oplsaa-any` (FF-PIPE) for the classes beyond the 29; SCHED-3 PR 2 for many runs across machines.
 - **The sensitivity matrix and the step · in-PR 2026-12-24 (branch `feat/ff-reweight`):** `md bulk-liquid --frames-ps`,
   `md.basis_sums`, `md.reweight`, `md ff-gradients` / `ff-reweight` / `ff-step`, `tests/test_md_reweight.py`. One run per
   liquid gives the gradients of its density and ΔHvap by every parameter, instead of one run per parameter.
@@ -1888,7 +1899,7 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
 - What FF-3 does by hand becomes a pipeline for any class of molecules:
   1. Training set: molecules (from the Molecules dock or a list) with target data per molecule and condition
      (density, ΔHvap, σ; more later), imported from a table with their sources, and a held-out set.
-  2. Starting point: a force field's typing (coverage first, Simulate's rule), charges by FF-2's method, the
+  2. Starting point: a force field's typing (coverage first, Simulate's rule), charges by `oplsaa-any`'s method, the
      parameters to fit with priors and bounds.
   3. QM targets (optional): torsion scans and dimer energies as Calculate jobs.
   4. Runs: each iteration's bulk, gas and slab runs as MD jobs (SIM-1's supervisor, SCHED-3's planner, every machine).
@@ -1900,7 +1911,7 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
   Analyze and Library. Simulate works on one system and its runs; a fit works on a force field across tens of
   molecules and hundreds of runs, with its own views (training-set table, parameter table, objective plot, residuals,
   held-out check). It reuses Simulate's engines, protocols and jobs, Calculate's QM jobs and Analyze's table and
-  plots. Simulate keeps the per-molecule step (type one molecule, give it FF-2 charges) as a node of the
+  plots. Simulate keeps the per-molecule step (type one molecule, give it charges) as a node of the
   parameterization builder, with a link that opens a fit.
 - Order: after FF-3 has been done once from the CLI, so the pipeline follows a protocol that worked.
 - **The per-molecule step · in-PR 2026-12-25 (branch `feat/ff-any`):** `md.ff_any`, `md.ff_charges`, `quantabench-cli ff build` / `ff report`, `--ff oplsaa-any`, `--ff-charges`,

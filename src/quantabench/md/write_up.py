@@ -278,7 +278,7 @@ class _Citer:
         return [_POOL[k] for k in self.order]
 
 
-_LATEX = (("%", "\\%"), ("_", "\\_"),
+_LATEX = (("%", "\\%"), ("_", "\\_"), ("&", "\\&"),
           ("η = Aρ/(Vk^2) with k = 2π/Lz", "$\\eta = A\\rho/(Vk^2)$ with $k = 2\\pi/L_z$"),
           ("A cos(2πz/Lz)", "$A\\cos(2\\pi z/L_z)$"), ("nm/ps^2", "nm/ps$^2$"), ("A^2", "$A^2$"), ("σ = (Lz/2)<Pzz - (Pxx + Pyy)/2>",
           "$\\sigma = (L_z/2)\\langle P_{zz} - (P_{xx} + P_{yy})/2\\rangle$"),
@@ -489,17 +489,43 @@ def _refit_sentence(runs: Sequence[Facts]) -> str:
 
 
 def _fallback_sentence(runs: Sequence[Facts]) -> str:
-    """What a methods paragraph must say when a molecule's parameters are not all published (``md.ff_any``'s grade)."""
-    seen: dict[str, str] = {}
+    """What a methods paragraph must say when a molecule's parameters are not all published (``md.ff_any``'s grade), or are
+    LigParGen's (``md.ligpargen``: a comparison set). One sentence per molecule and force field; it names the force field where the
+    molecule was run with more than one."""
+    from .forcefield import short_label
+
+    seen: dict[tuple, str] = {}
+    models: dict[str, set] = {}
+    for f in runs:
+        models.setdefault(f.smiles or f.name, set()).add(short_label(f.molecule))
+    changed = {(f.smiles or f.name, short_label(f.molecule)) for f in runs if f.molecule.get("overrides")}
     for f in runs:
         m = f.molecule
+        mol, ff = f.smiles or f.name, short_label(m)
+        several = len(models[mol]) > 1
         tier = str(m.get("tier") or "")
         if m.get("forcefield") == "oplsaa-any" and tier and tier != "all published":
             charges = ((m.get("options") or {}).get("charges") or {})
             how = f" Its partial charges are {charges['label']}." if charges.get("status") == "computed" and charges.get("label") else ""
-            seen.setdefault(f.smiles or f.name, f"For {f.name}, not every parameter is a published value ({tier}: {m.get('recipe', '')}); "
+            who = f"{f.name} with {ff}" if several else f.name
+            seen.setdefault((mol, ff), f"For {who}, not every parameter is a published value ({tier}: {m.get('recipe', '')}); "
                             "the others come from the nearest OPLS-AA type, a generic term, a related group or a fit to quantum chemistry, each listed with its source "
                             f"in the run's force-field report.{how} This model has not been validated against measured liquid properties. ")
+        lpg = (m.get("options") or {}).get("ligpargen")
+        if lpg:
+            avg = " (the charges averaged over symmetry-equivalent atoms)" if lpg.get("charges_averaged") else ""
+            own = ", apart from the changed ones," if (mol, ff) in changed else ""
+            who = f"In the runs of {f.name} with {ff}, the" if several else "The"
+            of = "" if several else f" of {f.name}"
+            by = f"the output of LigParGen {lpg.get('version', '')}{avg}"
+            if m["options"].get("wj_lj"):                  # QuantaBench's mix, not LigParGen's output as it stands
+                seen.setdefault((mol, ff), f"{who} atom types, bonded parameters and partial charges{of} are{own} {by}; the Lennard-Jones parameters "
+                                "of its perfluoroalkyl carbons and fluorines were replaced by Watkins and Jorgensen's, as OPLS-AA/PF assigns them. "
+                                "This combination was made with QuantaBench for comparison; it is not LigParGen's output as it stands and has not been "
+                                "validated here against measured liquid properties. ")
+                continue
+            seen.setdefault((mol, ff), f"{who} parameters and the partial charges{of} are{own} {by}, used for comparison; they have not been "
+                            "validated here against measured liquid properties. ")
     return "".join(seen.values())
 
 
@@ -659,7 +685,9 @@ def _film_model(runs: Sequence[Facts], G, known) -> str:
     changed = _distinct(_overrides(f) for f in runs if f.molecule.get("overrides"))
     if changed:
         s += f" Parameters that differ from the published force field: {'; or '.join(changed)}."
-    return s + _refit_sentence([f for f in runs if f.meta.get("per_side")])
+    films_of = [f for f in runs if f.meta.get("per_side")]
+    said = _fallback_sentence(films_of).strip()
+    return s + _refit_sentence(films_of) + (f" {said}" if said else "")
 
 
 def _film_start(runs: Sequence[Facts], G) -> str:
@@ -1190,6 +1218,8 @@ def _check_physics(runs, add, names) -> None:
 
 
 def _check_force_field(runs, add, names) -> None:
+    from .ligpargen import changes_here
+
     guessed, over = [], []
     for f in runs:
         for c in getattr(f.run.parameterization, "checks", None) or []:
@@ -1203,7 +1233,18 @@ def _check_force_field(runs, add, names) -> None:
     changed = [f for f in runs if f.molecule.get("overrides")]
     if changed:
         add("say", "Force field", f"changed parameters: give the old and the new values in a table ({names(changed)})")
-    if not guessed and not changed:
+    lpg = [f for f in runs if (f.molecule.get("options") or {}).get("ligpargen")]
+    for what in _distinct(tuple(changes_here(f.molecule)) for f in lpg):
+        those = [f for f in lpg if tuple(changes_here(f.molecule)) == what]
+        papers = ["LigParGen's four papers"]
+        if any(f.molecule["options"].get("wj_lj") for f in those):                   # the mix cites where its Lennard-Jones is from
+            papers.append("Watkins and Jorgensen 2001")
+            if any(t.startswith("wj_pfpe") for f in those for t in f.molecule.get("lj_types") or {}):
+                papers.append("Black et al. 2017")
+        add("say", "Force field", "LigParGen's values " + (f"with changes made in QuantaBench ({', '.join(what)}) " if what else "")
+            + f"are a comparison set: say so, cite {_list(papers)}, and compare the density or the heat of vaporization with a "
+              f"measured value ({names(those)})")
+    if not guessed and not changed and not lpg:
         add("ok", "Force field", "published parameters for every term, each with its source in liquid_setup.json")
     if over:
         add("say", "Pre-flight", f"a pre-flight error was overridden: {names(_distinct(over))}")
@@ -1315,7 +1356,8 @@ class WriteUp:
         if self.skipped:
             L += ["", "Left out:", ""] + [f"- {x}" for x in self.skipped]
         L += ["", "Written by QuantaBench from the run folders. Read it against what you did before you use it.", ""]
-        return "\n".join(L)
+        text = "\n".join(L)                               # two bare asterisks in one paragraph would be read as emphasis
+        return text if self.style == "latex" else text.replace("1.14*CM1A", "1.14\\*CM1A")
 
 
 def _heading(runs: Sequence[Facts]) -> str:

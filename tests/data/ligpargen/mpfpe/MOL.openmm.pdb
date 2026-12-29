@@ -1,0 +1,32 @@
+ATOM      1  C00 MOL     1      -0.723  -0.002  -0.422  1.00  0.00           C  
+ATOM      2  C01 MOL     1       0.298   0.631   0.469  1.00  0.00           C  
+ATOM      3  F02 MOL     1       0.293   0.010   1.709  1.00  0.00           F  
+ATOM      4  F03 MOL     1      -0.128   1.950   0.698  1.00  0.00           F  
+ATOM      5  F04 MOL     1      -0.431  -1.292  -0.790  1.00  0.00           F  
+ATOM      6  F05 MOL     1      -0.814   0.736  -1.604  1.00  0.00           F  
+ATOM      7  C06 MOL     1      -2.104  -0.005   0.181  1.00  0.00           C  
+ATOM      8  F07 MOL     1      -2.107  -0.713   1.381  1.00  0.00           F  
+ATOM      9  F08 MOL     1      -2.545   1.297   0.373  1.00  0.00           F  
+ATOM     10  F09 MOL     1      -2.985  -0.661  -0.653  1.00  0.00           F  
+ATOM     11  O0A MOL     1       1.553   0.726  -0.057  1.00  0.00           O  
+ATOM     12  C0B MOL     1       2.229  -0.447  -0.267  1.00  0.00           C  
+ATOM     13  H0C MOL     1       2.386  -1.053   0.653  1.00  0.00           H  
+ATOM     14  H0D MOL     1       3.269  -0.139  -0.597  1.00  0.00           H  
+ATOM     15  H0E MOL     1       1.810  -1.038  -1.074  1.00  0.00           H  
+TER
+CONECT    1    2    5    6    7
+CONECT    2    1    3    4   11
+CONECT    3    2
+CONECT    4    2
+CONECT    5    1
+CONECT    6    1
+CONECT    7    1    8    9   10
+CONECT    8    7
+CONECT    9    7
+CONECT   10    7
+CONECT   11    2   12
+CONECT   12   11   13   14   15
+CONECT   13   12
+CONECT   14   12
+CONECT   15   12
+END

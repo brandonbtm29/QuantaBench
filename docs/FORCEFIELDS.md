@@ -83,7 +83,7 @@ fields/`, has the wider evidence; this table adds [12, 14, 16, 25, 26, 29, 30] r
 | route | fits our validated C6F14 model | PFAS functional groups | charges | runs locally | verdict |
 |---|---|---|---|---|---|
 | **OPLS-AA + published fluorinated groups (`oplsaa-pf`)** | identical | only where a paper parameterized the group | OPLS-AA transferable group charges | yes, in process | **build now (FF-1)** |
-| OPLS-AA + LigParGen (BOSS typing, 1.14·CM1A-LBCC) [17, 18] | same LJ family | any organic molecule | per molecule, CM1A from AM1 x 1.14 + bond corrections | no: BOSS is closed, the web server sends the SMILES out | the standard way to fill the gaps; needs a local equivalent |
+| OPLS-AA + LigParGen (BOSS typing, 1.14·CM1A-LBCC) [17, 18, 41] | same LJ family | any organic molecule | per molecule, CM1A from AM1 x 1.14 + bond corrections | since LigParGen 3 (a local app with BOSS inside; the user's own copy) | **a comparison set** (`ligpargen-cm1a-lbcc`, below); not validated for fluorinated liquids |
 | OPLS-AA + 1.2·CM5 [19] or AM1-BCC | same LJ family | any | CM5 from a Hirshfeld analysis (Psi4) or AM1-BCC (AmberTools) | yes (Psi4, AmberTools) | candidate for the gaps; not published for PFAS liquids, must be validated |
 | OpenFF Sage 2.x [22] | Lorentz-Berthelot | any | AM1-BCC | yes (conda env) | cross-check; run the 1 ns C6F14 density first |
 | GAFF2 (+ Träg & Zahn torsions) [21] | Lorentz-Berthelot | any | AM1-BCC / RESP | yes | out for fluorinated liquids (pilot) |
@@ -353,6 +353,7 @@ the figure (`figure`). The scans are in `tests/data/ether_torsions_qm.json`.
 `oplsaa-pf` refuses a molecule when one of its groups has no published parameters. `oplsaa-any` types it anyway, says which numbers
 are published and which are not, and gives the molecule a grade. It is a separate choice: nothing picks it for you, and `oplsaa-pf` refuses
 what it refused before. With it QuantaBench no longer needs LigParGen for a first set of parameters.
+LigParGen's own values are there for comparison (`ligpargen-cm1a-lbcc`, below).
 
 ```
 quantabench-cli ff build "CCCCOC(=O)C(F)(F)C(F)(F)C(F)(F)F" -o butyl_hfb      # types, charges, report, torsions to fit
@@ -535,6 +536,60 @@ What this shows:
 - **Not tested**: σ (that needs slabs: proposal in the FF-1 report), the perfluoroethers, the sulfonates (ions; the
   liquid stage refuses them), and anything in water.
 
+## LigParGen's values, for comparison: `--ff ligpargen-cm1a-lbcc` (FF-2, `md.ligpargen`)
+
+LigParGen 3 is a local desktop app with BOSS 5.1 and a command line, so a SMILES does not leave the computer. This choice takes the whole OPLS-AA
+model LigParGen gives a molecule, BOSS's atom types, Lennard-Jones and bonded terms with 1.14·CM1A-LBCC charges [1, 17, 18, 41], and runs it like any other
+force field here. How it is run and read (the atom map, the cache, provenance, ions): docs/ENGINES.md, "LigParGen's OPLS-AA, for comparison".
+
+- **What it is for.** A comparison set beside `oplsaa-pf` and `oplsaa-any`, for the same molecule: what do LigParGen's parameters and charges give? Anyone
+  who wants it can use it. It is never the default and never chosen automatically.
+- **What it is not.** LigParGen's output, not a set of values validated for fluorinated liquids. Compute a density or a heat of vaporization with it and
+  compare that with a measured value before you use it for anything else: `md bulk-liquid --smiles SMILES --ff ligpargen-cm1a-lbcc -o run`. README.txt, ff.params
+  and the check before a run say the same.
+- **More than other charges.** Fluorine is BOSS's generic F (σ 2.90 Å, ε 0.060 kcal/mol) instead of Watkins & Jorgensen's (2.95 Å, 0.053), the F-C-C-F
+  torsion has V3 = 0.25 kcal/mol (W&J's own, `oplsaa-pf`'s `wj2001` option), and torsions that a paper fitted to one group, such
+  as the perfluoroethers', are BOSS's generic ones.
+- **Charges are kept as LigParGen gives them.** Atoms that are equivalent by symmetry can have slightly different ones, for
+  example in the two halves of a chain (0.007 e at most in the test molecules). The molecule's notes say so;
+  `--ligpargen-charges symmetric` averages them over symmetry classes (off by default; `md liquid-slab`, `md bulk-liquid` and `md transport`).
+- **Terms and citations.** LigParGen and its output come under the Jorgensen group's terms (https://jorgensenresearch.com/ligpargen/). Its files keep
+  their header wherever QuantaBench stores them. Cite [1, 17, 18, 41] with any result.
+
+### The same with W&J's perfluoroalkyl LJ: `--ff ligpargen-cm1a-lbcc-wjlj`
+
+This choice keeps LigParGen's atom types, charges and bonded terms and gives the
+perfluoroalkyl carbons and their fluorines the Lennard-Jones OPLS-AA/PF gives them [2, 12]. BOSS already gives those carbons
+W&J's LJ (σ 3.50 Å, ε 0.066 kcal/mol), so in practice it changes the fluorines (σ 2.90 -> 2.95 Å, ε 0.060 -> 0.053)
+and a CF4 carbon (ε 0.066 -> 0.097). Set beside `ligpargen-cm1a-lbcc`, it shows what the Lennard-Jones does apart from the charges and the torsions.
+It is a comparison set too: a mix made here, not LigParGen's output as it stands, and not validated for fluorinated liquids. Never automatic;
+`--ligpargen-charges` works with it.
+
+Which atoms count (`md.ligpargen.wj_lj_atoms`: FF-1's rules applied atom by atom, so it also works on molecules FF-1
+refuses as a whole; the tests check it against FF-1's own typing):
+
+- a carbon that is sp3, neutral, has no H and at least one F, and whose other neighbours are sp3 carbons or an O of one of the two
+  kinds below. It takes FF-1's type: opls_961 to 964 (CF3, CF2, CF, CF4) or, next to such an O, Black et al.'s
+  pfpe_181/189/139/141, whose LJ repeat W&J's numbers;
+  - a perfluoroether's O in an open chain, between two neutral sp3 carbons that have F and no H;
+  - a hydrofluoroether's O in an open chain. On one side it has a CH3, or a CH2 whose next carbon is sp3 and carries only C, H and O
+    bonded to two carbons. On the other side it has a fluorinated carbon with no other O, whose remaining neighbours are F or
+    perfluorinated carbons without an O;
+- each F on such a carbon (opls_965, or pfpe_965 with the same numbers);
+- not counted, as FF-1 does not give them W&J's LJ either: a CF or CF2 with neither a perfluorinated carbon nor such an ether O
+  next to it (an alkyl fluoride, a gem-difluoride in a hydrocarbon), a fluorinated carbon bonded to an aromatic, carbonyl or other
+  sp2 carbon or to N, S, Cl, Br or any other O (such as an ether O with CHF2, CH2CF3, isopropyl, allyl or benzyl on its other side,
+  and the ether O of CH3OCF2CF2OCH3), a CF between two ether O, and a CF2 or CF3 bonded to a carbon that carries H and a
+  heteroatom (the -CF2CH2OH and CF3CH2OH ends, where FF-1 uses the TFE and Silva et al. types; a CF there counts, as
+  in FF-1);
+- mixed carbons (CHF2, CH2F) never count and their F keep BOSS's LJ. A CF2 between a CHF2 and a perfluorinated carbon counts; one with
+  neither a perfluorinated carbon nor such an O beside it (HCF2CF2CH2OH) does not.
+
+The ether O keeps BOSS's LJ (σ 2.90 Å, ε 0.140) where FF-1 has Black et al.'s (2.79 Å, 0.152), or their mean with OPLS-AA's in a hydrofluoroether.
+So all 20 atoms of C6F14 count, 20 of perfluorodiglyme's 23 (not the O) and 7 of 3:1 FTOH's 15 (the CF2
+next to CH2OH keeps BOSS's). A molecule with none of these atoms, such as methyl trifluoroacetate, gets LigParGen's values as they are, and
+its files say so. Cite [2] with a result of this choice as well, and [12] for a perfluoroether.
+
 ## Next steps (FF-1 follow-ups, BACKLOG)
 
 1. σ slabs for the covered liquids that have measured σ, as Brandon's decision (proposal in the FF-1 report).
@@ -628,3 +683,5 @@ What this shows:
     2001, 22, 1340-1352. doi:10.1002/jcc.1092 (the ester types; checked 2026-12-25)
 40. Rizzo, Jorgensen. OPLS all-atom model for amines: resolution of the amine hydration problem. J. Am. Chem. Soc. 1999, 121, 4827-4836.
     doi:10.1021/ja984106u (the amine types; checked 2026-12-25)
+41. Jorgensen, Tirado-Rives. Molecular modeling of organic and biomolecular systems using BOSS and MCPRO. J. Comput. Chem. 2005, 26, 1689-1700.
+    doi:10.1002/jcc.20297 (cited with LigParGen's parameters)
