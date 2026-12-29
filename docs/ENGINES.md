@@ -2160,6 +2160,11 @@ says so when SyncThing has left a conflict copy. Folders are kept relative to th
 apart before the next start); while it is paused; and when it holds. It holds after a run that somebody paused by itself, and after a failed one
 with `on-failure stop`. Resume ends a hold.
 
+**The pause of the computer** (PAUSE-1; `run_queue.computer_pause`, docs/WORKERS.md) holds the queue together with the computer's worker and its
+campaigns, and never changes `queue.json`: the queue's own pause, times and hours are as they were when it is lifted. The current run finishes, or is asked
+to stop with a checkpoint when that pause says "now"; such a stop does not count against the 6 starts either. `state.json` holds what the process has seen
+of it (`computer_pause`), so other computers can tell a queue that follows from one that was started before this existed.
+
 **By the clock** (RUN-QUEUE-2; `run_queue.blocked`). `queue.json` holds `hours` ("machine": the computer's time window from Machines, `dist.control`,
 which its worker keeps to as well; "any"; or "HH:MM-HH:MM"), `pause_at` and `resume_at` (each once, in seconds since 1970), `finish_first`, and
 `set_at`, when somebody last pressed Pause or Resume. Whether the queue rests follows from these and the clock alone, so every side sees the same. When a rest

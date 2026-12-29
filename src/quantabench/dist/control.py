@@ -13,6 +13,9 @@ Where each piece of state lives, and who writes it (one writer per file, so Sync
                                                               ``POST /v1/pause``), ``worker pause``, the Machines dock;
                                                               read by the worker, a ``grid build``'s local share and
                                                               the GUI's own batch. It survives restarts.
+    <settings>/pause/ (synced)                                the pause of a computer with all its work, and of every
+                                                              computer: a second layer above this one, the MD queue's
+                                                              and the campaigns' own pauses (``dist.pause``)
     <settings>/machines/status/<name>.json (synced)           what a worker last said about itself (paused, last
                                                               wake, battery): written only by that machine's worker,
                                                               so the dock can show a sleeping laptop as paused
@@ -161,11 +164,14 @@ def in_window(window: tuple[int, int] | None, now: datetime | None = None) -> bo
 
 def pause_gate(folder: str | Path | None = None) -> dict:
     """``jobs.BatchControl.source`` for a batch that is not a worker job (the GUI's own): paused = hold (no new
-    molecule; the batch goes on at resume), "now" also stops the molecules in progress."""
-    st = read_pause(folder)
-    if not st["paused"]:
+    molecule; the batch goes on at resume), "now" also stops the molecules in progress. It follows this machine's own
+    pause and the pause of the computer (``dist.pause``)."""
+    from . import pause as pause_mod
+
+    holding = [st for st in (read_pause(folder), pause_mod.state()) if st["paused"]]
+    if not holding:
         return {"mode": "run"}
-    return {"mode": "hold", "interrupt": st["mode"] == "now"}
+    return {"mode": "hold", "interrupt": any(st["mode"] == "now" for st in holding)}
 
 
 # ------------------------------------------------------------------------------------------ sleep / wake
@@ -435,8 +441,12 @@ def _cli_set(args) -> int:
 
 
 def add_machines_set(machines_parser) -> None:
-    """``quantabench-cli machines set NAME ...`` on the ``machines`` command (``dist.profile.register_cli``)."""
+    """``quantabench-cli machines set NAME ...`` and ``machines pause|resume|paused`` on the ``machines`` command
+    (``dist.profile.register_cli``)."""
+    from . import pause as pause_mod
+
     sub = machines_parser.add_subparsers(dest="machines_command")
+    pause_mod.add_cli(sub)
     p = sub.add_parser("set", help="set one machine's split, run priority, free threads and lanes (DIST-7)",
                        description="Stores the values for that machine in the shared settings (a fresh read and "
                                    "write, stamped, so another machine's values are kept). Its worker reads them "
@@ -520,6 +530,12 @@ def _cli_pause(args, paused: bool) -> int:
     elif machine != here:
         print(f"{machine}: no worker address known", file=sys.stderr)
         rc = 1
+    if not paused:
+        from . import pause as pause_mod
+
+        over = pause_mod.state(machine)
+        if over["paused"]:
+            print(f"{machine} takes no jobs yet: {over['why']} ({pause_mod.resume_command(over, machine)})")
     return rc
 
 
@@ -532,7 +548,8 @@ def add_worker_pause(worker_parser) -> None:
                            description="No NAME: this machine (its pause file, which its worker, a grid build's local "
                                        "share and the GUI's batch follow, and its worker if one runs). NAME: that "
                                        "machine's worker over Tailscale. A pause lasts until resume, also across "
-                                       "restarts.")
+                                       "restarts. It holds molecule jobs only: `machines pause` holds all the work of a "
+                                       "computer, with its MD queue and its campaigns.")
         p.add_argument("name", nargs="?", help="machine name (default: this machine)")
         if paused:
             g = p.add_mutually_exclusive_group()

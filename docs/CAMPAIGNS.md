@@ -158,6 +158,11 @@ machine's agent within a minute, and each start counts toward the agent's limit 
 `PAUSE_GRACE_S` (60 s) before resuming a run that paused on request, so a stop file that SyncThing brings a little
 after the run's pause still holds it.
 
+**The pause of the whole computer** (`machines pause [NAME|--all]`, the Machines dock; docs/WORKERS.md) holds the agent together with that
+computer's worker and MD queue. The agent is not ended, as by a stop file: it waits, looks every 30 s, and goes on by itself. Its current run
+finishes, or stops with a checkpoint for `--now`, and such a stop does not count toward the limit of six. A campaign that runs a frozen `code/`
+from before that pause existed does not know it, and the dock says so: use Pause or Stop here for that one.
+
 The **Campaigns** dock lists the campaigns under the output folder (two levels down; Open folder... adds one from
 elsewhere) and reads the chosen one every 30 s while it is shown: the slot counts and MAE, one row per machine
 (working, stopping, paused, stopped or idle, what it runs now with ns done and the ETA, done and failed runs, its

@@ -106,6 +106,7 @@ default) shrinks the dock to one row for a molecule with a single conformer, so 
   - where to begin: Find a property... (Ctrl+Shift+F), Molecule sheet... and Measured properties...;
   - one molecule: pKa..., Partition coefficients..., Bond strengths... and Binding energy...;
   - surfaces: Monolayer calculator... and Surface tension isotherm...;
+  - Pause work: this computer, or every one ([Pausing](40-your-computers.md#pausing-and-resuming-by-hand));
   - the app: Settings... (Ctrl+comma), Keyboard controls... and Hardware report.
 
   ![The Tools menu](img/tools-menu.png)
@@ -119,7 +120,8 @@ default) shrinks the dock to one row for a molecule with a single conformer, so 
 The **Main** toolbar has Open..., Run, Cancel, Export..., Surface builder... and Settings...; the **View** toolbar
 has the four mouse modes, Reset view and Screenshot.... The **status bar** at the bottom shows how many molecules the
 list has with the selected molecule and conformer, the measurement of the selected atoms, what GPU the engines can
-use, and a bar for the running jobs (click it for the Jobs dock).
+use, and a bar for the running jobs (click it for the Jobs dock). While this computer or every computer is paused, a button
+there says so and resumes it.
 
 ## Build: getting molecules in and editing them
 

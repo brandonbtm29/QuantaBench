@@ -88,6 +88,7 @@ def known_computers(s: settings_mod.Settings, here: str, live: tuple[str, str] |
     is {column: text}, with "key", "here" and "tip_<column>" entries. ``live``: this computer's (lane spec, run
     priority) as Compute shows them. Reads files only: no worker is asked, no hardware probed."""
     from ..dist import control, profile
+    from ..dist import pause as pause_mod
     from .machines_panel import _hardware
 
     mk = settings_mod.machine_key
@@ -125,7 +126,11 @@ def known_computers(s: settings_mod.Settings, here: str, live: tuple[str, str] |
         mc = s.machine_control_for(key)
         row["Grid split"] = (f"Manual weight {mc['weight']:g}" if mc["split"] == "manual"
                              else SPLIT_TEXT.get(mc["split"], mc["split"]))
-        if mine:
+        over = pause_mod.state(None if mine else key)
+        if over["paused"]:
+            row["Paused"] = f"yes ({over['mode']}), " + ("every computer" if over["every"] else "all its work")
+            row["tip_Paused"] = over["why"]
+        elif mine:
             pause = control.read_pause()
             row["Paused"] = (f"yes ({pause['mode']})" + (", on battery" if pause["reason"] == "battery" else "")
                              if pause["paused"] else "no")

@@ -576,9 +576,15 @@ it when QuantaBench's process dies. If a program does stay, say so in a report, 
 
 **A machine takes no work.** It may be paused. A pause lasts until it is resumed, also across restarts:
 
-- `quantabench-cli worker resume` (this computer) or `worker resume NAME`, or Resume in the Machines dock;
+- `quantabench-cli machines paused` shows which computers are paused, from where and since when, and what of their own the worker, the
+  MD queue and the campaigns have paused. `machines resume`, `machines resume NAME` and `machines resume --all` lift it, as does Resume
+  in the Machines dock;
+- the worker alone: `quantabench-cli worker resume` (this computer) or `worker resume NAME`;
 - a laptop's worker pauses itself on battery and resumes on power (unless `pause_on_battery` is off);
 - a machine with a time window works only inside it.
+
+**A paused computer works on.** It may not have the pause yet, or its worker, MD queue or campaign may be from before the
+update: `machines paused` says which, with the command that stops it.
 
 A paused or queued job on a worker can be cancelled. [Your computers](40-your-computers.md) has pausing, the time
 window and what happens to the molecules.

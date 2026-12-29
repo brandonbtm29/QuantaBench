@@ -426,6 +426,7 @@ class BatchControl:
         self.source = source
         self.interval = float(interval)
         self._polled = 0.0
+        self._asked_now = False                     # ``source`` asked for the interrupt at its last answer
         self.applied_priority: str | None = None    # set by the batch once it applied ``priority``
         self.idle_since: float | None = None        # monotonic time the batch last had nothing running while held
         self.drained = False                        # the batch returned because of a drain (molecules are left)
@@ -455,8 +456,10 @@ class BatchControl:
                 if isinstance(got, dict):
                     mode = got.get("mode", "run")
                     if mode in CONTROL_MODES:
-                        if mode != self.mode and mode != "run" and got.get("interrupt"):
+                        now_too = mode != "run" and bool(got.get("interrupt"))
+                        if now_too and (mode != self.mode or not self._asked_now):    # also a pause that becomes a "now"
                             self.interrupt = True
+                        self._asked_now = now_too
                         if mode == "run":
                             self.interrupt = False
                         self.mode = mode

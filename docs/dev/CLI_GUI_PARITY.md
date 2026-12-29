@@ -127,7 +127,7 @@ Table when both are done. The pairing is `pair`'s code. Size: one to two days, m
 
 <!-- parity tables: begin (scripts/write_parity_doc.py) -->
 
-quantabench-cli has 111 commands and groups with 1106 options. 38 are in the window in full, 36 in part, 9 not at all, and 28 stay on the command line by choice. Of the 830 options of the commands in the window, 554 have a control, 53 are fixed there, 144 cannot be reached and 79 stay on the command line by choice.
+quantabench-cli has 114 commands and groups with 1113 options. 42 are in the window in full, 35 in part, 9 not at all, and 28 stay on the command line by choice. Of the 837 options of the commands in the window, 562 have a control, 52 are fixed there, 143 cannot be reached and 80 stay on the command line by choice.
 
 ## Every command
 
@@ -189,11 +189,14 @@ quantabench-cli has 111 commands and groups with 1106 options. 38 are in the win
 | `md test-area` | not in the window | σ by the test-area method on saved frames: an expert cross-check with no button; an OpenMM run already writes its own test-area samples |
 | `update` | in the window, options missing | Help > Check for updates... |
 | `machines` | in the window, options missing | Machines dock |
+| `machines pause` | in the window | Machines dock > Pause, Tools > Pause work |
+| `machines resume` | in the window | Machines dock > Resume, Tools > Pause work, the status bar's button |
+| `machines paused` | in the window | Machines dock > the line above the table, the Status column |
 | `machines set` | in the window | Machines dock, the selected machine |
 | `lanes` | command line by choice | developer tool: shows how a lane spec splits this machine |
 | `worker` | command line by choice | machine set-up: the service another computer runs so that this one can send it jobs |
-| `worker pause` | in the window, options missing | Machines dock > Pause |
-| `worker resume` | in the window | Machines dock > Pause, again |
+| `worker pause` | in the window | Machines dock > the arrow beside Pause > Pause its molecule jobs only |
+| `worker resume` | in the window | Machines dock > Resume |
 | `grid` | command line by choice | the group's own entry: it only lists its commands |
 | `grid machines` | in the window | Machines dock > Check workers |
 | `grid build` | in the window, options missing | Build > New job... > Run on: Auto or one machine. a job goes to one machine; splitting one list over several is batch plumbing |
@@ -367,7 +370,6 @@ quantabench-cli has 111 commands and groups with 1106 options. 38 are in the win
 | `machines` | `--md-size` | the default box |
 | `machines` | `--md-variants` | the default variants |
 | `machines` | `--md-threads` | the default |
-| `worker pause` | `--now` | only on the command line |
 | `grid build` | `--freq-hessian` | the Hessian is always chosen automatically in the window |
 | `grid build` | `--freq-imag-retries` | the window always uses the default of 3 |
 | `pubchem lookup` | `--offline` | only on the command line |
@@ -1208,6 +1210,34 @@ Machines dock.
 | `--wsl` | command line by choice | machine set-up: benchmarks the WSL side of a Windows computer |
 | `--json` | command line by choice | output for scripts |
 
+### `machines pause`
+
+Machines dock > Pause, Tools > Pause work.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `name` | control | the machine's row |
+| `--all` | control | Pause every computer |
+| `--drain` | control | Pause |
+| `--now` | control | the arrow beside Pause > Pause now |
+
+### `machines resume`
+
+Machines dock > Resume, Tools > Pause work, the status bar's button.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `name` | control | the machine's row |
+| `--all` | control | Resume every computer |
+
+### `machines paused`
+
+Machines dock > the line above the table, the Status column.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `--json` | command line by choice | output for scripts |
+
 ### `machines set`
 
 Machines dock, the selected machine.
@@ -1226,20 +1256,20 @@ Machines dock, the selected machine.
 
 ### `worker pause`
 
-Machines dock > Pause.
+Machines dock > the arrow beside Pause > Pause its molecule jobs only.
 
 | Option | In the window | Where, or what instead |
 |---|---|---|
-| `name` | control | the selected machine |
-| `--drain` | fixed in the window | running molecules finish |
-| `--now` | not reachable | only on the command line |
+| `name` | control | the machine's row |
+| `--drain` | control | Pause its molecule jobs only |
+| `--now` | control | Pause its molecule jobs only, now |
 | `--worker` | command line by choice | machine set-up |
 | `--state-dir` | command line by choice | machine set-up |
 | `--allow-any-host` | command line by choice | machine set-up |
 
 ### `worker resume`
 
-Machines dock > Pause, again.
+Machines dock > Resume.
 
 | Option | In the window | Where, or what instead |
 |---|---|---|

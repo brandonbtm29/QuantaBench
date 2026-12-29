@@ -22,8 +22,9 @@ one, queued here like any other.
 folder's ``run.json`` and ``progress.json`` every few seconds (``md_poll``). They run beside the window's builds, one
 MD job at a time on this computer (one per GPU, the design's per-resource rule until SCHED-3's ledger), and their
 progress is in ns, with ns/day and the ETA. Cancel on a running MD job pauses it at its next pause point (a STOP file;
-the run keeps a checkpoint); ``resume_md`` queues the folder again to continue. Closing the window leaves an MD run
-going; ``attach_md`` follows one that is already running.
+the run keeps a checkpoint); ``resume_md`` queues the folder again to continue. While this computer or every computer is
+paused (``dist.pause``) a queued MD job waits (``md_held``; ``gui.computer_pause`` starts it when that ends). Closing the
+window leaves an MD run going; ``attach_md`` follows one that is already running.
 """
 
 from __future__ import annotations
@@ -216,6 +217,8 @@ class JobQueue(QObject):
         self.md_running: Job | None = None
         self.md_start: Callable[[Job], object] = _start_md_supervisor
         self.md_status: Callable[[Path], dict] = _read_md_status
+        #: why no MD run starts on this computer now ("" = one may)
+        self.md_held: Callable[[], str] = _computer_paused
         self.md_timer = QTimer(self)
         self.md_timer.setInterval(MD_POLL_MS)
         self.md_timer.timeout.connect(self.md_poll)
@@ -489,6 +492,13 @@ class JobQueue(QObject):
         job = next((j for j in self.jobs if j.is_md and j.status == "queued"), None)
         if job is None:
             return None
+        why = self.md_held()
+        if why and not _md_runs(job.output_dir):       # one that runs already is only followed
+            line = f"Waits: {why}"
+            if not job.log or job.log[-1] != line:
+                job.log.append(line)
+                self.changed.emit(job.number)
+            return None
         job.status = "running"
         job.started = time.time()
         self.md_running = job
@@ -611,6 +621,22 @@ def md_job(folder, *, name: str = "", resume: bool | None = None, variant: str |
         name = name or f"MD: {st.get('name') or folder.name} ({st.get('template') or 'run'})"
     return Job(name=name, ids=[], cfg=None, run_dir=folder, kind="md", md_resume=bool(resume), md_variant=variant,
                md_threads=threads, md_after_blowup=bool(after_blowup), summary=f"MD run folder {folder}")
+
+
+def _computer_paused() -> str:
+    from ..dist import pause
+
+    return pause.state()["why"]
+
+
+def _md_runs(folder) -> bool:
+    """Whether a supervisor runs this folder now."""
+    from ..md import supervisor as SV
+
+    try:
+        return SV.lock_holder(folder) is not None
+    except Exception:  # noqa: BLE001 - a folder that cannot be read is not running
+        return False
 
 
 def _read_md_status(folder) -> dict:

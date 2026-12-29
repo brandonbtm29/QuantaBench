@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (
 from ..md import run_queue as Q
 from . import workers
 from .collapsible import more_options
+from .computer_pause import PauseNotice
 
 REFRESH_MS = 10_000
 COLUMNS = ("#", "Run", "State", "Progress", "Start", "End", "Result")
@@ -338,6 +339,8 @@ class RunQueuePanel(QWidget):
         self.head.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         top.addWidget(self.head, 1)
         lay.addLayout(top)
+        self.notice = PauseNotice(lambda fn: self.act(lambda _m: fn()))
+        lay.addWidget(self.notice)
 
         def button(text: str, name: str, tip: str, slot) -> QPushButton:
             b = QPushButton(text)
@@ -440,6 +443,9 @@ class RunQueuePanel(QWidget):
                 self.machine_box.addItem(m, m)
         warn = f" {', '.join(ov['conflicts'])}: two computers changed this queue at the same time, look whether a change is missing." if ov["conflicts"] else ""
         self.head.setText(Q.headline(ov) + warn)
+        self.notice.show_pause(ov["machine"], ov["computer"])
+        if getattr(self.win, "computer_pause", None) is not None:
+            self.win.computer_pause.check()          # the notice's link may just have lifted it
         self.head.setToolTip(ov["plan"])
         chosen = set(self.selected())
         self.table.blockSignals(True)
@@ -490,7 +496,7 @@ class RunQueuePanel(QWidget):
         self.down_btn.setEnabled(bool(free and one and one["n"] < len(ov["rows"])))
         c = ov["counts"] if ov else dict.fromkeys(Q.STATES, 0)
         left, running = c["waiting"] + c["paused"], c["running"] > 0
-        held = bool(ov and (ov["paused"] or ov["hold"]))
+        held = bool(ov and (ov["paused"] or ov["hold"]))       # by itself; the computer's pause has its own line and link (PAUSE-1)
         here = bool(ov and ov["here"])
         self.start_btn.setText("Resume" if held else "Start")
         self.start_btn.setEnabled(bool(free and ov and (held or here and left and not ov["alive"])))
@@ -653,5 +659,7 @@ def install(win) -> None:
             action.menu().addAction(toggle)
             break
     dock.visibilityChanged.connect(panel.on_visibility)
+    if getattr(win, "computer_pause", None) is not None:
+        win.computer_pause.changed.connect(lambda _st: panel.refresh() if panel.isVisible() else None)
     win.run_queue_dock = dock
     win.run_queue_panel = panel

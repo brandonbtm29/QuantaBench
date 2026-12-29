@@ -264,6 +264,7 @@ class MainWindow(QMainWindow):
             campaigns_panel,
             clean_up,
             clipboard,
+            computer_pause,
             finder_dialog,
             help_search,
             import_action,
@@ -287,7 +288,7 @@ class MainWindow(QMainWindow):
         )
 
         for panel in (spectra_panel, surface_panel, table_panel, plot_panel, project_actions, import_action,
-                      machines_panel, machine_monitor, job_monitor, simulate_panel, run_queue_panel, campaigns_panel, update_action,
+                      computer_pause, machines_panel, machine_monitor, job_monitor, simulate_panel, run_queue_panel, campaigns_panel, update_action,
                       help_search, finder_dialog, user_guide_window, clipboard, sketcher_dock, model_kit, clean_up, review_panel,
                       results_fold, popout):
             try:
