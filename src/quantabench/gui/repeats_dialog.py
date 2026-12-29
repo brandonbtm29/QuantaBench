@@ -498,7 +498,7 @@ def _arr(values):
 
 
 def short_names(names: list[str]) -> list[str]:
-    """The run names without what they all begin and end with ("pfdbe_1x_r1__nova", "pfdbe_1x_r2__nova" -> "r1", "r2"), for the
+    """The run names without what they all begin and end with ("pfdbe_1x_r1__tower", "pfdbe_1x_r2__tower" -> "r1", "r2"), for the
     plots' ticks; cut at a word's edge, and left whole when nothing or everything is shared."""
     import os
     import re

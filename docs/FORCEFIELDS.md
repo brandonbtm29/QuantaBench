@@ -43,7 +43,7 @@ the route, until a density check on perfluorocarbons says otherwise.
 
 ## The evidence
 
-### Our pilots (`Runs/md-pilot-2026-11-20/`, NOVA and the MacBook)
+### Our pilots (`Runs/md-pilot-2026-11-20/`, the workstation and the MacBook)
 
 | run | force field | σ (mN/m) | bulk density | against |
 |---|---|---|---|---|
@@ -75,8 +75,8 @@ well inside their uncertainties.
 | HFE-specific all-atom FFs | HFE-7000 (Zhang et al.), HFE-7000 to 7500 (Aminian & Vinš) | 0.8 % (VLE) | 2.3 % | | [25, 26] |
 | refrigerant-specific FFs | R134a (Peguin et al.), HFOs (Wang & Tse, polarizable) | 0.7 % | 2.2 % | in the measured range; MAE 1.36 mN/m | [29, 30] |
 
-(The literature review of 2026-11-22, `SyncThing/Literature Reviews/2026-11-22 MD surface tension cutoffs and force
-fields/`, has the wider evidence; this table adds [12, 14, 16, 25, 26, 29, 30] read for FF-1.)
+(The literature review of 2026-11-22 on MD surface tension, cutoffs and force fields, which is not in the repository, has the
+wider evidence; this table adds [12, 14, 16, 25, 26, 29, 30] read for FF-1.)
 
 ### Options compared
 
@@ -149,7 +149,7 @@ showed it catches them):
 Lennard-Jones and bonded terms (a test compares them term by term, C6F14 and the fluorinated benzenes included, with
 either F-C-C-F torsion, and C6F14's ff.params numbers line by line), so the validated C6F14 model is unchanged: the
 pilots' own ff.params files (`c6f14_oplsaa_ewald`, `_finemesh`, `_cutoff16`) are identical, line for line, to what
-`oplsaa-pf` writes (NOVA, 2026-11-28). Until FF-1b hexafluorobenzene and the other benzenes with neighbouring ring F
+`oplsaa-pf` writes (the workstation, 2026-11-28). Until FF-1b hexafluorobenzene and the other benzenes with neighbouring ring F
 were the exception (caveat 1).
 
 **The default `--ff` (FF-1b, Brandon 2026-11-28).** `oplsaa` stays the default. Without `--ff`, a molecule `oplsaa`
@@ -463,7 +463,7 @@ charges or Lennard-Jones types are wrong and need work first. For comparison, th
 Groups 2 to 5 belong together: the fluorinated esters need several of them at once. NIST's ThermoML archive, where most missing densities should be, could not be reached when this table was made: run
 `quantabench-cli measured NAME` on a computer that can, before a run is queued. Row 0 comes first, because every other row depends on the charges.
 
-## Coverage (2026-11-28, NOVA; `Runs/ff-1-2026-11-27/coverage_summary.md`, per-molecule CSVs there)
+## Coverage (2026-11-28, the workstation; `Runs/ff-1-2026-11-27/coverage_summary.md`, per-molecule CSVs there)
 
 | set | molecules | `oplsaa` | `oplsaa-pf` | published / composed / transferred |
 |---|---|---|---|---|

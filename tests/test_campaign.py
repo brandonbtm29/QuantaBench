@@ -32,7 +32,7 @@ def spec_dict(**over) -> dict:
             {"key": "fc", "smiles": FB, "name": "C", "sigma_ref": 26.0, "timestep": 1},
         ],
         "machines": {
-            "nova": {"max_area": 1.5, "variant": "opencl-mixed", "priority": "normal", "writes_status": True},
+            "tower": {"max_area": 1.5, "variant": "opencl-mixed", "priority": "normal", "writes_status": True},
             "mac": {"variant": "opencl-single", "priority": "background", "order": "reverse"},
         },
     }
@@ -70,7 +70,7 @@ def test_spec_reads_and_checks():
     assert s.liquids[0].cls == "perfluorinated"
     assert s.sizes_of(s.liquids[0]) == {"1x": 2} and s.sizes_of(s.liquids[1]) == {"1x": 2, "2x": 1}
     assert s.area("1x") == pytest.approx(1.0) and s.area("2x") == pytest.approx(2.0, rel=1e-4)
-    assert s.allowed("nova", "1x") and not s.allowed("nova", "2x") and s.allowed("mac", "2x")
+    assert s.allowed("tower", "1x") and not s.allowed("tower", "2x") and s.allowed("mac", "2x")
     assert not s.allowed("elsewhere", "1x")
     back = C.Spec.from_dict(json.loads(json.dumps(s.to_dict())))
     assert back.to_dict() == s.to_dict()
@@ -100,11 +100,11 @@ def test_seeds_differ_for_every_slot_and_attempt():
 
 
 def test_run_names():
-    assert C.run_name("pfa_1x_r2", 1, "nova") == "pfa_1x_r2__nova"
-    assert C.run_name("pfa_1x_r2", 3, "brandons-macbook-pro") == "pfa_1x_r2_t3__brandons-macbook-pro"
-    info = C.parse_run_name("pf-14dmch_2x_r1_t2__brandons-macbook-pro")
+    assert C.run_name("pfa_1x_r2", 1, "tower") == "pfa_1x_r2__tower"
+    assert C.run_name("pfa_1x_r2", 3, "bench-mac") == "pfa_1x_r2_t3__bench-mac"
+    info = C.parse_run_name("pf-14dmch_2x_r1_t2__bench-mac")
     assert info == {"slot": "pf-14dmch_2x_r1", "liquid": "pf-14dmch", "size": "2x", "rep": 1, "attempt": 2,
-                    "machine": "brandons-macbook-pro"}
+                    "machine": "bench-mac"}
     assert C.parse_run_name("not a run") is None
 
 
@@ -139,34 +139,34 @@ def test_machine_rules_and_order():
     s = make_spec()
     plans = C.plan(s, [], [], NOW)
     assert [p.state for p in plans] == ["open"] * 7
-    j = C.next_job(s, plans, "nova", NOW)
-    assert j.kind == "claim" and j.name == "pfa_1x_r1__nova"
+    j = C.next_job(s, plans, "tower", NOW)
+    assert j.kind == "claim" and j.name == "pfa_1x_r1__tower"
     j = C.next_job(s, plans, "mac", NOW)
     assert j.name == "fc_1x_r2__mac"
-    # NOVA never gets a 2x slot, even when it is the only one open
+    # the tower never gets a 2x slot, even when it is the only one open
     runs = [run(f"{p.slot}__mac", "done", 12.0) for p in plans if p.slot != "pfb_2x_r1"]
     plans = C.plan(s, runs, [], NOW)
-    assert C.next_job(s, plans, "nova", NOW) is None
+    assert C.next_job(s, plans, "tower", NOW) is None
     assert C.next_job(s, plans, "mac", NOW).name == "pfb_2x_r1__mac"
     assert C.next_job(s, plans, "stranger", NOW) is None
 
 
 def test_own_runs_come_first():
     s = make_spec()
-    runs = [run("fc_1x_r1__nova", "stopped"), run("pfa_1x_r1__nova", "written")]
-    j = C.next_job(s, C.plan(s, runs, [], NOW), "nova", NOW)
-    assert j.kind == "resume" and j.name == "fc_1x_r1__nova"
-    runs = [run("pfa_1x_r1__nova", "written")]
-    assert C.next_job(s, C.plan(s, runs, [], NOW), "nova", NOW).kind == "start"
-    runs = [run("pfa_1x_r1__nova", "running")]
-    assert C.next_job(s, C.plan(s, runs, [], NOW), "nova", NOW) is None       # its GPU is busy
+    runs = [run("fc_1x_r1__tower", "stopped"), run("pfa_1x_r1__tower", "written")]
+    j = C.next_job(s, C.plan(s, runs, [], NOW), "tower", NOW)
+    assert j.kind == "resume" and j.name == "fc_1x_r1__tower"
+    runs = [run("pfa_1x_r1__tower", "written")]
+    assert C.next_job(s, C.plan(s, runs, [], NOW), "tower", NOW).kind == "start"
+    runs = [run("pfa_1x_r1__tower", "running")]
+    assert C.next_job(s, C.plan(s, runs, [], NOW), "tower", NOW) is None       # its GPU is busy
     # a run still being analysed does not hold the GPU
-    runs = [run("pfa_1x_r1__nova", "needs-rerun")]
-    assert C.next_job(s, C.plan(s, runs, [], NOW), "nova", NOW).name == "pfb_1x_r1__nova"
+    runs = [run("pfa_1x_r1__tower", "needs-rerun")]
+    assert C.next_job(s, C.plan(s, runs, [], NOW), "tower", NOW).name == "pfb_1x_r1__tower"
     # its own claim with no folder yet: build it
-    cl = [claim("pfb_1x_r1__nova", NOW - 30)]
-    j = C.next_job(s, C.plan(s, [], cl, NOW), "nova", NOW)
-    assert j.kind == "build" and j.name == "pfb_1x_r1__nova"
+    cl = [claim("pfb_1x_r1__tower", NOW - 30)]
+    j = C.next_job(s, C.plan(s, [], cl, NOW), "tower", NOW)
+    assert j.kind == "build" and j.name == "pfb_1x_r1__tower"
 
 
 def test_other_machines_claims_and_runs_hold_slots():
@@ -174,7 +174,7 @@ def test_other_machines_claims_and_runs_hold_slots():
     cl = [claim("pfa_1x_r1__mac", NOW - 60)]
     p = by_slot(C.plan(s, [], cl, NOW))["pfa_1x_r1"]
     assert p.state == "claimed" and p.machine == "mac"
-    assert C.next_job(s, C.plan(s, [], cl, NOW), "nova", NOW).name == "pfb_1x_r1__nova"
+    assert C.next_job(s, C.plan(s, [], cl, NOW), "tower", NOW).name == "pfb_1x_r1__tower"
     # a claim older than stale_claim_h no longer holds it
     old = [claim("pfa_1x_r1__mac", NOW - 49 * 3600)]
     assert by_slot(C.plan(s, [], old, NOW))["pfa_1x_r1"].state == "open"
@@ -185,34 +185,34 @@ def test_abandoned_run_frees_its_slot():
     runs = [run("pfa_1x_r1__mac", "stopped", changed=NOW - 50 * 3600)]
     p = by_slot(C.plan(s, runs, [], NOW))["pfa_1x_r1"]
     assert p.state == "open" and p.next_attempt == 2 and "abandoned" in p.note
-    assert C.next_job(s, C.plan(s, runs, [], NOW), "nova", NOW).name == "pfa_1x_r1_t2__nova"
+    assert C.next_job(s, C.plan(s, runs, [], NOW), "tower", NOW).name == "pfa_1x_r1_t2__tower"
 
 
 def test_blowups_retry_then_give_up():
     s = make_spec(max_attempts=2)
-    runs = [run("pfa_1x_r1__nova", "blowup", error="NaN")]
+    runs = [run("pfa_1x_r1__tower", "blowup", error="NaN")]
     p = by_slot(C.plan(s, runs, [], NOW))["pfa_1x_r1"]
     assert p.state == "open" and p.next_attempt == 2 and p.failures == 1
     runs.append(run("pfa_1x_r1_t2__mac", "failed"))
     p = by_slot(C.plan(s, runs, [], NOW))["pfa_1x_r1"]
     assert p.state == "exhausted"
-    cl = [claim("pfb_1x_r1__nova", NOW - 10, state="build-failed")]
+    cl = [claim("pfb_1x_r1__tower", NOW - 10, state="build-failed")]
     p = by_slot(C.plan(s, [], cl, NOW))["pfb_1x_r1"]
     assert p.state == "open" and p.failures == 1 and p.next_attempt == 2
 
 
 def test_first_finished_fills_and_duplicates_are_noted():
     s = make_spec()
-    runs = [run("pfa_1x_r1__nova", "done", 12.5, finished=NOW - 10), run("pfa_1x_r1__mac", "done", 11.0, finished=NOW)]
+    runs = [run("pfa_1x_r1__tower", "done", 12.5, finished=NOW - 10), run("pfa_1x_r1__mac", "done", 11.0, finished=NOW)]
     p = by_slot(C.plan(s, runs, [], NOW))["pfa_1x_r1"]
-    assert p.state == "filled" and p.filled_by.name == "pfa_1x_r1__nova" and "duplicates" in p.note
+    assert p.state == "filled" and p.filled_by.name == "pfa_1x_r1__tower" and "duplicates" in p.note
 
 
 def test_third_replica_when_two_disagree():
     s = make_spec()
-    agree = [run("pfa_1x_r1__nova", "done", 12.0, 0.4), run("pfa_1x_r2__mac", "done", 12.6, 0.4)]
+    agree = [run("pfa_1x_r1__tower", "done", 12.0, 0.4), run("pfa_1x_r2__mac", "done", 12.6, 0.4)]
     assert "pfa_1x_r3" not in by_slot(C.plan(s, agree, [], NOW))
-    apart = [run("pfa_1x_r1__nova", "done", 12.0, 0.3), run("pfa_1x_r2__mac", "done", 13.2, 0.3)]
+    apart = [run("pfa_1x_r1__tower", "done", 12.0, 0.3), run("pfa_1x_r2__mac", "done", 13.2, 0.3)]
     plans = C.plan(s, apart, [], NOW)
     third = by_slot(plans)["pfa_1x_r3"]
     assert third.state == "open" and third.third
@@ -226,23 +226,23 @@ def test_third_replica_when_two_disagree():
 
 def test_claim_conflicts():
     s = make_spec()
-    cl = [claim("pfa_1x_r1__nova", NOW - 100), claim("pfa_1x_r1__mac", NOW - 50)]
-    assert C.claim_lost(s, cl, [], "pfa_1x_r1__nova", NOW) == ""
-    assert "nova claimed it first" in C.claim_lost(s, cl, [], "pfa_1x_r1__mac", NOW)
+    cl = [claim("pfa_1x_r1__tower", NOW - 100), claim("pfa_1x_r1__mac", NOW - 50)]
+    assert C.claim_lost(s, cl, [], "pfa_1x_r1__tower", NOW) == ""
+    assert "tower claimed it first" in C.claim_lost(s, cl, [], "pfa_1x_r1__mac", NOW)
     # a claim whose run has a folder counts as that run: a failed run does not hold the slot
-    cl2 = [claim("pfa_1x_r1__nova", NOW - 100), claim("pfa_1x_r1_t2__mac", NOW - 50)]
-    runs = [run("pfa_1x_r1__nova", "blowup")]
+    cl2 = [claim("pfa_1x_r1__tower", NOW - 100), claim("pfa_1x_r1_t2__mac", NOW - 50)]
+    runs = [run("pfa_1x_r1__tower", "blowup")]
     assert C.claim_lost(s, cl2, runs, "pfa_1x_r1_t2__mac", NOW) == ""
-    runs = [run("pfa_1x_r1__nova", "running")]
+    runs = [run("pfa_1x_r1__tower", "running")]
     assert "running" in C.claim_lost(s, cl2, runs, "pfa_1x_r1_t2__mac", NOW)
     assert C.claim_lost(s, [], [], "pfa_1x_r1__mac", NOW) == "my claim is gone"
 
 
 def test_claims_round_trip(tmp_path):
-    C.write_claim(tmp_path, "pfa_1x_r1__nova", when="2027-01-01T00:00:00Z")
+    C.write_claim(tmp_path, "pfa_1x_r1__tower", when="2027-01-01T00:00:00Z")
     C.write_claim(tmp_path, "pfa_1x_r2__mac", state="withdrawn", note="lost")
     got = {c.name: c for c in C.read_claims(tmp_path)}
-    assert got["pfa_1x_r1__nova"].state == "claimed" and got["pfa_1x_r1__nova"].t == pytest.approx(1798761600.0)
+    assert got["pfa_1x_r1__tower"].state == "claimed" and got["pfa_1x_r1__tower"].t == pytest.approx(1798761600.0)
     assert got["pfa_1x_r2__mac"].state == "withdrawn"
     with pytest.raises(C.CampaignError):
         C.write_claim(tmp_path, "bad name")
@@ -260,9 +260,9 @@ def test_pool():
 
 def test_summary_box_correction_and_errors():
     s = make_spec()
-    runs = [run("pfa_1x_r1__nova", "done", 13.0, 0.4, density=1.70), run("pfa_1x_r2__mac", "done", 13.2, 0.4,
+    runs = [run("pfa_1x_r1__tower", "done", 13.0, 0.4, density=1.70), run("pfa_1x_r2__mac", "done", 13.2, 0.4,
                                                                         density=1.66),
-            run("pfb_1x_r1__nova", "done", 14.0, 0.5), run("pfb_1x_r2__nova", "done", 14.0, 0.5),
+            run("pfb_1x_r1__tower", "done", 14.0, 0.5), run("pfb_1x_r2__tower", "done", 14.0, 0.5),
             run("pfb_2x_r1__mac", "done", 13.5, 0.5)]
     sm = C.summarize(s, C.plan(s, runs, [], NOW))
     a, b = sm["liquids"][0], sm["liquids"][1]
@@ -284,7 +284,7 @@ def test_summary_box_correction_and_errors():
 def test_status_files(tmp_path):
     s = make_spec()
     (tmp_path / "STOP_mac").write_text("")
-    runs = [run("pfa_1x_r1__nova", "done", 13.0), run("pfa_1x_r2__mac", "blowup", error="NaN in positions")]
+    runs = [run("pfa_1x_r1__tower", "done", 13.0), run("pfa_1x_r2__mac", "blowup", error="NaN in positions")]
     lines = C.status_lines(s, runs, [], folder=tmp_path)
     text = "\n".join(lines)
     assert "Campaign test-camp" in text and "| A |" in text and "STOP_mac" in text and "NaN in positions" in text
@@ -369,17 +369,17 @@ def test_agent_fills_every_slot_retries_a_blowup_and_adds_a_third(tmp_path, monk
     monkeypatch.setattr(C, "inspect_folder", fake_inspect)
     folder = make_campaign(tmp_path)
     fake = Fake({"pfa_1x_r1": ["blowup", 12.0], "pfb_1x_r1": [13.0], "pfb_1x_r2": [14.5]})
-    assert agent(folder, "nova", fake).work() == 0
+    assert agent(folder, "tower", fake).work() == 0
     names = sorted(p.name for p in (folder / "runs").iterdir())
-    assert names == ["pfa_1x_r1__nova", "pfa_1x_r1_t2__nova", "pfa_1x_r2__nova", "pfb_1x_r1__nova",
-                     "pfb_1x_r2__nova", "pfb_1x_r3__nova"]
-    assert fake.ran[0] == "pfa_1x_r1__nova"
-    note = json.loads((folder / "runs" / "pfa_1x_r1__nova" / C.RUN_NOTE).read_text())
+    assert names == ["pfa_1x_r1__tower", "pfa_1x_r1_t2__tower", "pfa_1x_r2__tower", "pfb_1x_r1__tower",
+                     "pfb_1x_r2__tower", "pfb_1x_r3__tower"]
+    assert fake.ran[0] == "pfa_1x_r1__tower"
+    note = json.loads((folder / "runs" / "pfa_1x_r1__tower" / C.RUN_NOTE).read_text())
     assert note["outcome"] == "blowup" and "watchdog" in note["error"]
-    assert (folder / "status.md").is_file() and (folder / "summary.csv").is_file()   # nova writes the status
-    log = (folder / "log" / "nova.log").read_text(encoding="utf-8")
+    assert (folder / "status.md").is_file() and (folder / "summary.csv").is_file()   # tower writes the status
+    log = (folder / "log" / "tower.log").read_text(encoding="utf-8")
     assert "agent started" in log and "agent done" in log
-    lock = json.loads((folder / "log" / "nova.agent.json").read_text())
+    lock = json.loads((folder / "log" / "tower.agent.json").read_text())
     assert lock["pid"] is None
 
 
@@ -388,8 +388,8 @@ def test_agent_backs_off_from_an_earlier_claim(tmp_path, monkeypatch):
     folder = make_campaign(tmp_path)
     C.write_claim(folder, "pfa_1x_r1__mac", when=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60)))
     fake = Fake({})
-    agent(folder, "nova", fake, once=True).work()
-    assert fake.built == ["pfb_1x_r1__nova"]          # pfa_1x_r1 is the Mac's: NOVA took the next slot
+    agent(folder, "tower", fake, once=True).work()
+    assert fake.built == ["pfb_1x_r1__tower"]          # pfa_1x_r1 is the Mac's: the tower took the next slot
     # a late claim of another machine that is older than mine makes mine withdraw
     folder2 = make_campaign(tmp_path / "b")
     real_sleep_claims = []
@@ -400,22 +400,22 @@ def test_agent_backs_off_from_an_earlier_claim(tmp_path, monkeypatch):
             C.write_claim(folder2, "pfa_1x_r1__mac",
                           when=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 30)))
 
-    a = C.Agent(folder2, "nova", builder=fake.build, runner=fake.run, busy=lambda: False, sleep=sleep, claim_wait_s=5,
+    a = C.Agent(folder2, "tower", builder=fake.build, runner=fake.run, busy=lambda: False, sleep=sleep, claim_wait_s=5,
                 echo=None, once=True)
     a.work()
     got = {c.name: c.state for c in C.read_claims(folder2)}
-    assert got["pfa_1x_r1__nova"] == "withdrawn"
+    assert got["pfa_1x_r1__tower"] == "withdrawn"
 
 
 def test_agent_stops_on_a_stop_file_and_refuses_a_second_agent(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "inspect_folder", fake_inspect)
     folder = make_campaign(tmp_path)
-    (folder / "STOP_nova").write_text("")
+    (folder / "STOP_tower").write_text("")
     fake = Fake({})
-    assert agent(folder, "nova", fake).work() == 0 and fake.built == []
-    (folder / "STOP_nova").unlink()
-    C.write_json(folder / "log" / "nova.agent.json", {"pid": __import__("os").getppid(), "create_time": None})
-    assert agent(folder, "nova", fake).work() == 3
+    assert agent(folder, "tower", fake).work() == 0 and fake.built == []
+    (folder / "STOP_tower").unlink()
+    C.write_json(folder / "log" / "tower.agent.json", {"pid": __import__("os").getppid(), "create_time": None})
+    assert agent(folder, "tower", fake).work() == 3
     assert agent(folder, "nowhere", fake).work() == 2
 
 
@@ -427,7 +427,7 @@ def test_agent_gives_up_on_a_run_that_keeps_failing_fast(tmp_path, monkeypatch):
     def bad_run(cmd, folder):
         return 1, ""                     # exits at once; the folder stays "written"
 
-    a = C.Agent(folder, "nova", builder=fake.build, runner=bad_run, busy=lambda: False, sleep=lambda s: None,
+    a = C.Agent(folder, "tower", builder=fake.build, runner=bad_run, busy=lambda: False, sleep=lambda s: None,
                 claim_wait_s=0, echo=None)
     assert a.work() == 0
     notes = [json.loads((p / C.RUN_NOTE).read_text()) for p in sorted((folder / "runs").iterdir())]
@@ -446,7 +446,7 @@ def test_cli_check_and_status(tmp_path, capsys, monkeypatch):
     args = parser.parse_args(["campaign", "check", str(folder)])
     assert args.func(args) == 0
     out = capsys.readouterr().out
-    assert "test-camp: 2 liquids" in out and "next on nova: claim, build and run pfa_1x_r1__nova" in out
+    assert "test-camp: 2 liquids" in out and "next on tower: claim, build and run pfa_1x_r1__tower" in out
     args = parser.parse_args(["campaign", "status", str(folder), "--write"])
     assert args.func(args) == 0 and (folder / "status.md").is_file()
     args = parser.parse_args(["campaign", "work", str(folder), "--dry-run", "--machine", "mac"])
@@ -457,7 +457,7 @@ def test_agent_writes_the_status_while_it_waits(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "inspect_folder", fake_inspect)
     folder = make_campaign(tmp_path)
     clock = [1000.0]
-    a = C.Agent(folder, "nova", busy=lambda: False, sleep=lambda s: None, echo=None, clock=lambda: clock[0])
+    a = C.Agent(folder, "tower", busy=lambda: False, sleep=lambda s: None, echo=None, clock=lambda: clock[0])
     a._spec = C.Spec.load(folder)
     a.tick()
     assert (folder / "status.md").is_file()
@@ -487,9 +487,9 @@ def test_find_campaigns_and_stop_files(tmp_path):
     assert C.stop_files(a) == [] and C.stop_reason(a, "mac") == ""
     (a / "STOP_mac").write_text("")
     assert C.stop_files(a) == ["STOP_mac"] and C.stop_reason(a, "mac") == "STOP_mac"
-    assert C.stop_reason(a, "nova") == ""
+    assert C.stop_reason(a, "tower") == ""
     (a / "STOP").write_text("")
-    assert C.stop_reason(a, "nova") == "STOP" and C.stop_files(a) == ["STOP", "STOP_mac"]
+    assert C.stop_reason(a, "tower") == "STOP" and C.stop_files(a) == ["STOP", "STOP_mac"]
 
 
 def test_machine_views_say_what_each_machine_does(tmp_path, monkeypatch):
@@ -500,43 +500,43 @@ def test_machine_views_say_what_each_machine_does(tmp_path, monkeypatch):
 
     from quantabench.md import supervisor as SV
 
-    monkeypatch.setattr(SV, "machine_name", lambda: "nova")
+    monkeypatch.setattr(SV, "machine_name", lambda: "tower")
     folder = make_campaign(tmp_path)
     spec = C.Spec.load(folder)
-    rdir = folder / "runs" / "pfa_1x_r1__nova"
+    rdir = folder / "runs" / "pfa_1x_r1__tower"
     rdir.mkdir(parents=True)
     (rdir / "progress.json").write_text(json.dumps({"ns_done": 3.1, "ns_total": 13.06, "eta_text": "2 h"}))
-    runs = [dataclasses.replace(run("pfa_1x_r1__nova", "running"), folder=str(rdir)), run("pfb_1x_r1__mac", "paused"),
+    runs = [dataclasses.replace(run("pfa_1x_r1__tower", "running"), folder=str(rdir)), run("pfb_1x_r1__mac", "paused"),
             run("pfa_1x_r2__mac", "done", 12.1), run("pfb_1x_r2__mac", "blowup", error="T = 900 K")]
 
     def views(rs):
         return {v.machine: v for v in C.machine_views(folder, spec, rs)}
 
     v = views(runs)
-    assert v["nova"].state == "working" and "3.1 / 13.1 ns" in v["nova"].now and "ETA 2 h" in v["nova"].now
-    assert v["nova"].this_computer and v["nova"].agent["alive"] is False
+    assert v["tower"].state == "working" and "3.1 / 13.1 ns" in v["tower"].now and "ETA 2 h" in v["tower"].now
+    assert v["tower"].this_computer and v["tower"].agent["alive"] is False
     assert v["mac"].state == "paused" and v["mac"].done == 1 and v["mac"].failed == 1 and not v["mac"].this_computer
-    (folder / "STOP_nova").write_text("")
+    (folder / "STOP_tower").write_text("")
     (folder / "STOP_mac").write_text("")
     v = views(runs)
-    assert v["nova"].state == "stopping" and v["mac"].state == "paused" and v["mac"].stop == "STOP_mac"
+    assert v["tower"].state == "stopping" and v["mac"].state == "paused" and v["mac"].stop == "STOP_mac"
     assert views([run("pfa_1x_r2__mac", "done", 12.1)])["mac"].state == "stopped"
-    (folder / "STOP_nova").unlink()
+    (folder / "STOP_tower").unlink()
     v = views([])
-    assert v["nova"].state == "idle" and "not running" in v["nova"].detail
-    C.write_json(folder / "log" / "nova.agent.json", {"pid": os.getpid(), "create_time": psutil.Process().create_time()})
+    assert v["tower"].state == "idle" and "not running" in v["tower"].detail
+    C.write_json(folder / "log" / "tower.agent.json", {"pid": os.getpid(), "create_time": psutil.Process().create_time()})
     v = views([])
-    assert v["nova"].agent["alive"] is True and "waits" in v["nova"].detail
+    assert v["tower"].agent["alive"] is True and "waits" in v["tower"].detail
 
 
 def test_overview_has_counts_summary_and_machines(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "inspect_folder", fake_inspect)
     folder = make_campaign(tmp_path)
     fake = Fake({})
-    agent(folder, "nova", fake, once=True).work()
+    agent(folder, "tower", fake, once=True).work()
     ov = C.overview(folder)
     assert ov["name"] == "test-camp" and ov["slots"] == 4 and ov["counts"]["filled"] == 1
-    assert [m.machine for m in ov["machines"]] == ["nova", "mac"] and ov["stops"] == []
+    assert [m.machine for m in ov["machines"]] == ["tower", "mac"] and ov["stops"] == []
     assert ov["summary"]["liquids"][0]["sizes"]["1x"]["n"] == 1
 
 
@@ -545,16 +545,16 @@ def test_pause_stop_and_resume_write_only_stop_files_and_pause_requests(tmp_path
 
     from quantabench.md import supervisor as SV
 
-    monkeypatch.setattr(SV, "machine_name", lambda: "nova")
+    monkeypatch.setattr(SV, "machine_name", lambda: "tower")
     folder = make_campaign(tmp_path)
     asked = []
     monkeypatch.setattr(SV, "request_pause", lambda f, now=False: asked.append(str(f)) or "Pausing at the next point")
     monkeypatch.setattr(C, "observe", lambda f, inspect=None: [
-        dataclasses.replace(run("pfb_1x_r1__mac", "running"), folder="R1"), run("pfa_1x_r1__nova", "running"),
+        dataclasses.replace(run("pfb_1x_r1__mac", "running"), folder="R1"), run("pfa_1x_r1__tower", "running"),
         run("pfa_1x_r2__mac", "done", 12.0)])
     msgs = C.pause_machine(folder, "mac")
     assert (folder / "STOP_mac").is_file() and asked == ["R1"] and "Pausing" in msgs[1]
-    assert "from nova" in (folder / "STOP_mac").read_text()
+    assert "from tower" in (folder / "STOP_mac").read_text()
     with pytest.raises(C.CampaignError, match="no rule"):
         C.pause_machine(folder, "elsewhere")
     started = []
@@ -566,13 +566,13 @@ def test_pause_stop_and_resume_write_only_stop_files_and_pause_requests(tmp_path
     msgs = C.resume_machine(folder, "mac")                      # another computer: its file goes, nothing starts
     assert not (folder / "STOP_mac").exists() and started == []
     assert "another computer" in msgs[-1] and "campaign work" in msgs[-1]
-    assert C.stop_after_run(folder, "nova").startswith("STOP_nova written")
-    assert C.stop_reason(folder, "nova") == "STOP_nova"
-    msgs = C.resume_machine(folder, "nova")                     # this computer: its agent starts
-    assert started == ["nova"] and "pid 4242" in msgs[-1] and C.stop_reason(folder, "nova") == ""
+    assert C.stop_after_run(folder, "tower").startswith("STOP_tower written")
+    assert C.stop_reason(folder, "tower") == "STOP_tower"
+    msgs = C.resume_machine(folder, "tower")                     # this computer: its agent starts
+    assert started == ["tower"] and "pid 4242" in msgs[-1] and C.stop_reason(folder, "tower") == ""
     (folder / "STOP").write_text("")
-    msgs = C.resume_machine(folder, "nova", start=False)
-    assert "no stop file for nova" in msgs[0] and "still stops every machine" in msgs[1] and started == ["nova"]
+    msgs = C.resume_machine(folder, "tower", start=False)
+    assert "no stop file for tower" in msgs[0] and "still stops every machine" in msgs[1] and started == ["tower"]
 
 
 def test_agent_command_runs_the_campaigns_frozen_code(tmp_path):
@@ -588,16 +588,16 @@ def test_agent_command_runs_the_campaigns_frozen_code(tmp_path):
 
 def test_log_tail(tmp_path):
     folder = make_campaign(tmp_path)
-    assert C.log_tail(folder, "nova") == []
+    assert C.log_tail(folder, "tower") == []
     (folder / "log").mkdir()
-    (folder / "log" / "nova.log").write_text("".join(f"line {i}\n" for i in range(100)), encoding="utf-8")
-    assert C.log_tail(folder, "nova", 3) == ["line 97", "line 98", "line 99"]
+    (folder / "log" / "tower.log").write_text("".join(f"line {i}\n" for i in range(100)), encoding="utf-8")
+    assert C.log_tail(folder, "tower", 3) == ["line 97", "line 98", "line 99"]
 
 
 def test_agent_waits_before_resuming_a_paused_run_and_honours_a_late_stop(tmp_path, monkeypatch):
     monkeypatch.setattr(C, "inspect_folder", fake_inspect)
     folder = make_campaign(tmp_path)
-    rdir = folder / "runs" / "pfa_1x_r1__nova"
+    rdir = folder / "runs" / "pfa_1x_r1__tower"
     rdir.mkdir(parents=True)
     (rdir / "fake.json").write_text(json.dumps({"state": "paused"}))
     fake = Fake({})
@@ -605,13 +605,13 @@ def test_agent_waits_before_resuming_a_paused_run_and_honours_a_late_stop(tmp_pa
 
     def sleep(s):
         slept.append(s)
-        (folder / "STOP_nova").write_text("")             # the stop file arrives after the run's pause
+        (folder / "STOP_tower").write_text("")             # the stop file arrives after the run's pause
 
-    a = C.Agent(folder, "nova", builder=fake.build, runner=fake.run, busy=lambda: False, sleep=sleep,
+    a = C.Agent(folder, "tower", builder=fake.build, runner=fake.run, busy=lambda: False, sleep=sleep,
                 claim_wait_s=0, echo=None, once=True, pause_grace_s=60)
     a.work()
     assert slept[0] == 60 and fake.ran == []                # the grace, then the GPU check's own wait
-    assert "STOP_nova present: not resumed" in (folder / "log" / "nova.log").read_text(encoding="utf-8")
+    assert "STOP_tower present: not resumed" in (folder / "log" / "tower.log").read_text(encoding="utf-8")
 
 
 def test_cli_pause_stop_resume(tmp_path, capsys, monkeypatch):
@@ -619,7 +619,7 @@ def test_cli_pause_stop_resume(tmp_path, capsys, monkeypatch):
 
     from quantabench.md import supervisor as SV
 
-    monkeypatch.setattr(SV, "machine_name", lambda: "nova")
+    monkeypatch.setattr(SV, "machine_name", lambda: "tower")
     monkeypatch.setattr(C, "inspect_folder", fake_inspect)
     folder = make_campaign(tmp_path)
     parser = argparse.ArgumentParser()
@@ -627,9 +627,9 @@ def test_cli_pause_stop_resume(tmp_path, capsys, monkeypatch):
     args = parser.parse_args(["campaign", "stop", str(folder), "--machine", "mac"])
     assert args.func(args) == 0 and (folder / "STOP_mac").is_file()
     args = parser.parse_args(["campaign", "pause", str(folder)])
-    assert args.func(args) == 0 and (folder / "STOP_nova").is_file()
-    assert "no run of nova is running" in capsys.readouterr().out
+    assert args.func(args) == 0 and (folder / "STOP_tower").is_file()
+    assert "no run of tower is running" in capsys.readouterr().out
     args = parser.parse_args(["campaign", "resume", str(folder), "--no-start"])
-    assert args.func(args) == 0 and not (folder / "STOP_nova").exists()
+    assert args.func(args) == 0 and not (folder / "STOP_tower").exists()
     args = parser.parse_args(["campaign", "resume", str(folder), "--machine", "nowhere"])
     assert args.func(args) == 2

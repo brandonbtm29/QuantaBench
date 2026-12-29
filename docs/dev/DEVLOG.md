@@ -1448,16 +1448,16 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   transfer (the n:1 FTOH C-C-C-O torsion, from GROMACS' hydrocarbon alcohol term). Molecules carry `recipe` and `tier`
   (published / composed / transferred), in README.txt and liquid_setup.json.
 - **Same model as `oplsaa`** for every molecule `oplsaa` types except C6F6 (term by term in the tests; the pilots' own
-  C6F14 ff.params files are identical line for line to what `oplsaa-pf` writes, checked on NOVA). C6F6 takes its own
+  C6F14 ff.params files are identical line for line to what `oplsaa-pf` writes, checked on the workstation). C6F6 takes its own
   opls_720/721 (q ±0.13) instead of fluorobenzene's 718/719 (±0.22).
 - **Found**: W&J 2001's Table 5 F-C-C-F torsion has V3 = 0.25 kcal/mol (CL&P and Black et al.'s PFE.xml carry it);
   GROMACS' oplsaa.ff and foyer use their 1,2-difluoride term with V3 = 0, and so did the pilots. Kept as is (C6F14
   unchanged); a question for Brandon.
-- **Coverage** (NOVA, `Runs\ff-1-2026-11-27\`): fluorinated σ liquids 29 of 93 (`oplsaa` 19); PFAS QSAR set 384 of
+- **Coverage** (the workstation, `Runs\ff-1-2026-11-27\`): fluorinated σ liquids 29 of 93 (`oplsaa` 19); PFAS QSAR set 384 of
   3,857 (`oplsaa` 75). First refusals in the PFAS set: N 1,153, ether/ester/carbonyl/acid O 827, I 234, S outside a
   sulfonate 231, Cl 212, sp2 C 200, CHF2 138.
 - **Tests**: `tests/test_md_oplsaa_pf.py`, 61 (types, charges, tiers, refusals, provenance of every term, unit
-  conversions, C6F14 unchanged, the exact fourier conversion, three LAMMPS smoke runs). On NOVA (behind `scratch\pytest.lock`, below normal): ruff
+  conversions, C6F14 unchanged, the exact fourier conversion, three LAMMPS smoke runs). On the workstation (behind `scratch\pytest.lock`, below normal): ruff
   clean, the MD tests 152 passed, 3 skipped (the PyPI LAMMPS wheel's "Windows fatal exception 0xc0000139" lines at
   `lammps()` start are printed by faulthandler and do not fail anything).
 - **Validation** (cloud container, `Runs\ff-1-2026-11-27\validation\`): bulk NPT density and ΔHvap of six liquids,
@@ -1476,7 +1476,7 @@ Written 2026-11-28 from the PR (DOCS-1); the PR left its BACKLOG and DEVLOG line
   (11.1 vs 0.80 ms), so the dynamics stay mixed and each σ sample goes to a second double-precision context of the full
   System (37.8 ms a sample); the `NonbondedForce` alone in double saves almost nothing, and both its halves carry the bias.
   Every 40 fs is as precise per ns as every 20 fs within 2-5 % for C6F14 (50 and 80 fs alias with the bond vibrations).
-- **Validation run** (2 + 10 ns, NOVA's GPU through the supervisor, WMI below normal, one CPU thread, beside CREST):
+- **Validation run** (2 + 10 ns, the workstation's GPU through the supervisor, WMI below normal, one CPU thread, beside CREST):
   σ 12.52 ± 0.39 mN/m (halves 12.51 / 12.53) against A-fine's 12.62 ± 0.40 and 12.46 ± 0.23 pooled; on the fly −
   double-precision LAMMPS rerun of 10,001 frames +0.006 ± 0.001 (rms 0.08); plateau −0.41 %; 57 ns/day.
 - The worker stopped at a server restart on 2026-11-28 after its run had finished; the QuantaBench chat ran the analysis

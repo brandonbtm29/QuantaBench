@@ -470,8 +470,8 @@ def test_the_window(pentanes, tmp_path):
 def test_short_names_for_the_plots():
     from quantabench.gui.repeats_dialog import short_names
 
-    assert short_names(["pfdbe_1x_r1__nova", "pfdbe_1x_r2__nova"]) == ["r1", "r2"]
-    assert short_names(["pfdbe_1x_r1__nova", "pfdbe_1x_r2__mac"]) == ["r1__nova", "r2__mac"]
+    assert short_names(["pfdbe_1x_r1__tower", "pfdbe_1x_r2__tower"]) == ["r1", "r2"]
+    assert short_names(["pfdbe_1x_r1__tower", "pfdbe_1x_r2__mac"]) == ["r1__tower", "r2__mac"]
     assert short_names(["a", "a"]) == ["a", "a"] and short_names(["one"]) == ["one"] and short_names(["x_1", "x_10"]) == ["1", "10"]
 
 

@@ -698,7 +698,7 @@ The data model carries the resolution from the start; v1 and v2 offer all-atom o
 | Class | Default | Evidence |
 |---|---|---|
 | Perfluoroalkanes | OPLS-AA + Watkins-Jorgensen, all-atom, 16 Å + tail, GPU | Pilots A-C; Tsige & Grest ([46](#sources)) |
-| Other PFAS classes (ethers, alcohols, acids, sulfonyl, aromatics, Cl/Br) | none yet: OpenFF Sage offered, with a "not benchmarked" mark | Pending: the MD plan's Phase 1 (17 liquids), and a literature review being written (`Literature Reviews/2026-11-22 MD surface tension cutoffs and force fields/` in Brandon's SyncThing folder) |
+| Other PFAS classes (ethers, alcohols, acids, sulfonyl, aromatics, Cl/Br) | none yet: OpenFF Sage offered, with a "not benchmarked" mark | Pending: the MD plan's Phase 1 (17 liquids), and a literature review being written (MD surface tension, cutoffs and force fields; not in the repository) |
 
 **Trial and error made cheap.** "Duplicate as a variant" copies a system and changes one node. Pilots A, B and C were
 such a set: the same system, three dispersion treatments. In v2 a variant set runs as a sweep, and its results come

@@ -4,9 +4,9 @@ each stands per machine and per liquid, and Pause now / Stop after this run / Re
     Campaign [set2a-2026-12-13 v]  Open folder...  Show in folder  Refresh
     30 of 53 slots filled, 3 under way, 20 open; MAE 2.02 raw, 1.85 box-corrected (23 liquids); ...
 
-    Machine               State     Now                                                 Done  Failed  Last change
-    btm-nova              working   pf-12dmch_1x_r2__btm-nova (running, 3.1 / 13.1 ns)  23    0       12-19 13:20
-    brandons-macbook-pro  paused    dfbenzene-14_1x_r3__... (paused, 10.7 / 13.1 ns)    7     0       12-19 10:59
+    Machine    State     Now                                                 Done  Failed  Last change
+    bench-pc   working   pf-12dmch_1x_r2__bench-pc (running, 3.1 / 13.1 ns)  23    0       12-19 13:20
+    bench-mac  paused    dfbenzene-14_1x_r3__... (paused, 10.7 / 13.1 ns)    7     0       12-19 10:59
     [Pause now] [Stop after this run] [Resume]          what the selected machine is doing, in words
 
     Liquids | Runs | Log

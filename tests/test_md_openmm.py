@@ -653,7 +653,7 @@ def test_fp64_is_verified_and_decides_where_sigma_samples_go(monkeypatch):
     double (``fp64_check``); ``sigma_precision`` then puts the σ samples in a second double-precision context (auto),
     refuses "double" on a GPU without it (Apple), and leaves a run that is already double, or the CPU, to its own
     context."""
-    nova = {"platforms": [{"name": "CPU", "precisions": ["mixed"]},
+    tower = {"platforms": [{"name": "CPU", "precisions": ["mixed"]},
                           {"name": "OpenCL", "precisions": ["single", "mixed", "double"], "devices": ["gfx1200"],
                            "fp64": True, "fp64_note": "double precision verified (test energies within 3.0e-03)"}]}
     mac = {"platforms": [{"name": "OpenCL", "precisions": ["single"], "devices": ["Apple M3 Max"], "fp64": False,
@@ -661,9 +661,9 @@ def test_fp64_is_verified_and_decides_where_sigma_samples_go(monkeypatch):
     emulated = {"platforms": [{"name": "OpenCL", "precisions": ["single", "mixed", "double"], "fp64": False,
                                "fp64_note": "the double-precision context does not compute in double"}]}
     old = {"platforms": [{"name": "CUDA", "precisions": ["single", "mixed", "double"]}]}      # before GPU-SCREEN-2
-    assert OE.has_fp64(nova) and OE.has_fp64(nova, "OpenCL") and not OE.has_fp64(nova, "CUDA")
+    assert OE.has_fp64(tower) and OE.has_fp64(tower, "OpenCL") and not OE.has_fp64(tower, "CUDA")
     assert not OE.has_fp64(mac) and not OE.has_fp64(emulated) and OE.has_fp64(old) and not OE.has_fp64({})
-    assert any("FP64 verified: σ samples in double precision" in x for x in OE.platform_lines(nova))
+    assert any("FP64 verified: σ samples in double precision" in x for x in OE.platform_lines(tower))
     assert any("no mixed or double" in x and "the run's precision" in x for x in OE.platform_lines(mac))
     assert any("no usable FP64" in x for x in OE.platform_lines(emulated))
     sp = OE.sigma_precision
@@ -685,7 +685,7 @@ def test_fp64_is_verified_and_decides_where_sigma_samples_go(monkeypatch):
     # the supervisor: where the samples go, in the segment's build record and on the command line
     from quantabench.md import supervisor as SV
 
-    info = SV.OpenMMInfo("python", "test", {"version": "8.6.1", **nova})
+    info = SV.OpenMMInfo("python", "test", {"version": "8.6.1", **tower})
     assert SV.choose_sigma_precision(Path("nowhere"), info, "OpenCL:mixed") == "double"
     assert SV.choose_sigma_precision(Path("nowhere"), SV.OpenMMInfo("p", "t", mac), "OpenCL:single") == "run"
     rec = SV.openmm_build_record(info, "OpenCL:mixed", "double")
