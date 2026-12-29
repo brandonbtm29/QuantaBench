@@ -98,6 +98,7 @@ class CampaignsPanel(QWidget):
         self.ov: dict | None = None
         self.extra: list[str] = []               # campaigns opened by hand (Open folder...)
         self._loading = False
+        self._again = False                      # the pause of a computer has changed while a look was under way
         self._finding = False
         self._acting = False
         self.loaded_at = 0.0
@@ -259,18 +260,28 @@ class CampaignsPanel(QWidget):
             QDesktopServices.openUrl(QUrl.fromLocalFile(f))
 
     # ------------------------------------------------------------------ reading
+    def look_again(self) -> None:
+        """The pause of a computer has changed: show it, also when a look that began before the change is still under way."""
+        if self._loading:
+            self._again = True
+        elif self.isVisible():
+            self.refresh()
+
     def refresh(self, wait: bool = False):
         folder = self.current()
         if not folder or self._loading:
             return None
+        self._again = False
 
         def done(ov):
             self._loading = False
             if ov is not None and ov.get("folder") == str(Path(folder)) and folder == self.current():
                 self.show_overview(ov)
+            if self._again:
+                self.refresh()
 
         def failed(msg):
-            self._loading = False
+            self._loading = self._again = False
             self.summary.setText(f"Could not read {folder}: {msg}")
 
         if wait:
@@ -474,6 +485,6 @@ def install(win) -> None:
             break
     dock.visibilityChanged.connect(panel.on_visibility)
     if getattr(win, "computer_pause", None) is not None:
-        win.computer_pause.changed.connect(lambda _st: panel.refresh() if panel.isVisible() else None)
+        win.computer_pause.changed.connect(lambda _st: panel.look_again())
     win.campaigns_dock = dock
     win.campaigns_panel = panel

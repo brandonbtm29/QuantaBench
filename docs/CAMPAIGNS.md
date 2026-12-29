@@ -161,7 +161,10 @@ after the run's pause still holds it.
 **The pause of the whole computer** (`machines pause [NAME|--all]`, the Machines dock; docs/WORKERS.md) holds the agent together with that
 computer's worker and MD queue. The agent is not ended, as by a stop file: it waits, looks every 30 s, and goes on by itself. Its current run
 finishes, or stops with a checkpoint for `--now`, and such a stop does not count toward the limit of six. A campaign that runs a frozen `code/`
-from before that pause existed does not know it, and the dock says so: use Pause or Stop here for that one.
+from before that pause existed does not know it, and the dock says so: use Pause or Stop here for that one. Resume starts no such agent while
+the pause holds. An agent that rests because every computer is paused notes every now and then in its unfinished runs that they are still its own
+(`_keep_mine`), so a pause of more than `stale_claim_h` opens no slot. Every hour it writes into its `agent.json` that it lives, because it logs
+nothing while it waits. A computer that is paused by itself for that long hands them over.
 
 The **Campaigns** dock lists the campaigns under the output folder (two levels down; Open folder... adds one from
 elsewhere) and reads the chosen one every 30 s while it is shown: the slot counts and MAE, one row per machine

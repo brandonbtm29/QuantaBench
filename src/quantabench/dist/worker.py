@@ -655,6 +655,20 @@ def _lock_owner_alive(info: dict | None) -> bool:
     return abs(start - float(started)) < 1.0
 
 
+def lives_here(record: dict) -> bool | None:
+    """Whether the worker of this computer that wrote ``record`` (its status file) still runs. A worker that was killed, or lost to a reboot,
+    has not written that it ended. None when nothing tells: an older QuantaBench wrote no pid."""
+    if record.get("event") == "stop":
+        return False
+    pid, started = record.get("pid"), record.get("pid_started")
+    if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
+        start = _process_start(pid)
+        return start is not None and (not isinstance(started, (int, float)) or abs(start - float(started)) < 1.0)
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        return _lock_owner_alive(json.loads((default_state_dir() / STATE_LOCK).read_text(encoding="utf-8")))
+    return None
+
+
 @contextlib.contextmanager
 def keep_awake(log: Callable[[str], None] = _noop) -> Iterator[None]:
     """Keep the machine from idle-sleeping while a job runs: ``caffeinate -i -w <pid>`` on macOS (it also
@@ -1223,10 +1237,11 @@ class JobManager:
             return "hold"
         return "run"
 
-    def _apply_mode(self, job: Job, interrupt: bool = False) -> None:
-        ctl = job.control
+    def _apply_mode(self, job: Job) -> None:
+        """Give a running batch its mode, and the interrupt while a pause that holds says "now"."""
+        ctl, mode = job.control, self._mode_of(job)
         if ctl is not None and job.state == "running":
-            ctl.set(mode=self._mode_of(job), interrupt=interrupt if self._mode_of(job) != "run" else False)
+            ctl.set(mode=mode, interrupt=mode != "run" and self.stops_now)
 
     def set_paused(self, paused: bool, mode: str = "drain", by: str = "", reason: str = "user",
                    persist: bool = True) -> dict:
@@ -1272,7 +1287,7 @@ class JobManager:
         requeued = []
         for job in self._jobs.values():
             if job.state == "running":
-                self._apply_mode(job, interrupt=self.stops_now)
+                self._apply_mode(job)
             elif job.state == "paused" and not self.at_rest:
                 requeued.append(job)
         for job in sorted(requeued, key=lambda j: j.created, reverse=True):
@@ -1311,6 +1326,11 @@ class JobManager:
             self.hold = reason
             self._cond.notify_all()
 
+    @property
+    def every_only(self) -> bool:
+        """Only the pause of every computer holds this worker: it goes on when all the others do (a grid client reads it)."""
+        return bool(self.over["every"]) and not self.over["computer"] and not self.paused
+
     def _pause_shown(self) -> dict | None:
         """The pause that holds, as ``pause.json`` has it: this worker's own, else the computer's (reason "computer") or
         that of every computer (reason "every"), with ``why`` in words."""
@@ -1326,7 +1346,8 @@ class JobManager:
             running = [j.id for j in self._jobs.values() if j.state == "running"]
             return {"running": running, "queued": list(self._queue), "paused": self.at_rest,
                     "max_jobs": self.max_jobs, "hold": self.hold,
-                    "pause": self._pause_shown(), "own_paused": self.paused, pause_mod.SEEN: pause_mod.seen(self.over),
+                    "pause": self._pause_shown(), "own_paused": self.paused, "every_only": self.every_only,
+                    pause_mod.SEEN: pause_mod.seen(self.over),
                     "paused_jobs": [j.id for j in self._jobs.values() if j.state == "paused"],
                     "rejoin": [j.id for j in self._jobs.values() if j.rejoin is not None],
                     "last_wake": dict(self.last_wake) or None}
@@ -1647,7 +1668,7 @@ class JobManager:
                 job.handoff = jobs_mod.Handoff()
                 job.control = jobs_mod.BatchControl()
                 with self._lock:
-                    self._apply_mode(job, interrupt=self.stops_now)
+                    self._apply_mode(job)
                 with keep_awake(log) if self._awake else contextlib.nullcontext():
                     jobs_mod.run_resumable(inputs or None, cfg, run_dir, progress=progress,
                                            should_stop=job.stop.is_set, log=log, lanes=lanes, chunk=chunk,
@@ -1778,7 +1799,7 @@ class JobManager:
         return {**{k: v for k, v in job.to_record().items() if k != "config"},
                 "method": job.config.get("method", ""), "run_folder": Path(job.run_dir).name,
                 "worker": self.name, "counts": counts, "progress": dict(job.progress), "log_tail": lines,
-                "machine_paused": self.at_rest, "rejoin": job.rejoin is not None,
+                "machine_paused": self.at_rest, "every_only": self.every_only, "rejoin": job.rejoin is not None,
                 "progress_record": _progress_record(job)}
 
 
@@ -2191,7 +2212,8 @@ class Worker:
 
         with contextlib.suppress(Exception):
             q = self.manager.queue_state()
-            control_mod.publish_status(self.name, {"url": self.url, "event": what, "paused": q["paused"],
+            control_mod.publish_status(self.name, {"url": self.url, "event": what, "computer": pause_mod.key(), "paused": q["paused"],
+                                                   "pid": os.getpid(), "pid_started": _process_start(os.getpid()),
                                                    "pause": q["pause"], "own_paused": q["own_paused"],
                                                    pause_mod.SEEN: q[pause_mod.SEEN], "last_wake": q["last_wake"],
                                                    "battery": self.manager.battery or None,
@@ -2357,8 +2379,9 @@ class Worker:
     def _run_benchmark(self, methods: list[str] | None = None) -> None:
         """Measure molecules/hour once (``profile.local_profile(bench=True)``), with new jobs held meanwhile,
         then publish the profile. A stop (Ctrl+C, the service stopping) ends it after the current molecule
-        and saves nothing; it runs again on the next start. ``methods``: what ``POST /v1/bench`` asked for (["md"]);
-        None = the join-time benchmark's own list (``_methods_to_measure``)."""
+        and saves nothing; it runs again on the next start. A pause of this computer "now" ends it too, and the join-time one
+        starts again after it. ``methods``: what ``POST /v1/bench`` asked for (["md"]); None = the join-time benchmark's own
+        list (``_methods_to_measure``)."""
         from . import profile as profile_mod
 
         asked = methods is not None
@@ -2369,15 +2392,32 @@ class Worker:
             self.log("Measuring this machine's throughput once, so other machines can size its share of a split "
                      "(a few minutes; jobs wait meanwhile; `worker --bench never` skips this)")
         last = {"state": "failed", "text": ""}
+        kw = {"max_seconds": self.bench_seconds} if self.bench_seconds else {}
+
+        def paused_now() -> bool:
+            return self.manager.over["paused"] and self.manager.over["mode"] == "now"
+
         try:
-            if not asked and self.manager.over["paused"]:
-                self.log("The benchmark waits until this computer may work again")
-                while self.manager.over["paused"] and not self._bench_stop.wait(self.manager.WATCH_S):
-                    pass
-            kw = {"max_seconds": self.bench_seconds} if self.bench_seconds else {}
-            prof = profile_mod.local_profile(bench=True, methods=methods if asked else self._methods_to_measure(),
-                                             address=self.url, should_stop=self._bench_stop.is_set, log=self.log,
-                                             **kw)
+            while True:
+                if not asked and self.manager.over["paused"]:
+                    self.log("The benchmark waits until this computer may work again")
+                    while self.manager.over["paused"] and not self._bench_stop.wait(self.manager.WATCH_S):
+                        pass
+                cut = threading.Event()             # a pause "now" that came while it ran: what was measured is not kept
+
+                def should_stop(cut=cut, was=paused_now()) -> bool:
+                    if paused_now() and not was:    # one asked for by hand on a computer that is paused already may run
+                        cut.set()
+                    return self._bench_stop.is_set() or cut.is_set()
+
+                prof = profile_mod.local_profile(bench=True, methods=methods if asked else self._methods_to_measure(),
+                                                 address=self.url, should_stop=should_stop, log=self.log, **kw)
+                if asked or not cut.is_set() or self._bench_stop.is_set():
+                    break
+            if cut.is_set() and not self._bench_stop.is_set():
+                self.log("Benchmark stopped, because this computer is paused now; nothing saved")
+                last = {"state": "stopped", "text": "stopped for the pause of this computer; nothing saved"}
+                return
             if self._bench_stop.is_set():
                 self.log("Benchmark stopped; nothing saved" + ("" if asked else " (it runs again on the next start)"))
                 last = {"state": "stopped", "text": "stopped; nothing saved"}

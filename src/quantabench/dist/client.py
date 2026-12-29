@@ -996,6 +996,7 @@ class MachineWatch:
                  away_running_after_s: float = 600.0, all_paused: Callable[[], bool] | None = None):
         self._ask_all_paused = all_paused or _every_computer_paused
         self.all_paused = False                   # every computer is paused, at the last ``step``
+        self._all_paused_at: float | None = None  # when it last was, or the first ``step``
         self.grid, self._release, self._submit, self._molecules, self._sync = grid, release, submit, molecules, sync
         self.log, self.clock = log, clock
         self.away_after_s, self.away_running_after_s = float(away_after_s), float(away_running_after_s)
@@ -1003,6 +1004,7 @@ class MachineWatch:
         self.contact: dict[str, float] = {}       # machine -> last answer (clock)
         self.away: dict[str, float] = {}          # machine -> since (clock)
         self.paused: set[str] = set()
+        self.every_only: set[str] = set()         # of those, the ones only the pause of every computer holds
         self.states: dict[str, dict[str, str]] = {}    # job id -> {molecule id: status} at the last look
         self._looked: dict[str, tuple[float, str]] = {}  # job id -> (when, counts) of the last look
         self._t0: dict[str, float] = {}
@@ -1023,6 +1025,10 @@ class MachineWatch:
             self.disturbed.add(m)
         elif all(not s.paused for s in self.grid.shares if s.machine == m and s.job_id):
             self.paused.discard(m)
+        if st.get("machine_paused") and st.get("every_only"):
+            self.every_only.add(m)
+        elif st.get("machine_paused") or m not in self.paused:
+            self.every_only.discard(m)
         key = json.dumps(share.counts, sort_keys=True)
         when, seen = self._looked.get(share.job_id, (-1e18, ""))
         if share.state not in DONE_STATES and key != seen and now - when >= self.SNAPSHOT_S:
@@ -1124,6 +1130,8 @@ class MachineWatch:
     def step(self) -> None:
         now = self.clock()
         was, self.all_paused = self.all_paused, self._ask_all_paused()
+        if self.all_paused or self._all_paused_at is None:
+            self._all_paused_at = now
         if self.all_paused != was:
             self.log("every computer is paused: the molecules stay where they are until they go on" if self.all_paused
                      else "the pause of every computer is lifted")
@@ -1144,10 +1152,20 @@ class MachineWatch:
             if not share.job_id or share.state in DONE_STATES:
                 continue
             if share.machine in self.paused and share.machine not in self.away:
-                if not self.all_paused:
-                    self._from_paused(share)
+                if self.all_paused or self._goes_on_soon(share.machine):
+                    continue
+                if share.machine in self.every_only and share.machine + "/not-heard" not in self._noted:
+                    self._noted.add(share.machine + "/not-heard")
+                    self.log(f"{share.machine} has not heard that the pause of every computer is lifted (does its settings folder sync?)")
+                self._from_paused(share)
             elif share.machine in self.away:
                 self._from_away(share, now)
+
+    def _goes_on_soon(self, machine: str) -> bool:
+        """Only the pause of every computer holds ``machine``, and that was lifted so lately that it may not have read it yet."""
+        from .pause import LIFT_REACHES_S
+
+        return machine in self.every_only and self.clock() - (self._all_paused_at or 0.0) <= LIFT_REACHES_S
 
     def _from_paused(self, share: Share) -> None:
         pending = WorkSharing.not_started(share)
@@ -1200,8 +1218,9 @@ class MachineWatch:
         left = [i for i in share.ids if i not in done and i not in set(share.reassigned)]
         if not left:
             return True
+        soon = [m for m in self.every_only - self.away.keys() - {share.machine} if self._goes_on_soon(m)]
         if self.clock() - self.away[share.machine] >= self.away_running_after_s - self.away_after_s \
-                and not self.all_paused and not self.receivers(share.machine):
+                and not self.all_paused and not soon and not self.receivers(share.machine):
             if share.machine + "/gave-up" not in self._noted:
                 self._noted.add(share.machine + "/gave-up")
                 self.log(f"{share.machine} is still away and no other machine can take its {len(left)} molecule(s): "

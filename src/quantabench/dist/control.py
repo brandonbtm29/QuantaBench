@@ -47,6 +47,8 @@ PAUSE_FILE = "pause.json"
 STATUS_DIR = "status"                 # <settings>/machines/status/<name>.json (not a profile: a sub-folder)
 PAUSE_MODES = ("drain", "now")
 PAUSE_REASONS = ("user", "battery", "window")
+OWN_WHY = {"battery": "since it ran on battery; its worker lifts that when it is plugged in, else: ",
+           "window": "since its worker's hours ended; the worker lifts that when they begin, else: "}
 #: "HH:MM-HH:MM" (24 h, local time); an end before the start wraps past midnight ("22:00-06:00")
 WINDOW_RE = re.compile(r"^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*$")
 #: words that mean "no window": the machine may work at any hour
@@ -162,16 +164,20 @@ def in_window(window: tuple[int, int] | None, now: datetime | None = None) -> bo
     return start <= minute < end if start < end else (minute >= start or minute < end)
 
 
-def pause_gate(folder: str | Path | None = None) -> dict:
+def pause_gate(folder: str | Path | None = None, own: bool = True) -> dict:
     """``jobs.BatchControl.source`` for a batch that is not a worker job (the GUI's own): paused = hold (no new
     molecule; the batch goes on at resume), "now" also stops the molecules in progress. It follows this machine's own
-    pause and the pause of the computer (``dist.pause``)."""
+    pause and the pause of the computer (``dist.pause``); without ``own`` the latter alone, for a single molecule that
+    somebody has just asked for: the worker also sets its own on battery and outside its hours. ``why`` says what holds."""
     from . import pause as pause_mod
 
-    holding = [st for st in (read_pause(folder), pause_mod.state()) if st["paused"]]
-    if not holding:
+    mine, over = read_pause(folder) if own else {"paused": False}, pause_mod.state()
+    if not mine["paused"] and not over["paused"]:
         return {"mode": "run"}
-    return {"mode": "hold", "interrupt": any(st["mode"] == "now" for st in holding)}
+    why = [f"{over['why']} ({pause_mod.resume_command(over)})"] if over["paused"] else []
+    if mine["paused"]:
+        why.append(f"the molecule jobs of this computer are paused ({OWN_WHY.get(mine['reason'], '')}quantabench-cli worker resume)")
+    return {"mode": "hold", "interrupt": any(st["paused"] and st["mode"] == "now" for st in (mine, over)), "why": ", and ".join(why)}
 
 
 # ------------------------------------------------------------------------------------------ sleep / wake

@@ -344,17 +344,18 @@ def resume(machine: str | None = None, start_here: bool = True) -> list[str]:
     _drop_past(q)
     save(q)
     still = computer_pause(q.machine)
+    idle = f"The queue of {q.machine} is not at work: start it there (Run queue > Start, or quantabench-cli md queue start)."
     if still["paused"]:
         from ..dist import pause as P
 
         out = [f"The queue's own pause is lifted, but it waits: {still['why']} ({P.resume_command(still, q.machine)})."]
-        if q.machine == machine_name() and start_here and not worker_alive():
+        if q.machine != machine_name():
+            out += [] if worker_alive(q.machine) else [idle]
+        elif start_here and not worker_alive():
             out.append(start())             # so that it goes on with the computer
         return out
     if q.machine != machine_name():
-        if worker_alive(q.machine):
-            return [f"The queue of {q.machine} goes on as soon as the change has reached it."]
-        return [f"The queue of {q.machine} is not at work: start it there (Run queue > Start, or quantabench-cli md queue start)."]
+        return [f"The queue of {q.machine} goes on as soon as the change has reached it." if worker_alive(q.machine) else idle]
     if not start_here or worker_alive():
         return ["The queue goes on."]
     return [start()]
@@ -639,6 +640,8 @@ def overview(machine: str | None = None) -> dict:
     now = time.time()
     hours = hours_of(q, state)
     rest, over = blocked(q, now, hours), computer_pause(q.machine)
+    # when the queue's own times stop the run that goes on: they do under a pause of the computer too
+    stops_at = None if rest["paused"] or over["paused"] and over["mode"] == "now" else next_pause(q, now, hours)
     rows, clock = [], now
     known = True                            # the ends of all runs before this one are known
     for i, e in enumerate(q.runs):
@@ -665,8 +668,9 @@ def overview(machine: str | None = None) -> dict:
             known = eta is not None
             if known:
                 clock = now + float(eta) if rest["paused"] or over["paused"] or q.finish_first else when_done(q, now, float(eta), hours)
-                if over["paused"] and over["mode"] == "now":
-                    clock = None                             # it stops at its next checkpoint
+                if over["paused"] and (stops_with_checkpoint(over, rest, q.finish_first)
+                                       or stops_at and not q.finish_first and clock > stops_at):
+                    clock = None                             # it stops at a checkpoint, and nobody knows when it goes on
                 row["end_at"], known = clock, clock is not None
         elif row["state"] in ("waiting", "paused"):
             if known and speed and not over["paused"]:
@@ -691,9 +695,14 @@ def overview(machine: str | None = None) -> dict:
     return {"machine": q.machine, "here": q.machine == machine_name(), "folder": str(queue_dir(q.machine)), "what": what, "alive": alive,
             "paused": rest["paused"], "rest": rest, "computer": over, "hours": q.hours, "machine_hours": hours.text if hours and q.hours == HOURS_MACHINE else "", "pause_at": q.pause_at if (q.pause_at or 0) > now else None,
             "resume_at": q.resume_at if (q.resume_at or 0) > now else None, "finish_first": q.finish_first, "plan": plan_text(q, now, hours),
-            "next_pause": None if rest["paused"] or over["paused"] else next_pause(q, now, hours), "hold": hold, "changed": q.changed, "on_failure": q.on_failure, "doing": state.get("doing") or "", "rows": rows,
+            "next_pause": stops_at if running or not over["paused"] else None, "hold": hold, "changed": q.changed, "on_failure": q.on_failure, "doing": state.get("doing") or "", "rows": rows,
             "counts": {s: sum(r["state"] == s for r in rows) for s in STATES}, "end_at": end if waiting or running else None,
             "conflicts": [p.name for p in conflicts(q.machine)]}
+
+
+def stops_with_checkpoint(over: Mapping, rest: Mapping, finish_first: bool) -> bool:
+    """Whether the run that goes on is asked to stop: the computer is paused "now", or the queue rests by the clock."""
+    return bool(over.get("paused") and over.get("mode") == "now" or rest.get("paused") and rest.get("by") in ("time", "hours") and not finish_first)
 
 
 def _hold(q: Queue, state: Mapping, now: float | None = None) -> str:
@@ -727,8 +736,10 @@ def headline(ov: Mapping) -> str:
         head = f"{run['name']} is running" + (f", {run['ns_done']:.3g} of {run['ns_total']:.3g} ns" if run.get("ns_total") else "")
         head += f"; {waits}" if left else "; it is the last one"
         if what == "pausing" and over.get("paused"):
-            head += f". {over['why'][0].upper()}{over['why'][1:]}: the run " + ("stops at its next checkpoint" if over["mode"] == "now" else
-                                                                             "finishes, and no other starts")
+            stops = stops_with_checkpoint(over, ov.get("rest") or {}, bool(ov.get("finish_first")))
+            head += f". {over['why'][0].upper()}{over['why'][1:]}: " + (
+                "the run stops at its next checkpoint" if stops else "no other run starts" if ov.get("next_pause") and not ov.get("end_at") else
+                "the run finishes, and no other starts")
         elif what == "pausing":
             head += ". The queue is paused and stops after it"
     elif what == "paused" and over.get("paused"):
@@ -752,10 +763,11 @@ def headline(ov: Mapping) -> str:
         head = "No run in the queue"
     if c["failed"]:
         head += f"; {c['failed']} failed"
-    if ov.get("next_pause") and what == "working":
+    if ov.get("next_pause") and (what == "working" or what == "pausing" and not ov.get("end_at")):
         head += f"; it pauses at {clock_text(ov['next_pause'])}"
     if ov.get("end_at"):
-        head += f"; all done about {clock_text(ov['end_at'])}"
+        its = run is not None and left and ov["end_at"] == run.get("end_at")            # when the others end is not known
+        head += f"; {run['name'] + ' is' if its else 'all'} done about {clock_text(ov['end_at'])}"
     return head + "."
 
 
@@ -871,6 +883,8 @@ class Worker:
 
     def work(self) -> None:
         """Run what waits. Ends when nothing does (``stay``: goes on looking for new runs); stays while the queue is paused."""
+        from . import supervisor as SV
+
         with self._lock():
             self.log(f"the queue is at work (pid {os.getpid()})")
             free = 0
@@ -882,6 +896,7 @@ class Worker:
                     self.sleep(self.poll_s)
                     continue
                 self._forget(q)
+                self._settle(q)
                 e = self._next(q)
                 if e is None and not self.stay:
                     break
@@ -891,8 +906,10 @@ class Worker:
                     self.doing("waiting for new runs")
                 elif over["paused"]:
                     free = 0
+                    self._ask_running(q, over)
                     self.doing(f"paused ({over['why']})")
                 elif rest["paused"]:
+                    self._ask_running(q, over)
                     why = f"paused ({rest['why']})" if rest["by"] == "user" and q.changed else rest["why"]
                     self.doing(why + (f"; goes on at {clock_text(rest['until'])}" if rest["until"] else ""))
                 elif hold:
@@ -900,6 +917,9 @@ class Worker:
                 elif self.busy():
                     free = 0
                     self.doing("waiting for another MD run on this computer to end")
+                elif SV.lock_holder(e.path) is not None:       # `md run` typed in a terminal, or another computer: starting it again would fail
+                    free = 0
+                    self.doing(f"waiting: {e.name} is running already, and was not started by the queue")
                 else:
                     free += 1
                     if free >= FREE_CHECKS:
@@ -920,6 +940,25 @@ class Worker:
             self.state[P.SEEN] = P.seen(over)
             self.write()
         return over
+
+    def _ask_running(self, q: Queue, over: Mapping) -> None:
+        """The same as ``do`` for a run that an earlier process of this queue has started, and that went on when that one ended. One that
+        somebody has taken up himself since, here or on another computer, is left alone."""
+        from . import supervisor as SV
+
+        for e in q.runs:
+            rec = self.state["runs"].get(e.id) or {}
+            if rec.get("state") == "running" and SV.run_by(e.path) in ("queue", "?") and self._time_is_up(e, over):
+                self.note(e, starts=max(0, int(rec.get("starts") or 1) - 1))        # this start is not one that ended by itself
+
+    def _settle(self, q: Queue) -> None:
+        """Between two runs nothing of this queue runs, except one of an earlier process of it. Once that has ended, or somebody else has taken
+        the run up, its record says so."""
+        from . import supervisor as SV
+
+        for e in q.runs:
+            if (self.state["runs"].get(e.id) or {}).get("state") == "running" and SV.run_by(e.path) not in ("queue", "?"):
+                self.note(e, state="paused" if SV.read_status(e.path).get("state") == "paused" else "stopped", doing="")
 
     def _forget(self, q: Queue) -> None:
         """Drop the records of runs that are off the list; the speeds of the last ones are kept for the estimates."""
@@ -946,7 +985,7 @@ class Worker:
             from . import supervisor as SV
 
             return subprocess.Popen(run_command(e, resuming), cwd=str(e.path), stdin=subprocess.DEVNULL, stdout=out,  # noqa: S603
-                                    stderr=subprocess.STDOUT, env={**_child_env(e), SV.DETACHED_ENV: "1"},
+                                    stderr=subprocess.STDOUT, env={**_child_env(e), SV.DETACHED_ENV: "1", SV.STARTED_BY_ENV: "queue"},
                                     start_new_session=sys.platform != "win32", **C._popen_flags())
         finally:
             out.close()
@@ -978,7 +1017,8 @@ class Worker:
         asked = False
         while proc.poll() is None:
             self.beat()
-            asked = asked or self._time_is_up(e)
+            over = self.computer()
+            asked = asked or self._time_is_up(e, over)
             self.sleep(self.poll_s)
         took = self.clock() - t0
         st = SV.read_status(e.path)
@@ -1000,12 +1040,15 @@ class Worker:
         self.note(e, state="stopped", quick=quick + 1 if took < QUICK_S else quick)
         return None
 
-    def _time_is_up(self, e: Entry) -> bool:
-        """Ask the current run to stop when the queue rests by the clock, or the computer is paused "now". True once it has been asked."""
+    def _time_is_up(self, e: Entry, over: Mapping | None = None) -> bool:
+        """Ask the current run to stop when the queue rests by the clock, or the computer is paused "now" (``over``). True once it has been
+        asked; not when somebody has asked it before (``md pause``), whose pause outlasts this one."""
         from . import supervisor as SV
 
-        over = self.computer()
+        over = self.computer() if over is None else over
         try:
+            if SV.read_stop(e.path) is not None:
+                return False
             if over["paused"] and over["mode"] == "now":
                 rest = over
             else:

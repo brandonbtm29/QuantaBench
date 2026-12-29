@@ -2346,7 +2346,7 @@ class MainWindow(QMainWindow):
         queue = getattr(self, "job_queue", None)
         if queue is not None:
             queue.ended(True, run_dir=run_dir)      # the next queued job starts after this event
-        self.last_run_dir = run_dir
+        self.last_run_dir = run_dir or self.last_run_dir
         ok = sum(r.status == "ok" for r in results)
         fell_back = fallback_count(results)
         if fell_back:

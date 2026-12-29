@@ -250,7 +250,6 @@ def ready_machines(spec: str, extra_workers: Sequence[str] = (), include_paused:
         if not names:
             return ["local"], "this machine alone" + (f" ({why_all})" if why_all else " (no workers known)")
     commit = profile.git_commit()
-    every = pause.state()["scope"] == "every"     # they all go on together: none is left out for its pause
     ok, notes = [], []
     for n in names:
         ref = refs.get(n)
@@ -262,8 +261,9 @@ def ready_machines(spec: str, extra_workers: Sequence[str] = (), include_paused:
             why = f"unreachable ({str(getattr(ref, 'error', ''))[:80]})"
         elif q.get("hold"):
             why = f"busy: {q['hold']}"
-        elif q.get("paused") and not include_paused and not (every and not q.get("own_paused", True)):
-            why = "paused"
+        elif q.get("paused") and not include_paused and not (q.get("every_only") and pause.every_lifted_just_now()):
+            # held with every computer, it goes on when this one does
+            why = "paused" + (" (it has not heard that the pause of every computer is lifted)" if q.get("every_only") else "")
         elif info.get("quantabench_version") and info.get("quantabench_version") != __version__:
             why = f"QuantaBench {info.get('quantabench_version')}, this machine {__version__}"
         elif commit and info.get("commit") and not client.same_commit(commit, str(info.get("commit"))):

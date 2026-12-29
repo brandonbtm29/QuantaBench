@@ -156,7 +156,7 @@ computer first.
 | Column | What it shows |
 |---|---|
 | Machine | Its name, with "(this computer)" for yours. |
-| Status | *idle*, *busy*, *benchmarking*, *paused (drain)* or *paused (now)*, "N queued", *unreachable*, *no worker*, or *worker (not checked)* until you click Check workers. *All its work* or *every computer* says which pause holds, and *not confirmed* that this computer has not said yet that it has read it. A paused laptop that is asleep shows *paused (last said)*. After it, a recent worker adds its live CPU load, clock, temperature and GPU load. |
+| Status | *idle*, *busy*, *benchmarking*, *paused (drain)* or *paused (now)*, "N queued", *unreachable*, *no worker*, or *worker (not checked)* until you click Check workers. *All its work* or *every computer* says which pause holds. *Not confirmed* means that its worker or its MD queue is at work and has not said yet that it has read the pause, or its end. A paused laptop that is asleep shows *paused (last said)*. After it, a recent worker adds its live CPU load, clock, temperature and GPU load. |
 | Split | Its part of a grid run: *Auto (measured speed)*, *Manual weight* (with the weight beside it) or *Off*. Saved as soon as you change it (see Grid runs). |
 | Share | How many molecules of the current list it would get in a grid run with the Pipeline dock's method. Choose a method other than auto to see it. |
 | Run | **Pause** or **Resume**, for all the work of that computer. The arrow beside Pause has **Pause now** and **Pause its molecule jobs only**. |
@@ -375,8 +375,14 @@ A pause lasts until you resume it, also when the computer restarts.
   paused, resuming one of them does not start it.
 - **A computer that is off or offline** needs no answer to be paused. The pause waits in the shared settings folder, and
   the computer follows when it is back and the folder has synced. It may work for that moment, so pause it on its own
-  keyboard if it must not. *Not confirmed* in the Status column means that it has not said yet that it has read the pause.
-- **Not held:** a command that you type in a terminal, such as `build` or `md run`.
+  keyboard if it must not. *Not confirmed* in the Status column means that its worker or MD queue has not said yet that
+  it has read the pause.
+- **Not held:** a command that you type in a terminal, such as `build` or `md run`, also when the window shows that run;
+  a benchmark that you start on the computer itself; and an MD run of the window once you have closed that window.
+  `machines paused` lists these MD runs with the command that stops each, when they are in the output folder.
+- **WSL2** uses the processor and the GPU of its Windows computer, so the pause of the Windows computer holds it too.
+- **A campaign** gives the unfinished runs of a computer that is paused by itself for more than two days to the others. A pause
+  of every computer does not do that.
 - **After an update,** restart the worker and the MD queue once: programs that were started before this pause existed do
   not follow it. `machines paused` names them, and also a campaign that keeps an older copy of QuantaBench in its folder.
 
@@ -398,11 +404,10 @@ they are when a computer or every computer is paused and resumed.
 | A job of its worker | Once its running molecules are done, the job stops and frees its lanes, memory and GPU. The molecules it has not started stay in its job list. | Paused jobs go first and continue from where they stopped, with new lanes, so new lane settings apply. |
 | A grid run that is being followed | Within about 5 s the grid sees the pause and gives the machine's unstarted molecules to the other machines, by their speed in this grid. With no other machine to take them, they wait for the resume. | Work sharing gives the machine molecules again. |
 | A job sent there with Run on | It waits there (the Jobs dock says "paused on \<machine\>"); nothing moves it elsewhere. | It goes on. |
-| A batch in the app's window on that computer | It holds: no new molecule starts. It is never moved to another machine. | It goes on. |
-
+| Molecules in the app's window on that computer | No new one starts. The batch holds, and keeps its lanes, memory and GPU. It is never moved to another machine. **Pause its molecule jobs only** does not hold a single molecule that you build. | It goes on. |
 | The MD run queue | The current run finishes, or stops with a checkpoint after **Pause now**. The next one waits. | It goes on by itself, a stopped run first. |
 | A campaign | The same. | The same. |
-| An MD run you started in the window | It finishes, or stops with a checkpoint after **Pause now**. Queued ones wait. | The window resumes it, if it is still open. |
+| An MD run you started in the window | It finishes, or stops with a checkpoint after **Pause now**. Queued ones wait. | The window resumes it first, if it is still open and you have not paused or cancelled that run by itself. |
 
 With **Pause its molecule jobs only** the last three rows do not apply. A single MD run has `quantabench-cli md pause DIR` and
 `md resume DIR`. While every computer is paused, a grid run moves nothing, because the others are stopping as well.

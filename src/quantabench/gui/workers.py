@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import threading
 import traceback
 
@@ -96,14 +97,15 @@ class BuildWorker(QObject):
             run_dir = self.run_dir
             if run_dir is None and inputs is not None and len(inputs) > 1 and self.cfg.write_files:
                 run_dir = pipeline.new_run_dir(self.cfg.output_dir or Settings().output_path(), f"batch_{len(inputs)}")
-            if run_dir is not None:
-                from ..dist import control as control_mod
+            from ..dist import control as control_mod
 
+            # this computer's pause (Machines dock, `machines pause`, `worker pause`): the batch holds and goes on at resume
+            # (a single molecule only follows the pause of the computer, or of every computer; no inputs: a run folder that goes on)
+            self.control = jobs.BatchControl(source=functools.partial(control_mod.pause_gate, own=inputs is None or len(inputs) != 1))
+            if run_dir is not None:
                 self._resume_lanes(run_dir)
                 lanes = self._lanes()
                 in_process = len(lanes) <= 1          # several lanes: this thread only hands out the molecules
-                # this machine's pause (Machines dock, `worker pause`): the batch holds and goes on at resume
-                self.control = jobs.BatchControl(source=control_mod.pause_gate)
                 with priority.thread_lowered(self.cfg.priority) if in_process else contextlib.nullcontext():
                     results, run_dir = jobs.run_resumable(
                         inputs or None, self.cfg, run_dir,
@@ -115,7 +117,7 @@ class BuildWorker(QObject):
                     results, run_dir = pipeline.run(
                         inputs, self.cfg,
                         progress=self.progress.emit, should_stop=self._stop.is_set, log=self.log.emit,
-                        on_result=self.molecule_done.emit)
+                        on_result=self.molecule_done.emit, control=self.control)
             self.finished.emit(results, run_dir)
         except Exception as exc:
             self.failed.emit(f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}")

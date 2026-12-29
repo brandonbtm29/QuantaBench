@@ -430,6 +430,7 @@ class BatchControl:
         self.applied_priority: str | None = None    # set by the batch once it applied ``priority``
         self.idle_since: float | None = None        # monotonic time the batch last had nothing running while held
         self.drained = False                        # the batch returned because of a drain (molecules are left)
+        self.why = ""                               # what holds the batch, when ``source`` says so
 
     def set(self, mode: str | None = None, interrupt: bool | None = None, priority: str | None = None) -> None:
         if mode is not None:
@@ -455,6 +456,7 @@ class BatchControl:
                     got = None
                 if isinstance(got, dict):
                     mode = got.get("mode", "run")
+                    self.why = str(got.get("why") or "")
                     if mode in CONTROL_MODES:
                         now_too = mode != "run" and bool(got.get("interrupt"))
                         if now_too and (mode != self.mode or not self._asked_now):    # also a pause that becomes a "now"
@@ -1255,7 +1257,9 @@ def _run_todo(store, todo, cfg, lanes, run_dir, tm, wide, cost_model, total, don
     k = -1
     held_logged = False
 
-    def stop_now() -> bool:           # a cancel, or a pause "now" (BatchControl.interrupt)
+    def stop_now() -> bool:           # a cancel, or a pause "now" (BatchControl.interrupt), also one that comes meanwhile
+        if control is not None:
+            control.poll()
         return should_stop() or (control is not None and control.stopping_running)
 
     while queue:
@@ -1275,7 +1279,7 @@ def _run_todo(store, todo, cfg, lanes, run_dir, tm, wide, cost_model, total, don
                 break
             if not held_logged:
                 held_logged = True
-                log(f"Paused: no new molecule starts ({len(queue)} waiting)")
+                log(f"Paused: no new molecule starts ({len(queue)} waiting)" + (f": {control.why}" if control.why else ""))
             if control.idle_since is None:
                 import time as _time
 
@@ -1303,6 +1307,7 @@ def _run_todo(store, todo, cfg, lanes, run_dir, tm, wide, cost_model, total, don
             store.record(res, "")
             queue.appendleft((mol_id, inp))
             k -= 1
+            progress(i, total, "queued", mol_id)       # it no longer runs
             log(f"Paused now: {mol_id} stopped at a checkpoint; it starts again on resume")
             continue
         result_dir = ""

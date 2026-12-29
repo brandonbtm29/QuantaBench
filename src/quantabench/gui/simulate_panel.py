@@ -1701,11 +1701,11 @@ def install(win) -> None:
 def reattach(win, wait: bool = False):
     """Scan the output folder for runs a supervisor here runs and follow each one the queue does not have yet
     (``JobQueue.attach_md``). ``wait``: scan on this thread (tests). Returns the folders attached (``wait``)."""
-    queue = getattr(win, "job_queue", None)
-    root = getattr(getattr(win, "s", None), "output_dir", "") or ""
+    queue, s = getattr(win, "job_queue", None), getattr(win, "s", None)
+    root = s.output_path() if s is not None else None        # also the default folder, for which ``output_dir`` is empty
     if getattr(win, "closed", False) or getattr(win, "_closing", False):
         return []                           # a window that closes starts no new work
-    if queue is None or not root or not Path(root).expanduser().is_dir():
+    if queue is None or root is None or not root.is_dir():
         return []
 
     def attach(folders) -> list:

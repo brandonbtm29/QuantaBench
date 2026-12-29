@@ -97,6 +97,8 @@ class Job:
     md_after_blowup: bool = False                 # resume a run that blew up anyway (md resume --after-blowup)
     md_proc: object = None                        # the supervisor's Popen, when this window started it
     md_segments_before: int = 0                   # an MD job: the run's segments when it started
+    md_follow: bool = False                       # an MD job: only follow the run, which somebody else started (``attach_md``)
+    md_waits: bool = False                        # an MD job: asked to stop because the computer is paused; it goes on with it
     # JOBS-PROGRESS-1: the molecules running now ({id: {"stage", "since"}}), the molecules' rate meter (the ETA of a
     # job on a worker, or of a build before its run folder's progress.json says more) and that progress record
     items: dict = field(default_factory=dict)
@@ -224,14 +226,16 @@ class JobQueue(QObject):
         self.md_timer.timeout.connect(self.md_poll)
 
     # ------------------------------------------------------------------ submitting
-    def submit(self, job: Job) -> Job:
+    def submit(self, job: Job, first: bool = False) -> Job:
+        """Add a job. ``first``: an MD job that goes on before the ones that wait."""
         job.number = self._next_number
         self._next_number += 1
         job.status = "queued"
         job.submitted = time.time()
         if not job.total:
             job.total = len(job.ids)
-        self.jobs.append(job)
+        waiting = next((i for i, j in enumerate(self.jobs) if j.is_md and j.status == "queued"), None) if first else None
+        self.jobs.insert(len(self.jobs) if waiting is None else waiting, job)
         if job.is_md:
             job.run_on = "local"
             self.added.emit(job.number)
@@ -478,22 +482,29 @@ class JobQueue(QObject):
         return True
 
     def clear_finished(self) -> int:
-        gone = [j for j in self.jobs if j.status in FINISHED]
-        self.jobs = [j for j in self.jobs if j.status not in FINISHED]
+        """Take the finished jobs off the list; an MD run that waits for the computer to go on stays."""
+        gone = [j for j in self.jobs if j.status in FINISHED and not j.md_waits]
+        self.jobs = [j for j in self.jobs if j not in gone]
         for j in gone:
             self.removed.emit(j.number)
         return len(gone)
 
     # ------------------------------------------------------------------ MD jobs (SIM-1)
     def start_next_md(self) -> Job | None:
-        """Start the first queued MD job when no MD job runs on this computer."""
+        """Start the first queued MD job when no MD job runs on this computer. A run that has stopped because the computer was paused goes on
+        before that, once the pause is lifted."""
         if self.md_running is not None:
             return None
+        why = self.md_held()
+        back = None if why else next((j for j in self.md_waiting() if not j.active), None)
+        if back is not None:
+            back.md_waits = False
+            return self.resume_md(back.number, first=True) if back.status == "paused" else self.start_next_md()
         job = next((j for j in self.jobs if j.is_md and j.status == "queued"), None)
         if job is None:
             return None
-        why = self.md_held()
-        if why and not _md_runs(job.output_dir):       # one that runs already is only followed
+        goes_on = _md_runs(job.output_dir)
+        if why and not goes_on and not job.md_follow:       # one that runs already is only followed
             line = f"Waits: {why}"
             if not job.log or job.log[-1] != line:
                 job.log.append(line)
@@ -503,7 +514,8 @@ class JobQueue(QObject):
         job.started = time.time()
         self.md_running = job
         try:
-            job.md_proc = self.md_start(job)
+            # a followed run that has ended by now is somebody else's to start again (the MD queue's, a terminal's): shown as it ended
+            job.md_proc = None if job.md_follow and not goes_on else self.md_start(job)
         except Exception as exc:  # noqa: BLE001 - reported in the job
             self.md_running = None
             self._end(job, "failed", f"{type(exc).__name__}: {exc}")
@@ -515,6 +527,14 @@ class JobQueue(QObject):
         self.md_timer.start()
         QTimer.singleShot(0, self.md_poll)
         return job
+
+    def md_waiting(self) -> list[Job]:
+        """The MD jobs that were asked to stop because the computer is paused, and go on with it. One whose run somebody has taken up himself
+        meanwhile is none any more: that newer job says what becomes of the run."""
+        for j in self.jobs:
+            if j.md_waits and any(k.is_md and k.number > j.number and k.output_dir == j.output_dir for k in self.jobs):
+                j.md_waits = False
+        return [j for j in self.jobs if j.md_waits]
 
     def md_poll(self) -> None:
         """Read the running MD job's folder: progress, state, the end of the run."""
@@ -566,8 +586,9 @@ class JobQueue(QObject):
                            "Stopped: Resume continues it from its last restart file.")
         QTimer.singleShot(0, self.start_next_md)
 
-    def pause_md(self, number: int, now: bool = False) -> bool:
-        """Pause a running MD job at its next pause point (``md pause``): the job ends "paused" there."""
+    def pause_md(self, number: int, now: bool = False, for_computer: bool = False) -> bool:
+        """Pause a running MD job at its next pause point (``md pause``): the job ends "paused" there. ``for_computer``: because the computer
+        is paused, so it goes on with it, unless somebody pauses this run by itself as well."""
         job = self.job(number)
         if job is None or not job.is_md or job.status not in ("running", "cancelling"):
             return False
@@ -579,23 +600,26 @@ class JobQueue(QObject):
             job.log.append(f"Pause failed: {exc}")
             self.changed.emit(number)
             return False
-        job.status = "cancelling"
+        job.status, job.md_waits = "cancelling", for_computer
         self.changed.emit(number)
         return True
 
-    def resume_md(self, number: int, after_blowup: bool = False) -> Job | None:
+    def resume_md(self, number: int, after_blowup: bool = False, first: bool = False) -> Job | None:
         """Queue a finished MD job's folder again, to continue the run (``md resume``; ``after_blowup``: also one
-        that blew up, ``--after-blowup``)."""
+        that blew up, ``--after-blowup``; ``first``: before the ones that wait)."""
         job = self.job(number)
         if job is None or not job.is_md or job.status not in FINISHED or job.output_dir is None:
             return None
+        job.md_waits = False
         return self.submit(md_job(job.output_dir, name=job.name, resume=True, variant=job.md_variant,
-                                  threads=job.md_threads, after_blowup=after_blowup))
+                                  threads=job.md_threads, after_blowup=after_blowup), first=first)
 
     def attach_md(self, folder) -> Job:
         """Follow an MD run that a supervisor already runs (started from the command line, or before the window
-        was closed)."""
-        return self.submit(md_job(folder, resume=True))
+        was closed). When it has ended before its turn to be followed, the job shows how, and does not start it again."""
+        job = md_job(folder, resume=True)
+        job.md_follow = True
+        return self.submit(job)
 
 
 def _meter_add(job: Job) -> None:
@@ -662,7 +686,7 @@ def _start_md_supervisor(job: Job):
     resume = job.md_resume or (bool(st.get("segments")) and st.get("state") in sim.RESUMABLE) or bool(st.get("unrecorded"))
     job.md_resume = resume
     return SV.start_detached(folder, resume=resume, variant=job.md_variant, threads=job.md_threads,
-                             after_blowup=job.md_after_blowup)
+                             after_blowup=job.md_after_blowup, by="window")
 
 
 def _supervisor_tail(folder, n: int = 3) -> str:

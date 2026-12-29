@@ -71,6 +71,7 @@ STALE_S = 300.0                 # a heartbeat this old from another machine: tha
 ENGINE_TIMEOUT_S = 365 * 86400.0   # no engine time limit for MD (the settings' per-program limit is for builds)
 ACCELERATORS = ("auto", "cpu", "gpu", "kokkos")
 DETACHED_ENV = "QUANTABENCH_MD_DETACHED"     # set for a supervisor started by start_detached (its stdout is the log)
+STARTED_BY_ENV = "QUANTABENCH_MD_STARTED_BY"  # "window", "queue" or "campaign": who starts, stops and resumes the run (``run_by``)
 
 
 def _log_line(folder: Path, text: str, echo: Callable[[str], None] | None) -> None:
@@ -153,10 +154,22 @@ def lock_holder(folder: str | Path) -> dict | None:
     return info if time.time() - beat < STALE_S else None
 
 
+def run_by(folder: str | Path) -> str:
+    """Who has started the run that goes on in ``folder`` on this computer: "window", "queue", "campaign" or "hand" (typed in a terminal);
+    "?" for a program that was started before an update, which does not say; "elsewhere" when another computer runs it; "" when nobody does.
+    The pause of a computer stops only a run of the one that asks, who also resumes it."""
+    holder = lock_holder(folder)
+    if holder is None:
+        return ""
+    return "elsewhere" if holder.get("machine", machine_name()) != machine_name() else str(holder.get("by") or "?")
+
+
 @contextlib.contextmanager
 def held_lock(folder: Path, force: bool = False):
     path = folder / sim.LOCK_FILE
-    me = {"pid": os.getpid(), "machine": machine_name(), "started": sim.now_iso()}
+    # a window, queue or agent that runs since before an update sets DETACHED_ENV alone, and starts the new code: it does not say who it is
+    by = os.environ.get(STARTED_BY_ENV) or ("?" if os.environ.get(DETACHED_ENV) else "hand")
+    me = {"pid": os.getpid(), "machine": machine_name(), "started": sim.now_iso(), "by": by}
     with contextlib.suppress(Exception):
         import psutil
 
@@ -1292,15 +1305,15 @@ def supervisor_command(folder: str | Path, *, resume: bool = False, variant: str
 
 def start_detached(folder: str | Path, *, resume: bool = False, variant: str | None = None,
                    threads: int | None = None, lammps: str | None = None, priority: str | None = None,
-                   ignore_preflight: bool = False, after_blowup: bool = False) -> subprocess.Popen:
+                   ignore_preflight: bool = False, after_blowup: bool = False, by: str = "hand") -> subprocess.Popen:
     """Start the supervisor as a process of its own that outlives the caller (the GUI, a terminal): no console
     window, its own process group, out of the caller's job object where Windows allows it; its output is appended to
-    ``supervisor.log`` in the folder."""
+    ``supervisor.log`` in the folder. ``by``: for ``run_by``."""
     folder = Path(folder).resolve()
     cmd = supervisor_command(folder, resume=resume, variant=variant, threads=threads, lammps=lammps, priority=priority,
                              ignore_preflight=ignore_preflight, after_blowup=after_blowup)
     out = open(folder / sim.SUPERVISOR_LOG, "a", encoding="utf-8")  # noqa: SIM115 - handed to the child
-    env = {**os.environ, "PYTHONUNBUFFERED": "1", DETACHED_ENV: "1"}   # its own lines go to the log once
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", DETACHED_ENV: "1", STARTED_BY_ENV: by}   # its own lines go to the log once
     kwargs: dict = {"cwd": str(folder), "stdin": subprocess.DEVNULL, "stdout": out, "stderr": subprocess.STDOUT,
                     "close_fds": True, "env": env}
     try:

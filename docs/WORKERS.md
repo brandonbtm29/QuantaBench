@@ -216,18 +216,38 @@ computer are all off. So:
 
 | | `--drain` (the default) | `--now` |
 |---|---|---|
-| Molecule jobs, of the worker or in the window | the molecules in progress finish, then the job stops and frees its lanes, memory and GPU | they stop at their next checkpoint and start again after the resume |
+| A job of the worker | the molecules in progress finish, then the job stops and frees its lanes, memory and GPU | they stop at their next checkpoint and start again from the beginning after the resume |
+| Molecules that run in the window | the ones in progress finish; the batch holds, with its lanes, memory and GPU | the same as for the worker; the batch holds |
 | A grid that is followed | gives the paused computer's unstarted molecules to the others, as in DIST-7 below | the same, with the molecules that were stopped |
 | The MD queue | the current run finishes, with its analysis; the next one waits | the run stops at its next pause point with a checkpoint, and is continued first |
 | A campaign's agent | the current run finishes; it claims, builds and starts nothing | the run stops with a checkpoint, and is continued first |
-| MD runs started from the window | the current run finishes; queued ones wait | the run stops with a checkpoint; the window resumes it, if it is still open |
+| MD runs started from the window | the current run finishes; queued ones wait | the run stops with a checkpoint; the window resumes it first, if it is still open and nobody has paused, resumed or cancelled that run by itself meanwhile |
 
-A stop for this pause does not count against the 6 starts of an MD run. A drain can be turned into a now at any time. An agent under the
-pause waits and goes on by itself; a stop file ends it. While **every** computer is paused, a grid moves no molecules, because the others
-are about to stop as well, and `batch run` still counts the paused computers as ready.
+A stop for this pause does not count against the 6 starts of an MD run. A drain can be turned into a now at any time. The MD queue's own hours
+and times still count under a drain, so they may stop the current run before it is done. An agent under the pause waits and goes on by itself; a
+stop file ends it.
 
-**Not held:** a command that somebody types in a terminal (`build`, `md run`, `md resume`), analyses, and a benchmark that somebody starts on the
-computer itself. A worker's own first benchmark waits.
+While **every** computer is paused, a grid moves no molecules, because the others are about to stop as well, and `batch run` still counts the
+paused computers as ready. The same is true for the seconds in which the end of that pause has reached the computer that follows the grid and not
+yet the others: each worker says whether it is this pause alone that holds it (`every_only`). After five minutes the grid stops waiting for a computer
+that has not heard, says so in its log, and gives its molecules to the others.
+
+**Campaigns and long pauses.** A run that has not changed for `stale_claim_h` (48 h) counts as abandoned, and its slot opens for the other computers
+(docs/CAMPAIGNS.md). While every computer is paused, each agent notes in time that its unfinished runs are still its own. A computer that is paused by
+itself for that long hands its slots over, which is what the limit is for.
+
+**Not held:**
+
+- a command that somebody types in a terminal (`build`, `md run`, `md resume`), also with `--detach` and when a window follows that run;
+- an MD run that a window has started and that goes on after that window was closed. The next window that opens there follows it when it is in the output
+  folder, and then asks it to stop if the pause says "now";
+- analyses, and a benchmark that somebody starts on the computer itself (the Machines dock, `machines --bench`).
+
+`machines pause` and `machines paused` list such MD runs of this computer with the `md pause` command of each, as far as they are in the output folder (at
+most two folders deep). A run that was started elsewhere is not found.
+
+**Benchmarks of the worker.** Its own first benchmark waits. One that it runs when the pause comes finishes, or with `--now` stops and saves nothing; the
+worker's first one then starts again after the pause. A paused worker refuses one that another computer asks for.
 
 ### A computer that is off, asleep or offline
 
@@ -237,8 +257,9 @@ is done. The others follow once the file has reached them (the worker looks ever
 - One that is off or asleep finds the file when it is back, before or after SyncThing has brought the newest one. **It can work for the time
   until the file has arrived.** If it must not, pause it on its own keyboard.
 - The same holds for a resume: it goes on when it hears of it.
-- `machines paused` and the Status column show who has read the pause: the worker, the queue and the agents write what they have seen into
-  their own status files. "Not confirmed" is a computer that has not, or whose word has not come back yet.
+- `machines paused` shows who has read the pause: the worker, the queue and the agents write what they have seen into their own status files. In the
+  Machines dock, "not confirmed" is a computer whose worker or MD queue is at work and has not said so yet; the dock does not look at campaigns. What is
+  not at work has nothing to confirm.
 - Two people who press at the same time: SyncThing keeps one file and a conflict copy, and the newest change of the two counts.
 - A computer with a settings folder of its own is not covered.
 
@@ -249,9 +270,16 @@ pause, since somebody has set one there. `machines resume` writes it anew.
 
 A worker, a queue or an agent that was started before the update does not know these files and works on. So does a campaign that runs a
 frozen copy of older code (`code/`). `machines paused` says so and names the command that stops that one: `worker pause`, `md queue pause` or
-`campaign pause`. Restart the worker and the queue after the update.
+`campaign pause`. Restart the worker and the queue after the update. An MD run that goes on while the queue or the agent is restarted is asked to
+stop by the new process, when the pause says "now". Resume in the Campaigns dock starts no agent with older code while the pause holds.
 
-**A WSL2 instance** (`bench-pc-wsl`) uses the processor and the GPU of its Windows computer, so the pause of `bench-pc` holds it as well.
+### Names
+
+- **A WSL2 instance** (`bench-pc-wsl`) uses the processor and the GPU of its Windows computer, so the pause of `bench-pc` holds it as well.
+  `machines resume bench-pc-wsl` lifts its own pause alone, and says so when `bench-pc` still holds it. The buttons in the window do the same; when only
+  `bench-pc` holds the instance they name `bench-pc`, and change its pause.
+- **A worker with a name of its own** (`worker --name second`) follows the computer it runs on, and `machines paused` lists it there. The same goes
+  for an agent started with `campaign work --machine NAME`.
 
 ## Pausing a machine, a closing laptop (DIST-7)
 

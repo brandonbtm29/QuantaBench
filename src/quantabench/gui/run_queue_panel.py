@@ -323,6 +323,7 @@ class RunQueuePanel(QWidget):
         self.win = win
         self.ov: dict | None = None
         self._loading = self._acting = False
+        self._again = False                       # the pause of a computer has changed while a look was under way
         self.loaded_at = 0.0
         lay = QVBoxLayout(self)
         top = QHBoxLayout()
@@ -411,18 +412,27 @@ class RunQueuePanel(QWidget):
     def machine(self) -> str:
         return self.machine_box.currentData() or Q.machine_name()
 
+    def look_again(self) -> None:
+        """The pause of a computer has changed: show it, also when a look that began before the change is still under way."""
+        if self._loading:
+            self._again = True
+        elif self.isVisible():
+            self.refresh()
+
     def refresh(self, wait: bool = False) -> None:
         if self._loading:
             return
-        machine = self.machine()
+        self._again, machine = False, self.machine()
 
         def done(ov):
             self._loading = False
             if ov is not None and machine == self.machine():
                 self.show_overview(ov)
+            if self._again:
+                self.refresh()
 
         def failed(msg):
-            self._loading = False
+            self._loading = self._again = False
             self.head.setText(f"The queue could not be read: {msg}")
 
         if wait:
@@ -660,6 +670,6 @@ def install(win) -> None:
             break
     dock.visibilityChanged.connect(panel.on_visibility)
     if getattr(win, "computer_pause", None) is not None:
-        win.computer_pause.changed.connect(lambda _st: panel.refresh() if panel.isVisible() else None)
+        win.computer_pause.changed.connect(lambda _st: panel.look_again())
     win.run_queue_dock = dock
     win.run_queue_panel = panel
