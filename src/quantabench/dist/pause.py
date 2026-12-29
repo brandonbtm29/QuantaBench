@@ -463,14 +463,15 @@ def _md_parts(st: Mapping, campaigns: Iterable[Path]) -> list[dict]:
 
     out: list[dict] = []
     with contextlib.suppress(Exception):
-        theirs, mine = [], simulate.attachable(settings.load().output_path())
-        with contextlib.suppress(Exception):
-            record = Q.load_state()
-            theirs = [e.path.resolve() for e in Q.load().runs if Q.is_running(e, record)]
+        theirs, mine = [], {f.resolve(): f for f in simulate.attachable(settings.load().output_path())}
+        with contextlib.suppress(Exception):                  # a run of the queue can be anywhere, and somebody may have resumed it by hand
+            record, queue = Q.load_state(), Q.load().runs
+            theirs = [e.path.resolve() for e in queue if Q.is_running(e, record)]
+            mine.update({e.path.resolve(): e.path for e in queue})
         inside = [Path(c).resolve() for c in campaigns]
-        for folder in mine:
-            by, path = SV.run_by(folder), folder.resolve()
-            if by in ("", "queue", "campaign") or by == "?" and (path in theirs or any(path.is_relative_to(c) for c in inside)):
+        for path, folder in mine.items():
+            by = SV.run_by(folder)
+            if by in ("", "elsewhere", "queue", "campaign") or by == "?" and (path in theirs or any(path.is_relative_to(c) for c in inside)):
                 continue
             stop, held = f"quantabench-cli md pause {quoted(folder)}", by == "window"
             if not st["paused"]:

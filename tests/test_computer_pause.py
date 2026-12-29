@@ -772,6 +772,13 @@ def test_md_runs_that_belong_to_nobody_are_named(runs, monkeypatch, capsys):  # 
     assert text() == "is running, and stops at its next checkpoint"
     lock["by"] = "queue"                                                  # the MD queue's own line tells of that one
     assert text() == ""
+    monkeypatch.setattr(simulate, "attachable", lambda root, depth=2: [])
+    lock["by"] = "hand"
+    assert text() == ""                                                   # in a folder that nobody looks in
+    Q.add(runs[:1])                                                       # resumed by hand while the queue waits, wherever it is
+    assert text() == "is running, and stops at its next checkpoint"
+    monkeypatch.setattr(simulate, "attachable", lambda root, depth=2: [runs[0]])
+    assert [p["part"] for p in P.overview([None], [])["computers"][0]["parts"]].count("MD run r1") == 1
 
 
 def test_a_run_paused_by_itself_stays_so_after_the_computers_pause(runs, monkeypatch):  # noqa: F811

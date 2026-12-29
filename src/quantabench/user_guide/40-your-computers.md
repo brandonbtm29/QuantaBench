@@ -379,7 +379,8 @@ A pause lasts until you resume it, also when the computer restarts.
   it has read the pause.
 - **Not held:** a command that you type in a terminal, such as `build` or `md run`, also when the window shows that run;
   a benchmark that you start on the computer itself; and an MD run of the window once you have closed that window.
-  `machines paused` lists these MD runs with the command that stops each, when they are in the output folder.
+  `machines paused` lists these MD runs with the command that stops each, when they are in the output folder or on the
+  MD queue's list.
 - **WSL2** uses the processor and the GPU of its Windows computer, so the pause of the Windows computer holds it too.
 - **A campaign** gives the unfinished runs of a computer that is paused by itself for more than two days to the others. A pause
   of every computer does not do that.
