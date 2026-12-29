@@ -162,7 +162,7 @@ def run(s: Set, done: dict, args, level: str, save) -> None:
         print(key, done[key]["dG_kcal"], "revised" if revised else "", seconds, "s", flush=True)
 
     def lost(host, guest, exc) -> None:
-        name = next(n for n, h, g, _m in todo if X.group(h)[0] in (host, X.group(h)[1]) and X.group(g)[0] in (guest, X.group(g)[1]))
+        name = next(n for n, h, g, _m in todo if [x or smiles for x, smiles in (X.group(h), X.group(g))] == [host, guest])
         done[f"{level}/{s.key}/{name}"] = {"error": f"{type(exc).__name__}: {exc}"}
         save()
         print(f"{level}/{s.key}/{name}", done[f"{level}/{s.key}/{name}"]["error"], flush=True)

@@ -495,6 +495,7 @@ def test_the_benchmark_says_what_was_checked(engines, monkeypatch, tmp_path, cap
     spec.loader.exec_module(bench)
     monkeypatch.setattr(bench, "SETS", {"made-up": bench.Set("made-up", "Alcohols and water", "nobody", tuple((x, "O", NAMED[x], m) for x, m in (
         ("butanol", -1.0), ("pentanol", -2.0))), "relative")})
+    monkeypatch.setattr(X, "_solvation", lambda *x: 0.0)                              # it is water there, which xtb would do
     engines["finds"] = {BUTANOL}
     file = tmp_path / "r.json"
     argv = [str(file), "--set", "made-up", "--level", "gfn2", "--poses", "6", "--threads", "1"]
@@ -508,6 +509,11 @@ def test_the_benchmark_says_what_was_checked(engines, monkeypatch, tmp_path, cap
     assert bench.main(argv) == 0
     out = capsys.readouterr().out
     assert "missed a better pose" not in out and "Pose check: 1 of 2 pairs were tried" in out
+    engines["breaks"] = lambda method, numbers, starts: len(numbers) == WATER + ATOMS[PENTANOL]
+    file.unlink()                                                                    # one pair that fails does not stop the set
+    assert bench.main(argv) == 0
+    done = json.loads(file.read_text(encoding="utf-8"))
+    assert "xtb fell over" in done["gfn2/made-up/pentanol"]["error"] and "dG_kcal" in done["gfn2/made-up/butanol"]
 
 
 # ------------------------------------------------------------------------------------------------- who is related
