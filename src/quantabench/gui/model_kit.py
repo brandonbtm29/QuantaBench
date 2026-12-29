@@ -790,7 +790,7 @@ class ModelKitPanel(QWidget):
         win.viewer.set_stubs(None, redraw=False)
         win.viewer.clear()
         win.viewer2d.clear()
-        win._shown_key = None
+        win._shown_key = win.shown_mol = None
         if win.viewer.mode == "build":
             win.set_view_mode("rotate")
         if select is not None and win.mol_list.select_id(select):

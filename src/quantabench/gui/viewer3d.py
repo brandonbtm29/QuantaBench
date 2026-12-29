@@ -414,7 +414,8 @@ class MoleculeViewer3D(QWidget):
     def show_rdkit(self, mol, conf_id: int = -1, reset_camera: bool = True,
                    charges: Sequence[float] | None = None) -> None:
         conf = mol.GetConformer(conf_id)
-        atoms = Atoms([a.GetSymbol() for a in mol.GetAtoms()], positions=np.array(conf.GetPositions()))
+        symbols = [a.GetSymbol() if a.GetAtomicNum() else "X" for a in mol.GetAtoms()]        # X: the charge site of a four-site water
+        atoms = Atoms(symbols, positions=np.array(conf.GetPositions()))
         if charges is None:
             charges = charges_from_rdkit(mol)
         self.show_atoms(atoms, bonds_from_rdkit(mol), reset_camera, charges=charges)

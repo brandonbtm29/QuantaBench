@@ -118,7 +118,7 @@ keys, choose the *Spartan* keymap.
 - Close project: none → **Ctrl+W** (the platform's Close).
 - Methods guide: F1 → the platform's Help key (F1 on Windows and Linux, ⌘? on macOS; since UI-10 ⌥⌘/ and F1 on
   macOS, where ⌘? is the system's Help search).
-- Workspaces on macOS: Control+1-5 → **⌥⌘1-5** (Windows and Linux keep Alt+1-5).
+- Workspaces on macOS: Control+1-5 → **⌥⌘1-5** (Windows and Linux keep Alt+1-5). Force fields, added 2026-12-29, has the 6 on both.
 - Cancel: Shift+Esc, and ⌘. on macOS too.
 - Reset view (R) works in the structure views instead of window-wide (lists keep their type-ahead); Esc clears the
   selection in the 2D view as well as the 3D view.
@@ -186,6 +186,7 @@ Model Kit's actions (UI-7) and Paste, Copy molecules and Copy as (UI-4) are in t
 | Workspace | Build workspace | Alt+1 | ⌥⌘1 | window | `workspace.build` |
 | Workspace | Calculate workspace | Alt+2 | ⌥⌘2 | window | `workspace.calculate` |
 | Workspace | Simulate workspace | Alt+3 | ⌥⌘3 | window | `workspace.simulate` |
+| Workspace | Force fields workspace | Alt+6 | ⌥⌘6 | window | `workspace.forcefields` |
 | Workspace | Analyze workspace | Alt+4 | ⌥⌘4 | window | `workspace.analyze` |
 | Workspace | Library workspace | Alt+5 | ⌥⌘5 | window | `workspace.library` |
 | Playback | Previous conformer (or molecule, in the bar's Molecules mode) | Left | Left | views | `playback.previous` |

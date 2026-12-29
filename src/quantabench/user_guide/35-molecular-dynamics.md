@@ -84,6 +84,9 @@ times over.
 | `openff` | most organic molecules | not tested here on perfluorinated liquids |
 | `gaff2` | most organic molecules | perfluorinated chains: perfluorohexane's σ came out 2.6 times too high |
 
+To see what a molecule gets from any of these, value by value and side by side, open the Force fields workspace
+([its chapter](37-force-fields.md)) or use `quantabench-cli ff compare`.
+
 Leave the choice alone and QuantaBench takes `oplsaa`, or `oplsaa-pf` where only that one types the molecule, and records
 which. `openff` and `gaff2` need a conda environment of their own ([docs/ENGINES.md](../../../docs/ENGINES.md)). LigParGen is the Jorgensen
 group's program, with their terms: [when it is not found](60-troubleshooting.md), and [what to cite](methods:ligpargen).
@@ -131,7 +134,7 @@ This gives any organic molecule a set of OPLS-AA parameters and tells you where 
 important line is the grade:
 
 - **All published**: every number comes from a published table. That is where the numbers come from, not a promise that this liquid was tested.
-- **Some fallbacks**: some numbers are borrowed from the nearest group, or the charges were computed.
+- **Some fallbacks**: some numbers are borrowed from the nearest group or were fitted by QuantaBench, or the charges were computed.
 - **Mostly fallbacks**: half or more of the terms are borrowed. Use it to see something move, not to measure.
 
 The first time, it downloads a table of published values from the foyer project (0.4 MB). A computer without internet takes it from a file:
@@ -139,6 +142,9 @@ The first time, it downloads a table of published values from the foyer project 
 
 The folder has the report (`ff_report.md`), the same as a table for other programs, and `torsions_to_fit.json`: the rotations that need a fit to quantum
 chemistry, the most important first. Fitted values go into `overrides_template.json`, which the runs take with `--overrides`.
+
+[The Force fields workspace](37-force-fields.md#what-one-molecule-gets) shows the same in the window, and **Fits** there draws a fitted torsion against
+its scan.
 
 To run the molecule, choose the force field by name; QuantaBench never picks this one by itself:
 

@@ -94,7 +94,7 @@ def test_workspace_definitions():
     from quantabench.gui import workspaces
 
     keys = [w.key for w in workspaces.WORKSPACES]
-    assert keys == ["build", "calculate", "simulate", "analyze", "library"]
+    assert keys == ["build", "calculate", "simulate", "forcefields", "analyze", "library"]
     assert workspaces.DEFAULT in keys
     from quantabench.gui import keymap
 
@@ -155,7 +155,7 @@ def test_switching_shows_each_workspaces_docks(tmp_path):
         want = max(270, w.mol_dock.minimumSizeHint().width(), w.mol_dock.minimumWidth())
         assert _wait(app, lambda: abs(w.mol_dock.width() - want) < 30, 3), (w.mol_dock.width(), want)
         assert w.workspaces.bar.objectName() == "activity_bar" and not w.workspaces.bar.isHidden()
-        for key in ("build", "calculate", "simulate", "analyze", "library", "calculate", "build"):
+        for key in ("build", "calculate", "simulate", "forcefields", "analyze", "library", "calculate", "build"):
             w.set_workspace(key)
             _wait(app, lambda: False, 0.1)
             assert w.workspaces.current == key and w.workspaces.actions[key].isChecked()
@@ -187,7 +187,7 @@ def test_switching_shows_each_workspaces_docks(tmp_path):
         assert w.workspaces.actions["library"].objectName() == "workspace.library"
         assert QKeySequence("Ctrl+Alt+5" if sys.platform == "darwin" else "Alt+5") == \
             w.workspaces.actions["library"].shortcut()
-        sub.actions()[4].trigger()
+        sub.actions()[5].trigger()
         assert w.workspaces.current == "library"
         with pytest.raises(KeyError):
             w.set_workspace("nope")

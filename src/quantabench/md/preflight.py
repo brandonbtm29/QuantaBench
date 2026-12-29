@@ -604,7 +604,8 @@ def _guessed(ctx: _Ctx) -> list[Finding]:
         if m.get("forcefield") == "oplsaa-any" and tier and tier != "all published":     # FF-PIPE's grade
             out.append(Finding(fid, "warning", f"{name}: parameter grade {tier.upper()} ({m.get('recipe', '')}): this is not a "
                                "validated force field",
-                               "read ff_report.md (quantabench-cli ff report FOLDER), fit the listed torsions, and check the liquid's "
+                               "read the parameters with their sources (quantabench-cli ff report FOLDER, or the Force fields workspace), "
+                               "fit the listed torsions, and check the liquid's "
                                "density and heat of vaporization against measured values before trusting other results",
                                values={"molecule": name, "grade": tier}))
         choice = m.get("ff_choice") or {}

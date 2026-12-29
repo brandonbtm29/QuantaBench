@@ -966,7 +966,7 @@ def backend_available(key: str) -> tuple[bool, str]:
                            "quantabench-cli settings --engine-path ligpargen=PATH)")
         return True, f"LigParGen {prog.version} (BOSS {prog.boss or '?'}): {prog.path}"
     py = driver_python()
-    return (py is not None), (py or "AmberTools not found (see quantabench.md.forcefield)")
+    return (py is not None), (py or "AmberTools not found (docs/ENGINES.md says how to add it)")
 
 
 def _refusal_reason(exc: Exception) -> str:

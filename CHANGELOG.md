@@ -2,6 +2,18 @@
 
 ## Unreleased (after 0.4.0)
 
+### A Force fields workspace (FF-PIPE, 2026-12-29)
+- **The window has a sixth workspace, Force fields** (Alt+6), after Simulate. Select a molecule and its parameters are there: atom types, charges, Lennard-Jones,
+  bonds, angles, torsions and impropers, each with its source and with a word for how sure it is. A line marks its atoms in the 2D and 3D views, and atoms
+  selected there filter the table.
+- **Whole lists, side by side.** A table of all molecules with grades and missing groups, the group that most of them need first; several molecules, several force
+  fields or finished run folders in columns, lined up atom by atom when the molecule is the same; the published tables, searchable.
+- **Torsions against quantum chemistry.** A plot of the energy of turning a bond with any of the force fields or an overrides file, over a scan's points. The six
+  perfluoroether scans behind `refit2026` now come with QuantaBench. Fits to liquids (`md ff-step`, `md ff-surrogate`) can be opened and set side by side.
+- **On the command line:** `ff list`, `ff coverage`, `ff compare`, `ff torsion` and `ff fits`. Energies are in kJ/mol unless you ask for kcal/mol; `ff fits` keeps the units of
+  the overrides files.
+- The user guide has a chapter on it, [Looking at force fields and their parameters](src/quantabench/user_guide/37-force-fields.md).
+
 ### One pause for a computer, and one for all of them (PAUSE-1, 2026-12-29)
 - **`machines pause [NAME]`** holds all the work of a computer: its worker, its MD run queue and its campaigns. **`machines pause --all`** holds every computer that
   shares the settings folder. What runs finishes, or stops at its next checkpoint with `--now`: an MD run goes on from there later, a molecule starts

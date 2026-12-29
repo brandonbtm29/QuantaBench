@@ -346,7 +346,8 @@ liquid with a measured one before a slab, as for every `transferred` molecule.
 
 A molecule with the refit is labelled `transferred`, its torsions are called `pfe-refit ...` in ff.params, and the methods paragraph says they are not the
 published ones. `scripts/ether_torsions.py` prints the tables (`table`), repeats the fit (`fit`), shows a profile term by term (`decompose A`) and draws
-the figure (`figure`). The scans are in `tests/data/ether_torsions_qm.json`.
+the figure (`figure`). The scans are in `src/quantabench/md/data/ether_torsions_qm.json`. `quantabench-cli ff torsion` compares any force field here with these
+scans, or with your own in a file laid out like this one, and needs neither OpenMM nor the repository.
 
 ## Parameters for any molecule: `--ff oplsaa-any` (FF-PIPE, 2026-12-25)
 

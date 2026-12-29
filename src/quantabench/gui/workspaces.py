@@ -1,6 +1,6 @@
-"""Task workspaces (UI-1): the activity bar on the left switches the window between Build, Calculate, Simulate,
-Analyze and Library (Alt+1 ... Alt+5; Command+Option+1 ... on macOS: the keymap's "workspace.<key>" actions,
-``gui.keymap``).
+"""Task workspaces (UI-1): the activity bar on the left switches the window between Build, Calculate, Simulate, Force
+fields, Analyze and Library (Alt+1 ... Alt+6; Command+Option+1 ... on macOS: the keymap's "workspace.<key>" actions,
+``gui.keymap``. Force fields stands after Simulate and has the last number, because the others kept theirs).
 
 A workspace is a set of docks around the shared 2D/3D view and playback bar: which docks are shown, where, and
 which tab of a group is in front. The view, the molecule list, the selection and every panel are the same objects
@@ -32,8 +32,8 @@ from . import keymap
 #: bump when the default layouts change incompatibly: saved arrangements of an older version are dropped
 #: (2: Analyze gained the Table and Plot docks, UI-3; 3: Calculate gained the Jobs dock, UI-5; 4: Build gained the
 #: Model Kit dock, UI-7; 5: Simulate gained the Campaigns dock, CAMPAIGN-2; 6: Simulate gained the Run queue
-#: dock, RUN-QUEUE-1)
-STATE_VERSION = 6
+#: dock, RUN-QUEUE-1; 7: the Force fields workspace with its two docks, FF-PIPE)
+STATE_VERSION = 7
 
 
 @dataclass(frozen=True)
@@ -68,6 +68,11 @@ WORKSPACES: tuple[Workspace, ...] = (
               "Simulate: molecular dynamics, set up step by step (a liquid slab; a molecule on a surface with the "
               "Surface builder) and run as jobs",
               left=("molecules",), right=("simulate", "appearance"), bottom=("results", "jobs", "run_queue", "campaigns")),
+    # as in OVITO: the settings on the right, the data of what is in the view below it
+    Workspace("forcefields", "Force fields",
+              "Force fields: the parameters each molecule gets and where they come from, compared across molecules, "
+              "force fields and fits",
+              left=("molecules",), right=("forcefield", "appearance"), bottom=("parameters",)),
     # the table across the bottom (its plot on the right), with the selected molecule's conformers, spectra and
     # surfaces a tab away
     Workspace("analyze", "Analyze",
@@ -86,7 +91,7 @@ MANAGED = tuple(dict.fromkeys(name for w in WORKSPACES for name in w.docks))
 #: where a dock goes when a workspace does not use it (hidden)
 _HOME = {"molecules": Qt.DockWidgetArea.LeftDockWidgetArea, "results": Qt.DockWidgetArea.BottomDockWidgetArea,
          "jobs": Qt.DockWidgetArea.BottomDockWidgetArea, "campaigns": Qt.DockWidgetArea.BottomDockWidgetArea,
-         "run_queue": Qt.DockWidgetArea.BottomDockWidgetArea,
+         "run_queue": Qt.DockWidgetArea.BottomDockWidgetArea, "parameters": Qt.DockWidgetArea.BottomDockWidgetArea,
          "spectra": Qt.DockWidgetArea.BottomDockWidgetArea, "table": Qt.DockWidgetArea.BottomDockWidgetArea}
 _AREAS = (("left", Qt.DockWidgetArea.LeftDockWidgetArea), ("right", Qt.DockWidgetArea.RightDockWidgetArea),
           ("bottom", Qt.DockWidgetArea.BottomDockWidgetArea))
@@ -102,6 +107,11 @@ _ICONS = {
     "simulate": ('<path d="M2.5 13c2.5-7 5-7 7.5 0s5 7 7.5 0 3-4 4-3" fill="none" stroke="{c}" stroke-width="1.8" '
                  'stroke-linecap="round"/><circle cx="6.2" cy="8.2" r="1.7" fill="{c}"/>'
                  '<circle cx="13.8" cy="17.8" r="1.7" fill="{c}"/>'),
+    # two atoms and the spring between them: a bonded term
+    "forcefields": ('<circle cx="4.6" cy="12" r="3" fill="none" stroke="{c}" stroke-width="1.8"/>'
+                    '<circle cx="19.4" cy="12" r="3" fill="none" stroke="{c}" stroke-width="1.8"/>'
+                    '<path d="M7.6 12l1.3-3.6 2 7.2 2.2-7.2 2 7.2 1.3-3.6" fill="none" stroke="{c}" stroke-width="1.6" '
+                    'stroke-linejoin="round" stroke-linecap="round"/>'),
     "analyze": ('<path d="M4 3v17h17" fill="none" stroke="{c}" stroke-width="1.8" stroke-linecap="round" '
                 'stroke-linejoin="round"/><circle cx="8.5" cy="15" r="1.6" fill="{c}"/><circle cx="12" cy="11.5" '
                 'r="1.6" fill="{c}"/><circle cx="15.5" cy="12.5" r="1.6" fill="{c}"/><circle cx="18.5" cy="6.5" '

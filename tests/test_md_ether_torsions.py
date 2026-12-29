@@ -27,7 +27,7 @@ from quantabench.md import solvation_analysis as SA
 from quantabench.md import write_up as WU
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "tests" / "data" / "ether_torsions_qm.json"
+DATA = ROOT / "src" / "quantabench" / "md" / "data" / "ether_torsions_qm.json"
 PROPYL = "FC(F)(F)C(F)(F)C(F)(F)OC(F)(F)F"            # CF3CF2CF2OCF3
 HFE7000 = "COC(F)(F)C(F)(F)C(F)(F)F"
 

@@ -35,7 +35,7 @@ import functools
 import itertools
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -1006,9 +1006,54 @@ def after_overrides(tm, before: dict) -> None:
     _grade(tm)
 
 
+def _computed_charges(tm) -> str:
+    """The charge model of a force field whose charges a program computes; "" for the others."""
+    from . import forcefield as F
+
+    if tm.forcefield in ("openff", "gaff2"):
+        return "AM1-BCC"
+    lpg = (tm.options or {}).get("ligpargen") or {}
+    if lpg or tm.forcefield in F.LIGPARGEN_FFS:
+        return str(lpg.get("charges") or "1.14*CM1A-LBCC") + (", averaged" if lpg.get("charges_averaged") else "")
+    return ""
+
+
+def stated(tm):
+    """``tm`` with the statuses its own typing does not record, for a molecule of any force field: the user's overrides, the O of a
+    hydrofluoroether, its fitted C-O-C angle, and charges that a program computed (AM1-BCC, 1.14*CM1A-LBCC). ``tm`` itself is not changed."""
+    from . import forcefield as F
+
+    for label, t in tm.angle_types.items():
+        if label.startswith("hfe ") and "TRANSFER:" not in t.source:      # fitted here, and the source text does not carry the mark a torsion's has
+            marked = replace(t, source=f"{t.source}; TRANSFER: {PF.HFE_WHY}")
+            tm = replace(tm, angle_types={**tm.angle_types, label: marked})
+            break
+    if tm.forcefield == KEY:
+        return tm
+    o = dict(tm.options or {})
+    if tm.forcefield == "oplsaa-pf" and not o.get("atom_status"):
+        o["atom_status"] = [TRANSFERRED if t in PF.TYPES and PF.TYPES[t].family == "hfe" else PUBLISHED for t in tm.atom_types]
+    if (model := _computed_charges(tm)) and not o.get("charges"):
+        o["charges"] = {"scheme": model, "label": f"{model} charges", "status": COMPUTED}
+    if tm.overrides and not o.get("overridden"):
+        labels = [k.removeprefix("dihedral ") for k in tm.overrides if k.startswith("dihedral ")]
+        o["overridden"] = {"lj": [t for t in tm.lj_types if t in tm.overrides], "charges": any(k.startswith("charge") for k in tm.overrides),
+                           "dihedral": [k for k in tm.dihedral_types if any(F._same_dihedral(x, k) for x in labels)]}
+    return replace(tm, options=o)
+
+
+def charge_model(tm) -> dict:
+    """Where the charges of ``tm`` are from (``label``, ``status``), in one place for the provenance table and every line that says it."""
+    o = stated(tm).options
+    if (o.get("overridden") or {}).get("charges"):
+        return {"label": "the user's overrides", "status": OVERRIDDEN}
+    return o.get("charges") or {"scheme": "published", "label": "the force field's own charges", "status": PUBLISHED}
+
+
 def provenance(tm) -> list[dict]:
-    """One row per parameter of ``tm``: kind, name, where it is used, value, unit, source, status. Works for a molecule of any force field;
-    for those typed elsewhere every table value counts as published unless its source says otherwise."""
+    """One row per parameter of ``tm``: kind, name, where it is used, value, unit, source, status (``stated``). Works for a molecule of any
+    force field; for those typed elsewhere every table value counts as published unless its source says otherwise."""
+    tm = stated(tm)
     rows: list[dict] = []
     atom_status = tm.options.get("atom_status") or [PUBLISHED] * tm.n_atoms
     over = tm.options.get("overridden") or {}
@@ -1024,12 +1069,10 @@ def provenance(tm) -> list[dict]:
                          "unit": "sigma Å, epsilon kcal/mol", "status": s,
                          "source": t.source if s not in FALLBACKS else f"{MARK_ANALOGY}: the nearest OPLS-AA type by element, hybridisation "
                                    f"and neighbours (rule {how or 'see atom_rules'}); the type itself is {t.source}"})
-    qi = tm.options.get("charges") or {"scheme": "published", "label": "the force field's own charges", "status": PUBLISHED}
+    qi = charge_model(tm)
     by_type: dict[tuple[str, float], int] = {}
     for t, q in zip(tm.atom_types, tm.charges):
         by_type[(t, round(float(q), 4))] = by_type.get((t, round(float(q), 4)), 0) + 1
-    if over.get("charges"):
-        qi = {"status": OVERRIDDEN, "label": "the user's overrides"}
     for (t, q), n in by_type.items():
         src = ("replaced by the user's overrides (listed below)" if qi["status"] == OVERRIDDEN else tm.lj_types[t].source if qi["status"] == PUBLISHED else
                f"computed: {qi['label']}" + (f" (why not the tables' charges: {qi['why']})" if qi.get("why") else ""))
@@ -1086,7 +1129,7 @@ def grade(tm) -> tuple[str, str]:
             bits.append((f"{ov} of {total} are replaced by the user's overrides" if ov else "") + (" and " if ov and qov else "")
                         + ("the charges are the user's overrides" if qov else ""))
         if computed:
-            bits.append(f"the charges are computed ({(tm.options.get('charges') or {}).get('label', '')})")
+            bits.append(f"the charges are computed ({(stated(tm).options.get('charges') or {}).get('label', '')})")
         why = "; ".join(bits)
     return g, why
 
@@ -1181,11 +1224,11 @@ def report(tm) -> str:
     rows = provenance(tm)
     g, why = grade(tm)
     s = summary(tm)
-    qi = tm.options.get("charges") or {}
+    qi = charge_model(tm)
     out = [f"# Force field report: {tm.name}", "",
            f"- SMILES: `{tm.smiles}`", f"- Force field: `{tm.forcefield}`. {tm.label}",
            f"- **Parameter grade: {g.upper()}.** {why[0].upper() + why[1:]}. {GRADES[g][0].upper() + GRADES[g][1:]}.",
-           f"- Charges: {qi.get('label', 'the force field own charges')} ({qi.get('status', PUBLISHED)}). They sum to "
+           f"- Charges: {qi['label']} ({qi['status']}). They sum to "
            f"{float(np.sum(tm.charges)):+.4f} e; the molecule's charge is {f'{tm.formal_charge:+d}' if tm.formal_charge else 0}.",
            f"- Geometry used for the lengths and angles of generic terms: {tm.options.get('geometry', 'not needed')}.", "",
            "## Counts", "", "| Kind | " + " | ".join(STATUSES) + " |", "|---" * 7 + "|"]

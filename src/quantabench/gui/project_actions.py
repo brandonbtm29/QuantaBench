@@ -201,6 +201,10 @@ class ProjectController(QObject):
                 table.restore(TableState())
                 table.store.clear()
                 table.model.refresh()
+            forcefields = getattr(self.win, "forcefield_panel", None)
+            if forcefields is not None:
+                forcefields.stop()
+                forcefields.clear()
             self.win.last_run_dir = None
             self.path, self.data = None, None
         finally:
