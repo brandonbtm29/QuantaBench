@@ -78,7 +78,8 @@ class SlabChoices:
     # force field
     ff: str = ""                            # "" = the default (oplsaa, switching to oplsaa-pf when it refuses)
     fccf_torsion: str = "gromacs"           # OPLS-AA's F-C-C-F torsion: gromacs | wj2001
-    ether_torsions: str = ""                # oplsaa-pf's torsions beside a perfluoroether O: "" = the default | black2017 | refit2026
+    ether_torsions: str = ""                # the torsions beside a perfluoroether O: black2017 | refit2026 | "" = the molecule's
+                                            # default (md.oplsaa_pf.default_pfe_torsions: the refit for a perfluoroether only)
     overrides_file: str = ""                # a JSON file of parameters to replace (``--overrides``), "" = none
     ff_charges: str = "auto"                # where the charges of "oplsaa-any" come from (``--ff-charges``)
     # long range (md.long_range)
@@ -174,9 +175,11 @@ class SlabChoices:
         return self.kind == "liquid-transport"
 
     def torsion_options(self) -> dict:
-        """The torsion options of ``md.forcefield.type_molecule`` (a perfluoroether set only where ``oplsaa-pf`` can be used)."""
+        """The torsion options of ``md.forcefield.type_molecule`` (a perfluoroether set only where the force field has one)."""
+        from .forcefield import ETHER_BACKENDS
+
         return {"fccf_torsion": self.fccf_torsion or "gromacs",
-                "ether_torsions": (self.ether_torsions or None) if self.ff in ("", "oplsaa-pf") else None}
+                "ether_torsions": (self.ether_torsions or None) if self.ff in ("", *ETHER_BACKENDS) else None}
 
     @property
     def on_water(self) -> bool:
@@ -275,9 +278,7 @@ def overrides_summary(path: str | Path | None) -> str:
     data = read_overrides(path)
     if data is None:
         return ""
-    unknown = sorted(set(data) - {"lj", "charges", "dihedrals", "source", "note"})
-    if unknown:                                                   # the wording of TypedMolecule.apply_overrides
-        raise F.ForceFieldError(f"overrides: unknown section(s) {', '.join(map(repr, unknown))} (lj, charges, dihedrals, source, note)")
+    F.check_override_sections(data)
     parts = []
     for key, what in (("lj", "Lennard-Jones"), ("charges", "charges"), ("dihedrals", "torsions")):
         sec = data.get(key) or {}
@@ -289,6 +290,8 @@ def overrides_summary(path: str | Path | None) -> str:
         names = list(sec.get("types") or {}) if key == "charges" else list(sec)
         if names:
             parts.append(f"{what}: {', '.join(map(str, names[:4]))}" + (f" and {len(names) - 4} more" if len(names) > 4 else ""))
+    if data.get("ether_torsions"):
+        parts.append(f"perfluoroether torsions: {data['ether_torsions']}")
     if not parts:
         raise F.ForceFieldError("overrides: the file replaces nothing (no lj, charges or dihedrals)")
     return "; ".join(parts) + (f" (source: {data['source']})" if data.get("source") else " (no source given)")
@@ -463,10 +466,13 @@ def crossing_config(ch: SlabChoices):
 def solvent_of(ch: SlabChoices):
     """The liquid of the choices (``md.solvation.Solvent``)."""
     from . import solvation as SV
+    from .forcefield import ether_beside
 
     if not ch.solvent.strip():
         return SV.water_solvent(ch.water)
-    return SV.type_solvent(ch.solvent.strip(), "", ch.ff or None, density=ch.density, **ch.torsion_options())
+    opts = ch.torsion_options()
+    opts["ether_torsions"] = opts["ether_torsions"] or ether_beside(read_overrides(ch.overrides_file), ch.smiles, ch.solvent)
+    return SV.type_solvent(ch.solvent.strip(), "", ch.ff or None, density=ch.density, **opts)
 
 
 @dataclass

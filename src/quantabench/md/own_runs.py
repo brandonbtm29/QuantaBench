@@ -68,6 +68,8 @@ def _at(data, path: tuple[str, ...]) -> float | None:
 
 def find(root: str | Path, smiles: str, temperature_K: float = 298.15, *, depth: int = 3, should_stop: Callable[[], bool] | None = None) -> dict[str, Value]:
     """{property (a key of ``chem.thermoml.PROPERTIES``, or "log_kia"): its ``Value``} of the molecule from the runs at most ``depth`` levels under ``root``."""
+    from .forcefield import short_label
+
     root, want, wet = Path(root).expanduser(), _key(smiles), _key(smiles, True)
     got: dict[str, list[tuple[float, float | None, str, str]]] = {}
     if not want or not root.is_dir():
@@ -90,7 +92,7 @@ def find(root: str | Path, smiles: str, temperature_K: float = 298.15, *, depth:
         kelvin = _at(meta, ("config", "temperature"))
         if keys[its] != (wet if kind == "water-surface" else want) or (kelvin is not None and abs(kelvin - temperature_K) > NEAR_K):
             continue
-        ff = str((meta.get("molecule") or {}).get("label") or "").split(" (")[0].split(":")[0].strip()
+        ff = short_label(meta.get("molecule") or {})
         for name in names:
             report = sim.read_json(folder / name) or {}
             for prop, value, error in REPORTS[name]:

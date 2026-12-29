@@ -192,7 +192,7 @@ def test_backbone_torsions_one_per_central_bond_without_rings():
     ether = F.type_molecule(PFDBE, "pfdbe", "oplsaa-pf")
     tors = TS.backbone_torsions(ether)
     labels = [t[4] for t in tors]
-    assert len(tors) == 6 and labels.count("pfe OS-CF-CF-CF") == 2 and labels.count("pfe CF-CF-OS-CF") == 2
+    assert len(tors) == 6 and labels.count("pfe-refit OS-CF-CF-CF") == 2 and labels.count("pfe-refit CF-CF-OS-CF") == 2
     assert all(len(t[5]) == 1 for t in tors)
     assert TS.backbone_torsions(F.type_molecule("CCC", "propane", "oplsaa")) == []          # hydrogens are chain ends
     assert TS.backbone_torsions(F.type_molecule("FC(F)(F)C(F)(F)C(F)(F)F", "c3f8", "oplsaa")) == []   # fluorines too

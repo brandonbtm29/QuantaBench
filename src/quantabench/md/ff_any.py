@@ -685,8 +685,8 @@ def _measure(kind: str, pos: np.ndarray, idx: tuple[int, ...]) -> float:
 class _Lookup:
     """Bonded terms of one molecule: looks each term up, remembers what it gave each label."""
 
-    def __init__(self, mol: Chem.Mol, asg: Assignment, pos: np.ndarray, geometry: str, fccf: str):
-        self.mol, self.asg, self.pos, self.geometry, self.fccf = mol, asg, pos, geometry, fccf
+    def __init__(self, mol: Chem.Mol, asg: Assignment, pos: np.ndarray, geometry: str, fccf: str, ether: str | None = None):
+        self.mol, self.asg, self.pos, self.geometry, self.fccf, self.ether = mol, asg, pos, geometry, fccf, ether
         self.recs = [type_record(t) for t in asg.types]
         self.fb: dict[tuple[str, tuple[str, ...]], list[tuple[int, ...]]] = {}     # generic bonds and angles: their atoms
 
@@ -699,7 +699,7 @@ class _Lookup:
             elif kind == "angle":
                 t = PF.angle_parameters(*types)
             else:
-                t = PF.dihedral_parameters(*types, fccf=self.fccf)
+                t = PF.dihedral_parameters(*types, fccf=self.fccf, ether=self.ether)
         except PF.PFTypingError:
             return None
         return Found(t.style, tuple(t.coeffs), t.label, t.source + (f"; TRANSFER: {t.transfer}" if t.transfer else ""),
@@ -837,23 +837,34 @@ def _from_pf(tm) -> None:
 
 
 def type_any(mol: Chem.Mol, name: str = "", smiles: str = "", *, fccf: str = O.FCCF_DEFAULT, charges: str = "auto",
-             charge_timeout: float = 3600.0):
+             charge_timeout: float = 3600.0, ether: str | None = None):
     """The ``oplsaa-any`` typing of ``mol`` (explicit H, one conformer) as a ``TypedMolecule``.
 
     ``charges``: ``auto`` (published where the tables give them for every atom, else computed: scaled CM5 with xtb, MMFF94
     charges without), ``published`` (the tables' charges or an error), or a scheme of ``md.ff_charges`` (``cm5``, ``cm5x1.2``,
-    ``gfn2``, ``mmff``: computed, whatever the tables have)."""
+    ``gfn2``, ``mmff``: computed, whatever the tables have). ``ether``: the torsions beside a perfluoroether O
+    (``md.oplsaa_pf.PFE_TORSION_SETS``). None: the default of ``oplsaa-pf`` for a molecule it types, whatever the charges; the published set for any
+    other, so also for a perfluoroether with its O in a ring (the refit is of open chains)."""
     from . import forcefield as F
 
     try:
         charge_choice(charges)
     except ValueError as exc:
         raise F.ForceFieldError(f"charges {charges!r}: choose from {', '.join(CHARGE_CHOICES)}, or cm5x<number> ({exc})") from exc
+    chosen = ether is not None
+    try:
+        ether = PF.check_pfe_torsions(ether)
+        if not chosen:                                                    # a perfluoroether's own default, with computed charges too
+            ether = PF.default_pfe_torsions(PF.assign(mol).types)
+    except PF.PFTypingError:
+        pass                                                              # not a molecule of the PF tables: the published set
+    except ValueError as exc:
+        raise F.ForceFieldError(str(exc)) from exc
     smiles = smiles or Chem.MolToSmiles(Chem.RemoveHs(mol))
     name = name or smiles
     if charges in ("auto", "published"):
         try:
-            tm = F.type_oplsaa_pf(mol, name, smiles, fccf)
+            tm = F.type_oplsaa_pf(mol, name, smiles, fccf, ether if chosen else None)
         except F.ForceFieldError:
             tm = None
         if tm is not None:
@@ -908,7 +919,7 @@ def type_any(mol: Chem.Mol, name: str = "", smiles: str = "", *, fccf: str = O.F
         styles={"bond": "harmonic", "angle": "harmonic", "dihedral": "opls", "improper": "cvff"},
         mixing=O.MIXING, special_lj=O.SPECIAL_LJ, special_coul=O.SPECIAL_COUL, formal_charge=formal,
         versions={"oplsaa_general": f"foyer {O.FOYER_COMMIT[:10]}", "oplsaa_pf_tables": f"GROMACS {O.GROMACS_COMMIT[:10]}, CL&P {PF.CLP_COMMIT[:10]}"})
-    look = _Lookup(mol, asg, pos, geometry, fccf)
+    look = _Lookup(mol, asg, pos, geometry, fccf, ether)
     for kind, terms, table, store in (("bond", bonds, tm.bond_types, tm.bonds), ("angle", angles, tm.angle_types, tm.angles),
                                       ("dihedral", dihedrals, tm.dihedral_types, tm.dihedrals)):
         for idx in terms:
@@ -943,6 +954,7 @@ def type_any(mol: Chem.Mol, name: str = "", smiles: str = "", *, fccf: str = O.F
         f"{general()['source']} (MIT, Copyright (c) 2015 Vanderbilt University): the general OPLS-AA table"]
     tm.references = list(dict.fromkeys(keys))
     F._fccf_record(tm, fccf)
+    F._ether_record(tm, ether, chosen=chosen)
     _grade(tm)
     return tm
 

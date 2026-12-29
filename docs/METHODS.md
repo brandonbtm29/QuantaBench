@@ -2225,30 +2225,30 @@ torsion.
 
 ### OPLS-AA/PF (oplsaa-pf)
 
-> OPLS-AA for fluorinated liquids from published group parameters only: types what oplsaa refuses, or says why
-> not.
+> OPLS-AA for fluorinated liquids from published group parameters: types what oplsaa refuses, or says why not.
 
 QuantaBench's OPLS-AA for fluorinated liquids and PFAS (FF-1, `md.oplsaa_pf`): the same family, with [W&J's
-perfluoroalkyl types](#oplsaa), extended only with published, OPLS-AA-compatible groups: GROMACS' other
-fluorine types (hexafluoro- and difluorobenzene, benzotrifluoride, monoalkyl fluorides,
-2,2,2-trifluoroethanol), Pádua's fluorocarbon/hydrocarbon junction torsions, Silva et al.'s
-1H,1H-perfluoroalcohols, Black et al.'s perfluoroethers and CL&P's sulfonate and trifluoroacetate heads, with
-Li⁺, Na⁺ and K⁺. It covers the perfluoroalkanes (exactly `oplsaa`'s model: a test compares them term by term),
-semifluorinated chains, benzene rings carrying H, F, CF3, CH3, CH2R or Br, monoalkyl fluorides, alcohols, TFE
-and the n:1 fluorotelomer alcohols, open-chain perfluoroethers, dialkyl ethers and hydrofluoroethers such as
-HFE-7000 (OPLS-AA's ether on one side of the O, Black et al.'s on the other: both give the O the same charge);
-the ions are typed for films on water ([A film on water: surface tension and surface
-pressure](#md-water-film); the liquid slab takes neutral molecules). Charges are never redistributed: each
-atom carries its type's published charge, and they must add up to the molecule's formal charge, with one value
-derived by Silva et al.'s published rule. Each molecule is labelled with its tier: `published` (it follows a
-published recipe), `composed` (published groups that no paper combined) or `transferred` (one labelled
-transfer). The torsions beside a perfluoroether's O come in two sets (`--ether-torsions`). `black2017`, the
-default, is Black et al.'s as published: with all terms of the force field together these bonds have barriers
-of 9 to 13 kcal/mol, 3 to 5 in quantum chemistry, so they do not turn at room temperature and a liquid keeps
-the conformers it was built with. `refit2026` replaces five of them by a fit to relaxed scans
-(ωB97X-D3(BJ)/def2-TZVPP energies on GFN2-xTB geometries); such a molecule is labelled `transferred`, and no
-liquid property has been compared with it yet. The same choice acts on the perfluoroalkyl side of a
-hydrofluoroether.
+perfluoroalkyl types](#oplsaa), extended with published, OPLS-AA-compatible groups: GROMACS' other fluorine
+types (hexafluoro- and difluorobenzene, benzotrifluoride, monoalkyl fluorides, 2,2,2-trifluoroethanol),
+Pádua's fluorocarbon/hydrocarbon junction torsions, Silva et al.'s 1H,1H-perfluoroalcohols, Black et al.'s
+perfluoroethers and CL&P's sulfonate and trifluoroacetate heads, with Li⁺, Na⁺ and K⁺. It covers the
+perfluoroalkanes (exactly `oplsaa`'s model: a test compares them term by term), semifluorinated chains,
+benzene rings carrying H, F, CF3, CH3, CH2R or Br, monoalkyl fluorides, alcohols, TFE and the n:1
+fluorotelomer alcohols, open-chain perfluoroethers, dialkyl ethers and hydrofluoroethers such as HFE-7000
+(OPLS-AA's ether on one side of the O, Black et al.'s on the other: both give the O the same charge); the ions
+are typed for films on water ([A film on water: surface tension and surface pressure](#md-water-film); the
+liquid slab takes neutral molecules). Charges are never redistributed: each atom carries its type's published
+charge, and they must add up to the molecule's formal charge, with one value derived by Silva et al.'s
+published rule. Each molecule is labelled with its tier: `published` (it follows a published recipe),
+`composed` (published groups that no paper combined) or `transferred` (one labelled transfer). The torsions
+beside a perfluoroether's O come in two sets (`--ether-torsions`). `black2017` is Black et al.'s as published:
+with all terms of the force field together these bonds have barriers of 9 to 13 kcal/mol, 3 to 5 in quantum
+chemistry, so they do not turn at room temperature and a liquid keeps the conformers it was built with.
+`refit2026` replaces five of them by a fit to relaxed scans (ωB97X-D3(BJ)/def2-TZVPP energies on GFN2-xTB
+geometries); such a molecule is labelled `transferred`. Since 2026-12-28 the refit is the default for a
+perfluoroether, which means carbon, fluorine and open-chain ether O and nothing else. Any other molecule keeps
+the published set unless the option says otherwise: a hydrofluoroether, where the choice acts on the
+perfluoroalkyl side, a chain with a -CF2CH2OH end, or one on an ionic head.
 
 - **Use for:** The fluorinated liquids its published groups cover: perfluoroalkanes, semifluorinated chains,
   fluoroaromatics, alkyl fluorides, n:1 FTOHs, perfluoroethers.
@@ -2259,19 +2259,19 @@ hydrofluoroether.
   `liquid_setup.json`, `run.json` and `ff.params`; `--ff oplsaa` keeps the strict behaviour. Coverage: 32 of
   the 93 fluorinated σ liquids (29 `published`, 3 hydrofluoroethers `transferred`; `oplsaa`: 19) and, on
   2026-11-28, 384 of the 3,857 fluorinated molecules of the PFAS QSAR set (298 published, 66 composed, 20
-  transferred; `oplsaa`: 75). Accuracy, QuantaBench measured: bulk densities 0.5-2.5 % below the measured ones
-  (C6F14 −0.5 %, C6F6 −1.9 %, 1-fluoroheptane −2.5 %) and ΔHvap within 1 kJ/mol, but for the 3:1 FTOH's +5.6
-  (the recipe's own: Silva et al.'s MD has it too). σ against ThermoML reads high: in the default 40 Å box,
-  with full long-range dispersion, C6F14 +2.4 %, C7F16 +4.6 %, C8F18 +11.6 % and C9F20 +4.1 %, and the two
-  ring liquids, perfluoromethylcyclohexane +13.5 % and hexafluorobenzene +8.3 %. Part of that is the box, not
-  the force field: for C8F18, boxes up to four times the area extrapolate to +4.2 % for an infinitely wide
-  surface ([Slab size and shape](#st-slab-size)); the other liquids have not had that check yet. The values
-  with their error bars: [Comparing with experiment, and what a reviewer asks](#st-vs-experiment). The F-C-C-F
-  torsion (`--fccf-torsion`, both OPLS-AA backends): `gromacs`, the default, is GROMACS' 1,2-difluoride term
-  (V3 = 0), which the validated C6F14 pilots ran; `wj2001` is W&J's own (V3 = 0.25 kcal/mol). C6F14's bulk
-  density: 1.668 ± 0.007 g/cm³ with the first, 1.687 ± 0.006 with the second, 1.675 measured. In a C8F18 slab
-  `wj2001` gave 17.22 ± 1.05 mN/m, 1.1 ± 1.1 above seven runs with `gromacs`, and a 0.85 % denser bulk: no
-  improvement on the default.
+  transferred; `oplsaa`: 75; both counts are with the published ether torsions). Accuracy, QuantaBench
+  measured: bulk densities 0.5-2.5 % below the measured ones (C6F14 −0.5 %, C6F6 −1.9 %, 1-fluoroheptane −2.5
+  %) and ΔHvap within 1 kJ/mol, but for the 3:1 FTOH's +5.6 (the recipe's own: Silva et al.'s MD has it too).
+  σ against ThermoML reads high: in the default 40 Å box, with full long-range dispersion, C6F14 +2.4 %, C7F16
+  +4.6 %, C8F18 +11.6 % and C9F20 +4.1 %, and the two ring liquids, perfluoromethylcyclohexane +13.5 % and
+  hexafluorobenzene +8.3 %. Part of that is the box, not the force field: for C8F18, boxes up to four times
+  the area extrapolate to +4.2 % for an infinitely wide surface ([Slab size and shape](#st-slab-size)); the
+  other liquids have not had that check yet. The values with their error bars: [Comparing with experiment, and
+  what a reviewer asks](#st-vs-experiment). The F-C-C-F torsion (`--fccf-torsion`, both OPLS-AA backends):
+  `gromacs`, the default, is GROMACS' 1,2-difluoride term (V3 = 0), which the validated C6F14 pilots ran;
+  `wj2001` is W&J's own (V3 = 0.25 kcal/mol). C6F14's bulk density: 1.668 ± 0.007 g/cm³ with the first, 1.687
+  ± 0.006 with the second, 1.675 measured. In a C8F18 slab `wj2001` gave 17.22 ± 1.05 mN/m, 1.1 ± 1.1 above
+  seven runs with `gromacs`, and a 0.85 % denser bulk: no improvement on the default.
 - **Watch out:** What it refuses, and why: most functional PFAS have no published OPLS-AA group parameters
   (above all charges) for the carbon next to the group, and FF-1's rule is to use published parameters as
   published, never to guess a type or redistribute a charge. So it refuses, with the atom and the reason, CHF2
@@ -2283,8 +2283,8 @@ hydrofluoroether.
   stand-ins and a grade. No H-F cross term: semifluorinated molecules use plain geometric mixing, so their
   density and σ may come out high. GROMACS marks the monoalkyl fluoride types 'tentative'. Check a `composed`
   or `transferred` molecule's bulk density against a measured one before a slab.
-- **Cost:** Typing takes milliseconds, in process (core install). Perfluoroethers are written with
-  `dihedral_style fourier` (their torsions have phase angles), which both engines read.
+- **Cost:** Typing takes milliseconds, in process (core install). A perfluoroether with the published torsions
+  is written with `dihedral_style fourier` (they have phase angles), which both engines read.
 - **Dispersion:** As [OPLS-AA (oplsaa)](#oplsaa): Lennard-Jones 12-6, geometric mixing; a slab needs full
   long-range dispersion ([Long-range dispersion and σ](#st-long-range)).
 - **Solvation:** Li⁺, Na⁺, K⁺ (OPLS-AA's, from Åqvist) and the sulfonate and trifluoroacetate anions, for

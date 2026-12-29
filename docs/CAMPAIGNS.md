@@ -63,6 +63,11 @@ machine works it out from the spec and the synced files, and two machines with t
   hydrogen at 2 fs, off otherwise. A liquid that already has a run built without it in this campaign keeps its later
   runs without it, so a campaign that was under way when the default changed does not mix the two within one liquid.
   `"mts": "off"` turns it off for every run. Each run's `liquid_setup.json` says what it used and why.
+- **Perfluoroether torsions** (`ether_torsions`, FF-1g): `auto` (the default) follows `md setup`: the refitted set for a perfluoroether, the
+  published one for any other molecule. A campaign that was under way when the default changed (2026-12-28) does not mix the two: a liquid
+  that has a run keeps that run's set, and where a perfluoroether has a run with the published set, the other liquids get it too.
+  `"black2017"` or `"refit2026"` names one set for every run (docs/FORCEFIELDS.md). **Update every machine of a campaign first**, and its
+  frozen code if it has any: QuantaBench 0.4.0 gives a perfluoroether the published set and stops at a `campaign.json` that has this field.
 - **Conformers** (`conformers`, CONF-START-1): `auto` (the default) starts a molecule with a backbone torsion from up
   to 8 conformers, the same set for every seed, and any other molecule from one. A number is used as given, and 1 is
   the start from one conformer that campaigns before 2026-12-24 had. Runs built before keep their start, so a campaign
