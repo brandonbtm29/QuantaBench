@@ -244,7 +244,7 @@ itself for that long hands its slots over, which is what the limit is for.
 - analyses, and a benchmark that somebody starts on the computer itself (the Machines dock, `machines --bench`).
 
 `machines pause` and `machines paused` list such MD runs of this computer with the `md pause` command of each, as far as they are in the output folder (at
-most two folders deep) or on the MD queue's list. A run in another folder is not found.
+most two folders deep), in a campaign there, or on the MD queue's list. A run in another folder is not found.
 
 **Benchmarks of the worker.** Its own first benchmark waits. One that it runs when the pause comes finishes, or with `--now` stops and saves nothing; the
 worker's first one then starts again after the pause. A paused worker refuses one that another computer asks for.

@@ -829,7 +829,7 @@ def gpu_busy() -> bool:
         if p.info["pid"] == me:
             continue
         cmd = " ".join(p.info.get("cmdline") or [])
-        if "quantabench.md.openmm_run" in cmd or re.search(r"quantabench(\.cli)? md (run|resume) ", cmd):
+        if "quantabench.md.openmm_run" in cmd or re.search(r"quantabench(\.cli|-cli(\.exe)?)? md (run|resume) ", cmd):
             return True
     return False
 
@@ -1629,10 +1629,10 @@ def agent_silent(folder: str | Path, machine: str, rec: Mapping) -> str:
 
 
 def by_hand(runs: Iterable[RunObs]) -> list[RunObs]:
-    """The runs that somebody has started or resumed in a terminal of this computer: a computer's pause does not hold them."""
+    """The runs that somebody has started or resumed in a terminal of their computer: a computer's pause does not hold them."""
     from ..md import supervisor as SV
 
-    return [r for r in runs if r.state == "running" and r.folder and SV.run_by(r.folder) == "hand"]
+    return [r for r in runs if r.state == "running" and r.folder and SV.started_by(r.folder) == "hand"]
 
 
 def computer_of(rec: Mapping, machine: str) -> str:
@@ -1728,6 +1728,7 @@ def machine_views(folder: str | Path, spec: Spec, runs: list[RunObs]) -> list[Ma
         if v.computer["paused"] and not v.stop and not ignores:
             v.state = "stopping" if going else "paused"
             v.detail = v.computer["why"] + (": " + ("its run was started in a terminal, and goes on" if by_hand(going) else
+                                                    "its run goes on, because its agent is not running" if not works else
                                                     "its run stops at its next checkpoint" if v.computer["mode"] == "now" else
                                                     "its run finishes") if going else ": it goes on with the computer" if works else
                                             f"; {agent_silent(folder, m, v.agent)}")

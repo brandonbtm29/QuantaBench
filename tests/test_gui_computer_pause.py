@@ -280,7 +280,7 @@ def test_a_run_that_somebody_has_taken_up_himself_is_left_alone(win, tmp_path, m
     q.md_poll()
     if what == "resumed and cancelled":
         new = q.resume_md(job.number)                                     # Resume in the Jobs dock: it waits for the computer
-        assert new.status == "queued" and q.cancel(new.number)            # and then he changes his mind
+        assert new.status == "queued" and q.cancel(new.number)            # and then it is cancelled after all
     P.set_computer(None, False)
     ctl.check()
     assert started == [job.number] and not any(j.status in ("queued", "running") for j in q.jobs)
@@ -405,8 +405,18 @@ def test_a_worker_that_has_ended_has_nothing_to_confirm(win, monkeypatch):
     rec.update(event="stop", updated=(datetime.now(UTC) + timedelta(minutes=1)).isoformat())       # it ended after that answer
     panel.refresh()
     assert _cell(panel, here, "Status") == _cell(panel, "mac-test", "Status") == "paused (drain), all its work"
+    P.set_every(True)                                                      # it ended while every computer was paused, and nobody has asked since
+    rec.update(paused=True)
+    panel._refs["mac-test"].info["queue"]["paused"] = panel._refs[here].info["queue"]["paused"] = True
+    P.set_every(False)
     P.set_computer(None, False)
-    rec.update(paused=True, event="")
+    P.set_computer("mac-test", False)
+    panel.refresh()
+    assert _cell(panel, here, "Status") == "this computer" and "resumed" not in _cell(panel, "mac-test", "Status")
+    rec.update(own_paused=True)                                            # its last word, and this computer's own file says that it is over
+    panel.refresh()
+    assert _cell(panel, here, "Status") == "this computer" and _cell(panel, "mac-test", "Status") == "paused (last said)"
+    rec.update(paused=True, own_paused=False, event="")
     panel._refs = {}
     panel.refresh()
     assert "not confirmed" not in _cell(panel, here, "Status")
@@ -447,6 +457,55 @@ def test_a_single_molecule_follows_only_the_computers_pause(win, tmp_path):
         w.finished.connect(lambda results, _folder: got.append([r.status for r in results]))
         w.run()
     assert got == [["ok"], ["ok"]]
+
+
+def test_a_pause_that_changes_while_the_workers_are_asked(win, monkeypatch):
+    """One computer that is off keeps the answers of the others waiting: what a worker wrote meanwhile is newer than what it answered."""
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from quantabench.dist import client
+
+    panel, app = win.machines_panel, _app()
+    said = {"paused": True, "own_paused": False, "updated": "2026-01-01T00:00:00+00:00"}
+    monkeypatch.setattr(control, "load_statuses", lambda: {"mac-test": dict(said)})
+
+    def discover(timeout=3.0):
+        said.update(paused=False, updated=datetime.now(UTC).replace(microsecond=0).isoformat())       # it answers, and then hears of the resume
+        time.sleep(1.5)
+        return {"mac-test": SimpleNamespace(url="http://100.1.1.1:1", error="", info={"queue": {"paused": True, "own_paused": False}})}
+
+    monkeypatch.setattr(client, "discover", discover)
+    panel.check_workers()
+    assert _wait(app, lambda: not panel._busy)
+    assert _cell(panel, "mac-test", "Status").startswith("idle")
+
+
+def test_the_windows_computer_is_named_where_its_pause_holds(win, monkeypatch):
+    from quantabench.gui.computer_pause import PauseNotice
+
+    notice = PauseNotice(lambda fn: fn())
+    P.set_computer("bench-pc", True)
+    notice.show_pause("bench-pc-wsl", P.state("bench-pc-wsl"))
+    assert "bench-pc is paused with all its work, which holds bench-pc-wsl too" in notice.text() and "Resume bench-pc<" in notice.text()
+    P.set_computer("bench-pc-wsl", True)
+    notice.show_pause("bench-pc-wsl", P.state("bench-pc-wsl"))
+    assert "bench-pc-wsl is paused with all its work: " in notice.text() and "Resume it<" in notice.text()
+    assert P.after_lift("bench-pc-wsl", P.state("bench-pc-wsl")) == " once bench-pc may as well" and P.after_lift("bench-pc", P.state("bench-pc")) == ""
+    P.set_every(True)
+    assert P.after_lift("bench-pc-wsl", P.state("bench-pc-wsl")) == " once every computer may"
+
+
+def test_a_windows_own_run_is_followed_first(win, tmp_path, monkeypatch):
+    """Only one is followed at a time, and this one the window can stop and resume."""
+    from quantabench.gui import simulate_panel as SP
+    from quantabench.md import supervisor as SV
+
+    monkeypatch.setattr(type(win.s), "output_path", lambda self: tmp_path)
+    monkeypatch.setattr(SP.SIM, "attachable", lambda root, depth=2: [tmp_path / "typed", tmp_path / "mine"])
+    monkeypatch.setattr(SV, "run_by", lambda folder: "window" if Path(folder).name == "mine" else "hand")
+    monkeypatch.setattr(win.job_queue, "attach_md", lambda f: None)
+    assert SP.reattach(win, wait=True) == [tmp_path / "mine", tmp_path / "typed"]
 
 
 def test_a_run_of_the_queue_or_a_campaign_is_left_to_them(win, tmp_path, monkeypatch):

@@ -1722,7 +1722,12 @@ def reattach(win, wait: bool = False):
                     win.log(f"Following the MD run in {f} (its supervisor runs on this computer)")
         return done
 
+    def found(folder) -> list:
+        from ..md import supervisor as SV
+
+        return sorted(SIM.attachable(folder), key=lambda f: SV.run_by(f) != "window")       # one is followed at a time: a window's own runs first
+
     if wait:
-        return attach(SIM.attachable(root))
-    workers.start(workers.FunctionWorker(SIM.attachable, root), win, attach, lambda _msg: None)
+        return attach(found(root))
+    workers.start(workers.FunctionWorker(found, root), win, attach, lambda _msg: None)
     return []

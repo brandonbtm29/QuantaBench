@@ -1027,9 +1027,12 @@ class MachinesPanel(QWidget):
         reachable = here or (ref is not None and not ref.error)
         alone = not over["paused"] and status.startswith("paused")            # the worker's own pause, which it lifts itself when asked
         whose = over["name"] or self._on.get(key, "")                          # a WSL2 instance, or a worker with a name of its own
+        from ..dist import pause as P
+
+        after = P.after_lift(key, over)
         btn = QToolButton()
         btn.setText("Resume" if whole or alone and reachable else "Pause")
-        btn.setToolTip(f"Resume{' ' + whose if whose else ''}: all its work goes on" + (" once every computer may" if over["every"] else "") if whole else
+        btn.setToolTip(f"Resume{' ' + whose if whose else ''}: all its work goes on{after}" if whole else
                        "Resume: its worker takes molecule jobs again" if alone and reachable else
                        f"Pause all the work of {whose or 'this computer'}: molecule jobs, its MD run queue and its campaigns. What runs finishes, and "
                        "nothing new starts; a grid gives its unstarted molecules to the other computers. One that does not answer follows "
@@ -1078,18 +1081,18 @@ class MachinesPanel(QWidget):
             st = control.read_pause()
             if st["paused"]:
                 return f"paused ({st['mode']})" + (", on battery" if st["reason"] == "battery" else "")
-        if ref is None:
-            last = self._statuses.get(key) or {}
-            if last.get("own_paused", last.get("paused")):
+        last, gone = self._statuses.get(key) or {}, self._worker_gone(key)
+        own_last = not here and last.get("own_paused", last.get("paused"))       # this computer's own pause was read above
+        if ref is None or not ref.error and gone and (last.get("event") != "stop" or here or self._since_check(last)):     # no answer, or it has ended since
+            if own_last:
                 return "paused (last said)"
-            if last.get("paused") and not self._worker_gone(key):
+            if last.get("paused") and not gone:
                 return "resumed, not confirmed"
             if p is not None and p.address:
                 return "worker (not checked)"
             return "this computer" if here else "no worker"
         if ref.error:
-            last = self._statuses.get(key) or {}
-            return "unreachable" + (", paused (last said)" if last.get("own_paused", last.get("paused")) else
+            return "unreachable" + (", paused (last said)" if own_last else
                                     (f", last said {last.get('updated', '')[:16]}" if last.get("updated") else ""))
         q = self._newest(ref, key)
         running, queued = len(q.get("running", [])), len(q.get("queued", []))
@@ -1119,9 +1122,9 @@ class MachinesPanel(QWidget):
         return q
 
     def _since_check(self, last: dict) -> bool:
-        """Whether a worker has written this status file after the last Check workers."""
+        """Whether a worker has written this status file since the last Check workers began (the file tells whole seconds)."""
         with contextlib.suppress(ValueError):
-            return datetime.fromisoformat(str(last.get("updated") or "")).timestamp() > self._checked_at
+            return datetime.fromisoformat(str(last.get("updated") or "")).timestamp() >= self._checked_at
         return False
 
     def _worker_gone(self, key: str) -> bool:
@@ -1206,12 +1209,13 @@ class MachinesPanel(QWidget):
         self._busy = True
         self.refresh_btn.setEnabled(False)
         self.note.setText("Checking workers...")
+        began = float(int(time.time()))         # one that is off keeps the others' answers waiting: a pause can change meanwhile
 
         def done(refs):
             self._busy = False
             self.refresh_btn.setEnabled(True)
             self._refs = dict(refs or {})
-            self._checked_at = time.time()
+            self._checked_at = began
             self.note.setText(note_after)
             self.refresh()
 

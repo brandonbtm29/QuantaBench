@@ -529,7 +529,7 @@ class JobQueue(QObject):
         return job
 
     def md_waiting(self) -> list[Job]:
-        """The MD jobs that were asked to stop because the computer is paused, and go on with it. One whose run somebody has taken up himself
+        """The MD jobs that were asked to stop because the computer is paused, and go on with it. One whose run somebody else has taken up
         meanwhile is none any more: that newer job says what becomes of the run."""
         for j in self.jobs:
             if j.md_waits and any(k.is_md and k.number > j.number and k.output_dir == j.output_dir for k in self.jobs):

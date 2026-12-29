@@ -205,6 +205,14 @@ def whose(machine: str | None, st: Mapping) -> list[str]:
     return [own] if own in holding or not holding else holding
 
 
+def after_lift(machine: str | None, st: Mapping) -> str:
+    """What a Resume of ``machine`` still waits for, for a tooltip: " once every computer may", " once bench-pc may as well", or ""."""
+    if st["every"]:
+        return " once every computer may"
+    rest = sorted({key(n) for n in st["holding"]} - set(whose(machine, st)))
+    return f" once {' and '.join(rest)} may as well" if rest else ""
+
+
 def _names(machine: str | None, also: Iterable[str]) -> list[str]:
     """The files that hold a process: its computer's name, the name it was given (``worker --name``, ``campaign work --machine``), and
     for a WSL2 instance its Windows computer, whose processor and GPU it uses."""
@@ -381,6 +389,7 @@ def _worker_part(machine: str, st: Mapping, record: Mapping | None, name: str = 
 def _queue_part(machine: str, st: Mapping) -> dict | None:
     """The MD run queue from its two files."""
     from ..md import run_queue as Q
+    from ..md import supervisor as SV
 
     try:
         q = Q.load(machine)
@@ -397,6 +406,10 @@ def _queue_part(machine: str, st: Mapping) -> dict | None:
     old = alive and ok is None and st["paused"] and not rest["paused"]
     if not alive and cur is None:
         text = "not at work"
+    elif not alive and SV.read_stop(cur.path) is not None:
+        text = f"{cur.name} is running, and stops at its next checkpoint"
+    elif not alive and st["paused"] and st["mode"] == "now":
+        text = f"{cur.name} is running, and the queue is not at work, so it does not stop it: quantabench-cli md pause {quoted(cur.path)}"
     elif cur is not None:
         text = f"{cur.name} is running" + ("" if not st["paused"] else " until it is done" if st["mode"] != "now" else
                                            ", and stops at its next checkpoint" if ok else "")
@@ -410,11 +423,11 @@ def _queue_part(machine: str, st: Mapping) -> dict | None:
         text += f"; it was started before this pause was known and does not follow it: quantabench-cli md queue pause --machine {machine}"
     elif alive and st["paused"] and ok is False:
         text += "; has not confirmed it"
-    return {"part": "MD queue", "text": text, "confirmed": ok, "running": int(cur is not None), "own": own, "old": old}
+    return {"part": "MD queue", "text": text, "confirmed": ok, "running": int(cur is not None), "own": own, "old": old, "held": alive}
 
 
 def _campaign_parts(machine: str, st: Mapping, campaigns: Iterable[Path]) -> list[dict]:
-    """The agents of ``machine`` in these campaign folders, from their lock files and runs."""
+    """The agents of ``machine`` in these campaign folders, from their lock files and runs. ``held``: whether "now" stops what is under way."""
     from . import campaign as C
 
     out = []
@@ -426,11 +439,19 @@ def _campaign_parts(machine: str, st: Mapping, campaigns: Iterable[Path]) -> lis
                 rec = C.agent_record(folder, m)
                 if C.computer_of(rec, m) != machine:
                     continue
-                going = [r.name for r in runs if r.machine == m and r.state in ("running", "pausing", "building")]
+                mine = [r for r in runs if r.machine == m and r.state in ("running", "pausing", "building")]
+                going, hand = [r.name for r in mine], C.by_hand(mine)
                 its = st if key(m) == machine else state(machine, m)
                 name = f"campaign {spec.name}" + ("" if key(m) == machine else f", as {m}")
+                stops = ", ".join(f"quantabench-cli md pause {quoted(r.folder)}" for r in hand)
+                typed = f"; this pause does not hold a run that was started in a terminal: {stops}" if hand and its["paused"] else ""
                 if not C.agent_works(folder, m, rec, bool(going)):
-                    if its["paused"] and rec.get("pid") and rec["alive"] is None:           # another computer's, silent for a day
+                    left = [r for r in mine if r.state != "building" and r.folder]
+                    if left:                                                    # typed in a terminal, or left by an agent that has ended
+                        text = f"{', '.join(r.name for r in left)} under way; its agent is not running" + (typed or (
+                            " and does not stop it: " + ", ".join(f"quantabench-cli md pause {quoted(r.folder)}" for r in left) if its["paused"] else ""))
+                        out.append({"part": name, "text": text, "confirmed": None, "running": len(left), "own": False, "old": False, "held": False})
+                    elif its["paused"] and rec.get("pid") and rec["alive"] is None:           # another computer's, silent for a day
                         text = f"nothing under way; {C.agent_silent(folder, m, rec)}" + (
                             "" if SEEN in rec else ", and its code is from before this pause")
                         out.append({"part": name, "text": text, "confirmed": confirmed(rec, its), "running": 0, "own": False, "old": False})
@@ -444,12 +465,10 @@ def _campaign_parts(machine: str, st: Mapping, campaigns: Iterable[Path]) -> lis
                              f"quantabench-cli campaign pause {quoted(folder)} --machine {m}")
                 elif its["paused"] and ok is False:
                     text += "; its agent has not confirmed it"
-                elif its["paused"] and (hand := C.by_hand([r for r in runs if r.machine == m])):
-                    text += "; this pause does not hold a run that was started in a terminal: " + ", ".join(
-                        f"quantabench-cli md pause {quoted(r.folder)}" for r in hand)
                 elif its["paused"] and not st["paused"]:
                     text += f"; {its['why']}: {resume_command(its, machine)}"
-                out.append({"part": name, "text": text, "confirmed": ok, "running": len(going), "own": own, "old": old})
+                out.append({"part": name, "text": text + typed, "confirmed": ok, "running": len(going), "own": own, "old": old,
+                            "held": len(hand) < len(going)})
     return out
 
 

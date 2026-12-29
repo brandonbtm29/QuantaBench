@@ -154,6 +154,12 @@ def lock_holder(folder: str | Path) -> dict | None:
     return info if time.time() - beat < STALE_S else None
 
 
+def started_by(folder: str | Path) -> str:
+    """The "by" in the lock of the run that goes on in ``folder``, whichever computer runs it: see ``run_by``. "" when nobody does."""
+    holder = lock_holder(folder)
+    return "" if holder is None else str(holder.get("by") or "?")
+
+
 def run_by(folder: str | Path) -> str:
     """Who has started the run that goes on in ``folder`` on this computer: "window", "queue", "campaign" or "hand" (typed in a terminal);
     "?" for a program that was started before an update, which does not say; "elsewhere" when another computer runs it; "" when nobody does.

@@ -600,12 +600,12 @@ def entry_state(e: Entry, state: Mapping) -> dict:
 
 
 def is_running(e: Entry, state: Mapping, machine: str | None = None) -> bool:
-    """Whether the queue runs it now: its record says so, and the queue's process or the run's supervisor lives."""
+    """Whether the queue runs it now: its record says so, and the queue's process lives, or the supervisor that it has started."""
     from . import supervisor as SV
 
     if entry_state(e, state)["state"] != "running":
         return False
-    return worker_alive(machine, state) or SV.lock_holder(e.path) is not None
+    return worker_alive(machine, state) or SV.started_by(e.path) in ("queue", "?")
 
 
 def _work(folder: Path) -> tuple[float, float, float]:
@@ -659,16 +659,18 @@ def overview(machine: str | None = None) -> dict:
         elif s["state"] not in FINISHED:
             row["state"] = "missing"
         prog = st.get("progress") or {}
-        if row["state"] == "running" and not alive and not st.get("alive"):
-            row["state"] = "waiting"                         # the queue's process and the run are gone: it is resumed later
+        its = st.get("alive") and str((st.get("supervisor") or {}).get("by") or "?") in ("queue", "?")
+        if row["state"] == "running" and not alive and not its:
+            row["state"] = "waiting"                         # the queue's process and its run are gone: it is resumed later
         if row["state"] == "running":
+            row["asked"] = bool(st.get("stop_requested"))    # to stop at its next checkpoint, by whomever
             row["where"] = str(prog.get("part") or s.get("doing") or "")
             row["ns_day"] = prog.get("ns_per_day")
             eta = prog.get("eta_s")
             known = eta is not None
             if known:
                 clock = now + float(eta) if rest["paused"] or over["paused"] or q.finish_first else when_done(q, now, float(eta), hours)
-                if over["paused"] and (stops_with_checkpoint(over, rest, q.finish_first)
+                if over["paused"] and alive and (stops_with_checkpoint(over, rest, q.finish_first)
                                        or stops_at and not q.finish_first and clock > stops_at):
                     clock = None                             # it stops at a checkpoint, and nobody knows when it goes on
                 row["end_at"], known = clock, clock is not None
@@ -738,6 +740,7 @@ def headline(ov: Mapping) -> str:
         if what == "pausing" and over.get("paused"):
             stops = stops_with_checkpoint(over, ov.get("rest") or {}, bool(ov.get("finish_first")))
             head += f". {over['why'][0].upper()}{over['why'][1:]}: " + (
+                "the run goes on, because the queue is not at work and does not stop it" if stops and not ov["alive"] and not run.get("asked") else
                 "the run stops at its next checkpoint" if stops else "no other run starts" if ov.get("next_pause") and not ov.get("end_at") else
                 "the run finishes, and no other starts")
         elif what == "pausing":
@@ -821,6 +824,7 @@ class Worker:
         self.state = load_state()
         self.state.setdefault("runs", {})
         self._said, self._beat = "", 0.0
+        self._others_run = ("", "")             # the entry whose run somebody else goes on with here, and who
 
     # ------------------------------------------------------------------ records
     def log(self, text: str) -> None:
@@ -883,8 +887,6 @@ class Worker:
 
     def work(self) -> None:
         """Run what waits. Ends when nothing does (``stay``: goes on looking for new runs); stays while the queue is paused."""
-        from . import supervisor as SV
-
         with self._lock():
             self.log(f"the queue is at work (pid {os.getpid()})")
             free = 0
@@ -900,8 +902,9 @@ class Worker:
                 e = self._next(q)
                 if e is None and not self.stay:
                     break
-                hold = _hold(q, self.state, self.now())
                 rest, over = blocked(q, self.now()), self.computer()
+                taken = self._taken(e, q, over)
+                hold = _hold(q, self.state, self.now())
                 if e is None:
                     self.doing("waiting for new runs")
                 elif over["paused"]:
@@ -917,7 +920,7 @@ class Worker:
                 elif self.busy():
                     free = 0
                     self.doing("waiting for another MD run on this computer to end")
-                elif SV.lock_holder(e.path) is not None:       # `md run` typed in a terminal, or another computer: starting it again would fail
+                elif taken:                                    # starting it again would be refused, and count as failed
                     free = 0
                     self.doing(f"waiting: {e.name} is running already, and was not started by the queue")
                 else:
@@ -941,9 +944,26 @@ class Worker:
             self.write()
         return over
 
+    def _taken(self, e: Entry | None, q: Queue, over: Mapping) -> bool:
+        """Whether the run whose turn it is goes on here already, started by somebody else: in a terminal, a window or a campaign. Once they have
+        stopped it, the queue holds, as it does after a run of its own that somebody has paused. A window's run that has stopped for the pause of
+        the computer is no such case."""
+        from . import supervisor as SV
+
+        by = SV.run_by(e.path) if e is not None else ""
+        if by not in ("", "elsewhere"):
+            self._others_run = (e.id, by)
+            return True
+        (was, who), self._others_run = self._others_run, ("", "")
+        if e is not None and e.id == was and not by and (who == "hand" or who == "window" and not over["paused"]) \
+                and SV.read_status(e.path).get("state") in ("paused", "stopped"):
+            self.state["hold"] = {"why": f"{e.name} was paused by itself. Resume continues it", "resumes": q.resumes, "at": self.now()}
+            self.write()
+        return False
+
     def _ask_running(self, q: Queue, over: Mapping) -> None:
         """The same as ``do`` for a run that an earlier process of this queue has started, and that went on when that one ended. One that
-        somebody has taken up himself since, here or on another computer, is left alone."""
+        somebody else has taken up since, here or on another computer, is left alone."""
         from . import supervisor as SV
 
         for e in q.runs:

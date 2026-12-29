@@ -6,7 +6,7 @@ and the Machines dock all go through ``set``. The docks redraw on ``changed``.
 
 It also makes the Jobs dock's own MD runs follow: the queued ones wait (``JobQueue.start_next_md`` asks before it starts one), and with
 "now" the run that goes on stops at its next pause point and is resumed first when the computer goes on, unless somebody has paused, resumed
-or cancelled it himself meanwhile. A run that somebody started in a terminal is only followed, and left alone. The window's batches follow through
+or cancelled it by hand meanwhile. A run that somebody started in a terminal is only followed, and left alone. The window's batches follow through
 ``control.pause_gate``. After the window is closed nothing resumes that MD run by itself; it has its checkpoint.
 """
 
@@ -87,7 +87,7 @@ class ComputerPause(QObject):
                "beginning")
         what = "Its worker, its MD run queue, its campaigns and this window's jobs. "
         self.a_computer.setText(f"Resume {st['name'] or 'this computer'}" if st["computer"] else "Pause this computer")
-        self.a_computer.setToolTip(what + ("They go on" + (" once every computer may" if st["every"] else "") if st["computer"] else finish))
+        self.a_computer.setToolTip(what + ("They go on" + P.after_lift(None, st) if st["computer"] else finish))
         self.a_computer_now.setText(f"Pause {st['name'] or 'this computer'} now")
         self.a_computer_now.setVisible(not (st["computer"] and st["computer"]["mode"] == "now"))
         self.a_computer_now.setToolTip(what + now)
@@ -166,7 +166,7 @@ class ComputerPause(QObject):
         if q is None:
             return
         st, job = self.state, q.md_running
-        q.md_waiting()                              # drops the runs that somebody has taken up himself
+        q.md_waiting()                              # drops the runs that somebody else has taken up
         if st["paused"]:
             if st["mode"] == "now" and job is not None and job.status == "running" and not _others_run(job) \
                     and q.pause_md(job.number, for_computer=True):
@@ -203,9 +203,11 @@ class PauseNotice(QLabel):
         on = bool(self.pause.get("paused"))
         if on:
             every = bool(self.pause.get("every"))
-            whose = "Every computer" if every else "This computer" if machine in (None, P.key()) else machine
-            self.setText(f"{whose} is paused with all its work: molecule jobs, MD queue and campaigns. "
-                         f"<a href='resume'>Resume {'every computer' if every else 'it'}</a>")
+            whose = "This computer" if machine in (None, P.key()) else machine
+            name = "" if every else str(self.pause.get("name") or "")              # the Windows computer that holds its WSL2 instance
+            too = f", which holds {whose[0].lower() + whose[1:] if whose == 'This computer' else whose} too" if name else ""
+            self.setText(f"{'Every computer' if every else name or whose} is paused with all its work{too}: molecule jobs, MD queue and campaigns. "
+                         f"<a href='resume'>Resume {'every computer' if every else name or 'it'}</a>")
             self.setToolTip(self.pause["why"])
         self.setVisible(on)
 

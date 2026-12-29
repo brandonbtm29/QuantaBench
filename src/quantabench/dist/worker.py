@@ -661,11 +661,15 @@ def lives_here(record: dict) -> bool | None:
     if record.get("event") == "stop":
         return False
     pid, started = record.get("pid"), record.get("pid_started")
-    if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0:
-        start = _process_start(pid)
-        return start is not None and (not isinstance(started, (int, float)) or abs(start - float(started)) < 1.0)
-    with contextlib.suppress(OSError, ValueError, AttributeError):
-        return _lock_owner_alive(json.loads((default_state_dir() / STATE_LOCK).read_text(encoding="utf-8")))
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return None
+    start = _process_start(pid)
+    if start is None or not isinstance(started, (int, float)) or abs(start - float(started)) < 1.0:
+        return start is not None
+    with contextlib.suppress(Exception):          # another start: another process, or on Linux the clock has been set since
+        import psutil
+
+        return re.search(r"quantabench(-cli)?(\.exe)? worker\b", " ".join(psutil.Process(pid).cmdline())) is not None
     return None
 
 

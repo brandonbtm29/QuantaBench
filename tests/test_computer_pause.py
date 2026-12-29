@@ -171,7 +171,7 @@ def test_lifting_the_pause_of_a_wsl_instance_that_has_one_of_its_own():
     assert "Resumed bench-pc," in P.lift("bench-pc-wsl", P.state("bench-pc-wsl")) and not P.state("bench-pc-wsl")["paused"]
 
 
-def test_a_worker_that_was_killed_is_not_at_work():
+def test_a_worker_that_was_killed_is_not_at_work(monkeypatch):
     """It has not written that it ended; its status file names its process."""
     _status(P.key(), pid=os.getpid(), pid_started=None, running=[])
     assert worker_mod.lives_here(control.load_statuses()[P.key()])
@@ -182,6 +182,13 @@ def test_a_worker_that_was_killed_is_not_at_work():
     assert worker_mod.lives_here(rec) is False and worker_mod.lives_here({"event": "stop"}) is False and worker_mod.lives_here({}) is None
     part = P.overview([None], [])["computers"][0]["parts"][0]
     assert part["text"].startswith("not running") and part["running"] == 0 and not part["old"]
+    import psutil  # or it is the worker, and the clock was set since it started
+
+    monkeypatch.setattr(psutil.Process, "cmdline", lambda self: ["python", "-m", "quantabench", "worker", "--port", "8765"])
+    assert worker_mod.lives_here(rec) is True
+    worker_mod.default_state_dir().mkdir(parents=True, exist_ok=True)     # a worker from before the update: another worker's old lock tells nothing
+    (worker_mod.default_state_dir() / worker_mod.STATE_LOCK).write_text(json.dumps({"pid": 999999, "host": "elsewhere"}))
+    assert worker_mod.lives_here({"paused": False}) is None
 
 
 def test_the_command(capsys, monkeypatch):
@@ -670,7 +677,7 @@ def test_a_restarted_md_queue_knows_when_that_run_has_stopped(runs, monkeypatch)
 
 @pytest.mark.parametrize("by, asked", [("queue", True), (None, True), ("hand", False), ("window", False), ("elsewhere", False)])
 def test_the_md_queue_asks_only_its_own_run(runs, monkeypatch, by, asked):  # noqa: F811
-    """Somebody has taken up a run of the list himself, in a terminal, in the window or on another computer: it is not the queue's to stop.
+    """Somebody else has taken up a run of the list, in a terminal, in the window or on another computer: it is not the queue's to stop.
     ``None``: the lock of an older QuantaBench, which does not say."""
     Q.add(runs[:1])
     e, naps = Q.load().runs[0], [0]
@@ -711,6 +718,73 @@ def test_the_md_queue_starts_no_run_that_goes_on_already(runs, monkeypatch):  # 
     w.sleep = sleep
     w.work()
     assert [n for n, _ in w.seen] == ["r1"] and states() == ["done"]
+
+
+@pytest.mark.parametrize("by, how, holds", [("hand", "paused", True), ("hand", "stopped", True), ("hand", "done", False), ("window", "paused", True),
+                                            ("window", "for the computer", False)])
+def test_the_md_queue_leaves_a_run_that_somebody_has_stopped_himself(runs, monkeypatch, by, how, holds):  # noqa: F811
+    """`md run` in a terminal, then `md pause` or Ctrl+C: the queue has waited, and does not undo that. It holds until Resume."""
+    Q.add(runs[:2])
+    live, naps = [True], [0]
+    monkeypatch.setattr(SV, "lock_holder", lambda folder: {"pid": 1, "machine": SV.machine_name(), "by": by} if live[0] and Path(folder) == runs[0] else None)
+    w = worker({}, busy=lambda: naps[0] % 2 == 0)                          # whether it sees that run or not
+
+    def sleep(_s):
+        naps[0] += 1
+        if naps[0] == 4:
+            assert w.seen == []
+            live[0] = False
+            if how == "for the computer":
+                P.set_computer(None, True, "now")
+            end(runs[0], how if how in ("done", "stopped") else "paused")
+        if naps[0] == 12:
+            assert (Q._hold(Q.load(), Q.load_state()) == "r1 was paused by itself. Resume continues it") is holds
+            assert how == "done" or w.seen == []
+            P.set_computer(None, False)
+            Q.resume()
+
+    w.busy, w.sleep = (lambda: live[0] and naps[0] % 2 == 0), sleep
+    w.work()
+    assert w.seen == ([] if how == "done" else [("r1", True)]) + [("r2", False)] and states() == ["done", "done"]
+
+
+def test_the_md_queue_does_not_wait_for_another_computer(runs, monkeypatch):  # noqa: F811
+    """A run folder is one computer's: a run of the list that goes on elsewhere counts as failed here, and the next one starts."""
+    Q.add(runs[:2])
+    monkeypatch.setattr(SV, "lock_holder", lambda folder: {"pid": 1, "machine": "bench-mac", "by": "hand"} if Path(folder) == runs[0] else None)
+    w = worker({"r1": ["nothing"]})
+    w.work()
+    assert states() == ["failed", "done"] and "is running already" not in (Q.queue_dir() / Q.LOG_FILE).read_text()
+
+
+def test_an_md_run_typed_in_a_terminal_counts_as_busy(monkeypatch):
+    import psutil
+
+    cmd = []
+    monkeypatch.setattr(psutil, "process_iter", lambda attrs=None: [type("Pr", (), {"info": {"pid": -1, "cmdline": cmd}})()])
+    for words, busy in (("python -m quantabench md run r1", True), ("/usr/bin/python3 /opt/bin/quantabench-cli md resume r1", True),
+                        ("C:\\Scripts\\quantabench-cli.exe md run r1", True), ("quantabench-cli md status r1", False), ("quantabench-cli worker", False)):
+        cmd[:] = words.split(" ")
+        assert C.gpu_busy() is busy, words
+
+
+def test_nothing_promises_a_stop_that_nobody_asks_for(runs, monkeypatch, capsys):  # noqa: F811
+    """The queue's process has ended and its run goes on: a "now" reaches it when the queue is started again, and not before."""
+    Q.add(runs[:2])
+    e = Q.load().runs[0]
+    _going_on(e, monkeypatch)
+    part = lambda: P.overview([None], [])["computers"][0]["parts"][0]  # noqa: E731
+    assert cli.main(["machines", "pause"]) == 0
+    out = capsys.readouterr().out
+    assert "r1 is running until it is done" in out and "the same command with --now" not in out
+    assert cli.main(["machines", "pause", "--now"]) == 0
+    assert "the queue is not at work, so it does not stop it: quantabench-cli md pause" in part()["text"]
+    assert "goes on, because the queue is not at work and does not stop it" in Q.headline(Q.overview())
+    SV.request_pause(e.path)
+    assert part()["text"].startswith("r1 is running, and stops at its next checkpoint")
+    assert "the run stops at its next checkpoint" in Q.headline(Q.overview())
+    monkeypatch.setattr(SV, "lock_holder", lambda folder: {"pid": 1, "machine": SV.machine_name(), "by": "hand"} if Path(folder) == e.path else None)
+    assert not Q.is_running(e, Q.load_state()) and Q.overview()["rows"][0]["state"] == "waiting"      # somebody has taken it up
 
 
 def test_the_lock_says_who_started_the_run(runs, monkeypatch):  # noqa: F811
@@ -835,6 +909,7 @@ def test_the_queues_own_times_stop_a_run_under_a_drain(runs, monkeypatch):  # no
     _going_on(Q.load().runs[0], monkeypatch)
     real = SV.read_status
     monkeypatch.setattr(SV, "read_status", lambda f: {**real(f), "alive": True, "progress": {"eta_s": 5 * 3600.0}})
+    monkeypatch.setattr(Q, "worker_alive", lambda machine=None, state=None: True)
     P.set_computer(None, True)
     text = Q.headline(Q.overview())
     assert "the run finishes, and no other starts" in text and "r1 is done about" in text
@@ -1000,8 +1075,22 @@ def test_an_agent_leaves_a_run_typed_in_a_terminal_alone(tmp_path, monkeypatch):
     assert "started in a terminal, and goes on" in v.detail
     part = P.overview(None, [folder])["computers"][0]["parts"][-1]
     assert "started in a terminal: quantabench-cli md pause" in part["text"]
+    assert "has not confirmed it" not in part["text"] and part["held"] is False
+    P.set_computer("lab-pc", False)
+    P.set_computer("lab-pc", True, "now")
+    part = P.overview(None, [folder])["computers"][0]["parts"][-1]        # and before the agent has read the pause
+    assert "has not confirmed it" in part["text"] and "started in a terminal: quantabench-cli md pause" in part["text"]
+    lock["machine"] = "bench-mac"                                         # seen from another computer
+    assert [r.name for r in C.by_hand(C.observe(folder))] == ["pfa_1x_r1__lab-pc"]
+    lock["machine"] = SV.machine_name()
     a.unlock()
+    part = P.overview(None, [folder])["computers"][0]["parts"][-1]        # its agent has ended
+    assert "pfa_1x_r1__lab-pc under way; its agent is not running; this pause does not hold a run" in part["text"] and part["held"] is False
     lock["by"] = "campaign"
+    part = P.overview(None, [folder])["computers"][0]["parts"][-1]
+    assert "its agent is not running and does not stop it: quantabench-cli md pause" in part["text"]
+    v = next(v for v in C.machine_views(folder, C.Spec.load(folder), C.observe(folder)) if v.machine == "lab-pc")
+    assert "goes on, because its agent is not running" in v.detail
     a._stop_earlier(a.computer(), asked)
     assert SV.read_stop(d) == "pause" and asked == {"pfa_1x_r1__lab-pc"} and a.env[SV.STARTED_BY_ENV] == "campaign"
 
