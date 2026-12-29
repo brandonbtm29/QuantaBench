@@ -17,7 +17,7 @@ def register(msub) -> None:
     b.add_argument("-o", "--out", required=True, help="the folder to write")
     b.add_argument("--ff", default=None, help="force field, as md liquid-slab's: oplsaa (default, switching to oplsaa-pf "
                                               "where it refuses), oplsaa-pf, oplsaa-any, ligpargen-cm1a-lbcc (LigParGen's values, for "
-                                              "comparison), openff, gaff2")
+                                              "comparison: not validated for fluorinated liquids), openff, gaff2")
     b.add_argument("--ff-charges", default="auto", metavar="SCHEME",
                    help="with --ff oplsaa-any: where the charges come from (as md liquid-slab)")
     b.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],

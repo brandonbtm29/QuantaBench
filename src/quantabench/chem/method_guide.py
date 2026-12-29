@@ -2102,17 +2102,17 @@ _ENTRIES: tuple[Entry, ...] = (
         "vaporization of the liquid and compare it with a measured value before relying on them (`md bulk-liquid`). "
         "It is not OPLS-AA/PF with other charges: BOSS's generic fluorine (σ 2.90 Å, ε 0.060 kcal/mol) replaces "
         "Watkins and Jorgensen's, and torsions fitted to one group become generic ones. "
-        "The charges come from one 3D structure, so atoms that are "
-        "equivalent by symmetry can differ by a few hundredths of e; QuantaBench keeps them as LigParGen gives them "
+        "Atoms that are equivalent by symmetry can have slightly different charges, for example in the two halves of a chain; "
+        "QuantaBench keeps them as LigParGen gives them "
         "unless `--ligpargen-charges symmetric` averages each symmetry class (the net charge stays). "
         "Neutral molecules only: LigParGen offers plain CM1A for ions, and a pure liquid of ions is refused anyway. "
         "Cite the four papers below with any result.",
-        "A few seconds per molecule (BOSS, one AM1 calculation, no geometry optimization); a cached molecule types "
+        "A few seconds per molecule; a cached molecule types "
         "in under a second. It needs LigParGen 3 from the Jorgensen group, whose terms apply to the program and to what it "
         "writes; QuantaBench finds its command inside the app on Windows and macOS.",
         "As [[oplsaa]]: Lennard-Jones 12-6, geometric mixing; a slab needs full long-range dispersion "
         "([[st-long-range]]).",
-        "None set up yet ([[md-water-ions]]).",
+        "Neutral molecules in liquids and in or on explicit water ([[md-water-ions]]); ions are refused.",
         (R_LIGPARGEN, R_LBCC, R_BOSS, R_OPLSAA),
         aliases=("ligpargen-cm1a-lbcc", "lpg", "cm1a-lbcc", "1.14*cm1a-lbcc", "ff-2", "ligpargen 3"),
         see_also=("oplsaa-any", "oplsaa-pf", "mdff-overview", "oplsaa"),

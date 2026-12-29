@@ -346,8 +346,8 @@ not tried again in the run; `--retry-failed` (with a higher limit, or 0) redoes 
 
 QuantaBench looks, in this order, at: Settings > Engines (a path, or `wsl:/full/path` on Windows),
 the `QUANTABENCH_XTB` / `QUANTABENCH_CREST` / `QUANTABENCH_MOPAC` / `QUANTABENCH_PSI4_PYTHON`
-environment variables, PATH, the running Python environment, and conda/mamba environments in the usual
-places (`~/miniforge3/envs/*`, `~/mambaforge`, `~/miniconda3`, `~/micromamba`, ...).
+environment variables, PATH, the running Python environment, the program's own app folder (LigParGen only), and
+conda/mamba environments in the usual places (`~/miniforge3/envs/*`, `~/mambaforge`, `~/miniconda3`, `~/micromamba`, ...).
 
 **Several conda environments with the program:** the newest version wins, read from each environment's
 `conda-meta/<package>-<version>-<build>.json` record (nothing runs; the version cache for a program without one).
@@ -1708,9 +1708,10 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   bonds) and its .itp (the OPLS-AA type names CT, CF, F, HC ... used as labels), and maps LigParGen's atoms onto the
   molecule by graph isomorphism (elements and bonds, hydrogens explicit), never by index. Atoms with the same type
   name and Lennard-Jones parameters share a LAMMPS atom type (`lpg_CF`, `lpg_F`, ...); charges stay per atom, as
-  LigParGen computed them on its own geometry (symmetry-equivalent atoms can differ by up to a few hundredths of e:
-  noted, not averaged; `--ligpargen-charges symmetric` gives each symmetry class, from RDKit's canonical ranks
-  without tie-breaking, its mean charge, keeps the net charge and records it; `raw` is the default).
+  LigParGen gives them. Atoms that are equivalent by symmetry can have slightly different ones, for example in the two halves of a chain
+  (0.007 e at most in the test molecules): the notes say so. `--ligpargen-charges symmetric` (`md liquid-slab`, `md bulk-liquid` and
+  `md transport`) gives each symmetry class, from RDKit's canonical ranks without tie-breaking, its mean charge, keeps the net charge
+  and records it; `raw` is the default.
   - *Finding it:* Settings > Engines or `quantabench-cli settings --engine-path ligpargen=PATH`,
     `QUANTABENCH_LIGPARGEN`, PATH, then inside the app (Windows `...\LigParGen\resources\bin\ligpargen.cmd` under
     Program Files or AppData\Local\Programs; macOS `/Applications/LigParGen.app/Contents/Resources/bin/ligpargen`), so
@@ -1721,8 +1722,9 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
     version makes a new entry, a computer without LigParGen uses the newest cached one (with a note), and a cached
     graph that does not match (a tautomer under the same standard InChIKey) is skipped.
   - *Provenance* (LigParGen and BOSS
-    versions, the charge model and BOSS's own label for it, "CM1L x1.14", when LigParGen made the parameters, LigParGen's header line, the
-    cache entry) is in README.txt, ff.params' header, liquid_setup.json and run.json (`options.ligpargen`).
+    versions, the charge model, when LigParGen made the parameters, LigParGen's header line, the
+    cache entry) is in README.txt, ff.params, liquid_setup.json and run.json (`options.ligpargen`). BOSS's own label for the charge
+    model, "CM1L x1.14", is in all of them but ff.params.
   - *Ions:* LigParGen allows 1.14·CM1A-LBCC for neutral molecules only and offers CM1A for ions (its output: "CM1Ax1.00", no
     1.14 scale); QuantaBench refuses ions with this force field, and `md.ligpargen.typed_molecule(...,
     cgen="CM1A")` types one for later work.

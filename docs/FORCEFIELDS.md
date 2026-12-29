@@ -550,10 +550,9 @@ force field here. How it is run and read (the atom map, the cache, provenance, i
 - **More than other charges.** Fluorine is BOSS's generic F (σ 2.90 Å, ε 0.060 kcal/mol) instead of Watkins & Jorgensen's (2.95 Å, 0.053), the F-C-C-F
   torsion has V3 = 0.25 kcal/mol (W&J's own, `oplsaa-pf`'s `wj2001` option), and torsions that a paper fitted to one group, such
   as the perfluoroethers', are BOSS's generic ones.
-- **Charges come from one geometry.** LigParGen computes CM1A on its own 3D structure from the SMILES and does not
-  average symmetry-equivalent atoms, which can differ by a few hundredths of e. QuantaBench
-  keeps them as LigParGen gives them and says so in the molecule's notes; `--ligpargen-charges symmetric` averages
-  them over symmetry classes (off by default).
+- **Charges are kept as LigParGen gives them.** Atoms that are equivalent by symmetry can have slightly different ones, for
+  example in the two halves of a chain (0.007 e at most in the test molecules). The molecule's notes say so;
+  `--ligpargen-charges symmetric` averages them over symmetry classes (off by default; `md liquid-slab`, `md bulk-liquid` and `md transport`).
 - **Terms and citations.** LigParGen and its output come under the Jorgensen group's terms (https://jorgensenresearch.com/ligpargen/). Its files keep
   their header wherever QuantaBench stores them. Cite [1, 17, 18, 41] with any result.
 

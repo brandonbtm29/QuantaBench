@@ -186,7 +186,7 @@ QuantaBench looks for a program in this order:
    (`settings`);
 2. the environment variable `QUANTABENCH_<NAME>` (`QUANTABENCH_XTB`, `QUANTABENCH_CREST`, `QUANTABENCH_MOPAC`,
    `QUANTABENCH_PSI4_PYTHON`, ...);
-3. PATH, then the Python environment QuantaBench runs in;
+3. PATH, then the Python environment QuantaBench runs in, then LigParGen's own app;
 4. conda and mamba environments in the usual places (`~/miniforge3/envs/*`, `~/micromamba`, ...). When several have
    the program, the newest version wins.
 
@@ -419,7 +419,7 @@ comparison: OPLS-AA parameters and 1.14*CM1A-LBCC charges from your own copy of
 LigParGen 3, the Jorgensen group's desktop app (https://jorgensenresearch.com/ligpargen/). After installing it,
 QuantaBench finds its command inside the app on Windows and macOS, so nothing else is needed there; `md liquid-slab
 --list-ff` shows the version it found. On Linux, or if the app is somewhere else, either use the app's About > *Set
-up the ligpargen command* or point QuantaBench at it: `quantabench-cli settings --engine-path
+up the ligpargen command* or point QuantaBench at it in Settings > Engines or with `quantabench-cli settings --engine-path
 ligpargen=/path/to/ligpargen`. A molecule LigParGen has typed before is kept in QuantaBench's cache (the
 `QUANTABENCH_LIGPARGEN_CACHE` variable moves it, for example to a folder two computers share), so it types even where
 LigParGen is not installed. Ions are refused: LigParGen's 1.14*CM1A-LBCC charges are for neutral molecules. The

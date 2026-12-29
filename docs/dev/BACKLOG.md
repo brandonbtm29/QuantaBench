@@ -1766,8 +1766,8 @@ docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, 
     0.14 at 298.15 K; C8F18 14.47 ± 0.18 at 298.35 K (was 14.50); C6F6 22.02 ± 0.18 at 298.45 K (was 22.11); C7F14
     15.10 ± 0.15 at 298.35 K (unchanged). `md.long_range.REFERENCES` / `FREIRE_C6F14`, the tests and the current docs
     use 12.23; dated records keep what they used.
-  - The charge method for groups no paper covers is FF-2's (below).
-- Next (FF-2 and later):
+  - The charge method for groups no paper covers is `oplsaa-any`'s (FF-PIPE); FF-2 (below) was meant for it until 2026-12-29 and is a comparison set now.
+- Next (the charge route is `oplsaa-any`'s since 2026-12-25; LigParGen, FF-2, is a comparison set since 2026-12-29):
   - A charge route for groups without published charges, with OPLS-AA LJ and bonded terms by bond type, gated by the
     bulk density of the σ set's esters and ethers before any slab.
     Charges (Brandon, 2026-11-28, after the literature review): 1.14·CM1A-LBCC through LigParGen (its web server
@@ -1859,9 +1859,9 @@ comparison"; how it runs: docs/ENGINES.md.
 Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked for a literature review first (started
 2026-11-28: published fluorinated force fields and how well they do, charge models, fitting methods).
 - Goal: OPLS-AA/PF's fluorinated atom types refit so that density, ΔHvap and surface tension of many fluorinated
-  liquids come out right together, starting with the covered σ liquids (29 of 93) and growing with FF-2.
+  liquids come out right together, starting with the covered σ liquids (29 of 93) and growing with `oplsaa-any`.
 - Parameters: mainly the LJ σ and ε of the fluorinated types, perhaps the junction torsions and the F-C-C-F term;
-  charges fixed by FF-2's method; each parameter with its published value as a prior, and bounds.
+  charges fixed by `oplsaa-any`'s method; each parameter with its published value as a prior, and bounds.
 - Targets: measured density and ΔHvap (bulk NPT and gas runs) and σ (slabs, on the GPU σ screen), with ThermoML as the
   first source; alkane + perfluoroalkane mixtures as well (Brandon, 2026-11-28); QM torsion scans and dimers where the
   liquid data cannot fix a term. Training and held-out sets split by class and chain length. One fit with σ as a
@@ -1873,7 +1873,7 @@ Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked
 - Review: `Literature Reviews/2026-11-28 Fluorinated force fields for MD/` in Brandon's files (not in the repository).
 - Output: a new, versioned force field with its training data, objective history and validation table, next to
   `oplsaa-pf` (never replacing it silently).
-- Depends on FF-1b; FF-2 for the classes beyond the 29; SCHED-3 PR 2 for many runs across machines.
+- Depends on FF-1b; `oplsaa-any` (FF-PIPE) for the classes beyond the 29; SCHED-3 PR 2 for many runs across machines.
 - **The sensitivity matrix and the step · in-PR 2026-12-24 (branch `feat/ff-reweight`):** `md bulk-liquid --frames-ps`,
   `md.basis_sums`, `md.reweight`, `md ff-gradients` / `ff-reweight` / `ff-step`, `tests/test_md_reweight.py`. One run per
   liquid gives the gradients of its density and ΔHvap by every parameter, instead of one run per parameter.
@@ -1889,7 +1889,7 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
 - What FF-3 does by hand becomes a pipeline for any class of molecules:
   1. Training set: molecules (from the Molecules dock or a list) with target data per molecule and condition
      (density, ΔHvap, σ; more later), imported from a table with their sources, and a held-out set.
-  2. Starting point: a force field's typing (coverage first, Simulate's rule), charges by FF-2's method, the
+  2. Starting point: a force field's typing (coverage first, Simulate's rule), charges by `oplsaa-any`'s method, the
      parameters to fit with priors and bounds.
   3. QM targets (optional): torsion scans and dimer energies as Calculate jobs.
   4. Runs: each iteration's bulk, gas and slab runs as MD jobs (SIM-1's supervisor, SCHED-3's planner, every machine).
@@ -1901,7 +1901,7 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
   Analyze and Library. Simulate works on one system and its runs; a fit works on a force field across tens of
   molecules and hundreds of runs, with its own views (training-set table, parameter table, objective plot, residuals,
   held-out check). It reuses Simulate's engines, protocols and jobs, Calculate's QM jobs and Analyze's table and
-  plots. Simulate keeps the per-molecule step (type one molecule, give it FF-2 charges) as a node of the
+  plots. Simulate keeps the per-molecule step (type one molecule, give it charges) as a node of the
   parameterization builder, with a link that opens a fit.
 - Order: after FF-3 has been done once from the CLI, so the pipeline follows a protocol that worked.
 - **The per-molecule step · in-PR 2026-12-25 (branch `feat/ff-any`):** `md.ff_any`, `md.ff_charges`, `quantabench-cli ff build` / `ff report`, `--ff oplsaa-any`, `--ff-charges`,

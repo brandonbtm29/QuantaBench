@@ -17,12 +17,15 @@ def register(msub) -> None:
     b.add_argument("-o", "--out", required=True, help="the folder to write")
     b.add_argument("--ff", default=None, help="force field, as md liquid-slab's: oplsaa (default, switching to oplsaa-pf "
                                               "where it refuses), oplsaa-pf, oplsaa-any, ligpargen-cm1a-lbcc (LigParGen's values, for "
-                                              "comparison), openff, gaff2")
+                                              "comparison: not validated for fluorinated liquids), openff, gaff2")
     b.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
                    help="oplsaa / oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
     b.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"],
                    help="oplsaa-pf and oplsaa-any: the torsions beside a perfluoroether O: black2017 (as published; such bonds do not turn at room temperature) or refit2026 (refitted to quantum chemistry, FF-1g). Default: refit2026 for a perfluoroether, that is carbon, fluorine and ether O only; "
                         "black2017 for any other molecule, such as a hydrofluoroether")
+    b.add_argument("--ligpargen-charges", default="raw", choices=["raw", "symmetric"],
+                   help="with --ff ligpargen-cm1a-lbcc: LigParGen's charges as it gives them, or averaged over "
+                        "symmetry-equivalent atoms (as md liquid-slab)")
     b.add_argument("--offxml", default=None, help="with --ff openff: the SMIRNOFF file")
     b.add_argument("--overrides", metavar="FILE.json", help="parameters to replace (as md liquid-slab)")
     b.add_argument("--temperature", type=float, default=298.15, help="K (default 298.15)")
@@ -90,7 +93,8 @@ def _transport(args) -> int:
         mol = F.prepare_molecule(args.smiles, seed=args.seed)
         rho, how = F.estimate_density(mol)
         tm = F.type_molecule(args.smiles, args.name, args.ff, mol=mol, offxml=args.offxml or F.DEFAULT_OPENFF,
-                             overrides=overrides, fccf_torsion=args.fccf_torsion, ether_torsions=args.ether_torsions)
+                             overrides=overrides, fccf_torsion=args.fccf_torsion, ether_torsions=args.ether_torsions,
+                             ligpargen_charges=args.ligpargen_charges)
         s = TR.write_transport(tm, args.out, ch, density_estimate=rho, density_source=how, force=args.force)
     except (ValueError, RuntimeError, ImportError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)

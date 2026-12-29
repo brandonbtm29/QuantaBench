@@ -18,9 +18,9 @@ closed source and the Jorgensen group sets LigParGen's terms, so it is never bun
 3. LigParGen numbers the atoms its own way, so its atoms are mapped onto QuantaBench's molecule by graph
    isomorphism (elements and bonds, hydrogens explicit; ``map_atoms``), never by index.
 4. Atoms with the same element, type name and Lennard-Jones parameters share one LAMMPS atom type (LigParGen gives
-   every atom its own: opls_800, opls_801, ...); the charges stay per atom. LigParGen computes them on one 3D
-   geometry and does not average symmetry-equivalent atoms (they can differ by a few hundredths of e);
-   ``charges="symmetric"`` (``--ligpargen-charges symmetric``) averages them, off by default.
+   every atom its own: opls_800, opls_801, ...); the charges stay per atom, as LigParGen gives them. Atoms that are
+   equivalent by symmetry can have slightly different ones, for example in the two halves of a chain (0.007 e at most
+   in the test molecules); ``charges="symmetric"`` (``--ligpargen-charges symmetric``) averages them, off by default.
 
 Charges: ``CM1A-LBCC`` (LigParGen's default, 1.14*CM1A-LBCC: AM1 CM1A charges scaled by 1.14 with localized
 bond-charge corrections, fitted for neutral molecules); LigParGen refuses it for ions and offers ``CM1A`` instead,
@@ -48,7 +48,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -56,6 +55,7 @@ from pathlib import Path
 import numpy as np
 from rdkit import Chem
 
+from .. import proctree
 from .forcefield import ForceFieldError, LJType, TermType, TypedMolecule, _topology
 
 FF_KEY = "ligpargen-cm1a-lbcc"
@@ -142,14 +142,12 @@ def run(smiles: str, charge: int, cgen: str, workdir: Path, program: Program, *,
         w.writerow(["name", "smiles", "charge", "cgen"])
         w.writerow([STEM, smiles, int(charge), cgen])
     cmd = [*program.command(), "batch", "in.csv", "-o", "out", "-j", "1", "-f", "lammps,openmm,gromacs"]
-    try:
-        cp = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, timeout=timeout,  # noqa: S603
-                            stdin=subprocess.DEVNULL, errors="replace")
-    except subprocess.TimeoutExpired as exc:
-        raise LigParGenError(f"LigParGen did not finish within {timeout:g} s") from exc
-    except OSError as exc:
-        raise LigParGenError(f"LigParGen could not be started ({program.path}): {exc}") from exc
-    (workdir / "ligpargen.out").write_text((cp.stdout or "") + (cp.stderr or ""), encoding="utf-8")
+    cp = proctree.run_probe(cmd, timeout, cwd=workdir)         # ends BOSS too when the time is up, not only the command
+    if cp.error:
+        raise LigParGenError(f"LigParGen could not be started ({program.path}): {cp.error}")
+    if cp.timed_out:
+        raise LigParGenError(f"LigParGen did not finish within {timeout:g} s")
+    (workdir / "ligpargen.out").write_text(cp.text, encoding="utf-8")
     why = ""
     summary = workdir / "out" / "summary.json"
     if summary.is_file():
@@ -610,8 +608,7 @@ def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str
     charges = np.array([out.charges[perm[i]] for i in range(n)], dtype=float)
     notes = [f"OPLS-AA atom types, Lennard-Jones and bonded parameters and {CHARGE_MODELS[cgen]} charges from {who}"
              + (f" (BOSS: {prov['boss_charge_model']})" if prov.get("boss_charge_model") else "")
-             + f", computed by LigParGen from the SMILES {prov.get('smiles_sent', smiles)} on its own geometry "
-             f"({prov.get('optimizations', 0)} optimizations)",
+             + f", computed by LigParGen from the SMILES {prov.get('smiles_sent', smiles)}",
              "LigParGen's atoms are mapped onto this molecule by graph isomorphism (elements and bonds, hydrogens "
              "explicit), not by index",
              f"{n} LigParGen atom types merged into {len(lj)} LAMMPS atom types (same element, OPLS-AA type and "
@@ -640,8 +637,8 @@ def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str
     else:
         prov.update(charges_averaged=False, raw_spread_e=round(spread, 6))
         if spread > 1e-4:
-            notes.append(f"charges of symmetry-equivalent atoms differ by up to {spread:.4f} e (CM1A on one 3D "
-                         "geometry; LigParGen does not average them; --ligpargen-charges symmetric averages them)")
+            notes.append(f"LigParGen's charges of symmetry-equivalent atoms differ by up to {spread:.4f} e and are kept as they "
+                         "are (md liquid-slab, bulk-liquid and transport: --ligpargen-charges symmetric averages them)")
     tm = TypedMolecule(
         name=name, smiles=smiles, forcefield=FF_KEY,
         label=f"OPLS-AA from {who} with {CHARGE_MODELS[cgen]} charges"

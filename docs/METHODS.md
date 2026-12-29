@@ -2384,17 +2384,18 @@ parameters were made and LigParGen's own header line.
 - **Watch out:** These are LigParGen's output, not values validated for fluorinated liquids. Compute the
   density or the heat of vaporization of the liquid and compare it with a measured value before relying on
   them (`md bulk-liquid`). It is not OPLS-AA/PF with other charges: BOSS's generic fluorine (σ 2.90 Å, ε 0.060
-  kcal/mol) replaces Watkins and Jorgensen's, and torsions fitted to one group become generic ones. The
-  charges come from one 3D structure, so atoms that are equivalent by symmetry can differ by a few hundredths
-  of e; QuantaBench keeps them as LigParGen gives them unless `--ligpargen-charges symmetric` averages each
-  symmetry class (the net charge stays). Neutral molecules only: LigParGen offers plain CM1A for ions, and a
-  pure liquid of ions is refused anyway. Cite the four papers below with any result.
-- **Cost:** A few seconds per molecule (BOSS, one AM1 calculation, no geometry optimization); a cached
-  molecule types in under a second. It needs LigParGen 3 from the Jorgensen group, whose terms apply to the
-  program and to what it writes; QuantaBench finds its command inside the app on Windows and macOS.
+  kcal/mol) replaces Watkins and Jorgensen's, and torsions fitted to one group become generic ones. Atoms that
+  are equivalent by symmetry can have slightly different charges, for example in the two halves of a chain;
+  QuantaBench keeps them as LigParGen gives them unless `--ligpargen-charges symmetric` averages each symmetry
+  class (the net charge stays). Neutral molecules only: LigParGen offers plain CM1A for ions, and a pure
+  liquid of ions is refused anyway. Cite the four papers below with any result.
+- **Cost:** A few seconds per molecule; a cached molecule types in under a second. It needs LigParGen 3 from
+  the Jorgensen group, whose terms apply to the program and to what it writes; QuantaBench finds its command
+  inside the app on Windows and macOS.
 - **Dispersion:** As [OPLS-AA (oplsaa)](#oplsaa): Lennard-Jones 12-6, geometric mixing; a slab needs full
   long-range dispersion ([Long-range dispersion and σ](#st-long-range)).
-- **Solvation:** None set up yet ([Water and ion models](#md-water-ions)).
+- **Solvation:** Neutral molecules in liquids and in or on explicit water ([Water and ion
+  models](#md-water-ions)); ions are refused.
 - **See also:** [OPLS-AA/any (oplsaa-any)](#oplsaa-any), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [MD force
   fields: which one, and the rules](#mdff-overview), [OPLS-AA (oplsaa)](#oplsaa)
 - **References:**

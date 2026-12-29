@@ -1120,6 +1120,7 @@ class SettingsDialog(QDialog):
                       ("mopac", "MOPAC", "MOPAC executable"), ("psi4_python", "Psi4 Python", "Python with psi4"),
                       ("obabel", "Open Babel", "obabel executable (file formats QuantaBench does not read)"),
                       ("lammps", "LAMMPS", "lmp executable (MD; the Windows installer's lmp.exe has the GPU package)"),
+                      ("ligpargen", "LigParGen", "ligpargen command (MD: LigParGen's force field, for comparison)"),
                       ("openmm_python", "OpenMM Python", "Python with openmm (the qb-openmm environment of "
                                                          "envs/openmm.yml: QuantaBench's second MD engine)"))
     #: (label, engines.md_engine) of Engines > Molecular dynamics > MD engine (OPENMM-1)
@@ -1260,7 +1261,7 @@ class SettingsDialog(QDialog):
 
         def detect():
             rows = []
-            for name in ("xtb", "crest", "mopac", "obabel", "lammps"):
+            for name in ("xtb", "crest", "mopac", "obabel", "lammps", "ligpargen"):
                 if typed.get(name):
                     info = external.inspect_path(name, typed[name])
                     rows.append((name, info, "typed path does not exist" if info is None else ""))

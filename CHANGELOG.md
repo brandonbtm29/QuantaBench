@@ -30,13 +30,16 @@
   never chosen for you.
 - **The values are LigParGen's output, not validated for fluorinated liquids.** README.txt, ff.params and the check before a run say so. Compare the liquid's
   density or heat of vaporization with a measured value first (`md bulk-liquid`).
-- **LigParGen is found without setup** on Windows and macOS, inside its app; after that Settings > Engines, `QUANTABENCH_LIGPARGEN` and PATH count too. If it is
-  missing, the message names the download page.
+- **LigParGen is found without setup** on Windows and macOS, inside its app. A path in Settings > Engines, `QUANTABENCH_LIGPARGEN` and PATH are looked at first. If
+  it is missing, the message names the download page.
 - **Results are kept** by InChIKey, LigParGen version and charge model, with LigParGen's files unedited and their header in place
   (`QUANTABENCH_LIGPARGEN_CACHE`, else this computer's cache folder). A computer without LigParGen uses a kept result and says so.
-- **`--ligpargen-charges symmetric`** averages the charges of atoms that are equivalent by symmetry; LigParGen's own charges are the default. Ions are refused.
+- **`--ligpargen-charges symmetric`** (`md liquid-slab`, `md bulk-liquid`, `md transport`) averages the charges of atoms that are equivalent by symmetry; LigParGen's
+  own charges are the default, and `md compare` keeps the two apart. Ions are refused.
 - A run lists LigParGen's and BOSS's versions, the charge model and the four papers to cite. QuantaBench's files give the energy of LigParGen's own LAMMPS file term
   by term for three molecules. The test files are LigParGen's own output for four small molecules, included with the authors' permission.
+- When neither `oplsaa` nor `oplsaa-pf` types a molecule, the message now names `oplsaa-any` first. The methods paragraph of a film on water gives `oplsaa-any`'s
+  grade, as a liquid's did, and a liquid run with two force fields gets the sentence for each.
 
 ### A bulk liquid that starts from given shapes (BULK-START-1, 2026-12-28)
 - **`md bulk-liquid --conformers-from RUN_FOLDER`** starts the liquid and the gas from the conformers of a QuantaBench run folder, as `md liquid-slab` could

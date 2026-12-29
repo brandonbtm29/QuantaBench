@@ -127,7 +127,7 @@ Table when both are done. The pairing is `pair`'s code. Size: one to two days, m
 
 <!-- parity tables: begin (scripts/write_parity_doc.py) -->
 
-quantabench-cli has 111 commands and groups with 1106 options. 38 are in the window in full, 36 in part, 9 not at all, and 28 stay on the command line by choice. Of the 830 options of the commands in the window, 554 have a control, 53 are fixed there, 144 cannot be reached and 79 stay on the command line by choice.
+quantabench-cli has 111 commands and groups with 1109 options. 38 are in the window in full, 36 in part, 9 not at all, and 28 stay on the command line by choice. Of the 833 options of the commands in the window, 554 have a control, 53 are fixed there, 147 cannot be reached and 79 stay on the command line by choice.
 
 ## Every command
 
@@ -288,6 +288,7 @@ quantabench-cli has 111 commands and groups with 1106 options. 38 are in the win
 | `md solvation` | `--reference` | only by the look-up, not typed |
 | `md solvation` | `--force` | a set-up with a pre-flight error is not written from the window (Apply fix instead) |
 | `md solvation-energy` | `dirs` | one run at a time (Runs > Solvation energy); two folders for a partition coefficient only on the command line |
+| `md transport` | `--ligpargen-charges` | LigParGen's charges as it gives them |
 | `md transport` | `--offxml` | OpenFF always with its default file |
 | `md transport` | `--pressure` | 1 atm |
 | `md transport` | `--width` | twice the cutoff + 6 Å |
@@ -714,6 +715,7 @@ Simulate dock > Set up: Viscosity and diffusion.
 | `--ff` | control | Force field > Force field |
 | `--fccf-torsion` | control | Force field > F-C-C-F torsion |
 | `--ether-torsions` | control | Force field > Perfluoroether torsions |
+| `--ligpargen-charges` | not reachable | LigParGen's charges as it gives them |
 | `--offxml` | not reachable | OpenFF always with its default file |
 | `--overrides` | control | Force field > More options > Parameter overrides |
 | `--temperature` | control | System > Temperature |

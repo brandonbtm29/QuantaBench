@@ -729,10 +729,18 @@ def ether_suffix(molecule: Mapping) -> str:
     return "" if not ether or (usual and ether == PF.PFE_TORSIONS_PUBLISHED) else f" with {ether} ether torsions"
 
 
+def ligpargen_suffix(molecule: Mapping) -> str:
+    """What sets one LigParGen model of a stored molecule apart from another (``md compare`` takes runs with the same short label
+    for repeats): " with averaged charges"; "" for LigParGen's values as they are and for every other force field."""
+    o = molecule.get("options") or {}
+    return " with averaged charges" if (o.get("ligpargen") or {}).get("charges_averaged") else ""
+
+
 def short_label(molecule: Mapping) -> str:
     """The force field of a stored molecule in a few words, for a list of runs: "OPLS-AA/PF", or for a perfluoroether "OPLS-AA/PF
-    with refit2026 ether torsions" (``ether_suffix``)."""
-    return str(molecule.get("label") or "").split(" (")[0].split(":")[0].strip() + ether_suffix(molecule)
+    with refit2026 ether torsions" (``ether_suffix``, ``ligpargen_suffix``)."""
+    return (str(molecule.get("label") or "").split(" (")[0].split(":")[0].strip() + ether_suffix(molecule)
+            + ligpargen_suffix(molecule))
 
 
 def ether_beside(overrides: Mapping | None, smiles: str, other: str) -> str | None:
@@ -1007,7 +1015,8 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
             except ForceFieldError as exc2:
                 raise ForceFieldError(f"the default force field refuses this molecule. {DEFAULT_FF}: {why} "
                                       f"{FALLBACK_FF}, tried next: {str(exc2).removeprefix('OPLS-AA/PF: ')}. Try --ff "
-                                      f"openff, --ff gaff2 or --ff {LIGPARGEN_FF} (cross-checks)") from exc2
+                                      "oplsaa-any (any organic molecule; stand-ins are marked and graded), or to compare --ff "
+                                      f"openff, --ff gaff2 or --ff {LIGPARGEN_FF}") from exc2
             choice = {"requested": "default", "default": DEFAULT_FF, "used": FALLBACK_FF, "automatic": True,
                       "reason": f"{DEFAULT_FF} refused it: {why}", "strict": STRICT_NOTE}
             tm.notes.insert(0, f"force field: {FALLBACK_FF} chosen automatically because the default {DEFAULT_FF} "

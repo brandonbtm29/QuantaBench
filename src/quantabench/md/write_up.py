@@ -490,22 +490,33 @@ def _refit_sentence(runs: Sequence[Facts]) -> str:
 
 def _fallback_sentence(runs: Sequence[Facts]) -> str:
     """What a methods paragraph must say when a molecule's parameters are not all published (``md.ff_any``'s grade), or are
-    LigParGen's (``md.ligpargen``: a comparison set)."""
-    seen: dict[str, str] = {}
+    LigParGen's (``md.ligpargen``: a comparison set). One sentence per molecule and force field; it names the force field where the
+    molecule was run with more than one."""
+    from .forcefield import short_label
+
+    seen: dict[tuple, str] = {}
+    models: dict[str, set] = {}
+    for f in runs:
+        models.setdefault(f.smiles or f.name, set()).add(short_label(f.molecule))
     for f in runs:
         m = f.molecule
+        mol, ff = f.smiles or f.name, short_label(m)
+        several = len(models[mol]) > 1
         tier = str(m.get("tier") or "")
         if m.get("forcefield") == "oplsaa-any" and tier and tier != "all published":
             charges = ((m.get("options") or {}).get("charges") or {})
             how = f" Its partial charges are {charges['label']}." if charges.get("status") == "computed" and charges.get("label") else ""
-            seen.setdefault(f.smiles or f.name, f"For {f.name}, not every parameter is a published value ({tier}: {m.get('recipe', '')}); "
+            who = f"{f.name} with {ff}" if several else f.name
+            seen.setdefault((mol, ff), f"For {who}, not every parameter is a published value ({tier}: {m.get('recipe', '')}); "
                             "the others come from the nearest OPLS-AA type, a generic term, a related group or a fit to quantum chemistry, each listed with its source "
                             f"in the run's force-field report.{how} This model has not been validated against measured liquid properties. ")
         lpg = (m.get("options") or {}).get("ligpargen")
         if lpg:
-            avg = ", averaged over symmetry-equivalent atoms" if lpg.get("charges_averaged") else ""
-            seen.setdefault(f.smiles or f.name, f"The parameters and the partial charges{avg} of {f.name} are the output of LigParGen "
-                            f"{lpg.get('version', '')}, used for comparison; they have not been validated here against measured liquid properties. ")
+            avg = " (the charges averaged over symmetry-equivalent atoms)" if lpg.get("charges_averaged") else ""
+            who = f"In the runs of {f.name} with {ff}, the" if several else "The"
+            of = "" if several else f" of {f.name}"
+            seen.setdefault((mol, ff), f"{who} parameters and the partial charges{of} are the output of LigParGen "
+                            f"{lpg.get('version', '')}{avg}, used for comparison; they have not been validated here against measured liquid properties. ")
     return "".join(seen.values())
 
 
@@ -665,7 +676,9 @@ def _film_model(runs: Sequence[Facts], G, known) -> str:
     changed = _distinct(_overrides(f) for f in runs if f.molecule.get("overrides"))
     if changed:
         s += f" Parameters that differ from the published force field: {'; or '.join(changed)}."
-    return s + _refit_sentence([f for f in runs if f.meta.get("per_side")])
+    films_of = [f for f in runs if f.meta.get("per_side")]
+    said = _fallback_sentence(films_of).strip()
+    return s + _refit_sentence(films_of) + (f" {said}" if said else "")
 
 
 def _film_start(runs: Sequence[Facts], G) -> str:
