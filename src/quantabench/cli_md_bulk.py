@@ -32,6 +32,12 @@ def register(msub) -> None:
     b.add_argument("--density", type=float, help="g/cm3 to pack at (default: QuantaBench's estimate)")
     b.add_argument("--packing", choices=["auto", "packmol", "lattice"], default="auto")
     add_start_flags(b)
+    b.add_argument("--conformer-window", type=float, default=3.0, metavar="KCAL",
+                   help="with --conformers: kcal/mol above the lowest conformer that the start may take (default 3)")
+    b.add_argument("--conformers-from", metavar="RUN_FOLDER",
+                   help="start the liquid and the gas from the conformers of a QuantaBench run folder (as md liquid-slab), "
+                        "for example a ring that GFN2-xTB puts in another shape than this build's MMFF94s search; with "
+                        "--conformers 1 every molecule starts in that run's lowest conformer")
     b.add_argument("--equil-ns", type=float, default=0.5, help="NPT before the production, ns (default 0.5)")
     b.add_argument("--production-ns", type=float, default=5.0, help="NPT production, ns (default 5)")
     b.add_argument("--timestep", type=float, default=1.0, help="fs (default 1; 2 only for molecules without hydrogen)")
@@ -82,7 +88,8 @@ def _bulk_liquid(args) -> int:
         production_ns=args.production_ns, timestep=args.timestep, engine=engine, long_range=args.long_range,
         cutoff=args.cutoff, density=args.density, packing=args.packing, seed=args.seed, gas=not args.no_gas,
         gas_copies=args.gas_copies, gas_ns=args.gas_ns, frames_ps=args.frames_ps, reference_density=args.density_ref,
-        reference_dhvap=args.dhvap_ref, reference_note=args.ref_note, **start_choice(args))
+        reference_dhvap=args.dhvap_ref, reference_note=args.ref_note, conformer_window=args.conformer_window,
+        conformers_from=str(Path(args.conformers_from).expanduser()) if args.conformers_from else "", **start_choice(args))
     try:
         mol = F.prepare_molecule(args.smiles, seed=args.seed)
         rho, how = F.estimate_density(mol)

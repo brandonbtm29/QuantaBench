@@ -127,7 +127,7 @@ Table when both are done. The pairing is `pair`'s code. Size: one to two days, m
 
 <!-- parity tables: begin (scripts/write_parity_doc.py) -->
 
-quantabench-cli has 111 commands and groups with 1102 options. 38 are in the window in full, 36 in part, 9 not at all, and 28 stay on the command line by choice. Of the 827 options of the commands in the window, 553 have a control, 53 are fixed there, 142 cannot be reached and 79 stay on the command line by choice.
+quantabench-cli has 111 commands and groups with 1104 options. 38 are in the window in full, 36 in part, 9 not at all, and 28 stay on the command line by choice. Of the 829 options of the commands in the window, 553 have a control, 53 are fixed there, 144 cannot be reached and 79 stay on the command line by choice.
 
 ## Every command
 
@@ -269,6 +269,8 @@ quantabench-cli has 111 commands and groups with 1102 options. 38 are in the win
 | `md smd` | `--force` | a set-up with a pre-flight error is not written |
 | `md bulk-liquid` | `--offxml` | OpenFF always with its default file |
 | `md bulk-liquid` | `--pressure` | 1 atm |
+| `md bulk-liquid` | `--conformer-window` | 3 kcal/mol |
+| `md bulk-liquid` | `--conformers-from` | with --conformers |
 | `md bulk-liquid` | `--gas-copies` | 64 copies |
 | `md bulk-liquid` | `--frames-ps` | no frames, so md ff-gradients and md ff-reweight cannot use a run set up in the window |
 | `md bulk-liquid` | `--density-ref` | only by the look-up, not typed |
@@ -614,6 +616,8 @@ Simulate dock > Set up: Bulk liquid (density, heat of vaporization).
 | `--packing` | control | System > Packing |
 | `--conformers` | control | System > Starting shapes |
 | `--stereo` | control | System > Open stereo |
+| `--conformer-window` | not reachable | 3 kcal/mol |
+| `--conformers-from` | not reachable | with --conformers |
 | `--equil-ns` | control | Protocol > Equilibration |
 | `--production-ns` | control | Protocol > Production |
 | `--timestep` | control | Protocol > Time step |
