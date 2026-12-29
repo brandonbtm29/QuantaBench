@@ -453,6 +453,7 @@ def test_the_benchmark_runs_a_set_as_one_screen(engines, tmp_path, capsys):
     out = capsys.readouterr().out
     assert "guanidinium: its CC(=O)[O-] alone is 3.0 kcal/mol above the lowest shape in this file" in out
     assert "butylammonium: the pose search missed a better pose." in out
+    assert "Pose check: 1 of 2 pairs were tried in the poses of related molecules" in out
 
 
 def test_ghost_atoms_of_the_psi4_driver():

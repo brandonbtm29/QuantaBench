@@ -180,6 +180,7 @@ class Missed:
     borrower: str                            # the molecule of this pair that was laid into it
     lower_kcal: float                        # how far it is below the best pose of the pair's own search, in free energy
     pose: Pose
+    alone: list[tuple[str, float]] = field(default_factory=list)        # (molecule, by how many kcal/mol its shape there is better for it alone too)
 
 
 @dataclass
@@ -210,9 +211,12 @@ class Binding:
         if self.missed is None:
             return ""
         m = self.missed
+        shapes = "".join(f"The shape of {name} there is also {x:.1f} kcal/mol better for the molecule alone than the one found for it. " for name, x in m.alone)
+        gain = m.lower_kcal - sum(x for _name, x in m.alone)
+        effect = "probably too weak" if gain > RESEED_KCAL else "probably too strong" if gain < -RESEED_KCAL else "hardly affected"
         return (f"the pose search missed a better pose. With {m.borrower} laid into the pose of {m.lender}, the pair is {m.lower_kcal:.1f} kcal/mol lower in "
-                "free energy than in the best pose that its own search found. ΔG was not changed and is probably too weak. Compute the pair again "
-                "with more start poses")
+                f"free energy than in the best pose that its own search found. {shapes}ΔG was not changed and is {effect}. Compute the pair again "
+                "with more start poses and more of them refined")
 
     @property
     def search_kcal(self) -> float | None:
@@ -273,6 +277,7 @@ class Binding:
                "warning": self.warning, "tried_in_poses_of": list(self.tried_in), "missed_pose": None}
         if (m := self.missed) is not None:
             out["missed_pose"] = {"pose_of": m.lender, "molecule": m.borrower, "lower_kcal": m.lower_kcal, "dG_kcal": m.pose.free_kcal,
+                                  "alone_lower_kcal": [{"molecule": name, "kcal": x} for name, x in m.alone],
                                   "contacts": m.pose.contacts, "xyz": self.xyz(m.pose)}
         if self.alone is not None:
             out["search_dE_kcal"] = self.search_kcal
@@ -380,7 +385,11 @@ class Setup:
 def compute(host: str, guest: str, level: str = "", *, solvent: str = "water", progress: Callable[[int, int, str], None] | None = None,
             should_stop: Callable[[], bool] | None = None, **options) -> Binding:
     """The binding of one pair; ``host`` and ``guest`` as ``group`` reads them, ``options`` are ``Setup``'s."""
-    return next(screen([host], [guest], Setup(level=level, solvent=solvent, **options), progress=progress, should_stop=should_stop))
+    s = Setup(level=level, solvent=solvent, **options)
+    b = next(screen([host], [guest], s, progress=progress, should_stop=should_stop))
+    if s.pose_check and s.known:                                              # ``screen`` comes to that after its last pair
+        _check_poses(b, s.known, _checked(s), should_stop)
+    return b
 
 
 def screen(hosts: Sequence[str], guests: Sequence[str], setup: Setup | None = None, *,
@@ -396,7 +405,8 @@ def screen(hosts: Sequence[str], guests: Sequence[str], setup: Setup | None = No
     s = _checked(setup or Setup())
     pairs = [(group(h), group(g)) for g in guests for h in hosts]
     names = list(dict.fromkeys(x for p in pairs for x in p))
-    total, done = len(names) + 4 * len(pairs), 0
+    checks = s.pose_check and (len(pairs) > 1 or bool(s.known))
+    total, done = len(names) + (4 + checks) * len(pairs), 0
     alone: dict[tuple[str, str], Molecule | Exception] = {}
     made: list[Binding] = []
 
@@ -450,24 +460,29 @@ def screen(hosts: Sequence[str], guests: Sequence[str], setup: Setup | None = No
             old.revised += 1
             if on_revised:
                 on_revised(old)
-    if not s.pose_check or (should_stop is not None and should_stop()):
-        return
-    from . import pose_check
-
-    todo = [(b, near) for b in made if (near := pose_check.neighbours(b, [*s.known, *made]))]
-    total += len(todo)
-    for b, near in todo:
+    for b in made if checks else ():
         if should_stop is not None and should_stop():
             break
-        tell(f"{b.host} + {b.guest}: in the poses of related molecules", 0)
+        tell(f"{b.host} + {b.guest}: check with the poses of related molecules", 0)
         notes = len(b.notes)
-        try:
-            pose_check.check(b, near, s, should_stop)
-        except (ValueError, RuntimeError) as exc:
-            b.notes.append(f"the check with the poses of related molecules failed: {str(exc).splitlines()[0]}")
-        tell(f"{b.host} + {b.guest}: tried in the poses of related molecules")
+        _check_poses(b, [*s.known, *made], s, should_stop)
+        tell(f"{b.host} + {b.guest}: checked")
         if on_revised and (b.missed or len(b.notes) > notes):
             on_revised(b)
+
+
+def _check_poses(b: Binding, others: Sequence[Binding], s: Setup, should_stop) -> None:
+    """Try the pair in the poses of related ones. Its numbers are done, so whatever goes wrong here only leaves a note."""
+    from . import optimize, pose_check
+
+    try:
+        if near := pose_check.neighbours(b, others):
+            pose_check.check(b, near, s, should_stop)
+    except optimize.Cancelled:
+        raise
+    except Exception as exc:
+        why = (str(exc).splitlines() or [type(exc).__name__])[0]
+        b.notes.append(f"the check with the poses of related molecules failed: {why}")
 
 
 def _note_lower(b: Binding) -> None:
@@ -991,8 +1006,9 @@ def report(results: Sequence[Binding]) -> list[str]:
         out += [f"  note, {b.host}: {n}" for b in mine for n in b.notes]
     if len(results) > 1:
         out += ["", "  Compare the rows with each other; a difference below 2 kcal/mol is none, and the absolute numbers are several kcal/mol uncertain."]
-    if tried := sum(1 for b in results if b.tried_in):
+    if tried := sum(1 for b in results if b.tried_in or b.missed):
         failed = sum(1 for b in results if b.missed)
         out += [*([] if len(results) > 1 else [""]), f"  Pose check: {tried} of {len(results)} pairs were tried in the poses of related molecules. "
-                                                     + (f"{failed} of them missed a better pose (WARNING above)." if failed else "None had missed a better pose.")]
+                + (f"The search of {failed} missed a better pose (WARNING above)." if failed else
+                   "No better pose turned up there, which is no proof that there is none.")]
     return out

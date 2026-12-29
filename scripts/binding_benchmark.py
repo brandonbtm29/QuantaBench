@@ -168,9 +168,14 @@ def run(s: Set, done: dict, args, level: str, save) -> None:
         print(f"{level}/{s.key}/{name}", done[f"{level}/{s.key}/{name}"]["error"], flush=True)
 
     say = (lambda i, n, text: print(f"  {time.strftime('%H:%M:%S')} {i}/{n} {text}", flush=True)) if args.verbose else None
+    made = []
     for b in X.screen(list(dict.fromkeys(h for _n, h, _g, _m in todo)), list(dict.fromkeys(g for _n, _h, g, _m in todo)), setup,
                       progress=say, on_error=lost, on_revised=lambda b: keep(b, True)):
+        made.append(b)
         keep(b)
+    for b in made:                                                             # the check at the end tells only of the pairs it warns about
+        done[f"{level}/{s.key}/{by_smiles[(b.host_smiles, b.guest_smiles)]}"]["tried_in_poses_of"] = list(b.tried_in)
+    save()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -198,7 +203,10 @@ def main(argv: list[str] | None = None) -> int:
         for s in chosen:
             found = {k.split("/", 2)[2]: v["dG_kcal"] for k, v in done.items() if k.startswith(f"{level}/{s.key}/") and "dG_kcal" in v}
             if found:
-                missed = [f"{name}: {done[f'{level}/{s.key}/{name}']['warning']}." for name in found if done[f"{level}/{s.key}/{name}"].get("warning")]
+                of = {name: done[f"{level}/{s.key}/{name}"] for name in found}
+                missed = [f"Pose check: {sum(1 for v in of.values() if v.get('tried_in_poses_of') or v.get('warning'))} of {len(of)} pairs were tried in "
+                          "the poses of related molecules. A pair of an earlier, stopped run is not tried again.",
+                          *(f"{name}: {v['warning']}." for name, v in of.items() if v.get("warning"))]
                 print("\n".join([f"\n{level}\n\n{table(s, compare(s, found))}", *older_reference(done, f"{level}/{s.key}/"), *missed]))
     return 0
 

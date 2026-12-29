@@ -48,19 +48,30 @@ def good_pose(p):
 @pytest.fixture
 def engines(monkeypatch):
     """The two hold on to each other the more the closer their O are. The force field finds the good pose for the alcohols in ``finds`` and
-    pushes every other one 3 Å away. GFN2-xTB takes a pair near the good pose into it, always in the same shape, and leaves the others."""
+    pushes every other one 3 Å away. GFN2-xTB takes a pair near the good pose into it, always in the same shape, and leaves the others.
+    ``curled`` (eV) makes that shape better for the alcohol alone, ``motion`` (kcal/mol) adds to the thermal part of a pair by its O···O distance,
+    ``fails`` picks the pairs whose frequencies fail."""
     shapes = {ATOMS[x]: molecule(x).positions for x in (PROPANOL, BUTANOL, PENTANOL)}
-    state = {"finds": {PROPANOL, BUTANOL, PENTANOL}, "depth": 0.3, "refined": 0, "relaxed": [], "breaks": None}
+    state = {"finds": {PROPANOL, BUTANOL, PENTANOL}, "depth": 0.3, "refined": 0, "relaxed": [], "breaks": None, "curled": 0.0,
+             "motion": lambda far: 0.0, "fails": lambda atoms, far: False}
+
+    def apart(p):
+        return np.linalg.norm(p[:, None] - p[None], axis=-1)
 
     def energy(numbers, p):
         p = np.asarray(p, float)
         if list(numbers).count(8) < 2:
-            return -0.01 * len(numbers)
+            curled = len(p) in shapes and np.abs(apart(p) - apart(shapes[len(p)])).max() < 0.05
+            return -0.01 * len(numbers) - state["curled"] * curled
         return -0.01 * len(numbers) - state["depth"] * math.exp(-abs(oxygens(numbers, p) - BEST) / WIDTH)
 
     def relax(numbers, starts, charge, method, fmax, s, stop):
         starts = [np.asarray(p, float).copy() for p in starts]
-        state["relaxed"].append((method, len(numbers), len(starts)))
+        if list(numbers).count(8) == 2 and numbers[0] == 6:                          # the alcohol is the host: the same with the water first
+            n = len(numbers) - WATER
+            swapped = relax([*numbers[n:], *numbers[:n]], [np.vstack([p[n:], p[:n]]) for p in starts], charge, method, fmax, s, stop)
+            return [(e, np.vstack([p[WATER:], p[:WATER]])) for e, p in swapped]
+        state["relaxed"].append((len(starts), list(numbers).count(8) == 2))
         if state["breaks"] and state["breaks"](method, numbers, starts):
             raise RuntimeError("xtb fell over\nand said more")
         if method == "gfnff":
@@ -75,8 +86,13 @@ def engines(monkeypatch):
         return sorted(((energy(numbers, p), p) for p in starts), key=lambda x: x[0])
 
     def thermal(m, p, s, stop):
-        state["refined"] += len(m.numbers) > WATER + min(ATOMS.values()) - 1 and list(m.numbers).count(8) == 2
-        return p, 2.0 + 0.1 * len(m.numbers), []
+        if list(m.numbers).count(8) < 2:
+            return p, 2.0 + 0.1 * len(m.numbers), []
+        state["refined"] += 1
+        far = oxygens(m.numbers, p)
+        if state["fails"](len(m.numbers) - WATER, far):
+            raise RuntimeError("the Hessian failed")
+        return p, 2.0 + 0.1 * len(m.numbers) + state["motion"](far), []
 
     monkeypatch.setattr(X, "_relax_all", relax)
     monkeypatch.setattr(X, "_thermal", thermal)
@@ -113,8 +129,54 @@ def test_a_failed_search_gets_a_warning_and_keeps_its_numbers(engines):
         assert numbers_of(b) == numbers_of(plain[name]) and b.revised == 0 and b.notes == plain[name].notes
         assert plain[name].tried_in == [] and plain[name].missed is None
     assert told == [("pentanol", failed.warning)]                                    # the window and the CSV hear of it
-    assert "missed a better pose. With pentanol laid into the pose of butanol" in failed.warning
+    assert "missed a better pose. With pentanol laid into the pose of butanol" in failed.warning and failed.missed.alone == []
     assert f"{failed.missed.lower_kcal:.1f} kcal/mol lower" in failed.warning and "ΔG was not changed" in failed.warning
+
+
+def test_a_better_shape_of_the_molecule_alone_changes_nothing_either(engines):
+    """The pose that is laid in can hold a shape that is better for the molecule alone than any it had. The other rows would change with it."""
+    engines["finds"], engines["curled"] = {BUTANOL}, 0.05
+    got = run(["butanol", "pentanol"])
+    plain = run(["butanol", "pentanol"], setup(pose_check=False))
+    b = got["pentanol"]
+    gain = 0.05 * X.KCAL_PER_EV
+    assert b.missed.pose.strain_kcal[1] == pytest.approx(-gain)                       # such a shape was there
+    assert b.missed.alone == [("pentanol", pytest.approx(gain))]                      # and the warning tells of it
+    assert "The shape of pentanol there is also 1.2 kcal/mol better for the molecule alone" in b.warning and "probably too weak" in b.warning
+    assert b.to_dict()["missed_pose"]["alone_lower_kcal"] == [{"molecule": "pentanol", "kcal": pytest.approx(gain)}]
+    b.missed.alone = [("pentanol", b.missed.lower_kcal)]
+    assert "is hardly affected" in b.warning
+    b.missed.alone = [("pentanol", b.missed.lower_kcal + 1.0)]
+    assert "is probably too strong" in b.warning
+    for name, x in got.items():
+        assert numbers_of(x) == numbers_of(plain[name]) and x.notes == plain[name].notes and x.revised == plain[name].revised
+        assert x.alone[1].positions == pytest.approx(plain[name].alone[1].positions) and x.alone[1].found == plain[name].alone[1].found
+
+
+def test_free_energies_are_compared(engines):
+    assert C.MISSED_KCAL == 0.5
+    engines["finds"] = {BUTANOL}
+    engines["motion"] = lambda far: 12.0 if far < 3.5 else 0.0                       # deeper by 7 kcal/mol, and too stiff
+    b = run(["butanol", "pentanol"], setup(refine=1))["pentanol"]
+    assert b.tried_in == ["butanol"] and b.missed is None
+    b = run(["butanol", "pentanol"])["pentanol"]                                     # of two poses the one with the lower free energy counts
+    assert oxygens(b.numbers, b.missed.pose.positions) > 3.5
+    engines["depth"], engines["motion"] = 0.01, lambda far: -3.0 if far < 3.5 else 0.0       # the search energy hardly tells the two apart
+    b = run(["butanol", "pentanol"])["pentanol"]
+    assert 3.0 < b.missed.lower_kcal < 3.3
+    p = X.Pose(0.0, 0.0, 0.0, np.zeros((0, 3)), counterpoise_kcal=0.7, pair_kcal=(-10.0, 2.0, -1.0))
+    assert p.total_kcal == pytest.approx(-8.3)                                       # with the counterpoise correction in it
+
+
+def test_related_hosts(engines):
+    """The same water on two hosts that are alike: here the host is laid in, and the guest stays where it was."""
+    engines["finds"] = {BUTANOL}
+    butanol, pentanol = X.screen([NAMED["butanol"], NAMED["pentanol"]], ["water=O"], setup())
+    assert (pentanol.missed.lender, pentanol.missed.borrower) == ("butanol", "pentanol") and pentanol.tried_in == ["butanol"]
+    assert butanol.missed is None and butanol.tried_in == ["pentanol"]
+    assert oxygens(pentanol.numbers, pentanol.missed.pose.positions) == pytest.approx(BEST, abs=0.1)
+    text = "\n".join(X.report([butanol, pentanol]))
+    assert "WARNING, pentanol: the pose search missed a better pose. With pentanol laid into the pose of butanol" in text
 
 
 def test_the_order_of_the_run_does_not_matter(engines):
@@ -156,6 +218,41 @@ def test_a_laid_in_pose_that_reacts_is_no_better_pose(engines, monkeypatch):
     assert b.missed is None and b.tried_in == []                                     # and it does not count as a check that was passed
 
 
+def test_a_refinement_that_fails_does_not_stop_the_others(engines):
+    engines["finds"], engines["depth"] = {BUTANOL}, 0.2                              # two poses to refine: the good one and one farther off
+    checking = []
+
+    def told(i, n, text):
+        checking[:] = [text] if "pentanol: check with" in text else []
+
+    engines["fails"] = lambda atoms, far: bool(checking) and far > 3.5
+    b = run(["butanol", "pentanol"], progress=told)["pentanol"]
+    assert b.missed.lender == "butanol" and b.missed.lower_kcal > 3.0                 # what the first one found is kept
+    assert b.notes == ["the check with the poses of related molecules failed: the Hessian failed"] and b.tried_in == []
+    engines["fails"] = lambda atoms, far: bool(checking) and far < 3.5
+    b = run(["butanol", "pentanol"], progress=told)["pentanol"]
+    assert oxygens(b.numbers, b.missed.pose.positions) > 3.5 and b.tried_in == []    # the second one is computed though the first failed
+    engines["fails"] = lambda atoms, far: bool(checking)
+    got = run(["butanol", "pentanol"], progress=told)
+    assert got["pentanol"].missed is None and got["pentanol"].tried_in == [] and got["pentanol"].notes == b.notes
+    assert "Pose check: 1 of 2 pairs were tried" in "\n".join(X.report(list(got.values())))      # the one that failed does not count
+
+
+def test_the_work_is_limited(engines):
+    engines["finds"], engines["depth"] = {BUTANOL}, 0.2
+    marks = []
+
+    def told(i, n, text):
+        if "check with" in text or text.endswith(": checked"):
+            marks.append((len(engines["relaxed"]), engines["refined"]))
+
+    got = run(["propanol", "butanol", "pentanol"], setup(keep=3, refine=2), progress=told)          # four poses are lent
+    assert len(marks) == 6 and got["pentanol"].missed and got["propanol"].missed
+    work = [(sum(starts for starts, of_a_pair in engines["relaxed"][a:z] if of_a_pair), after - before)
+            for (a, before), (z, after) in zip(marks[::2], marks[1::2], strict=True)]
+    assert max(x for x, _y in work) == 3 and max(y for _x, y in work) == 2
+
+
 def test_poses_of_an_earlier_run(engines):
     engines["finds"] = {BUTANOL}
     earlier = run(["butanol"])["butanol"]
@@ -165,16 +262,29 @@ def test_poses_of_an_earlier_run(engines):
     assert b.missed.lender == "butanol" and numbers_of(earlier) == was and earlier.tried_in == []
     again = run(["butanol"], setup(known=[earlier]))["butanol"]
     assert again.tried_in == []                                                      # a pair is not its own relative
+    one = X.compute("O", NAMED["pentanol"], "gfn2", solvent="gas", poses=6, keep=4, refine=2, known=[earlier])
+    assert one.missed.lender == "butanol" and numbers_of(one) == numbers_of(b)       # a single pair is checked too
 
 
 def test_a_check_that_fails_or_is_stopped_leaves_the_results(engines):
     told, steps = [], []
     # the check relaxes three starts of a pair from one relative: one for each F, or here H, that the chain can go on from
     engines["finds"] = {BUTANOL}
-    engines["breaks"] = lambda method, numbers, starts: bool(steps) and steps[-1].endswith("in the poses of related molecules")
+    engines["breaks"] = lambda method, numbers, starts: bool(steps) and "check with" in steps[-1]
     got = run(["butanol", "pentanol"], progress=lambda i, n, text: steps.append(text), on_revised=lambda b: told.append(b.guest))
     assert [b.notes for b in got.values()] == [["the check with the poses of related molecules failed: xtb fell over"]] * 2
     assert told == ["butanol", "pentanol"] and not any(b.missed for b in got.values())
+    calls = []
+
+    def once(method, numbers, starts):
+        if "propanol: check with" not in steps[-1]:
+            return False
+        calls.append(len(starts))
+        return len(calls) == 1
+
+    engines["finds"], engines["breaks"] = {BUTANOL, PENTANOL}, once                  # one relative fails and the other one shows the better pose
+    b = run(["propanol", "butanol", "pentanol"], progress=lambda i, n, text: steps.append(text))["propanol"]
+    assert calls and b.missed and b.tried_in == [] and "failed: xtb fell over" in b.notes[0]
     engines["breaks"] = None
     done = []
     for b in X.screen(["O"], [NAMED["butanol"], NAMED["pentanol"]], setup(), should_stop=lambda: len(done) == 2):
@@ -182,10 +292,29 @@ def test_a_check_that_fails_or_is_stopped_leaves_the_results(engines):
     assert len(done) == 2 and not any(b.tried_in or b.missed for b in done)
 
 
+def test_nothing_that_goes_wrong_in_the_check_costs_the_results(engines, monkeypatch):
+    from quantabench.chem import optimize
+
+    def broken(*args):
+        raise TypeError
+
+    monkeypatch.setattr(C, "check", broken)
+    got = run(["butanol", "pentanol"])
+    assert [b.notes for b in got.values()] == [["the check with the poses of related molecules failed: TypeError"]] * 2
+
+    def stopped(*args):
+        raise optimize.Cancelled
+
+    monkeypatch.setattr(C, "check", stopped)
+    with pytest.raises(optimize.Cancelled):                                          # Stop is not a failure
+        run(["butanol", "pentanol"])
+
+
 def test_the_steps_of_the_check_are_counted(engines):
     seen = []
     run(["butanol", "pentanol"], progress=lambda i, n, text: seen.append((i, n, text)))
-    assert seen[0][:2] == (0, 11) and seen[-1][:2] == (13, 13) and "tried in the poses" in seen[-1][2]
+    assert seen[0][:2] == (0, 13) and seen[-1] == (13, 13, "O + pentanol: checked")
+    assert [i for i, n, _t in seen if i == n] == [13]                                # the last step comes once, when all is done
     assert all(i <= n for i, n, _t in seen)
 
 
@@ -195,15 +324,16 @@ def test_report_table_and_json(engines):
     got = run(["butanol", "pentanol"])
     text = "\n".join(X.report(list(got.values())))
     assert "  WARNING, O: the pose search missed a better pose" in text
-    assert "Pose check: 2 of 2 pairs were tried in the poses of related molecules. 1 of them missed a better pose" in text
+    assert "Pose check: 2 of 2 pairs were tried in the poses of related molecules. The search of 1 missed a better pose" in text
     assert X.row(got["pentanol"])["notes"].startswith("WARNING: the pose search missed") and X.row(got["butanol"])["notes"] == ""
     d, e = got["pentanol"].to_dict(), got["butanol"].to_dict()
     assert d["missed_pose"]["pose_of"] == "butanol" and d["missed_pose"]["molecule"] == "pentanol" and d["warning"] and d["tried_in_poses_of"] == ["butanol"]
+    assert d["missed_pose"]["dG_kcal"] == got["pentanol"].missed.pose.free_kcal < got["pentanol"].best.free_kcal - 3.0
     assert X.read_xyz(d["missed_pose"]["xyz"]) == pytest.approx(got["pentanol"].missed.pose.positions, abs=1e-5)
     assert e["missed_pose"] is None and e["warning"] == "" and json.dumps([d, e])
     engines["finds"] = {BUTANOL, PENTANOL}
     text = "\n".join(X.report(list(run(["butanol", "pentanol"]).values())))
-    assert "WARNING" not in text and "None had missed a better pose" in text
+    assert "WARNING" not in text and "No better pose turned up there, which is no proof" in text
     assert "Pose check" not in "\n".join(X.report(list(run(["butanol"]).values())))
 
 
@@ -217,9 +347,74 @@ def test_command_line(engines, tmp_path, capsys):
         notes = {r["guest"]: r["notes"] for r in csv.DictReader(fh)}
     assert notes["pentanol"].startswith("WARNING: ") and notes["butanol"] == ""      # the table on disk has what came at the end
     assert sorted(p.name for p in folder.iterdir()) == ["butanol_O.xyz", "pentanol_O.missed.xyz", "pentanol_O.xyz"]
+    own, better = ((folder / f"pentanol_O{x}.xyz").read_text(encoding="utf-8") for x in ("", ".missed"))
+    numbers = [8, 1, 1, *molecule(PENTANOL).numbers]
+    assert oxygens(numbers, X.read_xyz(better)) == pytest.approx(BEST, abs=0.1) and oxygens(numbers, X.read_xyz(own)) > 4.0
     assert cli.main([*argv, "--no-pose-check", "--json"]) == 0
     d = json.loads(capsys.readouterr().out)
     assert [(r["warning"], r["tried_in_poses_of"]) for r in d["results"]] == [("", []), ("", [])]
+    engines["finds"] = {BUTANOL, PENTANOL}                                           # computed again into the same folder, and found
+    assert cli.main([*argv, "--structures", str(folder)]) == 0
+    assert sorted(p.name for p in folder.iterdir()) == ["butanol_O.xyz", "pentanol_O.xyz"]
+
+
+def test_a_table_that_is_open_in_excel(engines, monkeypatch, tmp_path, capsys):
+    """Windows locks it. The run goes on, and the table is written once more at the end."""
+    engines["finds"] = {BUTANOL}
+    real, tries = X.write_csv, []
+    locked = {3}                                                                     # the write after the check
+
+    def write(path, results):
+        tries.append(len(results))
+        if len(tries) in locked:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, results)
+
+    monkeypatch.setattr(X, "write_csv", write)
+    out = tmp_path / "b.csv"
+    argv = ["binding", NAMED["butanol"], NAMED["pentanol"], "--to", "O", "--level", "gfn2", "--solvent", "gas", "--poses", "6", "-q", "--out", str(out)]
+    assert cli.main(argv) == 0 and tries == [1, 2, 2, 2]
+    assert "WARNING: " in out.read_text(encoding="utf-8-sig") and "WARNING, O" in capsys.readouterr().out
+    tries.clear()
+    locked |= {4}
+    assert cli.main(argv) == 1                                                       # still open at the end: the report comes anyway
+    said = capsys.readouterr()
+    assert "WARNING, O" in said.out and "the files lack the last results" in said.err and "Permission denied" in said.err and "Wrote" not in said.err
+    tries.clear()
+    locked |= {1}
+    assert cli.main(argv) == 1 and tries == [1]                                      # a file that cannot be written at all is told at once
+
+
+def test_two_long_names_do_not_share_a_file(engines):
+    from quantabench import cli_binding
+
+    names = {cli_binding._file_name(acid(n), acid(n)) for n in (8, 10, 12)}
+    assert len(names) == 3 and all(len(x) == 40 for x in names) and cli_binding._file_name("PFOA 1", acid(8)) == "PFOA-1"
+
+
+def test_the_benchmark_says_what_was_checked(engines, monkeypatch, tmp_path, capsys):
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("binding_benchmark", Path(__file__).resolve().parents[1] / "scripts" / "binding_benchmark.py")
+    bench = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bench)
+    monkeypatch.setattr(bench, "SETS", {"made-up": bench.Set("made-up", "Alcohols and water", "nobody", tuple((x, "O", NAMED[x], m) for x, m in (
+        ("butanol", -1.0), ("pentanol", -2.0))), "relative")})
+    engines["finds"] = {BUTANOL}
+    file = tmp_path / "r.json"
+    argv = [str(file), "--set", "made-up", "--level", "gfn2", "--poses", "6", "--threads", "1"]
+    assert bench.main(argv) == 0
+    done = json.loads(file.read_text(encoding="utf-8"))
+    assert {k.split("/")[2]: v["tried_in_poses_of"] for k, v in done.items()} == {"butanol": ["pentanol"], "pentanol": ["butanol"]}
+    out = capsys.readouterr().out
+    assert "pentanol: the pose search missed a better pose" in out and "Pose check: 2 of 2 pairs were tried" in out
+    del done["gfn2/made-up/pentanol"]                                                # computed again alone, it has nobody to be checked with
+    file.write_text(json.dumps(done), encoding="utf-8")
+    assert bench.main(argv) == 0
+    out = capsys.readouterr().out
+    assert "missed a better pose" not in out and "Pose check: 1 of 2 pairs were tried" in out
 
 
 # ------------------------------------------------------------------------------------------------- who is related
@@ -231,21 +426,33 @@ def test_the_two_most_alike_are_the_neighbours():
     acids = {n: pair("O", acid(n), f"C{n}") for n in range(4, 9)}
 
     def names(n, others=None):
-        return [c.guest for c in C.neighbours(acids[n], list((others or acids).values()))]
+        return [c.guest for c, _piece in C.neighbours(acids[n], list((others or acids).values()))]
 
     assert names(6) == ["C7", "C5"] and names(4) == ["C5"] and names(8) == ["C7", "C6"]        # one CF2 longer or shorter, where there is one
     assert names(6, {4: acids[4], 8: acids[8]}) == ["C8"]                             # C4 has less than two thirds of C6
     protonated = pair("O", acid(5).replace("[O-]", "O"))
     assert C.neighbours(acids[6], [protonated, pair("N", acid(5)), acids[6], pair("O", acid(6), "the same")]) == []      # charge, host, itself
     old, new = pair("O", acid(5), "old"), pair("O", acid(5), "new")
-    assert [c.guest for c in C.neighbours(acids[6], [old, new])] == ["new"]
+    assert [c.guest for c, _piece in C.neighbours(acids[6], [old, new])] == ["new"]
     assert C.neighbours(pair("O", "C[Q]"), [acids[4]]) == [] and C.neighbours(pair("O", "O"), [pair("O", "CO")]) == []
+
+
+def test_a_long_list_is_not_searched_to_the_end(monkeypatch):
+    """The largest common piece of two molecules can take RDKit a second."""
+    many = [pair("O", "C" * n + "O", f"C{n}") for n in range(20, 60)]
+    b = pair("O", "C" * 40 + "O")
+    asked = []
+    monkeypatch.setattr(C, "common", lambda a, b: asked.append((a, b)))
+    assert C.neighbours(b, many) == [] and len(asked) == C.CANDIDATES
+    asked.clear()
+    monkeypatch.setattr(C, "common", lambda a, b: asked.append((a, b)) or (0.71 + 0.05 * len(asked), "piece"))
+    assert [c.guest for c, _piece in C.neighbours(b, many)] == ["C42", "C39"] and len(asked) == 3       # 0.76, 0.81, 0.86: two that will do
 
 
 def test_either_molecule_can_be_the_related_one():
     (_n, amide), (_m, urethane) = X.group("amide"), X.group("urethane")
     same, other = pair(amide, acid(4)), pair(amide, acid(5))
-    assert [c is same for c in C.neighbours(pair(urethane, acid(4)), [same, other])] == [True]       # one molecule of the pair stays
+    assert [c is same for c, _piece in C.neighbours(pair(urethane, acid(4)), [same, other])] == [True]       # one molecule of the pair stays
     share, _smarts = C.common(amide, urethane)
     assert share == pytest.approx(2 / 3) and C.common(urethane, amide)[0] == share    # two thirds is enough
     alpha, beta = X.group("alpha-cyclodextrin")[1], X.group("beta-cyclodextrin")[1]
@@ -270,7 +477,7 @@ def test_a_longer_chain_goes_on_where_there_is_room():
         carbon = max(i for i, z in enumerate(old.numbers) if z == 6)
         out = old.positions[blocked] - old.positions[carbon]
         wall = old.positions[blocked] + 2.9 * out / np.linalg.norm(out)              # an atom of the host: it leaves room for that F, not for a CF3
-        laid = C.overlay(new, acid(4), old.positions, ([8], wall[None]))
+        laid = C.overlay(new, acid(4), C.common(acid(4), acid(5))[1], old.positions, ([8], wall[None]))
         assert len(laid) == 3                                                       # the chain can go on from each of the three F
         gaps = [np.linalg.norm(x - wall, axis=1).min() for x in laid]
         assert gaps[0] > 2.7 > gaps[2]                                               # the one that runs into the wall is the last choice
@@ -283,7 +490,7 @@ def test_a_longer_chain_goes_on_where_there_is_room():
 def test_a_shorter_chain_and_the_direction_of_a_hydrogen():
     old, new = molecule(PENTANOL), molecule(BUTANOL)
     far = ([8], np.array([[50.0, 0.0, 0.0]]))
-    x = C.overlay(new, PENTANOL, old.positions, far)[0]
+    x = C.overlay(new, PENTANOL, C.common(PENTANOL, BUTANOL)[1], old.positions, far)[0]
 
     def hydroxyl(m, p):
         o = m.numbers.index(8)
@@ -293,22 +500,83 @@ def test_a_shorter_chain_and_the_direction_of_a_hydrogen():
     assert hydroxyl(new, x) == pytest.approx(hydroxyl(old, old.positions), abs=0.05)
 
 
-def test_the_other_hand_is_laid_over_as_it_is():
+def isomer(smiles: str, positions) -> str:
+    """The SMILES with the stereocentres that the shape has."""
     from rdkit import Chem
 
+    m = X._structure("", smiles)
+    conf = Chem.Conformer(len(positions))
+    for i, p in enumerate(positions):
+        conf.SetAtomPosition(i, p.tolist())
+    m.AddConformer(conf, assignId=True)
+    Chem.AssignStereochemistryFrom3D(m)
+    return Chem.MolToSmiles(Chem.RemoveHs(m))
+
+
+def beside_water(guest: X.Molecule, name: str = "", poses: int = 1) -> X.Binding:
+    water = molecule("O")
+    there = np.vstack([water.positions, guest.positions + [9.0, 0.0, 0.0]])
+    return X.Binding("water", name or guest.name, "O", guest.smiles, (0, 0), "gfn2", "", "", water.numbers + guest.numbers,
+                     [X.Pose(0.0, 0.0, 0.0, there)] * poses, n_host=WATER, alone=(water, guest))
+
+
+def drawn(smiles: str, as_smiles: str) -> X.Molecule:
+    """The isomer ``smiles`` of a molecule whose SMILES does not say which one it is."""
+    from dataclasses import replace
+
+    return replace(molecule(smiles), name=as_smiles, smiles=as_smiles)
+
+
+def test_a_molecule_stays_the_isomer_it_was():
+    """4-Methyl- and 4-ethylcyclohexanol without cis or trans in the SMILES. The relative was computed as the other isomer: its pose must not turn this
+    one into it, or the warning would compare two compounds."""
+    open_, longer = "CC1CCC(O)CC1", "CCC1CCC(O)CC1"
+    one, two = "C[C@H]1CC[C@@H](O)CC1", "C[C@H]1CC[C@H](O)CC1"
+    share, piece = C.common(open_, longer)
+    assert share == pytest.approx(8 / 9)
+    for mine in (one, two):
+        b = beside_water(drawn(mine, open_))
+        off = []
+        for theirs in ("C" + one, "C" + two):
+            c = beside_water(drawn(theirs, longer))
+            starts = C.laid_in(b, c, piece)
+            assert len(starts) == 1 and starts[0]
+            assert {isomer(open_, q[WATER:]) for q in starts[0]} == {isomer(open_, b.alone[1].positions)} == {isomer(mine, molecule(mine).positions)}
+            ring = [1, 2, 3, 4, 5, 6, 7]                                             # with its O; the relative counts one atom more
+            off.append(float(np.linalg.norm(starts[0][0][WATER:][ring] - c.best.positions[WATER:][[i + 1 for i in ring]], axis=1).max()))
+        same = off[(one, two).index(mine)]
+        assert same < 0.3 < max(off)                                                 # atom on atom only where the two are the same isomer
+
+
+def test_the_other_hand_is_laid_into_the_mirror_image():
+    """Water is the same in the mirror, so the mirror image of a pose of the left-handed alcohol is one of the right-handed."""
     right, left = "C[C@H](O)CCCO", "C[C@@H](O)CCCO"
-    old, new = molecule(left), molecule(right)
-    laid = C.overlay(new, left, old.positions, ([8], np.array([[50.0, 0.0, 0.0]])))
-    assert laid
-    for x in laid:                                                                   # it keeps its own handedness
-        m = X._structure("", right)
-        conf = Chem.Conformer(len(x))
-        for i, p in enumerate(x):
-            conf.SetAtomPosition(i, p.tolist())
-        m.AddConformer(conf, assignId=True)
-        Chem.AssignStereochemistryFrom3D(m)
-        assert Chem.MolToSmiles(Chem.RemoveHs(m)) == Chem.CanonSmiles(right)
-        assert np.linalg.norm(x.mean(0) - old.positions.mean(0)) < 1.0
+    b, c = beside_water(molecule(right)), beside_water(molecule(left))
+    q = C.laid_in(b, c, C.common(right, left)[1])[0][0]
+    assert isomer(right, q[WATER:]) == isomer(right, molecule(right).positions)
+    heavy = [i for i, z in enumerate(b.numbers) if z > 1]
+    assert np.sqrt(((q - c.best.positions * [-1.0, 1.0, 1.0])[heavy] ** 2).sum(1).mean()) < 0.3
+    # a host that is not the same in the mirror leaves only the shape as it is
+    host = molecule("C[C@H](F)Cl")
+    n = len(host.numbers)
+    for x in (b, c):
+        x.host_smiles, x.n_host, x.alone = host.smiles, n, (host, x.alone[1])
+        x.numbers = host.numbers + x.numbers[WATER:]
+        x.poses = [X.Pose(0.0, 0.0, 0.0, np.vstack([host.positions, x.best.positions[WATER:]]))]
+    q = C.laid_in(b, c, C.common(right, left)[1])[0][0]
+    assert np.array_equal(q[:n], host.positions) and isomer(right, q[n:]) == isomer(right, molecule(right).positions)
+    assert np.linalg.norm(q[n:].mean(0) - c.best.positions[n:].mean(0)) < 1.0
+
+
+def test_every_way_to_put_one_molecule_on_the_other():
+    def ways(new, old):
+        from rdkit import Chem
+
+        return len(C._ways(X._structure("", new), X._structure("", old), Chem.MolFromSmarts(C.common(new, old)[1])))
+
+    assert ways("CC[N+](C)(C)C", "C[N+](C)(C)C") == 4                                # the ethyl group at each of the four methyl groups
+    assert ways("Cc1ccccc1", "Clc1ccccc1") == 6                                      # the methyl group at each of the six carbons
+    assert ways(acid(9), acid(8)) == 3 and ways(acid(8), acid(9)) == 1
 
 
 def test_a_related_host_goes_where_the_other_one_was():
@@ -319,7 +587,7 @@ def test_a_related_host_goes_where_the_other_one_was():
                   n_host=n)
     b = X.Binding("urethane", "PFBA", urethane.smiles, guest.smiles, (0, -1), "gfn2", "", "", urethane.numbers + guest.numbers, [],
                   n_host=len(urethane.numbers), alone=(urethane, guest))
-    starts = C.laid_in(b, c)
+    starts = C.laid_in(b, c, C.common(amide.smiles, urethane.smiles)[1])
     assert len(starts) == 2 and all(len(q) == len(b.numbers) for x in starts for q in x)
     q = starts[0][0]
     assert np.array_equal(q[b.n_host:], there[n:])                                   # the guest has not moved
@@ -327,6 +595,7 @@ def test_a_related_host_goes_where_the_other_one_was():
 
 
 # ------------------------------------------------------------------------------------------------- with the xtb program
+@pytest.mark.external
 @pytest.mark.skipif(not __import__("quantabench.chem.eng_xtb", fromlist=["x"]).available()[0] or not B.geometry_engine(),
                     reason="needs the xtb program")
 def test_a_search_that_starts_at_the_wrong_end_with_the_real_xtb(monkeypatch):

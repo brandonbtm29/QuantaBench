@@ -512,8 +512,9 @@ takes back. Drag the picture to turn the best pose. It needs the xtb program and
 - **A row can change while a list is computed.** When a later pair finds a lower shape of a molecule alone, the rows before it are
   corrected, and a note says so.
 - **A ⚠ before a name means that the pose search of that pair failed.** At the end each pair is tried in the poses of related molecules, such as an acid one CF2
-  longer. If a better pose turns up there, the row says so and keeps its numbers: its ΔG is probably too weak. Compute that pair again with more start poses. No ⚠ is no
-  proof, because a relative can miss the same place, and a pair without a relative is not checked.
+  longer. If a better pose turns up there, the row says so and keeps its numbers: its ΔG is probably too weak. Point at it for the details. Compute that pair again with more start poses and more poses refined. The relatives
+  are the pairs of the same run and what this window computed before. Earlier results are not checked again, so compute the first acid of a series once more at the end. No ⚠
+  is no proof, because a relative can miss the same place, and a pair without a relative is not checked.
 - **One pair is not an isotherm.** Chains, salt, pores and PFAS that hold on to each other are missing.
 
 How it is computed and tested: [docs/BINDING.md](../../../docs/BINDING.md) and [the Methods guide](methods:binding-energy).

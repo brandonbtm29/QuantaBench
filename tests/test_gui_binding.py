@@ -107,6 +107,28 @@ def test_a_failed_pose_search_is_marked(monkeypatch):
 
 
 @needs_display
+def test_the_drawn_pose_is_the_chosen_row(monkeypatch):
+    """A stronger pair that comes in above the chosen one moves it down. The picture stays with it."""
+    from quantabench.gui import binding_dialog as D
+
+    monkeypatch.setattr(X, "available", lambda level="": (True, ""))
+    _app()
+    d = D.BindingDialog()
+    drawn = []
+    monkeypatch.setattr(d.view, "show_pose", lambda numbers, positions, *rest: drawn.append(positions))
+    try:
+        weak, strong = made("amide", 3.0), made("urea", -2.0)
+        d.add_result(weak)
+        d.add_result(strong)
+        assert [b.host for b in d.results] == ["urea", "amide"]
+        assert d.current() is weak and drawn[-1] is weak.best.positions
+        d.table.selectRow(0)
+        assert d.current() is strong and drawn[-1] is strong.best.positions
+    finally:
+        d.close()
+
+
+@needs_display
 def test_the_view_turns():
     from quantabench.gui.pose_view import PoseView
 

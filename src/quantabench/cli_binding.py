@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -75,17 +76,33 @@ def run(args) -> int:
 
         many = len(guests) * len(hosts) > 1
         done = []
+        behind = False
 
-        def keep(b) -> None:                                                  # after every pair, so a stopped run keeps what it has
+        def write(pairs) -> None:
             if args.out:
                 X.write_csv(args.out, done)
-            if args.structures:
+            for b in pairs if args.structures else ():
                 _write_structure(Path(args.structures).expanduser(), b)
+
+        def keep(b) -> None:                                                  # after every pair, so a stopped run keeps what it has
+            nonlocal behind
+            try:
+                write([b])
+            except OSError:
+                if len(done) < 2:                                             # a wrong folder: say so before the other pairs are computed
+                    raise
+                behind = True                                                 # Excel locks a table that is open in it: once more at the end
 
         # a pair changes later when another one finds a lower shape of a molecule alone, or when the check at the end warns of its search
         for b in X.screen(hosts, guests, setup, progress=tick, on_error=lost if many else None, on_revised=keep):
             done.append(b)
             keep(b)
+        unwritten = ""
+        try:
+            if behind:
+                write(done)
+        except OSError as exc:
+            unwritten = str(exc)
     except (ValueError, OSError, RuntimeError) as exc:
         print(f"binding: {exc}", file=sys.stderr)
         return 2 if isinstance(exc, ValueError) else 1
@@ -95,6 +112,9 @@ def run(args) -> int:
         print("\n".join(X.report(done)))
     for f in failed:
         print(f"failed: {f}", file=sys.stderr)
+    if unwritten:
+        print(f"binding: the files lack the last results, because one could not be written: {unwritten}", file=sys.stderr)
+        return 1
     if args.out and done:
         print(f"Wrote {len(done)} pairs to {args.out}", file=sys.stderr)
     return 1 if failed and not done else 0
@@ -102,7 +122,16 @@ def run(args) -> int:
 
 def _write_structure(folder: Path, b) -> None:
     folder.mkdir(parents=True, exist_ok=True)
-    name = "_".join(re.sub(r"[^A-Za-z0-9.+-]+", "-", x).strip("-")[:40] or "x" for x in (b.guest, b.host))
+    name = f"{_file_name(b.guest, b.guest_smiles)}_{_file_name(b.host, b.host_smiles)}"
     (folder / f"{name}.xyz").write_text(b.xyz(), encoding="utf-8")
+    missed = folder / f"{name}.missed.xyz"
     if b.missed is not None:
-        (folder / f"{name}.missed.xyz").write_text(b.xyz(b.missed.pose), encoding="utf-8")
+        missed.write_text(b.xyz(b.missed.pose), encoding="utf-8")
+    else:
+        missed.unlink(missing_ok=True)                                        # from an earlier run into the same folder
+
+
+def _file_name(name: str, smiles: str) -> str:
+    """The name of a molecule in a file name. One that has to be cut gets a mark from its SMILES, or two long acids would share a file."""
+    clean = re.sub(r"[^A-Za-z0-9.+-]+", "-", name).strip("-") or "x"
+    return clean if len(clean) <= 40 else f"{clean[:32]}-{hashlib.sha256(smiles.encode()).hexdigest()[:7]}"

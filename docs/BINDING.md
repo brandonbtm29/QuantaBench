@@ -53,21 +53,32 @@ Sixty start poses are a sample, and now and then none of them ends in the best p
 same place on the same host. So at the end of a run each pair is tried in the poses of up to two others that have one molecule in common with it, while the other one is
 related: the same charge, and at least two thirds of the heavy atoms of the larger molecule in one common piece. In a series of acids those are the ones a CF2 shorter and longer.
 
-The molecule is laid into the relative's refined poses, atom on atom where the two agree. Up to eight such starts are relaxed with GFN2-xTB, and the three lowest that are new get the full free
-energy, as in step 5. If one of them is more than 0.5 kcal/mol below the best pose of the pair's own search, the result carries a warning. This one was provoked, by starting heptanol with the water at the wrong end:
+**Only pairs that are computed together can check each other.** On the command line that means one command: give it the whole series. The window computes one molecule at a time, so there the results of its
+earlier runs count as relatives too, until QuantaBench is closed. Those earlier results are not checked again themselves. To check the first molecule of a series, compute it once more at the end.
+
+The molecule is laid into the relative's refined poses, atom on atom where the two agree. It stays the isomer it was, also where the SMILES leaves a stereocentre open. Up to eight such starts are relaxed with GFN2-xTB, and the three lowest that are new get the full free
+energy, as in step 5. If one of them is more than 0.5 kcal/mol below the best pose of the pair's own search, the result carries a warning. An example is diglyme and its next longer relative on a primary
+ammonium, with GFN2-xTB energies and ALPB water:
 
 ```
-WARNING, water: the pose search missed a better pose. With heptanol laid into the pose of hexanol, the pair is 1.2 kcal/mol lower in free energy than in the best pose that
-its own search found. ΔG was not changed and is probably too weak. Compute the pair again with more start poses
+quantabench-cli binding diglyme=COCCOCCOC ethyldiglyme=COCCOCCOCC --to primary-ammonium --level gfn2
+
+WARNING, primary ammonium (protonated amine): the pose search missed a better pose. With ethyldiglyme laid into the pose of diglyme, the pair is 1.5 kcal/mol lower in free
+energy than in the best pose that its own search found. The shape of ethyldiglyme there is also 0.8 kcal/mol better for the molecule alone than the one found for it. ΔG was
+not changed and is probably too weak. Compute the pair again with more start poses and more of them refined
 ```
+
+The warning was right: ΔG was +1.0 there and −1.7 kcal/mol with `--poses 200 --refine 6`, a better pose still than the borrowed one. Now diglyme got a warning, of 0.9 kcal/mol, from the
+better pose of the longer one. So go on until no pair of the series has a warning.
 
 - **It is a warning and changes nothing.** ΔG, the poses and the molecules alone stay what the pair's own search gave. Mixing in borrowed poses would treat the pairs of a table differently.
 - **It compares free energies**, because ΔG is what people read. A pose that is lower only in the energy the search goes by gives no warning.
+- **A better shape counts for the molecule alone too.** When the molecule would also be better alone in the shape it has there, the warning says by how much. ΔG gains only the rest, and can even be too strong.
 - **What to do:** compute that pair again with more start poses (`--poses 200`) and more of them refined (`--refine 6`), together with the relative, so that it is checked again.
-- **No warning is no proof.** The relative's search can have missed the same place. A pair without a relative is not checked at all. The last line of the report says how many were, and
-  `tried_in_poses_of` in the `--json` output names the relatives.
+- **No warning is no proof.** The relative's search can have missed the same place. Two floppy molecules that hardly hold each other have many poses within 1 kcal/mol, and a warning there says little more than that three refined ones were too few. A pair without a relative is not checked at all. The last line of the report says how many were; if that line is missing, none was.
+  `tried_in_poses_of` in the `--json` output names the relatives. When a calculation of the check fails, the pair gets a note and does not count as checked.
 - The warning stands in the report, in the `notes` of the CSV and in the `--json` output, which has the better pose too (`missed_pose`). `--structures` writes that pose as `*.missed.xyz`. In the window the row
-  gets a ⚠. The window computes one molecule at a time, so there the results of its earlier runs count as relatives too, until the window is closed.
+  gets a ⚠.
 - **What it costs:** nothing for a pair without a relative. Three small acids on one ammonium took 1:49 minutes instead of 1:28. `--no-pose-check`, or the tick box under More options, leaves it out.
 
 ## How good it is

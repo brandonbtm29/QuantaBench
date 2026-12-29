@@ -312,7 +312,9 @@ class BindingDialog(QDialog):
         self.results.append(b)
         self.results.sort(key=lambda x: x.free_kcal)
         r = self.results.index(b)
-        self.table.insertRow(r)
+        self.table.blockSignals(True)                                         # a row that comes in above the chosen one does not change the choice,
+        self.table.insertRow(r)                                               # but the table says so half-way, and the wrong pose would be drawn
+        self.table.blockSignals(False)
         p = b.best
         cells = (f"⚠ {b.host}" if b.warning else b.host, f"{b.free_kcal:.1f}", f"{b.log_k:.1f}", f"{p.energy_kcal:.1f}", f"{p.thermal_kcal:.1f}", f"{p.solvation_kcal:.1f}",
                  ", ".join(p.contacts))
@@ -353,8 +355,8 @@ class BindingDialog(QDialog):
             text.append(f"{X.level_text(r.level)} energies, GFN2-xTB geometries and frequencies"
                         + (f", {r.solvation_model.upper()} solvation in {P.SOLVENTS[r.solvent][0]}." if r.solvent else ", gas phase."))
         if missed := [b.host for b in self.results if b.missed]:
-            text.append(f"⚠ The pose search missed a better pose for {', '.join(missed)}, so ΔG there is probably too weak. Compute again with more "
-                        "start poses. Point at the row for the details.")
+            text.append(f"⚠ The pose search missed a better pose for {', '.join(missed)}, so do not rely on ΔG there yet. Compute again with more "
+                        "start poses and more poses refined. Point at the row for the details.")
         text += [f"Failed: {x}." for x in self._lost]
         self.status.setText(" ".join([*text, *([WHAT] if r or not text else [])]))
 
