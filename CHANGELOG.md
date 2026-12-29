@@ -38,6 +38,8 @@
 - **At the end of a run each pair is tried in the poses of related molecules**, such as an acid one CF2 shorter or longer on the same host. If that gives a lower free
   energy than the best pose of the pair's own search, the result carries a WARNING, and in the window a ⚠. The numbers do not change (docs/BINDING.md).
 - A run with related molecules takes longer for it. `--no-pose-check`, or More options > Check the search with related molecules, leaves it out.
+- `binding --out` goes on when the table is open in Excel, and says before it computes anything that a folder does not exist. Pose files of two molecules no longer
+  share a name: a SMILES without a name of its own gets a short code.
 
 ## 0.4.0 (2026-12-27)
 

@@ -242,7 +242,7 @@ def overlay(m: X.Molecule, other: str, piece: str, sides: Sequence[tuple[np.ndar
                     if len(h) == len(g):
                         with_h.update({x: places[y] for x, y in zip(h, g, strict=True)})
                 # RDKit often fails with the hydrogens of a relaxed structure in their places too, and then the other atoms have to do
-                if shapes := _embedded(mol, with_h, seed) or _embedded(mol, at, seed):
+                if shapes := _embedded(mol, with_h, seed) or (_embedded(mol, at, seed) if len(at) < len(with_h) else []):
                     return [(misfit(x, on, places, beside), side, x) for x in shapes]
         return []
 
