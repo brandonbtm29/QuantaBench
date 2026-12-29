@@ -339,18 +339,21 @@ def check(b: X.Binding, near: Sequence[tuple[X.Binding, str]], s: X.Setup, shoul
             best = (p, c)
     if best is not None and (lower := b.best.total_kcal - best[0].total_kcal) > MISSED_KCAL:
         b.set_against_alone(best[0])
+        missed = X.Missed(_lender(b, best[1]), b.guest if best[1].host_smiles == b.host_smiles else b.host, lower, best[0], twice=host is guest)
         gains = []
         for m, part in ((host, slice(0, n)), (guest, slice(n, None))):
             try:
                 gains.append((m.name, _alone_gains(m, best[0].positions[part], s, should_stop)))
             except (ValueError, RuntimeError) as exc:
                 failed = exc
-        times = 1
-        if b.host_smiles == b.guest_smiles:                                   # a molecule with itself: a better shape is one for both
-            gains, times = sorted(gains, key=lambda x: -x[1])[:1], 2
-        missed = X.Missed(_lender(b, best[1]), b.guest if best[1].host_smiles == b.host_smiles else b.host, lower, best[0],
-                          [x for x in gains if x[1] >= TOLD_KCAL], times * sum(x for _name, x in gains))
-        if abs(missed.change_kcal) > MISSED_KCAL:
+        whole = len(gains) == 2
+        if missed.twice:                                                      # a molecule with itself: a better shape is one for both
+            gains = sorted(gains, key=lambda x: -x[1])[:1]
+        missed.alone = [x for x in gains if x[1] >= TOLD_KCAL]
+        missed.alone_kcal = (2 if missed.twice else 1) * sum(x for _name, x in gains)
+        if not whole:
+            b.notes.append(missed.unclear)
+        elif abs(missed.change_kcal) > MISSED_KCAL:
             b.missed = missed
         else:
             b.notes.append(missed.explained)

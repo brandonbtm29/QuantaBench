@@ -164,19 +164,19 @@ def test_a_better_shape_that_explains_it_all_is_a_note(engines):
     assert "WARNING" not in text and "No pose there would change ΔG by more than 0.5 kcal/mol, which is no proof" in text
 
 
-@pytest.mark.parametrize("guest, gains, change, told, says", [
-    (PENTANOL, (0.0, 0.0), -2.0, 0, "weak"),
-    (PENTANOL, (0.05, 0.9), -1.05, 1, "weak"),
-    (PENTANOL, (0.8, 0.9), -0.3, 2, ""),                                             # both together leave next to nothing
-    (PENTANOL, (0.0, 2.8), 0.8, 1, "strong"),
-    (BUTANOL, (1.6, 0.0), 1.2, 1, "strong"),                                         # a molecule with itself: the shape counts for both
-    (BUTANOL, (0.9, 0.8), -0.2, 1, "")])
-def test_what_the_better_shapes_leave_of_it(monkeypatch, guest, gains, change, told, says):
+@pytest.mark.parametrize("itself, gains, change, told, says", [
+    (False, (0.0, 0.0), -2.0, 0, "weak"),
+    (False, (0.05, 0.9), -1.05, 1, "weak"),
+    (False, (0.8, 0.9), -0.3, 2, ""),                                                # both together leave next to nothing
+    (False, (0.0, 2.8), 0.8, 1, "strong"),
+    (True, (1.6, 0.0), 1.2, 1, "strong"),                                            # a molecule with itself: the shape counts for both
+    (True, (0.9, 0.8), -0.2, 1, "")])
+def test_what_the_better_shapes_leave_of_it(monkeypatch, itself, gains, change, told, says):
     """A pose that is 2.0 kcal/mol lower, with shapes that are ``gains`` better for the host and the guest alone."""
     host = molecule(BUTANOL)
-    alone = (host, molecule(guest))
+    alone = (host, host if itself else molecule(BUTANOL))                            # one compound under two names has two shapes alone
     places = np.vstack([host.positions, alone[1].positions + [9.0, 0.0, 0.0]])
-    b = X.Binding("a", "b", BUTANOL, guest, (0, 0), "gfn2", "", "", host.numbers + alone[1].numbers,
+    b = X.Binding("a", "b", BUTANOL, BUTANOL, (0, 0), "gfn2", "", "", host.numbers + alone[1].numbers,
                   [X.Pose(0.0, 0.0, 0.0, places, search_ev=0.0, pair_kcal=(0.0, 0.0, 0.0))], n_host=len(host.numbers), alone=alone)
     c = X.Binding("a", "c", BUTANOL, PROPANOL, (0, 0), "gfn2", "", "", [], [])
     left = list(gains)
@@ -188,9 +188,24 @@ def test_what_the_better_shapes_leave_of_it(monkeypatch, guest, gains, change, t
     C.check(b, [(c, "")], setup())
     if says:
         assert b.missed.change_kcal == pytest.approx(change) and len(b.missed.alone) == told and f"is probably too {says}" in b.warning and not b.notes
+        assert ("counts twice" in b.warning) == itself
         assert b.missed.free_kcal - b.best.free_kcal == pytest.approx(change)
     else:
         assert b.missed is None and len(b.notes) == 1 and b.notes[0].count("better for the molecule alone") == told
+
+
+def test_a_failed_shape_alone_leaves_no_verdict(engines):
+    """What would be left for ΔG is not known then, and a warning could name the wrong direction."""
+    engines["finds"], engines["curled"], engines["depth"] = {BUTANOL}, 0.05, 0.05
+    checking = []
+    engines["breaks"] = lambda method, numbers, starts: bool(checking) and len(numbers) == ATOMS[PENTANOL]
+    got = run(["butanol", "pentanol"], progress=lambda i, n, text: checking.append(1) if "pentanol: check with" in text else None)
+    b = got["pentanol"]
+    assert b.missed is None and b.tried_in == [] and b.notes == [
+        "with pentanol laid into the pose of butanol, the pair is 1.1 kcal/mol lower, but it could not be computed what that does to ΔG",
+        "the check with the poses of related molecules failed: xtb fell over"]
+    text = "\n".join(X.report(list(got.values())))
+    assert "WARNING" not in text and "Pose check: 1 of 2 pairs" in text
 
 
 def test_free_energies_are_compared(engines):

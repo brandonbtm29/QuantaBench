@@ -75,6 +75,7 @@ better pose of the longer one. So go on until no pair of the series has a warnin
 - **It compares free energies**, because ΔG is what people read. A pose that is lower only in the energy the search goes by gives no warning.
 - **A better shape counts for the molecule alone too.** When the molecule would also be better alone in the shape it has there, the warning says by how much. ΔG gains only the rest, and can even be too strong.
   When next to nothing is left, there is a note instead of a warning. The other pairs of that molecule use the same shape of it alone, so their ΔG can be too strong by up to that much: compute them again together.
+  For a molecule with itself the better shape counts twice.
 - **What to do:** compute that pair again with more start poses (`--poses 200`) and more of them refined (`--refine 6`), together with the relative, so that it is checked again.
 - **No warning is no proof.** The relative's search can have missed the same place. Two floppy molecules that hardly hold each other have many poses within 1 kcal/mol, and a warning there says little more than that three refined ones were too few. A pair without a relative is not checked at all. The last line of the report says how many were; if that line is missing, none was.
   `tried_in_poses_of` in the `--json` output names the relatives. When a calculation of the check fails, the pair gets a note, and it counts as checked only if a better pose was found all the same.

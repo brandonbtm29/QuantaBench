@@ -182,6 +182,7 @@ class Missed:
     pose: Pose
     alone: list[tuple[str, float]] = field(default_factory=list)        # (molecule, by how many kcal/mol its shape there is better for it alone too)
     alone_kcal: float = 0.0                  # how much that takes off ΔG's gain, all together
+    twice: bool = False                      # a molecule with itself: a better shape of it alone counts for both
 
     @property
     def change_kcal(self) -> float:
@@ -196,14 +197,22 @@ class Missed:
     @property
     def shapes(self) -> str:
         """What to say about the molecules alone, with a space in front ("" = nothing)."""
-        return "".join(f" The shape of {name} there is also {x:.1f} kcal/mol better for the molecule alone"
+        return "".join(f" The shape of {name} there is also {x:.1f} kcal/mol better for the molecule alone{', which counts twice here' if self.twice else ''}"
                        + (", so its other pairs can be too strong by as much." if x > RESEED_KCAL else ".") for name, x in self.alone)
 
     @property
     def explained(self) -> str:
         """The note for a pose that is lower only because of such a shape."""
-        return (f"with {self.borrower} laid into the pose of {self.lender}, the pair is {self.lower_kcal:.1f} kcal/mol lower, but ΔG would hardly change."
-                f"{self.shapes}").rstrip(".")
+        return f"{self._lower}, but ΔG would hardly change.{self.shapes}".rstrip(".")
+
+    @property
+    def unclear(self) -> str:
+        """The note for a pose that is lower while it is not known what the molecules alone would gain."""
+        return f"{self._lower}, but it could not be computed what that does to ΔG"
+
+    @property
+    def _lower(self) -> str:
+        return f"with {self.borrower} laid into the pose of {self.lender}, the pair is {self.lower_kcal:.1f} kcal/mol lower"
 
 
 @dataclass

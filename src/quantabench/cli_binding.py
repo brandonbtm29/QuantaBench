@@ -121,15 +121,21 @@ def run(args) -> int:
 
 
 def _can_write(args) -> None:
-    """Say before hours of computing that there is no place for the results."""
+    """Say before hours of computing that there is no place for the results. An old table is left as it is."""
+    import tempfile
+
     if args.out:
         out = Path(args.out).expanduser()
         if out.exists():
             open(out, "r+b").close()
         elif not out.parent.is_dir():
             raise FileNotFoundError(f"there is no folder {out.parent} for {out.name}")
+        else:
+            tempfile.TemporaryFile(dir=out.parent).close()
     if args.structures:
-        Path(args.structures).expanduser().mkdir(parents=True, exist_ok=True)
+        folder = Path(args.structures).expanduser()
+        folder.mkdir(parents=True, exist_ok=True)
+        tempfile.TemporaryFile(dir=folder).close()
 
 
 def _write_structure(folder: Path, b) -> None:
