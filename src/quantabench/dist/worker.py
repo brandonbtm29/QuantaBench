@@ -666,11 +666,12 @@ def lives_here(record: dict) -> bool | None:
     start = _process_start(pid)
     if start is None or not isinstance(started, (int, float)) or abs(start - float(started)) < 1.0:
         return start is not None
-    with contextlib.suppress(Exception):          # another start: another process, or on Linux the clock has been set since
-        import psutil
+    import psutil
 
+    try:                                          # another start: another process, or on Linux the clock has been set since
         return re.search(r"quantabench(-cli)?(\.exe)? worker\b", " ".join(psutil.Process(pid).cmdline())) is not None
-    return None
+    except (psutil.Error, OSError):               # it has just ended, or it is another account's, which the worker was not
+        return False
 
 
 @contextlib.contextmanager

@@ -186,6 +186,12 @@ def test_a_worker_that_was_killed_is_not_at_work(monkeypatch):
 
     monkeypatch.setattr(psutil.Process, "cmdline", lambda self: ["python", "-m", "quantabench", "worker", "--port", "8765"])
     assert worker_mod.lives_here(rec) is True
+
+    def denied(self):
+        raise psutil.AccessDenied(self.pid)
+
+    monkeypatch.setattr(psutil.Process, "cmdline", denied)                # macOS and Windows: another account's process has that number now
+    assert worker_mod.lives_here(rec) is False
     worker_mod.default_state_dir().mkdir(parents=True, exist_ok=True)     # a worker from before the update: another worker's old lock tells nothing
     (worker_mod.default_state_dir() / worker_mod.STATE_LOCK).write_text(json.dumps({"pid": 999999, "host": "elsewhere"}))
     assert worker_mod.lives_here({"paused": False}) is None
