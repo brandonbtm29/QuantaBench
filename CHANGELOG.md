@@ -8,19 +8,20 @@
   against 3 to 5 in quantum chemistry, so the liquid kept the conformers it was built with. `--ether-torsions black2017`, or the same choice in Simulate's Force
   field step, gives the published set again.
 - **Every other molecule keeps the published set.** One C-H bond is enough: hydrofluoroethers such as HFE-7000 and chains with a -CF2CH2OH end do not change, and
-  neither does a perfluoroether chain on an ionic head. The refit is still there by name for them. The molecule's notes say which set it has and why.
+  neither does a perfluoroether chain on an ionic head. The refit is still there by name for them. The molecule's notes say which set it has, and whether
+  that is its default or was given by name, by the command, an overrides file or a campaign.
 - **Runs that exist keep their force field.** A run folder holds its own parameters, so a run that goes on, or is run again from its folder, is what it was. A
   campaign whose perfluoroethers have runs with the published set stays with it, for the liquids it has not started as well. `"ether_torsions"` in
   `campaign.json` names one set for all its runs. A new folder set up with the old command gets the new default, so add `--ether-torsions black2017` to a
-  series that began with 0.4.0.
-- **The two sets are not mixed by accident.** `md compare` no longer takes runs with different sets for repeats, the Molecule sheet names the set beside a value
-  from your own runs, log K from two solvation runs needs one set in both, and `md ff-step` and `md ff-surrogate` refuse to fit one liquid with both. The overrides
+  series that began with 0.4.0. Update all machines of a campaign together: 0.4.0 gives a perfluoroether the published set, and it stops at the new field.
+- **The two sets are not mixed by accident.** `md compare` no longer takes runs with different sets for repeats, the Molecule sheet and the table of `md write-up` name the
+  set of a perfluoroether, log K from two solvation runs needs one set in both, and `md ff-step` and `md ff-surrogate` refuse to fit one liquid with both. The overrides
   files those two write now carry the set, and the next run takes it from there. In a file from 0.4.0, add `"ether_torsions": "black2017"`.
 - A perfluoroether is now labelled `transferred`, and the check before a run says so, because its torsions are not published values. Compare the density of
   your liquid with a measured one before a slab.
-- With the refit, most perfluoroethers have no phase angles left and are written with `dihedral_style opls`. An `--overrides` file for a perfluoroether's
-  torsions that was made for the published set (a `pfe ...` label, or `[K, n, phase]` values) then stops with the reason. It works as before with
-  `--ether-torsions black2017`.
+- With the refit, most perfluoroethers have no phase angles left and are written with `dihedral_style opls`. An `--overrides` file that
+  replaces one of the five torsions as published (`pfe OS-CF-CF-F` and so on), or holds `[K, n, phase]` values for such a molecule, then stops and says so. It
+  works as before with `--ether-torsions black2017`.
 - `md setup`, `ff build` and `--ff oplsaa-any` take `--ether-torsions` too. The methods paragraph names the refit for films on water as well.
 
 ## 0.4.0 (2026-12-27)

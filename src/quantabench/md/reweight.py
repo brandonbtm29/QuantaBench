@@ -383,12 +383,14 @@ class Step:
 def mixed_ether_torsions(runs: Sequence) -> str:
     """Why ``runs`` (each with ``name`` and ``tm``) cannot be fitted together: two of them have one molecule with different
     perfluoroether torsions, that is with two force fields. "" when they can."""
+    from .own_runs import _key
+
     seen: dict[str, tuple[str, str]] = {}
     for r in runs:
         ether = recorded_ether_torsions(r.tm)
-        name, first = seen.setdefault(r.tm.smiles, (r.name, ether))
+        name, first = seen.setdefault(_key(r.tm.smiles) or r.tm.smiles, (r.name, ether))           # however the SMILES is written
         if ether != first:
-            return (f"{name} has the perfluoroether torsions {first} and {r.name} has {ether}: two force fields for one liquid. "
+            return (f"{name} has the perfluoroether torsions {first or 'none'} and {r.name} has {ether or 'none'}: two force fields for one liquid. "
                     "Fit runs with one set, and set up the next ones with --ether-torsions")
     return ""
 

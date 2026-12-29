@@ -1693,9 +1693,10 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   Simulate > Set up). `black2017` is Black et al.'s set as published, `refit2026` our refit of five of its torsions to quantum chemistry. With the published
   set these bonds do not turn at room temperature, so a liquid keeps the conformers it was built with. Without the option the molecule decides: a
   perfluoroether, that is carbon, fluorine and open-chain ether O only, gets the refit, and any other molecule the published set
-  (`md.oplsaa_pf.default_pfe_torsions`). The choice matters for every molecule with a fluorinated carbon on an ether O, so also for the perfluoroalkyl side
-  of a hydrofluoroether, and for no other. It is in ff.params, liquid_setup.json and run.json (`options`) and in the methods paragraph. A run folder keeps what it was built with, whatever
-  the default is when it goes on. Why, and the checks: docs/FORCEFIELDS.md.
+  (`md.oplsaa_pf.default_pfe_torsions`). The choice also matters for the fluorinated side of a hydrofluoroether when it has two carbons or more
+  (CH3OCF3 has none of these torsions), and never for a molecule without a fluorinated carbon on an ether O. It is in ff.params, liquid_setup.json and
+  run.json (`options`) and in the methods paragraph. A run folder keeps what it was built with, whatever the default is when it goes on. Why, and the
+  checks: docs/FORCEFIELDS.md.
 - **Where the OPLS-AA/PF numbers come from.** `md/oplsaa_pf.py` keeps each value as GROMACS' oplsaa.ff or CL&P's
   il.ff (github.com/paduagroup/clandp, commit 898c19d5a4, MIT) or Black et al.'s PFE.xml
   (github.com/mosdef-hub/forcefield_perfluoroethers, commit f8fa0aff6c) writes it, with its line;
@@ -1743,9 +1744,10 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   type that takes up the difference so the molecule stays neutral, or lists every atom in the molecule's order
   (`"atoms": [...]`, for example CM5 charges; a rounding miss up to 0.01 e is spread evenly, with a note).
   `dihedrals` goes by the torsion's label in ff.params, either way round, with V1 to V4 for the OPLS force fields or
-  `[[K, n, phase], ...]` for the molecules written with `dihedral_style fourier` (GAFF2, OpenFF, perfluoroethers with the
-  published torsions or with O-CF2-O); all terms of that label are replaced. `"ether_torsions": "black2017"` or `"refit2026"` says which
-  perfluoroether torsions the values belong to: the molecule gets that set, and `--ether-torsions` with the other one is refused. An unknown section, type or label, or charges that do not add up to the formal
+  `[[K, n, phase], ...]` for the molecules written with `dihedral_style fourier` (GAFF2, OpenFF, and what has a published torsion of Black et al.:
+  hydrofluoroethers, perfluoroethers with O-CF2-O or with `black2017`; ff.params names the style); all terms of that label are replaced.
+  `"ether_torsions": "black2017"` or `"refit2026"` says which perfluoroether torsions the values belong to: the molecule gets that set, and
+  `--ether-torsions` with the other one is refused. An unknown section, type or label, or charges that do not add up to the formal
   charge, refuse the folder. Träg & Zahn's GAFF2 fluorocarbon refit (J. Mol. Model. 2019, 25, 39) is such a torsion
   refit; its numbers are not shipped (BACKLOG FF-1c).
 

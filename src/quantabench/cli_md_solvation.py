@@ -71,10 +71,11 @@ def _solvation(args) -> int:
                             elec_steps=args.elec_steps, vdw_steps=args.vdw_steps, seed=args.seed, reference_kcal=ref,
                             reference_note=note if ref is not None else "")
     try:
-        solute = SV.type_solute(args.smiles, args.name, args.ff, overrides=_read_overrides(args.overrides), fccf_torsion=args.fccf_torsion,
+        overrides = _read_overrides(args.overrides)
+        solute = SV.type_solute(args.smiles, args.name, args.ff, overrides=overrides, fccf_torsion=args.fccf_torsion,
                                 ether_torsions=args.ether_torsions)
         solvent = (SV.type_solvent(args.solvent, args.solvent_name, args.ff, density=args.solvent_density, fccf_torsion=args.fccf_torsion,
-                                   ether_torsions=args.ether_torsions)
+                                   ether_torsions=args.ether_torsions or F.ether_beside(overrides, args.smiles, args.solvent))
                    if args.solvent else SV.water_solvent(args.water))
         s = SV.write_solvation(solute, solvent, args.out, ch, force=args.force)
     except (F.ForceFieldError, ValueError, RuntimeError, ImportError, OSError) as exc:

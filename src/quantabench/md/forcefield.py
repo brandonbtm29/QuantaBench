@@ -134,6 +134,19 @@ def _dihedral_coeffs(label: str, value, style: str) -> list[float]:
     raise ForceFieldError(f"dihedral override {label!r}: style {style!r} has no overrides")
 
 
+#: what an overrides file may hold (``TypedMolecule.apply_overrides``)
+OVERRIDE_SECTIONS = ("lj", "charges", "dihedrals", "ether_torsions", "source", "note")
+
+
+def check_override_sections(overrides: Mapping) -> None:
+    unknown = sorted(set(overrides) - set(OVERRIDE_SECTIONS))
+    if unknown:
+        raise ForceFieldError(f"overrides: unknown section(s) {', '.join(map(repr, unknown))} ({', '.join(OVERRIDE_SECTIONS)})")
+    ether = overrides.get("ether_torsions")
+    if ether and ether not in PF.PFE_TORSION_SETS:
+        raise ForceFieldError(f"overrides: perfluoroether torsions {ether!r}: choose {' or '.join(PF.PFE_TORSION_SETS)}")
+
+
 @dataclass
 class LJType:
     name: str
@@ -236,13 +249,11 @@ class TypedMolecule:
         types) and replaces every term of that label: V1..V4 (``opls``) or ``[[K, n, phase], ...]`` (``fourier``).
         Anything unknown is an error, never ignored: a section, a type, a label. Nothing is changed when one part
         is wrong."""
-        unknown = sorted(set(overrides) - {"lj", "charges", "dihedrals", "ether_torsions", "source", "note"})
-        if unknown:
-            raise ForceFieldError(f"overrides: unknown section(s) {', '.join(map(repr, unknown))} "
-                                  "(lj, charges, dihedrals, ether_torsions, source, note)")
-        if (want := overrides.get("ether_torsions")) and want != recorded_ether_torsions(self):
+        check_override_sections(overrides)
+        if (want := overrides.get("ether_torsions")) and want != (has := recorded_ether_torsions(self)):
             raise ForceFieldError(f"overrides: they belong to the perfluoroether torsions {want}, and this molecule has "
-                                  f"{recorded_ether_torsions(self) or 'none'} (--ether-torsions {want})")
+                                  + (f"{has} (--ether-torsions {want})" if has else
+                                     'none of them in this force field. Take "ether_torsions" out of the file if its values are meant for it'))
         src = str(overrides.get("source") or "user override")
         before = None
         if self.forcefield == "oplsaa-any":                 # FF-PIPE: its grade is worked out again below
@@ -333,11 +344,15 @@ class TypedMolecule:
         """label -> (the dihedral types it replaces, the new term)."""
         out, used = {}, {}
         style = self.styles.get("dihedral", "opls")
+        refit = any(k.startswith("pfe-refit ") for k in self.dihedral_types)
         for label, value in spec.items():
             keys = [k for k in self.dihedral_types if _same_dihedral(label, k)]
             if not keys:
                 raise ForceFieldError(f"override for unknown dihedral {label!r} (this molecule's: "
-                                      + ", ".join(dict.fromkeys(k.split(":")[0] for k in self.dihedral_types)) + ")")
+                                      + ", ".join(dict.fromkeys(k.split(":")[0] for k in self.dihedral_types)) + ")"
+                                      + (REFIT_HINT if refit else ""))
+            if refit and style == "opls" and len(list(value)) and isinstance(list(value)[0], (list, tuple)):
+                raise ForceFieldError(f"dihedral override {label!r}: opls wants [V1, V2, V3, V4], not [[K, n, phase], ...]{REFIT_HINT}")
             for k in keys:
                 if k in used:
                     raise ForceFieldError(f"dihedral overrides {used[k]!r} and {label!r} are the same torsion")
@@ -655,14 +670,14 @@ def _type_oplsaa(mol: Chem.Mol, name: str, smiles: str, fccf: str = O.FCCF_DEFAU
 
 # ------------------------------------------------------------------------------------------- OPLS-AA/PF
 def _ether_record(tm: TypedMolecule, ether: str, chosen: bool = False) -> None:
-    """Record the perfluoroether torsion set where the molecule has such torsions, and say what it means (FF-1g). ``chosen``: asked
-    for by name, not the molecule's default."""
+    """Record the perfluoroether torsion set where the molecule has such torsions, and say what it means (FF-1g). ``chosen``: named by
+    the command, an overrides file or a campaign, not the molecule's default."""
     n = sum(1 for d in tm.dihedrals if _refittable(d[4]))
     if not n:
         return
     tm.options["ether_torsions"] = ether
     tm.options["ether_dihedrals"] = n
-    how = ("as asked for" if chosen else "the default for a perfluoroether" if ether == PF.PFE_TORSIONS_DEFAULT else
+    how = ("given by name" if chosen else "the default for a perfluoroether" if ether == PF.PFE_TORSIONS_DEFAULT else
            "the default for this molecule: the refit is the default only where OPLS-AA/PF types a molecule of carbon, fluorine and ether O alone")
     if ether == "refit2026":
         tm.label += "; perfluoroether torsions refitted to quantum chemistry (FF-1g, refit2026)"
@@ -678,6 +693,8 @@ def _ether_record(tm: TypedMolecule, ether: str, chosen: bool = False) -> None:
 
 
 PFE_REFIT_LABELS = {"-".join(k) for k in PF.PFE_REFIT}
+REFIT_HINT = (". This molecule has the refitted perfluoroether torsions, the default since 2026-12-28; values made for the published ones need "
+              "--ether-torsions black2017")
 
 
 def _refittable(label: str) -> bool:
@@ -687,20 +704,36 @@ def _refittable(label: str) -> bool:
 
 
 def recorded_ether_torsions(molecule: Mapping | TypedMolecule) -> str:
-    """The perfluoroether torsion set of a typed or stored molecule (``liquid_setup.json``'s ``molecule``): the one it records, the published one for a molecule typed before the refit existed, "" for one without such torsions. What a run was
-    built with does not follow the default."""
+    """The perfluoroether torsion set of a typed or stored molecule (``liquid_setup.json``'s ``molecule``): the one it records, the
+    published one for a molecule typed before the refit existed, "" for one without such torsions. What a run was built with does
+    not follow the default."""
     d = molecule if isinstance(molecule, Mapping) else vars(molecule)
     if got := str((d.get("options") or {}).get("ether_torsions") or ""):
         return got
     return PF.PFE_TORSIONS_PUBLISHED if any(_refittable(k) for k in d.get("dihedral_types") or {}) else ""
 
 
-def short_label(molecule: Mapping) -> str:
-    """The force field of a stored molecule in a few words, for a list of runs: "OPLS-AA/PF". The refitted ether torsions are said,
-    because the same command has given either set: "OPLS-AA/PF with refit2026 ether torsions"."""
+def ether_suffix(molecule: Mapping) -> str:
+    """" with refit2026 ether torsions": the set of a stored molecule, to put behind the name of its force field. A perfluoroether's
+    is always said, because the same command has given either set; "" for a molecule that has its usual, published ones or none."""
     ether = recorded_ether_torsions(molecule)
-    return (str(molecule.get("label") or "").split(" (")[0].split(":")[0].strip()
-            + ("" if ether in ("", PF.PFE_TORSIONS_PUBLISHED) else f" with {ether} ether torsions"))
+    usual = PF.PFE_TORSIONS_PUBLISHED == PF.default_pfe_torsions(molecule.get("atom_types") or ())
+    return "" if not ether or (usual and ether == PF.PFE_TORSIONS_PUBLISHED) else f" with {ether} ether torsions"
+
+
+def short_label(molecule: Mapping) -> str:
+    """The force field of a stored molecule in a few words, for a list of runs: "OPLS-AA/PF", or for a perfluoroether "OPLS-AA/PF
+    with refit2026 ether torsions" (``ether_suffix``)."""
+    return str(molecule.get("label") or "").split(" (")[0].split(":")[0].strip() + ether_suffix(molecule)
+
+
+def ether_beside(overrides: Mapping | None, smiles: str, other: str) -> str | None:
+    """The torsion set for a second liquid in the box of ``smiles`` (a solvent, an oil): the one ``overrides`` names, when ``other`` is
+    the same molecule, so that one box never has it with both sets. None (its own default) for any other molecule."""
+    from .own_runs import _key
+
+    ether = (overrides or {}).get("ether_torsions") or None
+    return ether if ether and _key(smiles) and _key(smiles) == _key(other) else None
 
 
 def type_oplsaa_pf(mol: Chem.Mol, name: str = "", smiles: str = "", fccf: str = O.FCCF_DEFAULT,

@@ -317,7 +317,7 @@ whole profile of the rotation (Supporting Information, Figures S1 to S4), so the
 - **Decided by Brandon, 2026-12-28:** the refit is the default for perfluoroethers only (`md.oplsaa_pf.default_pfe_torsions`: carbon, fluorine and open-chain
   ether O). Every other molecule keeps the published set, and both are selectable by name. Runs and campaigns under way keep the set they have.
 - **Left, on a GPU:** perfluorodibutyl ether with the refit from an all-trans and an all-gauche start, at least 3 ns each, until both have the same gauche
-  share and density; HFE-7000's density again, because its perfluoroalkyl side changes; perfluorodiglyme against the paper's measured densities (Table S8).
+  share and density; perfluorodiglyme against the paper's measured densities (Table S8).
 - **Open:** the O-CF2-O and -CF2CH2OH torsions (not refitted, still handed); C-C-O-C near 90 and 180 degrees; geometries at the DFT level (one barrier checked,
   0.2 kcal/mol higher); the C-C-C-O barrier beside a gauche C-C-C-C (5.7 kcal/mol in the refit, no DFT value); a sourced
   density of perfluorodibutyl ether.

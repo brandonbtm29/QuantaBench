@@ -24,6 +24,7 @@ from quantabench.md import repeats as RP
 from quantabench.md import reweight as RW
 from quantabench.md import simulate as SIM
 from quantabench.md import solvation_analysis as SA
+from quantabench.md import write_up as WU
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "tests" / "data" / "ether_torsions_qm.json"
@@ -116,7 +117,7 @@ def test_the_published_set_is_selectable_by_name():
             want = t.coeffs if t.style == "fourier" else PF.opls_to_fourier(t.coeffs)       # the molecule is written as fourier
             assert named.dihedral_types[label].coeffs == pytest.approx(list(want))
             assert "PFE.xml" in named.dihedral_types[label].source
-    assert any("black2017 (as asked for)" in n and "--ether-torsions refit2026" in n for n in named.notes)
+    assert any("black2017 (given by name)" in n and "--ether-torsions refit2026" in n for n in named.notes)
 
 
 # -------------------------------------------------------------------------------------------------- the default
@@ -145,7 +146,7 @@ def test_any_other_molecule_keeps_the_published_set(name):
         assert tm.dihedral_types == want.dihedral_types and tm.dihedrals == want.dihedrals, ff
         assert any("black2017 (the default for this molecule" in n for n in tm.notes), ff
         by_name = F.type_molecule(smiles, ff=ff, ions=ions, ether_torsions="refit2026")          # still a choice, and said to be one
-        assert _sets(by_name) == {"pfe-refit"} and any("refit2026 (as asked for)" in n for n in by_name.notes), ff
+        assert _sets(by_name) == {"pfe-refit"} and any("refit2026 (given by name)" in n for n in by_name.notes), ff
 
 
 @pytest.mark.parametrize("name", list(ANY_ONLY))
@@ -259,14 +260,44 @@ def test_a_fit_keeps_its_set_and_takes_no_other(tmp_path):
         assert _sets(tm) == {"pfe"} and tm.lj_types["pfpe_180"].epsilon == 0.2
     with pytest.raises(F.ForceFieldError, match="belong to the perfluoroether torsions black2017, and this molecule has refit2026"):
         F.type_molecule(PROPYL, "liq", ether_torsions="refit2026", overrides=o)
-    with pytest.raises(F.ForceFieldError, match="and this molecule has none"):
-        F.type_molecule("CCCCCC", overrides={"ether_torsions": "black2017"})
+    for smiles, kw in (("CCCCCC", {}), (HFE7000, {"ff": "oplsaa-any", "charges": "mmff"})):                 # general torsions there: no option helps
+        with pytest.raises(F.ForceFieldError, match='has none of them in this force field. Take "ether_torsions" out of the file'):
+            F.type_molecule(smiles, overrides={"ether_torsions": "black2017"}, **kw)
+    # the Force field step says what the file holds before anything is typed, and refuses what the typing would refuse
+    assert SIM.overrides_summary(path) == "Lennard-Jones: pfpe_180; perfluoroether torsions: black2017 (source: a step)"
+    for bad, why in (({**o, "ether_torsions": "mine"}, "choose black2017 or refit2026"), ({**o, "ethers": 1}, "unknown section")):
+        path.write_text(json.dumps(bad), encoding="utf-8")
+        for refuse in (lambda: SIM.overrides_summary(path), lambda bad=bad: F.type_molecule(PROPYL, overrides=bad)):
+            with pytest.raises(F.ForceFieldError, match=why):
+                refuse()
     assert "ether_torsions" not in RW.next_overrides(_run("r", F.type_molecule("CCCCF", "x", "oplsaa-pf")), {RW.Parameter("epsilon", "opls_956"): 0.06}, "s")
     # runs of one liquid with both sets are two force fields
     for fit in (lambda runs: RW.fit_step(runs, [p]), lambda runs: FS.build(runs)):
         with pytest.raises(ValueError, match="a has the perfluoroether torsions black2017 and b has refit2026"):
             fit([_run("a", old), _run("b", new)])
+    turned = F.type_molecule("C(F)(F)(F)OC(F)(F)C(F)(F)C(F)(F)F", "liq", "oplsaa-pf")                # the same liquid, written from the other end
+    assert "a has the perfluoroether torsions black2017 and b has refit2026" in RW.mixed_ether_torsions([_run("a", old), _run("b", turned)])
     assert RW.mixed_ether_torsions([_run("a", old), _run("b", old), _run("c", F.type_molecule(HFE7000)), _run("d", F.type_molecule("CCCCCC"))]) == ""
+
+
+def test_torsions_made_for_the_published_set_are_refused_with_the_way_out():
+    glyme = PERFLUOROETHERS["glyme"]
+    for spec in ({"pfe OS-CF-CF-CF": [1, 0, 0, 0]}, {"pfe OS-CF-CF-CF": [[1, 1, 0]]}, {"F-CF-CF-F": [[1, 1, 0]]}):
+        with pytest.raises(F.ForceFieldError, match="has the refitted perfluoroether torsions.*--ether-torsions black2017"):
+            F.type_molecule(PROPYL, overrides={"dihedrals": spec})
+    assert F.type_molecule(PROPYL, ether_torsions="black2017", overrides={"dihedrals": {"pfe OS-CF-CF-CF": [[1, 1, 0]]}}).overrides
+    assert F.type_molecule(glyme, overrides={"dihedrals": {"pfe-refit OS-CF-CF-OS": [1, 0, 0, 0]}}).overrides
+    with pytest.raises(F.ForceFieldError, match="unknown dihedral 'pfe OS-CF-CF-F'") as err:
+        F.type_molecule("CCCCCC", overrides={"dihedrals": {"pfe OS-CF-CF-F": [1, 0, 0, 0]}})
+    assert "refitted" not in str(err.value)
+
+
+def test_one_molecule_has_one_set_in_a_box():
+    """A solvent or an oil that is the molecule of the overrides file takes the file's set; any other liquid keeps its own default."""
+    o = {"ether_torsions": "black2017", "lj": {"pfpe_180": {"epsilon": 0.2}}}
+    assert F.ether_beside(o, PROPYL, "C(F)(F)(F)OC(F)(F)C(F)(F)C(F)(F)F") == "black2017"
+    for overrides, other in ((o, PERFLUOROETHERS["glyme"]), (o, HFE7000), ({"lj": {}}, PROPYL), (None, PROPYL), (o, "not a molecule")):
+        assert F.ether_beside(overrides, PROPYL, other) is None
 
 
 def test_a_campaign_keeps_one_set(tmp_path):
@@ -308,13 +339,26 @@ def test_a_campaign_keeps_one_set(tmp_path):
     assert set(C.ETHER_TORSIONS) == {"auto", *PF.PFE_TORSION_SETS}
 
 
-def test_runs_with_the_two_sets_are_not_repeats():
-    old, new = F.short_label(_stored()), F.short_label(_stored(ether="refit2026"))
-    assert old == F.short_label(_stored(options=False)) == F.short_label({"label": "OPLS-AA/PF: x (y)"}) == "OPLS-AA/PF"      # as such runs were named before
-    assert new == "OPLS-AA/PF with refit2026 ether torsions"
-    a, b = (RP.Run(folder=x, name=x, liquid="liq", smiles=PROPYL, key="K", forcefield=x, temperature_K=298.15, n_molecules=100, lateral_A=40.0,
-                   seed=1, finished=True) for x in (old, new))
-    assert a.group != b.group
+def test_runs_with_the_two_sets_are_not_repeats(tmp_path):
+    runs = {}
+    for name, ether in (("new", "refit2026"), ("old", "black2017"), ("before", "black2017")):
+        L.write_liquid_slab(F.type_molecule(PROPYL, "liq", "oplsaa-pf", ether_torsions=ether), tmp_path / name, L.LiquidSlabConfig(
+            engine="openmm", packing="lattice", lateral=25.5, slab_thickness=25.5, dispersion="cutoff12", dump_every=0), density_estimate=1.6)
+        if name == "before":                          # set up before there was a choice
+            path = tmp_path / name / "liquid_setup.json"
+            meta = json.loads(path.read_text(encoding="utf-8"))
+            meta["molecule"]["options"] = {k: v for k, v in meta["molecule"]["options"].items() if not k.startswith("ether")}
+            path.write_text(json.dumps(meta), encoding="utf-8")
+        runs[name] = RP.read(tmp_path / name, structure=False)
+    assert runs["old"].group == runs["before"].group != runs["new"].group
+    assert runs["old"].forcefield == "OPLS-AA/PF with black2017 ether torsions" and runs["new"].forcefield == "OPLS-AA/PF with refit2026 ether torsions"
+    # where the published set is the usual one it is not said, as before; the refit always is
+    assert F.short_label(_stored(HFE7000)) == F.short_label({"label": "OPLS-AA/PF: x (y)"}) == "OPLS-AA/PF"
+    assert F.short_label(_stored(HFE7000, ether="refit2026")) == "OPLS-AA/PF with refit2026 ether torsions"
+    # and so in the results table of a write-up, which has one row for each
+    rows = WU.write_up([tmp_path / n for n in runs]).rows
+    assert sorted((r["force_field"], r["runs"]) for r in rows) == [
+        ("OPLS-AA/PF with black2017 ether torsions", 2), ("OPLS-AA/PF with refit2026 ether torsions", 1)]
 
 
 def test_the_molecule_sheet_names_the_set_of_a_mean_from_both(tmp_path):
@@ -324,7 +368,7 @@ def test_the_molecule_sheet_names_the_set_of_a_mean_from_both(tmp_path):
         (tmp_path / name / "run.json").write_text(json.dumps({"state": "done"}))
         (tmp_path / name / "bulk_properties.json").write_text(json.dumps({"density_g_cm3": rho, "density_se": 0.002}))
     got = OR.find(tmp_path, PROPYL)["density"]
-    assert got.value == pytest.approx(1.68) and got.text == "OPLS-AA/PF with refit2026 ether torsions, OPLS-AA/PF, 2 runs"
+    assert got.value == pytest.approx(1.68) and got.text == "OPLS-AA/PF with refit2026 ether torsions, OPLS-AA/PF with black2017 ether torsions, 2 runs"
 
 
 def test_a_partition_coefficient_needs_one_set():

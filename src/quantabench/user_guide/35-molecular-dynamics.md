@@ -163,7 +163,8 @@ Lennard-Jones parameters, charges or torsions for one run, without touching the 
 - **`charges`:** by atom type, in e. The balance type takes up the difference, so the molecule stays neutral. Or every
   atom's charge in the molecule's own order: `{"atoms": [...]}`.
 - **`dihedrals`:** by the four atom classes, the four OPLS coefficients V1 to V4 in kcal/mol. For the Fourier style of
-  GAFF2, OpenFF and the perfluoroethers with the published torsions, a list of `[K, n, phase]`.
+  GAFF2, OpenFF, the hydrofluoroethers and the perfluoroethers with the published torsions, a list of `[K, n, phase]`.
+  `ff.params` names the style.
 - **`lj`:** by atom type, ε in kcal/mol and σ in Å.
 
 Every replaced value is recorded with the old one, in `ff.params` too, and the report's force field line says that it

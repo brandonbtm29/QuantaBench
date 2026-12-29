@@ -832,12 +832,14 @@ def paragraphs(runs: Sequence[Facts], known: dict[str, Ref] | None = None) -> li
 def results(runs: Sequence[Facts]) -> list[dict]:
     """One row per liquid, box and temperature: its runs pooled, and the measured value the folders have."""
     from ..dist.campaign import pool
+    from .forcefield import ether_suffix
 
     rows = []
     for fs in _by_liquid(runs).values():
         f = fs[0]
         row: dict = {"liquid": f.name if len({x.name for x in fs}) == 1 else _shared_name(fs), "smiles": f.smiles,
-                     "kind": f.kind, "force_field": _field_name(f) + (" (changed)" if f.molecule.get("overrides") else ""),
+                     "kind": f.kind,
+                     "force_field": _field_name(f) + ether_suffix(f.molecule) + (" (changed)" if f.molecule.get("overrides") else ""),
                      "temperature_K": float(f.cfg.get("temperature") or 0.0), "runs": len(fs),
                      "molecules": f.meta.get("n_molecules"), "atoms": f.meta.get("n_atoms")}
         done = [x.result for x in fs if x.result]

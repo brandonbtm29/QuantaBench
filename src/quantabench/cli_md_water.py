@@ -82,12 +82,12 @@ def _water_slab(args) -> int:
                             production_ns=args.production_ns, frames_ps=args.frames_ps, seed=args.seed,
                             oil_thickness=args.oil_thickness, pressure_atm=args.pressure, reference_tension=ref, reference_note=note)
     try:
-        film = None
+        film, overrides = None, _read_overrides(args.overrides)
         if args.smiles:
-            film = WS.type_film(args.smiles, args.name, args.ff, overrides=_read_overrides(args.overrides),
+            film = WS.type_film(args.smiles, args.name, args.ff, overrides=overrides,
                                 fccf_torsion=args.fccf_torsion, ether_torsions=args.ether_torsions)
         oil = WS.type_oil(args.oil, args.oil_name, args.ff, density=args.oil_density, fccf_torsion=args.fccf_torsion,
-                          ether_torsions=args.ether_torsions) if args.oil else None
+                          ether_torsions=args.ether_torsions or F.ether_beside(overrides, args.smiles, args.oil)) if args.oil else None
         s = WS.write_water_slab(film, args.out, ch, oil=oil, force=args.force)
     except (F.ForceFieldError, ValueError, RuntimeError, ImportError, OSError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)
