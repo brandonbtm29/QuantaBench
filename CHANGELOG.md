@@ -90,6 +90,11 @@
 - `binding --out` goes on when the table is open in Excel, and says before it computes anything that a folder does not exist. Pose files of two molecules no longer
   share a name: a SMILES without a name of its own gets a short code.
 
+### Computer names out of the repository again (2026-12-29)
+- Some documents, comments and tests written since November named the maintainer's computers. They say "the workstation" and "the MacBook" now, and `bench-pc`,
+  `bench-mac` or `tower` in examples, as decided on 2026-11-17. The folder names of two literature reviews that are not in the repository are gone as well.
+- `CLAUDE.md` has the rule. Earlier commits still contain the names; the history is not rewritten.
+
 ## 0.4.0 (2026-12-27)
 
 The second tagged release (`v0.4.0`): five and a half weeks of work since 0.3.0, most of it on molecular dynamics of liquids. In short:
