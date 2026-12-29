@@ -270,6 +270,8 @@ quantabench-cli has 111 commands and groups with 1106 options. 38 are in the win
 | `md bulk-liquid` | `--ligpargen-charges` | LigParGen's charges as it gives them |
 | `md bulk-liquid` | `--offxml` | OpenFF always with its default file |
 | `md bulk-liquid` | `--pressure` | 1 atm |
+| `md bulk-liquid` | `--conformer-window` | 3 kcal/mol |
+| `md bulk-liquid` | `--conformers-from` | with --conformers |
 | `md bulk-liquid` | `--gas-copies` | 64 copies |
 | `md bulk-liquid` | `--frames-ps` | no frames, so md ff-gradients and md ff-reweight cannot use a run set up in the window |
 | `md bulk-liquid` | `--density-ref` | only by the look-up, not typed |
@@ -617,6 +619,8 @@ Simulate dock > Set up: Bulk liquid (density, heat of vaporization).
 | `--packing` | control | System > Packing |
 | `--conformers` | control | System > Starting shapes |
 | `--stereo` | control | System > Open stereo |
+| `--conformer-window` | not reachable | 3 kcal/mol |
+| `--conformers-from` | not reachable | with --conformers |
 | `--equil-ns` | control | Protocol > Equilibration |
 | `--production-ns` | control | Protocol > Production |
 | `--timestep` | control | Protocol > Time step |
