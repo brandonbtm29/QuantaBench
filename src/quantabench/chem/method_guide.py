@@ -2101,7 +2101,10 @@ _ENTRIES: tuple[Entry, ...] = (
         "These are LigParGen's output, not values validated for fluorinated liquids. Compute the density or the heat of "
         "vaporization of the liquid and compare it with a measured value before relying on them (`md bulk-liquid`). "
         "It is not OPLS-AA/PF with other charges: BOSS's generic fluorine (σ 2.90 Å, ε 0.060 kcal/mol) replaces "
-        "Watkins and Jorgensen's, and torsions fitted to one group become generic ones. "
+        "Watkins and Jorgensen's, and torsions fitted to one group become generic ones. `--ff ligpargen-cm1a-lbcc-wjlj` puts "
+        "Watkins and Jorgensen's Lennard-Jones on the perfluoroalkyl carbons and fluorines (OPLS-AA/PF's rules pick the atoms) and keeps "
+        "the rest: a mix made here, not LigParGen's output, and no more validated; cite Watkins and Jorgensen 2001 with it too (the run's README.txt "
+        "has it, and [[oplsaa]] below). "
         "Atoms that are equivalent by symmetry can have slightly different charges, for example in the two halves of a chain; "
         "QuantaBench keeps them as LigParGen gives them "
         "unless `--ligpargen-charges symmetric` averages each symmetry class (the net charge stays). "
@@ -2114,7 +2117,8 @@ _ENTRIES: tuple[Entry, ...] = (
         "([[st-long-range]]).",
         "Neutral molecules in liquids and in or on explicit water ([[md-water-ions]]); ions are refused.",
         (R_LIGPARGEN, R_LBCC, R_BOSS, R_OPLSAA),
-        aliases=("ligpargen-cm1a-lbcc", "lpg", "cm1a-lbcc", "1.14*cm1a-lbcc", "ff-2", "ligpargen 3"),
+        aliases=("ligpargen-cm1a-lbcc", "lpg", "cm1a-lbcc", "1.14*cm1a-lbcc", "ff-2", "ligpargen 3",
+                 "ligpargen-cm1a-lbcc-wjlj"),
         see_also=("oplsaa-any", "oplsaa-pf", "mdff-overview", "oplsaa"),
     ),
     Entry(

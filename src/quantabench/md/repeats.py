@@ -112,6 +112,8 @@ def _ff_options(meta: Mapping) -> dict:
     out = dict((meta.get("forcefield") or {}).get("options") or {})
     if isinstance(out.get("ligpargen"), dict):
         out["ligpargen"] = {k: v for k, v in out["ligpargen"].items() if k not in ("cache", "cache_entry", "stored", "stored_by", "generated", "header")}
+        if not out.get("wj_lj"):                          # no atom took W&J's Lennard-Jones: LigParGen's model as it is
+            out.pop("wj_lj", None)
     return out
 
 

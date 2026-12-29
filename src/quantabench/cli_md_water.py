@@ -25,7 +25,8 @@ def register(msub) -> None:
     w.add_argument("--cation", choices=list(W.CATIONS), default="Na", help="counter-ion of an anion (default Na)")
     w.add_argument("--ff", default=None, help="force field of the molecule: oplsaa-pf (default), oplsaa-any (any organic "
                                               "molecule or anion, dodecyl sulfate for one, with a grade), ligpargen-cm1a-lbcc (LigParGen's values "
-                                              "for a neutral molecule, for comparison: not validated for fluorinated liquids), openff, gaff2")
+                                              "for a neutral molecule) and ligpargen-cm1a-lbcc-wjlj (a mix with Watkins and Jorgensen's Lennard-Jones "
+                                              "made here), both for comparison: not validated for fluorinated liquids; openff, gaff2")
     w.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
                    help="oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
     w.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="the torsions beside a perfluoroether O (as md liquid-slab)")

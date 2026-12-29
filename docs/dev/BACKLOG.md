@@ -1851,7 +1851,10 @@ liquids. The route for molecules `oplsaa-pf` refuses is `oplsaa-any` (FF-PIPE). 
 comparison"; how it runs: docs/ENGINES.md.
 - Built: `md/ligpargen.py` runs the user's own LigParGen 3, reads its files, maps its atoms by the bond graph, caches by InChIKey with the files unedited, and
   records versions, charge model, header line and the four papers. Ions are refused for liquids; `typed_molecule(..., cgen="CM1A")` types one for later work.
-- Tests: `tests/test_md_ligpargen.py`, on LigParGen 3.0.1's own output for four small molecules (`tests/data/ligpargen/`, with the authors' permission).
+- Tests: `tests/test_md_ligpargen.py` and `tests/test_md_ligpargen_wjlj.py`, on LigParGen 3.0.1's own output for eight small molecules
+  (`tests/data/ligpargen/`, with the authors' permission).
+- `--ff ligpargen-cm1a-lbcc-wjlj` (PR #118): the same with W&J's Lennard-Jones on the perfluoroalkyl C and F (`md.ligpargen.wj_lj_atoms`, FF-1's rules atom
+  by atom; `tests/test_md_ligpargen_wjlj.py` checks them against FF-1's typing). A comparison set too.
 - Next: one cache for several computers (FF-2c).
 
 ## FF-3: Our own fluorine force field, tuned to measured liquid properties · planned (Brandon, 2026-11-28)

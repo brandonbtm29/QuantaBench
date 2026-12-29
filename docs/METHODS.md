@@ -2384,11 +2384,15 @@ parameters were made and LigParGen's own header line.
 - **Watch out:** These are LigParGen's output, not values validated for fluorinated liquids. Compute the
   density or the heat of vaporization of the liquid and compare it with a measured value before relying on
   them (`md bulk-liquid`). It is not OPLS-AA/PF with other charges: BOSS's generic fluorine (σ 2.90 Å, ε 0.060
-  kcal/mol) replaces Watkins and Jorgensen's, and torsions fitted to one group become generic ones. Atoms that
-  are equivalent by symmetry can have slightly different charges, for example in the two halves of a chain;
-  QuantaBench keeps them as LigParGen gives them unless `--ligpargen-charges symmetric` averages each symmetry
-  class (the net charge stays). Neutral molecules only: LigParGen offers plain CM1A for ions, and a pure
-  liquid of ions is refused anyway. Cite the four papers below with any result.
+  kcal/mol) replaces Watkins and Jorgensen's, and torsions fitted to one group become generic ones. `--ff
+  ligpargen-cm1a-lbcc-wjlj` puts Watkins and Jorgensen's Lennard-Jones on the perfluoroalkyl carbons and
+  fluorines (OPLS-AA/PF's rules pick the atoms) and keeps the rest: a mix made here, not LigParGen's output,
+  and no more validated; cite Watkins and Jorgensen 2001 with it too (the run's README.txt has it, and
+  [OPLS-AA (oplsaa)](#oplsaa) below). Atoms that are equivalent by symmetry can have slightly different
+  charges, for example in the two halves of a chain; QuantaBench keeps them as LigParGen gives them unless
+  `--ligpargen-charges symmetric` averages each symmetry class (the net charge stays). Neutral molecules only:
+  LigParGen offers plain CM1A for ions, and a pure liquid of ions is refused anyway. Cite the four papers
+  below with any result.
 - **Cost:** A few seconds per molecule; a cached molecule types in under a second. It needs LigParGen 3 from
   the Jorgensen group, whose terms apply to the program and to what it writes; QuantaBench finds its command
   inside the app on Windows and macOS.
@@ -2410,7 +2414,8 @@ parameters were made and LigParGen's own header line.
   - Jorgensen, Maxwell, Tirado-Rives. Development and testing of the OPLS all-atom force field on
     conformational energetics and properties of organic liquids. J. Am. Chem. Soc. 118, 11225-11236 (1996).
     [doi:10.1021/ja9621760](https://doi.org/10.1021/ja9621760)
-- **Also found as:** `ligpargen-cm1a-lbcc`, `lpg`, `cm1a-lbcc`, `1.14*cm1a-lbcc`, `ff-2`, `ligpargen 3`
+- **Also found as:** `ligpargen-cm1a-lbcc`, `lpg`, `cm1a-lbcc`, `1.14*cm1a-lbcc`, `ff-2`, `ligpargen 3`,
+  `ligpargen-cm1a-lbcc-wjlj`
 
 <a id="openff-sage"></a>
 

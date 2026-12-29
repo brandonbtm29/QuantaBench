@@ -16,8 +16,10 @@ def register(msub) -> None:
     b.add_argument("--name", default="", help="a short name for files and reports")
     b.add_argument("-o", "--out", required=True, help="the folder to write")
     b.add_argument("--ff", default=None, help="force field, as md liquid-slab's: oplsaa (default, switching to oplsaa-pf "
-                                              "where it refuses), oplsaa-pf, oplsaa-any, ligpargen-cm1a-lbcc (LigParGen's values, for "
-                                              "comparison: not validated for fluorinated liquids), openff, gaff2")
+                                              "where it refuses), oplsaa-pf, oplsaa-any, ligpargen-cm1a-lbcc (LigParGen's values) and "
+                                              "ligpargen-cm1a-lbcc-wjlj (the same with Watkins and Jorgensen's Lennard-Jones on the "
+                                              "perfluoroalkyl C and F, a mix made here), both for comparison: not validated for "
+                                              "fluorinated liquids; openff, gaff2")
     b.add_argument("--ff-charges", default="auto", metavar="SCHEME",
                    help="with --ff oplsaa-any: where the charges come from (as md liquid-slab)")
     b.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
@@ -26,7 +28,7 @@ def register(msub) -> None:
                    help="oplsaa-pf and oplsaa-any: the torsions beside a perfluoroether O: black2017 (as published; such bonds do not turn at room temperature) or refit2026 (refitted to quantum chemistry, FF-1g). Default: refit2026 for a perfluoroether, that is carbon, fluorine and ether O only; "
                         "black2017 for any other molecule, such as a hydrofluoroether")
     b.add_argument("--ligpargen-charges", default="raw", choices=["raw", "symmetric"],
-                   help="with --ff ligpargen-cm1a-lbcc: LigParGen's charges as it gives them, or averaged over "
+                   help="with the LigParGen force fields: LigParGen's charges as it gives them, or averaged over "
                         "symmetry-equivalent atoms (as md liquid-slab)")
     b.add_argument("--offxml", default=None, help="with --ff openff: the SMIRNOFF file")
     b.add_argument("--overrides", metavar="FILE.json", help="parameters to replace (as md liquid-slab)")

@@ -1395,7 +1395,7 @@ A pure liquid's surface tension σ from a liquid-vapour slab in LAMMPS, starting
 
 ```
 quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name c6f14 -o c6f14_ewald \
-    [--ff oplsaa|oplsaa-pf|oplsaa-any|ligpargen-cm1a-lbcc|openff|gaff2] [--fccf-torsion gromacs|wj2001] [--ether-torsions black2017|refit2026] \
+    [--ff oplsaa|oplsaa-pf|oplsaa-any|ligpargen-cm1a-lbcc|ligpargen-cm1a-lbcc-wjlj|openff|gaff2] [--fccf-torsion gromacs|wj2001] [--ether-torsions black2017|refit2026] \
     [--long-range auto|ewald|cutoff] [--cutoff RC] [--purpose screen|reference] \
     [--gpu auto|yes|no] [--size pilot|full] [--molecules N] [--refs measured] [--sigma-ref 12.23 --density-ref 1.67 --ref-note "..."]
 cd c6f14_ewald && lmp -in in.bulk && lmp -in in.slab          # README.txt: OpenMP, MPI and GPU commands
@@ -1712,6 +1712,8 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   (0.007 e at most in the test molecules): the notes say so. `--ligpargen-charges symmetric` (`md liquid-slab`, `md bulk-liquid` and
   `md transport`) gives each symmetry class, from RDKit's canonical ranks without tie-breaking, its mean charge, keeps the net charge
   and records it; `raw` is the default.
+  - *With W&J's fluorine:* `--ff ligpargen-cm1a-lbcc-wjlj` gives the perfluoroalkyl C and F the Lennard-Jones `oplsaa-pf` has (docs/FORCEFIELDS.md) and
+    keeps the rest. A comparison set too, but a mix made here and not LigParGen's output as it stands.
   - *Finding it:* Settings > Engines or `quantabench-cli settings --engine-path ligpargen=PATH`,
     `QUANTABENCH_LIGPARGEN`, PATH, then inside the app (Windows `...\LigParGen\resources\bin\ligpargen.cmd` under
     Program Files or AppData\Local\Programs; macOS `/Applications/LigParGen.app/Contents/Resources/bin/ligpargen`), so
@@ -2361,7 +2363,7 @@ quantabench-cli md run DIR [--ignore-preflight]   # refuses to start a folder wi
 |---|---|---|
 | Force-field coverage | an atom type without Lennard-Jones parameters, a bonded term without parameters | |
 | Missing or guessed parameters | | a term transferred by analogy (OPLS-AA/PF's `TRANSFER`), marked guessed (parmchk2's ATTN), or matched by a fully generic SMIRKS; a composed recipe or an automatic force-field switch is a note |
-| Force field for comparison | | LigParGen's values (`ligpargen-cm1a-lbcc`): not validated for fluorinated liquids |
+| Force field for comparison | | LigParGen's values (`ligpargen-cm1a-lbcc`) or the mix made here from them (`ligpargen-cm1a-lbcc-wjlj`): not validated for fluorinated liquids |
 | Charges and net charge | a molecule whose charges do not sum to its formal charge (1e-4 e); a charged liquid; a rigid-pull cell without an integral charge | a charged rigid-pull cell (PPPM's neutralizing background) |
 | Symmetry-equivalent charges | | equivalent atoms (same element and environment) more than 0.01 e apart |
 | Cutoff against half the box | rc not below half the bulk box's smallest width; a slab's lateral edge not over 2 rc + 1 Å | rc + the 2 Å skin reaching half the box; the box the barostat may reach (25 % denser, the blow-up guard's limit); a molecule longer than half the box; for the rigid pull, a surface cell under 2 rc (the adsorbate meets its images) |

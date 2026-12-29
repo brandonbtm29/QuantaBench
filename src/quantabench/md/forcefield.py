@@ -33,6 +33,10 @@ Backends (``BACKENDS``, chosen with ``type_molecule(..., ff=)``):
     molecule LigParGen types. Geometric mixing, 1-4 scaling 0.5/0.5. LigParGen's atoms are mapped onto the molecule by
     graph isomorphism; results are cached by InChIKey with LigParGen's version and the charge model. Not validated for
     fluorinated liquids. Never chosen automatically.
+``ligpargen-cm1a-lbcc-wjlj``
+    The same with OPLS-AA/PF's Lennard-Jones on the perfluoroalkyl carbons and fluorines (Watkins & Jorgensen 2001;
+    ``md.ligpargen.wj_lj_atoms`` says which atoms count); LigParGen's atom types, charges and bonded terms otherwise.
+    For comparison too, not validated, and never chosen automatically.
 
 The default (``ff=None``; the CLI without ``--ff``) is ``oplsaa``; when ``oplsaa`` refuses a molecule that
 ``oplsaa-pf`` types, ``oplsaa-pf`` is used instead, with a note, and the choice (requested, used, why) is recorded in
@@ -95,6 +99,10 @@ OPLS_BACKENDS = ("oplsaa", "oplsaa-pf", "oplsaa-any")
 ETHER_BACKENDS = ("oplsaa-pf", "oplsaa-any")       # the ones that type a perfluoroether, so ``ether_torsions`` is an option of theirs
 #: LigParGen's parameters, a comparison set (md.ligpargen.FF_KEY)
 LIGPARGEN_FF = "ligpargen-cm1a-lbcc"
+#: the same with W&J's perfluoroalkyl LJ (md.ligpargen.WJ_FF_KEY)
+LIGPARGEN_WJ_FF = "ligpargen-cm1a-lbcc-wjlj"
+#: the force fields LigParGen types (they take --ligpargen-charges)
+LIGPARGEN_FFS = (LIGPARGEN_FF, LIGPARGEN_WJ_FF)
 FCCF_TORSIONS = O.FCCF_TORSIONS
 STRICT_NOTE = "--ff oplsaa keeps the strict behaviour (it refuses this molecule)"
 
@@ -731,9 +739,12 @@ def ether_suffix(molecule: Mapping) -> str:
 
 def ligpargen_suffix(molecule: Mapping) -> str:
     """What sets one LigParGen model of a stored molecule apart from another (``md compare`` takes runs with the same short label
-    for repeats): " with averaged charges"; "" for LigParGen's values as they are and for every other force field."""
+    for repeats): " with W&J's Lennard-Jones", " with averaged charges" or both; "" for LigParGen's values as they are and for every
+    other force field."""
     o = molecule.get("options") or {}
-    return " with averaged charges" if (o.get("ligpargen") or {}).get("charges_averaged") else ""
+    lpg = o.get("ligpargen") or {}
+    own = [x for x, there in (("W&J's Lennard-Jones", lpg and o.get("wj_lj")), ("averaged charges", lpg.get("charges_averaged"))) if there]
+    return " with " + " and ".join(own) if own else ""
 
 
 def short_label(molecule: Mapping) -> str:
@@ -935,6 +946,9 @@ BACKENDS: dict[str, Backend] = {
     "gaff2": Backend("gaff2", "GAFF2 + AM1-BCC through AmberTools antechamber/parmchk2/tleap and ParmEd (conda env)", True),
     LIGPARGEN_FF: Backend(LIGPARGEN_FF, "LigParGen's values, for comparison: OPLS-AA + 1.14*CM1A-LBCC charges from your own "
                                         "LigParGen 3 (BOSS); not validated for fluorinated liquids (FF-2)", True),
+    LIGPARGEN_WJ_FF: Backend(LIGPARGEN_WJ_FF, "the same with Watkins-Jorgensen 2001's Lennard-Jones on the perfluoroalkyl C "
+                                              "and F (as oplsaa-pf types them), for comparison; not validated for "
+                                              "fluorinated liquids", True),
 }
 
 
@@ -943,7 +957,7 @@ def backend_available(key: str) -> tuple[bool, str]:
         return False, f"unknown force field {key!r} (choose from {', '.join(BACKENDS)})"
     if not BACKENDS[key].external:
         return True, ""
-    if key == LIGPARGEN_FF:
+    if key in LIGPARGEN_FFS:
         from . import ligpargen as LPG
 
         prog = LPG.find_program()
@@ -974,12 +988,13 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
     (None: the set ``overrides`` names, else the refit for a perfluoroether and the published set for any other molecule:
     ``md.oplsaa_pf.default_pfe_torsions``).
     ``charges``: for ``oplsaa-any`` only, where its charges come from
-    (``md.ff_any.CHARGE_CHOICES``). ``ligpargen_charges``: for ``ligpargen-cm1a-lbcc`` only: ``raw`` (default, LigParGen's
+    (``md.ff_any.CHARGE_CHOICES``). ``ligpargen_charges``: for the LigParGen force fields only: ``raw`` (default, LigParGen's
     charges as it gives them) or ``symmetric`` (averaged over symmetry-equivalent atoms)."""
     if ligpargen_charges not in ("raw", "symmetric"):
         raise ForceFieldError(f"LigParGen charges {ligpargen_charges!r}: choose raw or symmetric")
-    if ligpargen_charges != "raw" and ff != LIGPARGEN_FF:
-        raise ForceFieldError(f"the LigParGen charge option is for --ff {LIGPARGEN_FF}, not {ff or 'the default'}")
+    if ligpargen_charges != "raw" and ff not in LIGPARGEN_FFS:
+        raise ForceFieldError(f"the LigParGen charge option is for --ff {' or '.join(LIGPARGEN_FFS)}, not "
+                              f"{ff or 'the default'}")
     if charges != "auto" and ff != "oplsaa-any":
         raise ForceFieldError("the charges option is for --ff oplsaa-any (the other force fields have their own charges)")
     if ether_torsions is None and overrides:
@@ -1001,7 +1016,7 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
         raise ForceFieldError("the molecule needs a 3D conformer")
     if Chem.GetFormalCharge(mol) != 0 and not ions:
         extra = ("; and LigParGen's 1.14*CM1A-LBCC charges are for neutral molecules only (LigParGen offers CM1A "
-                 "charges for ions: md.ligpargen.typed_molecule(..., cgen='CM1A'))" if ff == LIGPARGEN_FF else "")
+                 "charges for ions: md.ligpargen.typed_molecule(..., cgen='CM1A'))" if ff in LIGPARGEN_FFS else "")
         raise ForceFieldError(f"a pure liquid of ions is not set up here (net charge must be 0){extra}")
     smiles = smiles or Chem.MolToSmiles(Chem.RemoveHs(mol))
     name = name or smiles
@@ -1037,10 +1052,11 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
         except ff_table.TableError as exc:
             raise ForceFieldError(str(exc)) from exc
         choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
-    elif ff == LIGPARGEN_FF:
+    elif ff in LIGPARGEN_FFS:
         from . import ligpargen as LPG
 
-        tm = LPG.typed_molecule(mol, name, smiles, charges=ligpargen_charges)
+        tm = LPG.typed_molecule(mol, name, smiles, charges=ligpargen_charges,
+                                lj="wj2001" if ff == LIGPARGEN_WJ_FF else "boss")
         choice = {"requested": ff, "used": ff, "automatic": False, "reason": "chosen explicitly"}
     else:
         tm = _type_external(mol, name, smiles, ff, offxml)
@@ -1128,4 +1144,5 @@ def describe_backends(file=sys.stdout) -> None:
           f"fields: --fccf-torsion gromacs (default) | wj2001. Option of {' and '.join(ETHER_BACKENDS)}: --ether-torsions "
           f"{PF.PFE_TORSIONS_DEFAULT} (default for a perfluoroether) | {PF.PFE_TORSIONS_PUBLISHED} (default for any other molecule). "
           "oplsaa-any is never chosen automatically: it may use fallback parameters, and says so in a grade. "
-          f"{LIGPARGEN_FF} is used only when asked for: LigParGen's values for comparison.", file=file)
+          f"{LIGPARGEN_FF} (LigParGen's values) and {LIGPARGEN_WJ_FF} (a mix made here from them) are used only when asked for: "
+          "they are for comparison, not validated for fluorinated liquids.", file=file)

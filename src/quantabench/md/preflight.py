@@ -32,8 +32,8 @@ The checks (``id``: what it looks at; severity):
 ``guessed-parameters``   parameters a backend transferred by analogy, marked guessed (parmchk2's ATTN) or matched by a
                          fully generic SMIRKS (warning); a composed OPLS-AA/PF recipe or an automatic force-field
                          switch (note)
-``comparison-set``       LigParGen's values (``--ff ligpargen-cm1a-lbcc``): a comparison set, not validated for
-                         fluorinated liquids (warning)
+``comparison-set``       LigParGen's values (``--ff ligpargen-cm1a-lbcc``) or the mix made here from them (``-wjlj``): a
+                         comparison set, not validated for fluorinated liquids (warning)
 ``stereo``               stereo the SMILES leaves open (STEREO-1): isomers that are different liquids (warning; an
                          error with ``stereo`` "error"), only mirror images (note). The isomer built is named
 ``net-charge``           each molecule's charges sum to its formal charge within 1e-4 e; a liquid is neutral; the

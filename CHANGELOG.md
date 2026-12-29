@@ -24,6 +24,15 @@
   works as before with `--ether-torsions black2017`.
 - `md setup`, `ff build` and `--ff oplsaa-any` take `--ether-torsions` too. The methods paragraph names the refit for films on water as well.
 
+### LigParGen's values with Watkins and Jorgensen's fluorine (FF-2, 2026-12-29)
+- **`--ff ligpargen-cm1a-lbcc-wjlj`** keeps LigParGen's atom types, charges and bonded terms and gives the perfluoroalkyl carbons and their fluorines the
+  Lennard-Jones parameters `oplsaa-pf` gives them (Watkins and Jorgensen 2001). In practice the fluorines change (σ 2.90 to 2.95 Å, ε 0.060 to
+  0.053 kcal/mol). Set beside `ligpargen-cm1a-lbcc`, it shows what the Lennard-Jones alone does.
+- It is a comparison set too: a mix made here, not LigParGen's output as it stands, not validated for fluorinated liquids and never chosen for you.
+- Which atoms count follows `oplsaa-pf`'s rules atom by atom, so it works on molecules that `oplsaa-pf` refuses (docs/FORCEFIELDS.md). A molecule without such
+  atoms gets LigParGen's values as they are, and its files say so. `md compare` keeps the mix apart from LigParGen's own values.
+- LigParGen's own output for four more small molecules is among the test files, included with the authors' permission.
+
 ### LigParGen's parameters and charges, for comparison (FF-2, 2026-12-29)
 - **`--ff ligpargen-cm1a-lbcc`** runs a molecule with the OPLS-AA parameters and 1.14*CM1A-LBCC charges your own LigParGen 3 gives it (the Jorgensen group's
   desktop app, https://jorgensenresearch.com/ligpargen/). It is there to set LigParGen's values beside `oplsaa-pf` and `oplsaa-any`. It is never the default and

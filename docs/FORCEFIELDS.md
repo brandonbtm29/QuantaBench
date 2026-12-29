@@ -556,6 +556,40 @@ force field here. How it is run and read (the atom map, the cache, provenance, i
 - **Terms and citations.** LigParGen and its output come under the Jorgensen group's terms (https://jorgensenresearch.com/ligpargen/). Its files keep
   their header wherever QuantaBench stores them. Cite [1, 17, 18, 41] with any result.
 
+### The same with W&J's perfluoroalkyl LJ: `--ff ligpargen-cm1a-lbcc-wjlj`
+
+This choice keeps LigParGen's atom types, charges and bonded terms and gives the
+perfluoroalkyl carbons and their fluorines the Lennard-Jones OPLS-AA/PF gives them [2, 12]. BOSS already gives those carbons
+W&J's LJ (σ 3.50 Å, ε 0.066 kcal/mol), so in practice it changes the fluorines (σ 2.90 -> 2.95 Å, ε 0.060 -> 0.053)
+and a CF4 carbon (ε 0.066 -> 0.097). Set beside `ligpargen-cm1a-lbcc`, it shows what the Lennard-Jones does apart from the charges and the torsions.
+It is a comparison set too: a mix made here, not LigParGen's output as it stands, and not validated for fluorinated liquids. Never automatic;
+`--ligpargen-charges` works with it.
+
+Which atoms count (`md.ligpargen.wj_lj_atoms`: FF-1's rules applied atom by atom, so it also works on molecules FF-1
+refuses as a whole; the tests check it against FF-1's own typing):
+
+- a carbon that is sp3, neutral, has no H and at least one F, and whose other neighbours are sp3 carbons or an O of one of the two
+  kinds below. It takes FF-1's type: opls_961 to 964 (CF3, CF2, CF, CF4) or, next to such an O, Black et al.'s
+  pfpe_181/189/139/141, whose LJ repeat W&J's numbers;
+  - a perfluoroether's O in an open chain, between two neutral sp3 carbons that have F and no H;
+  - a hydrofluoroether's O in an open chain. On one side it has a CH3, or a CH2 whose next carbon is sp3 and carries only C, H and O
+    bonded to two carbons. On the other side it has a fluorinated carbon with no other O, whose remaining neighbours are F or
+    perfluorinated carbons without an O;
+- each F on such a carbon (opls_965, or pfpe_965 with the same numbers);
+- not counted, as FF-1 does not give them W&J's LJ either: a CF or CF2 with neither a perfluorinated carbon nor such an ether O
+  next to it (an alkyl fluoride, a gem-difluoride in a hydrocarbon), a fluorinated carbon bonded to an aromatic, carbonyl or other
+  sp2 carbon or to N, S, Cl, Br or any other O (such as an ether O with CHF2, CH2CF3, isopropyl, allyl or benzyl on its other side,
+  and the ether O of CH3OCF2CF2OCH3), a CF between two ether O, and a CF2 or CF3 bonded to a carbon that carries H and a
+  heteroatom (the -CF2CH2OH and CF3CH2OH ends, where FF-1 uses the TFE and Silva et al. types; a CF there counts, as
+  in FF-1);
+- mixed carbons (CHF2, CH2F) never count and their F keep BOSS's LJ. A CF2 between a CHF2 and a perfluorinated carbon counts; one with
+  neither a perfluorinated carbon nor such an O beside it (HCF2CF2CH2OH) does not.
+
+The ether O keeps BOSS's LJ (σ 2.90 Å, ε 0.140) where FF-1 has Black et al.'s (2.79 Å, 0.152), or their mean with OPLS-AA's in a hydrofluoroether.
+So all 20 atoms of C6F14 count, 20 of perfluorodiglyme's 23 (not the O) and 7 of 3:1 FTOH's 15 (the CF2
+next to CH2OH keeps BOSS's). A molecule with none of these atoms, such as methyl trifluoroacetate, gets LigParGen's values as they are, and
+its files say so. Cite [2] with a result of this choice as well, and [12] for a perfluoroether.
+
 ## Next steps (FF-1 follow-ups, BACKLOG)
 
 1. σ slabs for the covered liquids that have measured σ, as Brandon's decision (proposal in the FF-1 report).

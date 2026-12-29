@@ -2,7 +2,7 @@
 LAMMPS and their surface tension.
 
     quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name c6f14 -o DIR
-        [--ff oplsaa|oplsaa-pf|oplsaa-any|ligpargen-cm1a-lbcc|openff|gaff2] [--fccf-torsion gromacs|wj2001]
+        [--ff oplsaa|oplsaa-pf|oplsaa-any|ligpargen-cm1a-lbcc|ligpargen-cm1a-lbcc-wjlj|openff|gaff2] [--fccf-torsion gromacs|wj2001]
         [--long-range auto|ewald|cutoff] [--cutoff RC] [--purpose screen|reference]
         [--gpu auto|yes|no] [--coulomb-accuracy A] [--coulomb-mesh spacing|accuracy] [--disp-grid spacing|accuracy]
         [--disp-gewald G]
@@ -74,7 +74,9 @@ def register(msub) -> None:
                     "oplsaa-pf types gets oplsaa-pf, with a note; --ff oplsaa refuses it), oplsaa-pf (OPLS-AA + published "
                     "fluorinated groups, FF-1), oplsaa-any (any organic molecule, with labelled fallbacks and a grade; never "
                     "automatic), ligpargen-cm1a-lbcc (your own LigParGen's OPLS-AA parameters and charges, for "
-                    "comparison: not validated for fluorinated liquids; never automatic), openff, gaff2 (--list-ff)")
+                    "comparison: not validated for fluorinated liquids; never automatic), ligpargen-cm1a-lbcc-wjlj (the same with "
+                    "Watkins-Jorgensen 2001's LJ on the perfluoroalkyl C and F, as oplsaa-pf has them: a mix made here, for comparison too), "
+                    "openff, gaff2 (--list-ff)")
     ls.add_argument("--ff-charges", default="auto", metavar="SCHEME",
                     help="with --ff oplsaa-any: where the charges come from (default auto: the tables' when they fit, else "
                          "scaled CM5 charges from xtb; quantabench-cli ff build --help)")
@@ -86,8 +88,9 @@ def register(msub) -> None:
                     help="oplsaa-pf and oplsaa-any: the torsions beside a perfluoroether O: black2017 (as published; such bonds do not turn at room temperature) or refit2026 (refitted to quantum chemistry, FF-1g). Default: refit2026 for a perfluoroether, that is carbon, fluorine and ether O only; "
                          "black2017 for any other molecule, such as a hydrofluoroether")
     ls.add_argument("--ligpargen-charges", default="raw", choices=["raw", "symmetric"],
-                    help="with --ff ligpargen-cm1a-lbcc: raw (default; LigParGen's charges as it gives them) or "
-                         "symmetric (averaged over symmetry-equivalent atoms; the net charge is kept)")
+                    help="with --ff ligpargen-cm1a-lbcc or ligpargen-cm1a-lbcc-wjlj: raw (default; LigParGen's charges "
+                         "as it gives them) or symmetric (averaged over symmetry-equivalent atoms; the net charge is "
+                         "kept)")
     ls.add_argument("--offxml", default=None, help="with --ff openff: the SMIRNOFF file (default openff-2.3.0.offxml)")
     ls.add_argument("--overrides", metavar="FILE.json",
                     help="JSON file of parameters to replace, with their source: Lennard-Jones and charges by atom type, "

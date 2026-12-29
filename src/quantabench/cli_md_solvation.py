@@ -21,7 +21,8 @@ def register(msub) -> None:
     p.add_argument("--solvent-density", type=float, metavar="G_CM3", help="density it is filled at (default: an estimate; the run finds its own)")
     p.add_argument("--water", choices=list(W.MODELS), default=W.DEFAULT, help="water model (default %(default)s)")
     p.add_argument("--ff", default=None, help="force field: oplsaa-pf (default), oplsaa-any, ligpargen-cm1a-lbcc "
-                   "(LigParGen's values, for comparison: not validated for fluorinated liquids), openff, gaff2")
+                   "(LigParGen's values) and ligpargen-cm1a-lbcc-wjlj (a mix with Watkins and Jorgensen's Lennard-Jones made here), both "
+                   "for comparison: not validated for fluorinated liquids; openff, gaff2")
     p.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"], help="oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
     p.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="the torsions beside a perfluoroether O (as md liquid-slab)")
     p.add_argument("--overrides", metavar="FILE.json", help="parameters of the molecule to replace (as md liquid-slab)")

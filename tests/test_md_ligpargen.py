@@ -1,7 +1,7 @@
 """FF-2 (``md.ligpargen``, ``--ff ligpargen-cm1a-lbcc``): LigParGen's files read, mapped onto QuantaBench's molecules
 by graph isomorphism (never by index), cached by InChIKey with LigParGen's version and the charge model, and written
-for both engines with their provenance. The fixtures (tests/data/ligpargen/) are LigParGen 3.0.1's own output for four
-small molecules, so every test but the last runs without LigParGen; a stand-in program covers the run path. The
+for both engines with their provenance. The fixtures (tests/data/ligpargen/) are LigParGen 3.0.1's own output for eight
+small molecules (four of them used here, the others in test_md_ligpargen_wjlj.py), so every test but the last runs without LigParGen; a stand-in program covers the run path. The
 LAMMPS test (energies equal to LigParGen's own LAMMPS file) needs the ``lammps`` module."""
 
 import dataclasses
@@ -275,7 +275,7 @@ def test_backend_listed_and_options():
 PAPERS = ("10.1093/nar/gkx312", "10.1021/acs.jpcb.7b00272", "10.1002/jcc.20297", "10.1021/ja9621760")
 
 
-@pytest.mark.parametrize("key", sorted(SMILES))
+@pytest.mark.parametrize("key", sorted(p.name for p in DATA.iterdir() if p.is_dir()))
 def test_the_test_files_keep_ligpargens_header(key):
     """The test files are LigParGen's output as it wrote it, its own header line first."""
     lmp = (DATA / key / "MOL.lammps.lmp").read_text(encoding="utf-8")

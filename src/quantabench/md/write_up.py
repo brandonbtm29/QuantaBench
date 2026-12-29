@@ -278,7 +278,7 @@ class _Citer:
         return [_POOL[k] for k in self.order]
 
 
-_LATEX = (("%", "\\%"), ("_", "\\_"),
+_LATEX = (("%", "\\%"), ("_", "\\_"), ("&", "\\&"),
           ("η = Aρ/(Vk^2) with k = 2π/Lz", "$\\eta = A\\rho/(Vk^2)$ with $k = 2\\pi/L_z$"),
           ("A cos(2πz/Lz)", "$A\\cos(2\\pi z/L_z)$"), ("nm/ps^2", "nm/ps$^2$"), ("A^2", "$A^2$"), ("σ = (Lz/2)<Pzz - (Pxx + Pyy)/2>",
           "$\\sigma = (L_z/2)\\langle P_{zz} - (P_{xx} + P_{yy})/2\\rangle$"),
@@ -517,8 +517,15 @@ def _fallback_sentence(runs: Sequence[Facts]) -> str:
             own = ", apart from the changed ones," if (mol, ff) in changed else ""
             who = f"In the runs of {f.name} with {ff}, the" if several else "The"
             of = "" if several else f" of {f.name}"
-            seen.setdefault((mol, ff), f"{who} parameters and the partial charges{of} are{own} the output of LigParGen "
-                            f"{lpg.get('version', '')}{avg}, used for comparison; they have not been validated here against measured liquid properties. ")
+            by = f"the output of LigParGen {lpg.get('version', '')}{avg}"
+            if m["options"].get("wj_lj"):                  # QuantaBench's mix, not LigParGen's output as it stands
+                seen.setdefault((mol, ff), f"{who} atom types, bonded parameters and partial charges{of} are{own} {by}; the Lennard-Jones parameters "
+                                "of its perfluoroalkyl carbons and fluorines were replaced by Watkins and Jorgensen's, as OPLS-AA/PF assigns them. "
+                                "This combination was made with QuantaBench for comparison; it is not LigParGen's output as it stands and has not been "
+                                "validated here against measured liquid properties. ")
+                continue
+            seen.setdefault((mol, ff), f"{who} parameters and the partial charges{of} are{own} {by}, used for comparison; they have not been "
+                            "validated here against measured liquid properties. ")
     return "".join(seen.values())
 
 
@@ -1228,9 +1235,15 @@ def _check_force_field(runs, add, names) -> None:
         add("say", "Force field", f"changed parameters: give the old and the new values in a table ({names(changed)})")
     lpg = [f for f in runs if (f.molecule.get("options") or {}).get("ligpargen")]
     for what in _distinct(tuple(changes_here(f.molecule)) for f in lpg):
+        those = [f for f in lpg if tuple(changes_here(f.molecule)) == what]
+        papers = ["LigParGen's four papers"]
+        if any(f.molecule["options"].get("wj_lj") for f in those):                   # the mix cites where its Lennard-Jones is from
+            papers.append("Watkins and Jorgensen 2001")
+            if any(t.startswith("wj_pfpe") for f in those for t in f.molecule.get("lj_types") or {}):
+                papers.append("Black et al. 2017")
         add("say", "Force field", "LigParGen's values " + (f"with changes made in QuantaBench ({', '.join(what)}) " if what else "")
-            + "are a comparison set: say so, cite LigParGen's four papers, and compare the density or the heat of vaporization with a "
-              f"measured value ({names([f for f in lpg if tuple(changes_here(f.molecule)) == what])})")
+            + f"are a comparison set: say so, cite {_list(papers)}, and compare the density or the heat of vaporization with a "
+              f"measured value ({names(those)})")
     if not guessed and not changed and not lpg:
         add("ok", "Force field", "published parameters for every term, each with its source in liquid_setup.json")
     if over:
