@@ -786,9 +786,10 @@ def read_run_conformers(folder: str | Path, ref, n: int, window_kcal: float
     within ``window_kcal`` of a QuantaBench run folder's molecule with ``ref``'s structure (``conformer_ensemble``).
 
     The isomer is read from each conformer's coordinates, and one that is another stereoisomer is left out: a run whose
-    SMILES leaves stereo open can hold several, and ``build --ring-conformers thorough`` can turn a ring's stereocentre
-    over when it forces the ring into a twist-boat. The mirror image of ``ref``'s isomer has the same energy and is the
-    same liquid (STEREO-1), so such a conformer is reflected and kept, unless the file has it both ways round."""
+    SMILES leaves stereo open can hold several, and until FIX-18 ``build --ring-conformers thorough`` could turn a ring's
+    stereocentre over when it forced the ring into a twist-boat. The mirror image of ``ref``'s isomer has the same
+    energy and is the same liquid (STEREO-1), so such a conformer is reflected and kept, unless the file has it both
+    ways round."""
     from rdkit import Chem
 
     from ..chem.conformers import _graph_only
@@ -1056,6 +1057,10 @@ def _ff_choice_comments(tm: TypedMolecule) -> list[str]:
         from . import ff_any
 
         out += [f"# {x}" for x in ff_any.grade_lines(tm)]
+    if tm.options.get("ligpargen"):                         # where the parameters came from, with LigParGen's own header line
+        from . import ligpargen as LPG
+
+        out += [f"# {x}" for x in LPG.comparison_lines(tm)]
     out += [f"# Override: {k}: {override_text(v)}." for k, v in tm.overrides.items()]
     return [_ascii(x) for x in out]
 

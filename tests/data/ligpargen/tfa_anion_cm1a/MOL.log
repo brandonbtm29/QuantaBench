@@ -1,0 +1,38 @@
+2026-12-06 10:34:21 — INFO — INPUT SMILE: O=C([O-])C(F)(F)F
+2026-12-06 10:34:21 — INFO — NUMBER OF OPTIMIZATIONS: 0
+2026-12-06 10:34:21 — INFO — Generating molecule from input SMILES: O=C([O-])C(F)(F)F
+2026-12-06 10:34:21 — INFO — Center of mass position: -0.000  0.000 -0.000
+2026-12-06 10:34:21 — INFO — Closest atom to the center of mass: C  3 with distance :  0.617  (A) 
+2026-12-06 10:34:21 — WARNING — AUTO DETECTED CHARGE: 0  USER INPUT CHARGE: -1  (NOT MATCHING CHARGES)
+2026-12-06 10:34:21 — INFO — MOLECULE CHARGE USED: -1
+2026-12-06 10:34:21 — INFO — CHARGE ALGORITHM USED: CM1A
+2026-12-06 10:34:21 — INFO — RESIDUE NAME USED: MOL
+2026-12-06 10:34:21 — INFO — Parsing Bonds, Angles and dihedrals
+2026-12-06 10:34:21 — INFO — Parsing Atoms
+2026-12-06 10:34:21 — INFO — --- SUMMARY MOLECULE STRUCTURE ---
+2026-12-06 10:34:21 — INFO — Number of Atoms: 10
+2026-12-06 10:34:21 — INFO — Number of Variable Bonds: 6
+2026-12-06 10:34:21 — INFO — Number of Additional Bonds: 0
+2026-12-06 10:34:21 — INFO — Number of Variable Angles: 5
+2026-12-06 10:34:21 — INFO — Number of Additional Angles: 4
+2026-12-06 10:34:21 — INFO — Number of Variable Torsions: 4
+2026-12-06 10:34:21 — INFO — Number of Additional Torsions: 3
+2026-12-06 10:34:21 — INFO — Number of excluded Atoms: 0
+2026-12-06 10:34:21 — INFO — Generating Zmat
+2026-12-06 10:34:21 — INFO — Running BOSS
+2026-12-06 10:34:22 — INFO — Parsing BOSS molecule outputs
+2026-12-06 10:34:22 — INFO — Generating Gromacs inputs
+2026-12-06 10:34:22 — INFO — Generating openMM inputs
+2026-12-06 10:34:22 — INFO — Generating LAMMPS inputs
+2026-12-06 10:34:22 — INFO —             
+    
+                    LigParGen finished succesfully!
+    
+    Please do not forget to cite the following references: 
+
+        1. LigParGen web server: an automatic OPLS-AA parameter generator for organic ligands  
+           Leela S. Dodda  Israel Cabeza de Vaca  Julian Tirado-Rives William L. Jorgensen 
+           Nucleic Acids Research, Volume 45, Issue W1, 3 July 2017, Pages W331–W336
+
+        2. 1.14*CM1A-LBCC: Localized Bond-Charge Corrected CM1A Charges for Condensed-Phase Simulations
+    

@@ -7,7 +7,7 @@ code with the new (docs/WORKERS.md). So Help > Check for updates and ``quantaben
         The worker that holds this computer's worker lock (``<state folder>/worker.lock``, ``dist.worker``), when it
         is alive: its process, whether it runs from ``repo`` (``runs_checkout``: its working folder, the venv
         interpreter it was started as or a path on its command line lies in the checkout), its jobs (``jobs.json``: running, queued, paused), whether the
-        machine is paused (``pause.json``) and what keeps it running: the macOS LaunchAgent
+        machine is paused (``pause.json``, or the pause of the whole computer) and what keeps it running: the macOS LaunchAgent
         (``LAUNCHD_LABEL``), the Windows scheduled task (``WINDOWS_TASK``, docs/WORKERS.md), or nothing ("manual").
         Never raises; None when no worker runs (or the lock cannot be read).
 
@@ -335,8 +335,9 @@ def find(repo: Path | None = None, folder: Path | None = None, run: Runner = _ru
                                  parent_exe=proc["parent_exe"], venv=venv, resolve=_resolved)
         running, queued, paused = _jobs(folder)
         from .dist import control as control_mod
+        from .dist import pause as pause_mod
 
-        machine_paused = control_mod.read_pause(folder)["paused"]
+        machine_paused = control_mod.read_pause(folder)["paused"] or pause_mod.state()["paused"]
         return LocalWorker(pid=pid, state_dir=folder, cwd=proc["cwd"], exe=proc["exe"], venv=venv,
                            same_checkout=same, running=running, queued=queued, paused_jobs=paused,
                            machine_paused=machine_paused, manager=detect_manager(pid, run, platform))

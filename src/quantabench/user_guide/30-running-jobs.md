@@ -101,6 +101,8 @@ end times with a ~ are estimates from the runs this queue has finished, so the f
   again with another seed.
 - A run that was cut off, by a restart for example, continues from its last checkpoint. After a restart press **Start** once more.
 - If you pause the running one by itself, in the Jobs dock or with `md pause`, the queue waits for Resume.
+- While the whole computer is paused, or every computer ([Pausing](40-your-computers.md#pausing-and-resuming-by-hand)), a line at
+  the top says so, and the queue waits. It goes on by itself afterwards, unless it is paused by itself as well.
 - One MD run at a time: the queue waits while another run goes on this computer. The other way round nothing waits: **Run** in the
   Simulate dock starts at once, also beside a run of the queue.
 - Runs that belong together can keep one version of QuantaBench. Put a copy of the `quantabench` package into a folder `code`

@@ -188,6 +188,8 @@ SPECS: tuple[ActionSpec, ...] = (
     ActionSpec("tools.pka", "pKa", "Tools"),
     ActionSpec("tools.binding", "Binding energy", "Tools"),
     ActionSpec("tools.isotherm", "Surface tension isotherm", "Tools"),
+    ActionSpec("tools.pause_computer", "Pause or resume this computer", "Tools"),
+    ActionSpec("tools.pause_every_computer", "Pause or resume every computer", "Tools"),
     ActionSpec("tools.compare_repeats", "Compare MD repeats", "Tools"),
     # Help > Search (UI-10): the menus, Settings, keys and the Methods guide; VS Code's Command Palette key
     ActionSpec("help.search", "Search menus and settings...", "Help", ("Ctrl+Shift+P",)),

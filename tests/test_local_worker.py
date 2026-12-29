@@ -171,6 +171,10 @@ def test_busy(fake_worker, states, paused, busy):
     assert w.busy is busy and bool(w.busy_reason()) is busy and w.machine_paused is paused
     if busy:
         assert "job 0" in w.busy_reason() and "pause the machine" in w.busy_reason()
+    from quantabench.dist import pause
+
+    pause.set_every(True)                            # the pause of the whole computer counts as well (PAUSE-1)
+    assert local_worker.find(repo, folder=state, run=no_service).machine_paused is True
     if "paused" in states:
         assert "1 paused" in w.describe()
 

@@ -1701,11 +1701,11 @@ def install(win) -> None:
 def reattach(win, wait: bool = False):
     """Scan the output folder for runs a supervisor here runs and follow each one the queue does not have yet
     (``JobQueue.attach_md``). ``wait``: scan on this thread (tests). Returns the folders attached (``wait``)."""
-    queue = getattr(win, "job_queue", None)
-    root = getattr(getattr(win, "s", None), "output_dir", "") or ""
+    queue, s = getattr(win, "job_queue", None), getattr(win, "s", None)
+    root = s.output_path() if s is not None else None        # also the default folder, for which ``output_dir`` is empty
     if getattr(win, "closed", False) or getattr(win, "_closing", False):
         return []                           # a window that closes starts no new work
-    if queue is None or not root or not Path(root).expanduser().is_dir():
+    if queue is None or root is None or not root.is_dir():
         return []
 
     def attach(folders) -> list:
@@ -1722,7 +1722,12 @@ def reattach(win, wait: bool = False):
                     win.log(f"Following the MD run in {f} (its supervisor runs on this computer)")
         return done
 
+    def found(folder) -> list:
+        from ..md import supervisor as SV
+
+        return sorted(SIM.attachable(folder), key=lambda f: SV.run_by(f) != "window")       # one is followed at a time: a window's own runs first
+
     if wait:
-        return attach(SIM.attachable(root))
-    workers.start(workers.FunctionWorker(SIM.attachable, root), win, attach, lambda _msg: None)
+        return attach(found(root))
+    workers.start(workers.FunctionWorker(found, root), win, attach, lambda _msg: None)
     return []
