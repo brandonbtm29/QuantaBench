@@ -32,8 +32,8 @@ The checks (``id``: what it looks at; severity):
 ``guessed-parameters``   parameters a backend transferred by analogy, marked guessed (parmchk2's ATTN) or matched by a
                          fully generic SMIRKS (warning); a composed OPLS-AA/PF recipe or an automatic force-field
                          switch (note)
-``comparison-set``       LigParGen's values (``--ff ligpargen-cm1a-lbcc`` and ``-wjlj``): a comparison set, not
-                         validated for fluorinated liquids (warning)
+``comparison-set``       LigParGen's values (``--ff ligpargen-cm1a-lbcc``) or the mix made here from them (``-wjlj``): a
+                         comparison set, not validated for fluorinated liquids (warning)
 ``stereo``               stereo the SMILES leaves open (STEREO-1): isomers that are different liquids (warning; an
                          error with ``stereo`` "error"), only mirror images (note). The isomer built is named
 ``net-charge``           each molecule's charges sum to its formal charge within 1e-4 e; a liquid is neutral; the
@@ -630,8 +630,8 @@ def _comparison_set(ctx: _Ctx) -> list[Finding]:
     for m, _n in ctx.molecules:
         if not (note := comparison_note(m)):
             continue
-        fix = ("compare this run's density and heat of vaporization with measured values before using these parameters for anything else"
-               if ctx.system.kind == "bulk" else
+        fix = (f"compare this run's density{' and heat of vaporization' if ctx.setup.get('gas') else ''} with measured values before "
+               "using these parameters for anything else" if ctx.template == "bulk-liquid" else
                f"run the liquid's density and heat of vaporization first (quantabench-cli md bulk-liquid --ff {m.get('forcefield', '')}) "
                "and compare them with measured values")
         out.append(Finding("comparison-set", "warning", f"{_molname(m)}: {note}", fix,

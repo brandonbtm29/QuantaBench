@@ -46,18 +46,21 @@ LigParGen's atom types, masses, charges and bonded terms stay. ``wj_lj_atoms`` p
 rules, atom by atom, so it also works on molecules FF-1 refuses as a whole:
 
 * a carbon counts when it is sp3, neutral, has no H and at least one F, and each of its other neighbours is an sp3
-  carbon or an open-chain ether O of one of two kinds: a perfluoroether's (between two such carbons, FF-1's Black et al.
-  2017 O) or a hydrofluoroether's (between one such carbon and a CH3 or a CH2 whose next carbon, if any, has no F). It
-  takes FF-1's type for it: opls_961-964 (CF3, CF2, CF, CF4) or, bonded to such an O, Black et al.'s
-  pfpe_181/189/139/141, whose LJ are W&J's numbers;
+  carbon or an O of one of these two kinds. It takes FF-1's type for it: opls_961-964 (CF3, CF2, CF, CF4) or, bonded to
+  such an O, Black et al. 2017's pfpe_181/189/139/141, whose LJ are W&J's numbers. The two kinds, both in an open chain:
+
+  - a perfluoroether's O, between two neutral sp3 carbons that have F and no H;
+  - a hydrofluoroether's O. On one side it has a CH3, or a CH2 whose next carbon is sp3 and carries only C, H and O bonded to
+    two carbons. On the other side it has a fluorinated carbon with no other O, whose remaining neighbours are F or
+    perfluorinated carbons without an O;
 * not counted, as FF-1 does not give them W&J's LJ either: a CF or CF2 with neither a perfluorinated carbon nor such an
   O beside it (an alkyl fluoride or a gem-difluoride in a hydrocarbon), a fluorinated carbon bonded to an aromatic, carbonyl or
-  other sp2 carbon, or to N, S, Cl, Br or any other O (an ether O with CHF2, CHF or CH2CF3 on its other side is one), a
-  CF between two ether O, and a CF2 or CF3 bonded to a carbon that carries
+  other sp2 carbon, or to N, S, Cl, Br or any other O (such as an ether O with CHF2, CH2CF3, isopropyl, allyl or benzyl on
+  its other side, and the ether O of CH3OCF2CF2OCH3), a CF between two ether O, and a CF2 or CF3 bonded to a carbon that carries
   H and a heteroatom (the -CF2CH2OH and CF3CH2OH ends, where FF-1 uses the TFE / Silva et al. types; a CF there
   counts, as in FF-1);
 * mixed carbons (CHF2, CH2F) never count, and their F keep LigParGen's LJ. A CF2 between a CHF2 and a perfluorinated
-  carbon counts; one whose only fluorinated neighbour is the CHF2 (HCF2CF2CH2OH) does not;
+  carbon counts; one with neither a perfluorinated carbon nor such an O beside it (HCF2CF2CH2OH) does not;
 * each F on a counted carbon takes W&J's F (opls_965, or Black et al.'s pfpe_965 with the same numbers).
 
 BOSS gives perfluoroalkyl carbons W&J's LJ already (σ 3.50 Å, ε 0.066 kcal/mol), so in practice this changes the
@@ -833,11 +836,11 @@ def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str
             if any(k.startswith("wj_pfpe") for k in tm.lj_types):
                 tm.references.append(PF.REFERENCES["black2017"])
             notes.append(f"Lennard-Jones: {n_wj} perfluoroalkyl C and F atoms take Watkins & Jorgensen 2001's, as "
-                         "OPLS-AA/PF types them, put in by QuantaBench (ligpargen-cm1a-lbcc-wjlj); every other atom, the "
-                         f"charges and the bonded terms are LigParGen's. That leaves {len(tm.lj_types)} LAMMPS atom types")
+                         "OPLS-AA/PF types them, put in by QuantaBench (ligpargen-cm1a-lbcc-wjlj); every other atom keeps "
+                         f"LigParGen's, and this changes no charge and no bonded term. That leaves {len(tm.lj_types)} LAMMPS atom types")
         else:
-            notes.append("no perfluoroalkyl C or F takes Watkins & Jorgensen 2001's Lennard-Jones here: these are LigParGen's "
-                         "values as they are, the same model as --ff ligpargen-cm1a-lbcc")
+            notes.append("no perfluoroalkyl C or F takes Watkins & Jorgensen 2001's Lennard-Jones here: every atom keeps "
+                         "LigParGen's, the same model as --ff ligpargen-cm1a-lbcc gives")
     _name_members(tm, own, who)
     c = prov.get("cache", "")
     notes.append(f"LigParGen's result: {c}, cache entry {prov.get('cache_entry', '')}"

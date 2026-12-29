@@ -53,7 +53,7 @@ FF-1g). Without it a perfluoroether (carbon, fluorine and ether O only) gets the
 hydrofluoroether, the published set (``md.oplsaa_pf.default_pfe_torsions``). The set used is recorded in ``options``, and a run
 folder keeps the parameters it was written with.
 
-The last two are the cross-check route and cover any organic molecule their force field covers. OpenFF and
+``openff`` and ``gaff2`` are the cross-check route and cover any organic molecule their force field covers. OpenFF and
 AmberTools are conda-forge packages (no PyPI wheels), so they run in their own environment through
 ``md/ff_driver.py``, the way Psi4 does (``chem.qm``): QuantaBench finds that environment's Python next to its
 ``antechamber`` (``chem.external``: settings key ``antechamber``, ``QUANTABENCH_ANTECHAMBER``, PATH, conda envs) and

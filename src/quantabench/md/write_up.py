@@ -1218,6 +1218,8 @@ def _check_physics(runs, add, names) -> None:
 
 
 def _check_force_field(runs, add, names) -> None:
+    from .ligpargen import changes_here
+
     guessed, over = [], []
     for f in runs:
         for c in getattr(f.run.parameterization, "checks", None) or []:
@@ -1232,9 +1234,16 @@ def _check_force_field(runs, add, names) -> None:
     if changed:
         add("say", "Force field", f"changed parameters: give the old and the new values in a table ({names(changed)})")
     lpg = [f for f in runs if (f.molecule.get("options") or {}).get("ligpargen")]
-    if lpg:
-        add("say", "Force field", "LigParGen's values are a comparison set: say so, cite its four papers, and compare the density or the "
-                                  f"heat of vaporization with a measured value ({names(lpg)})")
+    for what in _distinct(tuple(changes_here(f.molecule)) for f in lpg):
+        those = [f for f in lpg if tuple(changes_here(f.molecule)) == what]
+        papers = ["LigParGen's four papers"]
+        if any(f.molecule["options"].get("wj_lj") for f in those):                   # the mix cites where its Lennard-Jones is from
+            papers.append("Watkins and Jorgensen 2001")
+            if any(t.startswith("wj_pfpe") for f in those for t in f.molecule.get("lj_types") or {}):
+                papers.append("Black et al. 2017")
+        add("say", "Force field", "LigParGen's values " + (f"with changes made in QuantaBench ({', '.join(what)}) " if what else "")
+            + f"are a comparison set: say so, cite {_list(papers)}, and compare the density or the heat of vaporization with a "
+              f"measured value ({names(those)})")
     if not guessed and not changed and not lpg:
         add("ok", "Force field", "published parameters for every term, each with its source in liquid_setup.json")
     if over:

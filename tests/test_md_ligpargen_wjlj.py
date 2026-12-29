@@ -82,6 +82,14 @@ def test_atoms_are_ff1s_wj_atoms(smiles):
     ("OCC(F)(F)C(F)(F)C(F)(F)C(F)F", 6),                # CHF2 and the CF2 next to CH2OH keep LigParGen's LJ
     ("CC(=O)OC(F)(F)C(F)(F)C(F)(F)F", 7),               # the CF2 on an ester's O keeps LigParGen's LJ
     ("FC(F)(F)COC(F)(F)C(F)(F)F", 4),                   # an ether whose other side is CH2CF3
+    ("CC(C)OC(F)(F)C(F)(F)F", 4),                       # ... isopropyl
+    ("C=CCOC(F)(F)C(F)(F)F", 4),                        # ... allyl
+    ("OCCOC(F)(F)C(F)(F)F", 4),                         # ... CH2CH2OH
+    ("COC(F)(F)CC", 0),                                 # the fluorinated side goes on as a hydrocarbon
+    ("COC(F)(F)C(F)(F)OC", 0),                          # ... or carries a second alkoxy group
+    ("COC(F)(F)C(F)F", 0),                              # ... or a CHF2
+    ("FC(F)C(F)(F)OC(F)(F)F", 7),                       # a CF2 between a CHF2 and a perfluoroether O
+    ("FC(F)(F)OC(F)(OC(F)(F)F)C(F)(F)F", 12),           # a CF between two ether O keeps LigParGen's LJ
     ("FC1(F)OC(F)(F)C(F)(F)C1(F)F", 6),                 # a ring ether: the two CF2 away from its O
     ("CCCCCCCCCCCCCCCCCCOC(=O)C(F)(F)C(F)(F)C(F)(F)F", 7),  # the CF2 on C(=O) keeps LigParGen's LJ
     ("FC(F)(F)C(F)(F)C(F)(F)N(C(F)(F)C(F)(F)C(F)(F)F)C(F)(F)C(F)(F)C(F)(F)F", 3 * 7),   # the CF2 on N keep theirs
@@ -220,6 +228,9 @@ def test_said_to_be_a_mix_for_comparison(cache, tmp_path):
     assert any(note in f.message for f in s.findings if f.id == "comparison-set" and f.severity == "warning")
     assert "20 LAMMPS atom types" not in " ".join(tm.notes) and f"leaves {len(tm.lj_types)} LAMMPS atom types" in " ".join(tm.notes)
     assert "(except the Lennard-Jones named below)" in tm.notes[0]
+    (line,) = [i.text for i in W.checklist([W.read(tmp_path / "run")]) if i.topic == "Force field"]
+    assert "with changes made in QuantaBench (Watkins & Jorgensen's Lennard-Jones" in line
+    assert "cite LigParGen's four papers and Watkins and Jorgensen 2001, and" in line
     said = W._fallback_sentence([W.read(tmp_path / "run")])
     assert "were replaced by Watkins and Jorgensen's" in said and "made with QuantaBench" in said and "not LigParGen's output as it stands" in said
 
