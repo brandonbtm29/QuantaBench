@@ -363,10 +363,12 @@ class SimulatePanel(QWidget):
         self.fccf_box = _combo((("gromacs", "GROMACS' 1,2-difluoride term (V3 = 0; the validated runs)"),
                                 ("wj2001", "Watkins & Jorgensen 2001 (V3 = 0.25 kcal/mol)")), "simulate_fccf")
         form.addRow("F-C-C-F torsion", self.fccf_box)
-        self.ether_box = _combo((("", "the default"), ("black2017", "Black et al. 2017, as published (stiff: conformers stay as built)"),
+        self.ether_box = _combo((("", "Default (the refit for perfluoroethers, published for the rest)"),
+                                 ("black2017", "Black et al. 2017, as published (stiff: conformers stay as built)"),
                                  ("refit2026", "refitted to quantum chemistry (FF-1g)")), "simulate_ether_torsions")
-        self.ether_box.setToolTip("Torsions beside the O of a perfluoroether or hydrofluoroether (oplsaa-pf). "
-                                  "As published, these bonds do not turn at room temperature. See docs/FORCEFIELDS.md.")
+        self.ether_box.setToolTip("Torsions beside the O of a perfluoroether or hydrofluoroether (OPLS-AA/PF). "
+                                  "As published, these bonds do not turn at room temperature. A molecule with any C-H bond is not a "
+                                  "perfluoroether and keeps the published set unless you choose the other. See docs/FORCEFIELDS.md.")
         form.addRow("Perfluoroether torsions", self.ether_box)
         check = QHBoxLayout()
         self.type_btn = QPushButton("Check typing")
@@ -1020,7 +1022,7 @@ class SimulatePanel(QWidget):
         self.density.setEnabled(self.density_on.isChecked())
         self.cutoff.setEnabled(self.cutoff_on.isChecked())
         self.fccf_box.setEnabled(ch.ff in ("", "oplsaa", "oplsaa-pf"))
-        self.ether_box.setEnabled(ch.ff in ("", "oplsaa-pf"))
+        self.ether_box.setEnabled(ch.ff in ("", "oplsaa-pf", "oplsaa-any"))
         key = self._key(ch)
         if key != self._typed_key:
             self.typed, self._typed_key = None, None

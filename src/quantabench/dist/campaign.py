@@ -58,12 +58,13 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
 SPEC_FILE = "campaign.json"
+ETHER_TORSIONS = ("auto", "black2017", "refit2026")        # Spec.ether_torsions: "auto" or one of md.oplsaa_pf.PFE_TORSION_SETS
 RUNS_DIR = "runs"
 CLAIMS_DIR = "claims"
 LOG_DIR = "log"
@@ -155,6 +156,10 @@ class Spec:
     # at 2 fs), except that a liquid with a run built without it in this campaign keeps its runs alike (``mts_for``);
     # "off" = every force every step in every run
     mts: str = "auto"
+    # FF-1g: the torsions beside a perfluoroether O, as md setup --ether-torsions. "auto" = the molecule's default (the
+    # refit for a perfluoroether, the published set for any other), except that a campaign with runs from before that
+    # default keeps the set they have (``ether_for``); "black2017" or "refit2026" = that set in every run
+    ether_torsions: str = "auto"
     # CONF-START-1: the conformers every run starts from, as md setup --conformers: "auto" (up to 8 for a molecule with
     # a backbone torsion, else one) or a number; 1 = one conformer in every molecule, the start before 2026-12-24
     conformers: int | str = "auto"
@@ -234,6 +239,8 @@ class Spec:
             raise CampaignError("max_attempts: at least 1")
         if str(self.mts) not in ("auto", "off"):
             raise CampaignError(f"mts {self.mts!r} (auto or off)")
+        if str(self.ether_torsions) not in ETHER_TORSIONS:
+            raise CampaignError(f"ether_torsions {self.ether_torsions!r} ({', '.join(ETHER_TORSIONS)})")
         if str(self.conformers) != "auto" and not (str(self.conformers).isdigit() and int(self.conformers) >= 1):
             raise CampaignError(f"conformers {self.conformers!r} (auto, or 1 or more)")
         bc = self.box_correction
@@ -668,6 +675,20 @@ def claim_lost(spec: Spec, claims: list[Claim], runs: list[RunObs], mine: str, n
 
 
 # ------------------------------------------------------------------------------------------------ building a run
+def _other_setups(folder: str | Path) -> Iterator[tuple[str, Path, dict]]:
+    """The campaign's other runs (the folders beside ``folder``), by name: each one's liquid, folder and ``liquid_setup.json``."""
+    for other in sorted(Path(folder).parent.iterdir()):
+        info = parse_run_name(other.name)
+        if info is None or other.name == Path(folder).name:
+            continue
+        try:
+            meta = json.loads((other / "liquid_setup.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(meta, dict):
+            yield info["liquid"], other, meta
+
+
 def mts_for(spec: Spec, liq: Liquid, folder: str | Path | None = None) -> dict:
     """The ``SlabChoices`` fields of a run's multiple time stepping (MTS-2). ``mts`` "off": off. "auto": nothing, so
     ``md setup``'s default decides (4/2 fs for a molecule without hydrogen at 2 fs on OpenMM), unless another run of
@@ -678,14 +699,10 @@ def mts_for(spec: Spec, liq: Liquid, folder: str | Path | None = None) -> dict:
     if folder is None or not Path(folder).parent.is_dir():
         return {}
     dt = timestep_for(liq)
-    for other in sorted(Path(folder).parent.iterdir()):
-        info = parse_run_name(other.name)
-        if info is None or info["liquid"] != liq.key or other.name == Path(folder).name:
+    for key, other, meta in _other_setups(folder):
+        if key != liq.key:
             continue
-        try:
-            cfg = json.loads((other / "liquid_setup.json").read_text(encoding="utf-8")).get("config") or {}
-        except (OSError, ValueError):
-            continue
+        cfg = meta.get("config") or {}
         if (int(cfg.get("mts_every") or 1) == 1 and cfg.get("mts_source") != "default"
                 and abs(float(cfg.get("timestep") or 1.0) - dt) < 1e-9):
             return {"mts_every": 1, "mts_source": "set",
@@ -693,10 +710,33 @@ def mts_for(spec: Spec, liq: Liquid, folder: str | Path | None = None) -> dict:
     return {}
 
 
+def ether_for(spec: Spec, liq: Liquid, folder: str | Path | None = None) -> dict:
+    """The ``SlabChoices`` field of a run's perfluoroether torsions (FF-1g). A named set: that one. "auto": nothing, so
+    the molecule's default decides, except in a campaign that was under way when the default changed. There a liquid with
+    a run (a folder beside ``folder``) keeps that run's set, and once a perfluoroether has a run with the published set,
+    the campaign's other liquids get it too: one campaign, one force field."""
+    from ..md.forcefield import recorded_ether_torsions
+    from ..md.oplsaa_pf import PFE_TORSIONS_PUBLISHED, default_pfe_torsions
+
+    if str(spec.ether_torsions) != "auto":
+        return {"ether_torsions": str(spec.ether_torsions)}
+    if folder is None or not Path(folder).parent.is_dir():
+        return {}
+    out = {}
+    for key, _other, meta in _other_setups(folder):
+        mol = meta.get("molecule") or {}
+        got = recorded_ether_torsions(mol)
+        if got and key == liq.key:
+            return {"ether_torsions": got}
+        if got == PFE_TORSIONS_PUBLISHED != default_pfe_torsions(mol.get("atom_types") or ()):
+            out = {"ether_torsions": got}                       # a perfluoroether from before the change, or set by hand
+    return out
+
+
 def choices_for(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int, folder: str | Path | None = None):
     """The ``md setup`` choices of one run: the validated template at the liquid's time step (2 fs without hydrogen),
-    the size's box edge, the slot's seed, the liquid's references and vacuum, and ``mts_for``'s multiple time
-    stepping (``folder``: where the run will be written)."""
+    the size's box edge, the slot's seed, the liquid's references and vacuum, ``mts_for``'s multiple time stepping and
+    ``ether_for``'s perfluoroether torsions (``folder``: where the run will be written)."""
     from dataclasses import replace
 
     from ..md import simulate as SIM
@@ -714,6 +754,7 @@ def choices_for(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int, fold
     if spec.production_ns:
         upd["production_ns"] = float(spec.production_ns)
     upd.update(mts_for(spec, liq, folder))
+    upd.update(ether_for(spec, liq, folder))
     upd["conformers"] = "auto" if str(spec.conformers) == "auto" else int(spec.conformers)
     return replace(ch, **upd)
 

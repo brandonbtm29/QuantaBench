@@ -33,7 +33,14 @@ import numpy as np
 from . import basis_sums as B
 from . import bulk_analysis as A
 from . import reweight as R
-from .forcefield import OPLS_BACKENDS, ForceFieldError, TypedMolecule, type_molecule
+from .forcefield import (
+    ETHER_BACKENDS,
+    OPLS_BACKENDS,
+    ForceFieldError,
+    TypedMolecule,
+    recorded_ether_torsions,
+    type_molecule,
+)
 
 Parameter = R.Parameter
 PROPERTIES = R.PROPERTIES
@@ -107,8 +114,8 @@ def plain(runs: Sequence[Run]) -> TypedMolecule:
     tm = runs[0].tm
     if tm.forcefield in OPLS_BACKENDS:
         kw = {"fccf_torsion": tm.options["fccf_torsion"]} if tm.options.get("fccf_torsion") else {}
-        if tm.forcefield == "oplsaa-pf" and tm.options.get("ether_torsions"):
-            kw["ether_torsions"] = tm.options["ether_torsions"]
+        if tm.forcefield in ETHER_BACKENDS and (ether := recorded_ether_torsions(tm)):
+            kw["ether_torsions"] = ether                        # the set the runs had, not today's default
         if tm.forcefield == "oplsaa-any":                       # the same charge scheme again (md.ff_any)
             kw["charges"] = (tm.options.get("charges") or {}).get("requested", "auto")
         try:
@@ -311,6 +318,8 @@ def build(runs: Sequence[Run], patterns: Sequence[str] = (), *, priors: Mapping[
     groups: dict[tuple, list[Run]] = {}
     for r in runs:
         groups.setdefault(r.key, []).append(r)
+    if why := R.mixed_ether_torsions(runs):
+        raise SurrogateError(why)
     notes = []
     if len({r.protocol for r in runs}) > 1:
         notes.append("The runs differ in their cutoff or their long-range part (" + "; ".join(sorted({r.protocol for r in runs}))

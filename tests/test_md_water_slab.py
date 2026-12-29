@@ -296,6 +296,12 @@ def test_the_write_up_describes_films(ran):
     assert "Π (mN/m)" in w.markdown()
     assert any(i.topic == "Film" and "coverage was set" in i.text for i in w.items)
     assert not any(i.topic in ("Measured values", "Clean water") for i in w.items)
+    # a film whose perfluoroether torsions are the refitted ones says so, once, and the clean water beside it does not count as a run without
+    WS.write_water_slab(WS.type_film("FC(F)(F)C(F)(F)C(F)(F)OC(F)(F)F", "PFE"), ran / "ether", WS.WaterSlabConfig(per_side=4, **SMALL), force=True)
+    _fake_run(ran / "ether", 60.0, seed=3)
+    A.write_report(ran / "ether", A.analyze(ran / "ether"))
+    text = write_up.write_up([ran / "clean", ran / "ether"]).text()
+    assert text.count("QuantaBench's set refit2026") == 1 and "of the runs the torsions about" not in text
 
 
 def test_a_run_without_samples_says_so(ran, capsys):

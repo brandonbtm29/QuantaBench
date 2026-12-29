@@ -134,14 +134,14 @@ showed it catches them):
 - **Perfluoroether torsions have phase angles** (Black et al.'s CFn-O terms), which LAMMPS' `dihedral_style opls`
   cannot hold: such a molecule is written with `dihedral_style fourier`, its OPLS torsions converted exactly
   (K = V/2, d = 0° or 180°; a test checks the energy at every angle). The OpenMM engine reads fourier torsions. The refitted
-  set (`--ether-torsions refit2026`, below) has no phase angles.
+  set, which a perfluoroether gets by default since 2026-12-28 (below), has no phase angles.
 - **One labelled transfer**: the C-C-C-O torsion of a 1H,1H-perfluoroalcohol (CF2-CF2-CH2-OH) is in none of the
   sources (Silva et al. say they took the missing junction torsions from Pádua, whose set has no C-C-C-O term); the
   TFE CH2 is read as a plain CT and GROMACS' hydrocarbon alcohol term (ffbonded.itp line 1607) is used. Those
   molecules are tagged `transferred`.
 - **Tier of each molecule** (`TypedMolecule.tier`, `.recipe`, in README.txt and liquid_setup.json): `published`
   (it follows a published recipe: W&J perfluoroalkanes, OPLS-AA alkanes/aromatics/alcohols/alkyl fluorides, the
-  semifluorinated W&J + Pádua recipe, TFE, Silva's alcohols, Black et al.'s perfluoroethers, CL&P's anions),
+  semifluorinated W&J + Pádua recipe, TFE, Silva's alcohols, Black et al.'s perfluoroethers with their published torsions, CL&P's anions),
   `composed` (published groups combined in
   a way no paper validated, e.g. an n:2 fluorotelomer alcohol) or `transferred`.
 
@@ -248,8 +248,24 @@ HFE-7100 and -7200 are sold as mixtures of the n- and the isobutyl isomer, so a 
 
 **In short.** With Black et al.'s torsions [12] the bonds beside a perfluoroether's O have barriers of 9 to 13 kcal/mol once all terms of the
 force field act together. Quantum chemistry gives 3 to 5. Such a bond does not turn in a simulation at room temperature, so a liquid keeps the
-conformers it was built with. `--ether-torsions refit2026` replaces five torsions by a refit. The default is still the published set,
-`black2017`: it is one line, `PFE_TORSIONS_DEFAULT` in `md/oplsaa_pf.py`.
+conformers it was built with. The set `refit2026` replaces five torsions by a refit, and since 2026-12-28 it is the default for perfluoroethers. The
+published set, `black2017`, stays the default for every other molecule. `--ether-torsions` chooses either of them for any molecule that has such torsions.
+
+**What counts as a perfluoroether** (`default_pfe_torsions` in `md/oplsaa_pf.py`): carbon, fluorine and open-chain ether O and nothing else, in a molecule that
+`oplsaa-pf` types.
+
+| Molecule | Without the option |
+|---|---|
+| Perfluorodibutyl ether, perfluoroglymes, chains with O-CF2-O, branched ones such as CF3CF2CF2OCF(CF3)CF2OCF2CF3 | `refit2026` |
+| Hydrofluoroethers such as HFE-7000, and any other molecule with a C-H bond, a -CF2CH2OH end included | `black2017` |
+| A perfluoroether chain on an ionic head, such as a sulfonate | `black2017` |
+| What only `oplsaa-any` types: an O in a ring, two ether O on a CF carbon, another element, a CHF2 group, an acid | `black2017`, by analogy |
+
+The line is strict because the refit was made with small perfluoroethers and nothing else. In a hydrofluoroether the torsions of the O's own bonds were fitted next
+to the published terms, and they hold less well next to the refit (below). The other molecules of the last three rows were in no scan with the refit.
+
+**What a run has does not follow the default.** A run folder holds its own parameters, and nothing types the molecule again when it goes on. A campaign that began
+with the published set stays with it (docs/CAMPAIGNS.md).
 
 ![Relaxed torsion profiles of small perfluoroethers: quantum chemistry, the published terms and the refit](img/ether_torsions.png)
 
@@ -315,9 +331,9 @@ two trans states on either side of 180°.
   5.7. That C-C-C-C torsion is Watkins and Jorgensen's and was not touched. We have no quantum chemistry for that state, so 5.7 is unchecked.
 - **The CF3 rotation about C-O.** An electron diffraction study [33] derived 6.0 ± 1.5 kcal/mol for CF3OCF3 from a model of the vibrations. Ab initio
   calculations give 1.03 [34], in line with the 0.7 found here for CF3CF2OCF3.
-- **Hydrofluoroethers.** Their perfluoroalkyl side uses O-C-C-F and O-C-C-C, so the option changes it too. The fit of the O's own bonds (above) holds a
-  little less well with the refit: rms 0.13 instead of 0.06 kcal/mol for CH3OCF2CF3, 0.24 instead of 0.11 for CH3OCF(CF3)2, and the same 0.06 for
-  C2H5OCF2CF3.
+- **Hydrofluoroethers.** Their perfluoroalkyl side uses O-C-C-F and O-C-C-C, so `--ether-torsions refit2026` changes it too. The fit of the O's own bonds
+  (above) holds a little less well with the refit: rms 0.13 instead of 0.06 kcal/mol for CH3OCF2CF3, 0.24 instead of 0.11 for CH3OCF(CF3)2, and the same 0.06
+  for C2H5OCF2CF3. They keep the published set by default.
 - **In a liquid.** In 0.5 ns of HFE-7000 with the published set none of the 110 O-C-C-C torsions left its first state. In
   0.32 ns of perfluorodibutyl ether with the refit, started all trans, 30 % of the 160 O-C-C-C torsions changed state at least once. The gauche share had
   reached 27 % and was still rising, so that box was not at equilibrium. A run needs several nanoseconds, and a second start from gauche, to show that the
@@ -325,8 +341,8 @@ two trans states on either side of 180°.
 
 **What is weak.** C-C-O-C is the least good fit: at 90° the refit is 0.7 kcal/mol too low, and the shallow hump at 180° between the two trans states (0.4
 kcal/mol in quantum chemistry) is almost missing. O-CF2-O and the torsions of the -CF2CH2OH end were not refitted. A molecule with one of them keeps
-the published term beside the refitted ones and says so in its notes. No density, heat of vaporization or surface tension from the refit has been
-compared with a measured one yet, so it is a better torsion, not yet a tested liquid model.
+the published term beside the refitted ones and says so in its notes. The refit was made with quantum chemistry alone, so compare the density of your own
+liquid with a measured one before a slab, as for every `transferred` molecule.
 
 A molecule with the refit is labelled `transferred`, its torsions are called `pfe-refit ...` in ff.params, and the methods paragraph says they are not the
 published ones. `scripts/ether_torsions.py` prints the tables (`table`), repeats the fit (`fit`), shows a profile term by term (`decompose A`) and draws
@@ -377,8 +393,8 @@ GROMACS' alkyl fluorides, which foyer defines for bromides and chlorides only.
 
 The grade is part of the force field's name, so it stands in every place that prints one: `ff build`, `ff.params`, README.txt, the run's reports (density,
 σ, viscosity, films, solvation), the Molecule sheet's own runs. The checks before a run warn about it, and the methods paragraph says that the model was not
-validated. **"All published" says where the numbers come from. It does not say that they were tested together on this liquid.** The hydrofluoroethers
-and the 1H,1H-perfluoroalcohols are "some fallbacks" here, because a few of their terms are transfers or our own fits.
+validated. **"All published" says where the numbers come from. It does not say that they were tested together on this liquid.** The hydrofluoroethers,
+the 1H,1H-perfluoroalcohols and the perfluoroethers with the refitted torsions are "some fallbacks" here, because a few of their terms are transfers or our own fits.
 
 ### The charges: why not 1.2 × CM5
 
@@ -461,8 +477,8 @@ Groups 2 to 5 belong together: the fluorinated esters need several of them at on
   omega-H ethers), CHF2 groups (18 molecules' first refusal), chlorine (6), N and P compounds, Novec 649,
   TFA (neutral acid).
 - PFAS set: semifluorinated chains (158 molecules) and perfluoroalkanes (64) are most of the gain; then the n:2 FTOHs
-  and other alcohols on semifluorinated chains (composed), 24 perfluoroethers and PFPE alcohols, the n:1 FTOHs
-  (transferred), 12 perfluoroalkanesulfonates. First refusal reasons, most common first:
+  and other alcohols on semifluorinated chains (composed), 24 perfluoroethers and PFPE alcohols (counted with the published
+  torsions; with the refit a perfluoroether is transferred), the n:1 FTOHs (transferred), 12 perfluoroalkanesulfonates. First refusal reasons, most common first:
   nitrogen (1,153), ether/ester/carbonyl/acid O (827), iodine (234), S outside a sulfonate (231), chlorine (212),
   sp2 carbons (200), CHF2 (138), P (119), Si (87).
 

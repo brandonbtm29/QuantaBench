@@ -82,7 +82,8 @@ def register(msub) -> None:
                          "1,2-difluoride term, V3 = 0, as the validated pilots ran) or wj2001 (Watkins & Jorgensen "
                          "2001's own term, V3 = 0.25 kcal/mol)")
     ls.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"],
-                    help="oplsaa-pf: the torsions beside a perfluoroether O: black2017 (as published; such bonds do not turn at room temperature) or refit2026 (refitted to quantum chemistry, FF-1g); default: md.oplsaa_pf.PFE_TORSIONS_DEFAULT")
+                    help="oplsaa-pf and oplsaa-any: the torsions beside a perfluoroether O: black2017 (as published; such bonds do not turn at room temperature) or refit2026 (refitted to quantum chemistry, FF-1g). Default: refit2026 for a perfluoroether, that is carbon, fluorine and ether O only; "
+                         "black2017 for any other molecule, such as a hydrofluoroether")
     ls.add_argument("--offxml", default=None, help="with --ff openff: the SMIRNOFF file (default openff-2.3.0.offxml)")
     ls.add_argument("--overrides", metavar="FILE.json",
                     help="JSON file of parameters to replace, with their source: Lennard-Jones and charges by atom type, "
@@ -347,6 +348,7 @@ def register(msub) -> None:
     su.add_argument("--seed", type=int, help="random seed (default 20261120)")
     add_refs_flag(su)
     add_start_flags(su)
+    su.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="the torsions beside a perfluoroether O (as md liquid-slab)")
     su.add_argument("--mts", type=_mts_arg, default=None, metavar="OUTER/INNER|off",
                     help="openmm: multiple time stepping in the slab, INNER the template's time step (e.g. 4/2 with "
                          "liquid-slab-2fs), or off. Default (MTS-2): 4/2 for a liquid slab of a molecule without "
@@ -433,7 +435,8 @@ def _md_setup(args) -> int:
     ch = T.apply(t, SIM.SlabChoices(smiles=args.smiles, name=args.name))
     over = {k: v for k, v in (("lateral", args.lateral), ("molecules", args.molecules), ("thickness", args.thickness),
                               ("temperature", args.temperature), ("production_ns", args.production_ns),
-                              ("engine", args.engine), ("gpu", args.gpu), ("seed", args.seed)) if v is not None}
+                              ("engine", args.engine), ("gpu", args.gpu), ("seed", args.seed),
+                              ("ether_torsions", args.ether_torsions)) if v is not None}
     ch = replace(ch, **over, **_mts_kwargs(args, ch.timestep), **start_choice(args), refs=args.refs or "")
     out = args.out
     if not out:

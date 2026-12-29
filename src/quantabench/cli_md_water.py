@@ -27,7 +27,7 @@ def register(msub) -> None:
                                               "molecule or anion, dodecyl sulfate for one, with a grade), openff, gaff2")
     w.add_argument("--fccf-torsion", default="gromacs", choices=["gromacs", "wj2001"],
                    help="oplsaa-pf: the F-C-C-F torsion (as md liquid-slab)")
-    w.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="oplsaa-pf: the torsions beside a perfluoroether O (as md liquid-slab)")
+    w.add_argument("--ether-torsions", default=None, choices=["black2017", "refit2026"], help="the torsions beside a perfluoroether O (as md liquid-slab)")
     w.add_argument("--overrides", metavar="FILE.json", help="parameters of the molecule to replace (as md liquid-slab)")
     w.add_argument("--temperature", type=float, default=298.15, help="K (default 298.15)")
     w.add_argument("--lateral", type=float, default=40.0, help="width of the box, Å (default 40)")
@@ -82,12 +82,12 @@ def _water_slab(args) -> int:
                             production_ns=args.production_ns, frames_ps=args.frames_ps, seed=args.seed,
                             oil_thickness=args.oil_thickness, pressure_atm=args.pressure, reference_tension=ref, reference_note=note)
     try:
-        film = None
+        film, overrides = None, _read_overrides(args.overrides)
         if args.smiles:
-            film = WS.type_film(args.smiles, args.name, args.ff, overrides=_read_overrides(args.overrides),
+            film = WS.type_film(args.smiles, args.name, args.ff, overrides=overrides,
                                 fccf_torsion=args.fccf_torsion, ether_torsions=args.ether_torsions)
         oil = WS.type_oil(args.oil, args.oil_name, args.ff, density=args.oil_density, fccf_torsion=args.fccf_torsion,
-                          ether_torsions=args.ether_torsions) if args.oil else None
+                          ether_torsions=args.ether_torsions or F.ether_beside(overrides, args.smiles, args.oil)) if args.oil else None
         s = WS.write_water_slab(film, args.out, ch, oil=oil, force=args.force)
     except (F.ForceFieldError, ValueError, RuntimeError, ImportError, OSError) as exc:
         print(f"Refused: {exc}", file=sys.stderr)

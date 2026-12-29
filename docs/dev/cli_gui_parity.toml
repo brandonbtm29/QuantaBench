@@ -692,6 +692,7 @@ gui = "Simulate dock > Protocol > Template"
 "--force" = "gap: a set-up with a pre-flight error is not written from the window"
 "--conformers" = "control: System > Starting shapes"
 "--stereo" = "control: System > Open stereo"
+"--ether-torsions" = "control: Force field > Perfluoroether torsions"
 ["md test-area"]
 state = "none"
 why = "σ by the test-area method on saved frames: an expert cross-check with no button; an OpenMM run already writes its own test-area samples"

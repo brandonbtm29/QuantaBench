@@ -106,6 +106,28 @@ def test_a_liquid_of_other_molecules(tmp_path):
     assert OE.read_setup(s.out_dir)["solvent"]["water"] == ""
 
 
+def test_the_torsion_set_of_an_overrides_file(tmp_path, capsys):
+    """FF-1g: a perfluoroether in itself has the set of the file for the one molecule and for the liquid around it, on the command line
+    and in the panel's choices, and two runs with different sets give no partition coefficient."""
+    ether = "FC(F)(F)C(F)(F)C(F)(F)OC(F)(F)F"
+    file = tmp_path / "o.json"
+    file.write_text(json.dumps({"lj": {"pfpe_180": {"epsilon": 0.2}}, "ether_torsions": "black2017"}), encoding="utf-8")
+    base = ["md", "solvation", "--smiles", ether, "--cutoff", "8", "--edge", "21", "--window-ns", "0.01", "--vdw-steps", "4", "--settle-ps", "2"]
+    around = ["--solvent", ether, "--solvent-density", "1.6"]
+    for name, more in (("itself", [*around, "--overrides", str(file)]), ("default", around), ("water", ["--water", "tip4p"])):
+        assert cli.main([*base, "-o", str(tmp_path / name), *more]) == 0, capsys.readouterr().err
+    sets = {n: [c["molecule"]["options"].get("ether_torsions") for c in OE.read_setup(tmp_path / n)["components"]] for n in ("itself", "default", "water")}
+    assert sets["itself"] == ["black2017"] * 2 and sets["default"] == ["refit2026"] * 2 and sets["water"][0] == "refit2026"
+    ch = SIM.SlabChoices(smiles=ether, kind="solvation", solvent=ether, density=1.6, overrides_file=str(file))
+    assert SIM.solvent_of(ch).tm.options["ether_torsions"] == "black2017"
+    assert SIM.solvent_of(SIM.replace(ch, overrides_file="")).tm.options["ether_torsions"] == "refit2026"
+    legs = {n: A.analyze(made_up(type("S", (), {"out_dir": tmp_path / n})())) for n in sets}
+    assert [legs[n].ether_torsions for n in sets] == ["black2017", "refit2026", "refit2026"]
+    assert A.partition(legs["water"], legs["default"])[1] > 0
+    with pytest.raises(A.SolvationError, match="torsions refit2026 and .* has black2017: one force field for both"):
+        A.partition(legs["water"], legs["itself"])
+
+
 # ------------------------------------------------------------------------------------------------ the switched system
 @pytest.fixture
 def system(tmp_path):

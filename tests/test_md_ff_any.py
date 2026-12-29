@@ -332,10 +332,11 @@ def test_identical_to_oplsaa_pf_where_it_types(name):
     mol = F.prepare_molecule(smi)
     pf = F.type_molecule(smi, name, "oplsaa-pf", mol=mol)
     new = F.type_molecule(smi, name, A.KEY, mol=mol)
-    # the 1H,1H-alcohols' borrowed torsion and the hydrofluoroethers' fitted ones are not published values, and the grade says so
+    # the 1H,1H-alcohols' borrowed torsion, the hydrofluoroethers' fitted ones and the perfluoroethers' refitted ones (the default,
+    # FF-1g) are not published values, and the grade says so
     want = A.GRADE_SOME if pf.tier == "transferred" else A.GRADE_PUBLISHED
     assert new.forcefield == A.KEY and new.tier == want and new.options["oplsaa_pf_tier"] == pf.tier
-    assert (name in ("3:1 FTOH", "HFE-7100")) == (want == A.GRADE_SOME) and new.label.startswith(A.HEADS[want] + ": ")
+    assert (name in ("3:1 FTOH", "HFE-7100", "perfluorodiglyme")) == (want == A.GRADE_SOME) and new.label.startswith(A.HEADS[want] + ": ")
     assert (A.TRANSFERRED in {r["status"] for r in A.provenance(new)}) == (want == A.GRADE_SOME)
     assert new.atom_types == pf.atom_types and new.charges.tolist() == pf.charges.tolist()
     assert new.bonds == pf.bonds and new.angles == pf.angles and new.dihedrals == pf.dihedrals and new.impropers == pf.impropers
