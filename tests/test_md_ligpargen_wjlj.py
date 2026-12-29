@@ -22,6 +22,7 @@ SMILES = {
     "pfdiglyme": "FC(F)(F)OC(F)(F)C(F)(F)OC(F)(F)C(F)(F)OC(F)(F)F",
     "ofpol": "OCC(F)(F)C(F)(F)C(F)(F)C(F)F",           # 1H,1H,5H-octafluoropentan-1-ol: CHF2 end, CF2CH2OH end
     "mpfpe": "COC(F)(F)C(F)(F)C(F)(F)F",                # methyl perfluoropropyl ether: a hydrofluoroether
+    "mtfa": "COC(=O)C(F)(F)F",                           # methyl trifluoroacetate: its CF3 is beside a C=O
 }
 #: the FF-1 types whose Lennard-Jones are W&J's numbers (opls_961-965; Black et al.'s perfluoroether types repeat them)
 WJ_TYPES = {"opls_961", "opls_962", "opls_963", "opls_964", "opls_965", "pfpe_181", "pfpe_189", "pfpe_139",
@@ -61,6 +62,7 @@ def _seed(root: Path, key: str) -> Chem.Mol:
     SMILES["mpfpe"],                                     # a hydrofluoroether: Black et al.'s CF2 beside its O
     "CCOC(F)(C(F)(F)C(F)(F)C(F)(F)F)C(F)(C(F)(F)F)C(F)(F)F",   # HFE-7500: a CF beside the O
     "COC(F)(F)F",
+    "FC(F)(F)OC(F)(F)OC(F)(F)F",                         # a CF2 between two ether O: no perfluorinated carbon beside it
     "FC(F)(F)c1ccccc1",                                  # ring CF3: Caleman's opls_725
     "CC(C)(F)C",                                         # alkyl fluoride: opls_960
     "FC1(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C1(F)F",         # perfluorocyclohexane
@@ -83,6 +85,8 @@ def test_atoms_are_ff1s_wj_atoms(smiles):
     ("CCCCCCCCCCCCCCCCCCOC(=O)C(F)(F)C(F)(F)C(F)(F)F", 7),  # the CF2 on C(=O) keeps LigParGen's LJ
     ("FC(F)(F)C(F)(F)C(F)(F)N(C(F)(F)C(F)(F)C(F)(F)F)C(F)(F)C(F)(F)C(F)(F)F", 3 * 7),   # the CF2 on N keep theirs
     ("CC(F)(F)CC", 0),                                  # a gem-difluoride in a hydrocarbon
+    ("OCC(F)(F)C(F)F", 0),                              # a CF2 whose only fluorinated neighbour is a CHF2
+    ("FC(F)C(F)(F)C(F)(F)F", 7),                        # a CF2 between a CHF2 and a CF3
     ("FC(F)(Cl)C(F)(Cl)Cl", 0),                         # chlorofluorocarbons
 ])
 def test_atoms_in_molecules_ff1_refuses(smiles, n):
@@ -199,4 +203,40 @@ def test_said_to_be_a_mix_for_comparison(cache, tmp_path):
         assert LPG.WJ_COMPARISON in text and "generated with LigParGen 3.0.1 - Jorgensen Lab" in text, name
         assert LPG.COMPARISON not in text
     assert any(LPG.WJ_COMPARISON in f.message for f in s.findings if f.severity == "warning")
-    assert "with Watkins and Jorgensen's Lennard-Jones parameters on" in W._fallback_sentence([W.read(tmp_path / "run")])
+    assert "20 LAMMPS atom types" not in " ".join(tm.notes) and f"leaves {len(tm.lj_types)} LAMMPS atom types" in " ".join(tm.notes)
+    assert "(except the Lennard-Jones named below)" in tm.notes[0]
+    said = W._fallback_sentence([W.read(tmp_path / "run")])
+    assert "were replaced by Watkins and Jorgensen's" in said and "made with QuantaBench" in said and "not LigParGen's output as it stands" in said
+
+
+def test_the_three_models_are_three_groups(cache, tmp_path):
+    """``md compare`` pools what it takes for repeats: LigParGen's values, the averaged charges and the mix are three models, and
+    the methods paragraph has a sentence for each, whatever run comes first."""
+    from quantabench.md import liquid as L
+    from quantabench.md import repeats as R
+    from quantabench.md import write_up as W
+
+    mol = _seed(cache, "c6f14")
+    cfg = L.LiquidSlabConfig(lateral=25.5, slab_thickness=18.0, packing="lattice", dispersion="cutoff12", dump_every=0)
+    kinds = {"plain": (F.LIGPARGEN_FF, "raw"), "averaged": (F.LIGPARGEN_FF, "symmetric"), "mix": (F.LIGPARGEN_WJ_FF, "raw"),
+             "both": (F.LIGPARGEN_WJ_FF, "symmetric")}
+    for name, (ff, q) in kinds.items():
+        tm = F.type_molecule(SMILES["c6f14"], "c6f14", ff, mol=mol, ligpargen_charges=q)
+        L.write_liquid_slab(tm, tmp_path / name, cfg, density_estimate=1.67, force=True)
+    runs = [R.read(tmp_path / name, structure=False) for name in kinds]
+    assert len({r.group for r in runs}) == 4 and all(r.forcefield.startswith("OPLS-AA from LigParGen 3.0.1") for r in runs)
+    assert runs[3].forcefield.endswith(" with W&J's Lennard-Jones and averaged charges")
+    for order in (list(kinds), list(kinds)[::-1]):
+        said = W._fallback_sentence([W.read(tmp_path / name) for name in order])
+        assert said.count("In the runs of c6f14 with") == 4 and said.count("were replaced by Watkins and Jorgensen's") == 2
+
+
+def test_nothing_to_change_is_ligpargens_model(cache):
+    """No perfluoroalkyl C or F that counts: LigParGen's values as they are, and nothing says otherwise."""
+    mol = _seed(cache, "mtfa")
+    plain = F.type_molecule(SMILES["mtfa"], "mtfa", F.LIGPARGEN_FF, mol=mol)
+    tm = F.type_molecule(SMILES["mtfa"], "mtfa", F.LIGPARGEN_WJ_FF, mol=mol)
+    assert tm.options["wj_lj"] == 0 and tm.lj_types == plain.lj_types and tm.atom_types == plain.atom_types
+    assert tm.label == plain.label and tm.references == plain.references
+    assert F.short_label({"label": tm.label, "options": tm.options}) == F.short_label({"label": plain.label, "options": plain.options})
+    assert LPG.comparison_lines(tm) == LPG.comparison_lines(plain) and any("the same model as --ff" in n for n in tm.notes)

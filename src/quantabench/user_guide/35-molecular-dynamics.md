@@ -79,11 +79,14 @@ times over.
 | `oplsaa`, the default | alkanes, perfluoroalkanes, benzene and fluorobenzenes | anything else: it says what is missing |
 | `oplsaa-pf` | the same and fluorotelomer-like chains, fluoroaromatics, alkyl fluorides, alcohols and fluoroalcohols, dialkyl ethers, open-chain perfluoroethers and hydrofluoroethers such as HFE-7000 to HFE-7500, from published parameters, with a few fitted torsions beside an ether O | molecules with a group nobody has published |
 | `oplsaa-any` | any organic molecule: published numbers where there are some, marked stand-ins elsewhere, and a grade | results you want to rely on, unless the grade is "all published" and the liquid was checked |
+| `ligpargen-cm1a-lbcc` | LigParGen's values for a neutral organic molecule, to compare with the others; needs your own LigParGen 3 | results you want to rely on: not validated for fluorinated liquids |
+| `ligpargen-cm1a-lbcc-wjlj` | the same with `oplsaa-pf`'s Lennard-Jones on the perfluoroalkyl C and F, to see what those do: a mix made here, not LigParGen's output | results you want to rely on, for the same reason |
 | `openff` | most organic molecules | not tested here on perfluorinated liquids |
 | `gaff2` | most organic molecules | perfluorinated chains: perfluorohexane's σ came out 2.6 times too high |
 
 Leave the choice alone and QuantaBench takes `oplsaa`, or `oplsaa-pf` where only that one types the molecule, and records
-which. `openff` and `gaff2` need a conda environment of their own ([docs/ENGINES.md](../../../docs/ENGINES.md)).
+which. `openff` and `gaff2` need a conda environment of their own ([docs/ENGINES.md](../../../docs/ENGINES.md)). LigParGen is the Jorgensen
+group's program, with their terms: [when it is not found](60-troubleshooting.md), and [what to cite](methods:ligpargen).
 
 How well OPLS-AA/PF does depends on the class of molecule. In QuantaBench's own slabs perfluorohexane came out 2.4 %
 above the measured σ and perfluoromethylcyclohexane 13.5 %, part of it because of the box (below); alkanes with one
@@ -247,6 +250,12 @@ What it sets, and when to change it:
   it: two builds of perfluorodibutyl ether were two different liquids. The mix is a hedge, not the liquid's own
   populations, because MMFF94s is not the force field of the run. `--conformers 1` gives the old start. The report
   checks whether the backbone torsions moved ([Reading the report](#reading-the-report)).
+- **A ring in another shape.** A ring may keep the shape it starts in for the whole run, and MMFF94s does not always put
+  the right one lowest. Build the molecule first, then start from that run: add `--conformers 1 --conformers-from
+  RUN_FOLDER` to `md liquid-slab` or `md bulk-liquid`, and every molecule has that run's lowest conformer. In a bulk liquid
+  the gas copies start in it too, so the heat of vaporization compares like with like. To look for
+  twisted six-membered rings, build with `--ring-conformers thorough --window 15`, and look at the ring before you use it.
+  That search can also turn one cis/trans isomer into the other; the start leaves such conformers out and says how many.
 - **Stereo.** If the SMILES leaves a stereocentre or a ring's cis/trans open, the build warns, names the isomer it
   built and builds the same one for every seed. Write `@` and `@@` into the SMILES to choose
   ([Troubleshooting](60-troubleshooting.md#md-runs)).

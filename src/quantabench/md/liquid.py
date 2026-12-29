@@ -258,7 +258,7 @@ class LiquidSlabConfig:
         conformers_requested(self.conformers)
         if str(self.stereo) not in STEREO_MODES:
             raise ValueError(f"stereo {self.stereo!r}: {' or '.join(STEREO_MODES)}")
-        if float(self.conformer_window) <= 0:
+        if not float(self.conformer_window) > 0:             # nan too
             raise ValueError(f"conformer_window {self.conformer_window:g} kcal/mol: more than 0")
         for name in ("guard_t_band", "guard_bulk_t_band", "guard_bulk_rho_band"):
             band = getattr(self, name)
@@ -783,36 +783,41 @@ def conformer_ensemble(tm: TypedMolecule, n: int, *, temperature: float = 298.15
 def read_run_conformers(folder: str | Path, ref, n: int, window_kcal: float
                         ) -> tuple[list[np.ndarray], list[float], str, list[str]]:
     """(coordinates in ``ref``'s atom order, relative energies kcal/mol, method, notes) of up to ``n`` conformers
-    within ``window_kcal`` of a QuantaBench run folder's molecule with ``ref``'s structure (``conformer_ensemble``)."""
+    within ``window_kcal`` of a QuantaBench run folder's molecule with ``ref``'s structure (``conformer_ensemble``).
+
+    The isomer is read from each conformer's coordinates, and one that is another stereoisomer is left out: a run whose
+    SMILES leaves stereo open can hold several, and ``build --ring-conformers thorough`` can turn a ring's stereocentre
+    over when it forces the ring into a twist-boat. The mirror image of ``ref``'s isomer has the same energy and is the
+    same liquid (STEREO-1), so such a conformer is reflected and kept, unless the file has it both ways round."""
     from rdkit import Chem
 
     from ..chem.conformers import _graph_only
+    from .forcefield import smiles_from_3d
 
     folder = Path(folder).expanduser()
     if not folder.is_dir():
         raise ValueError(f"conformers from {folder}: no such folder")
     want = Chem.MolToSmiles(Chem.RemoveHs(ref))
-    summaries = sorted(folder.glob("*_summary.json")) + sorted(folder.glob("*/*_summary.json"))
-    hit = None
-    for p in summaries:
-        try:
-            d = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        smi = d.get("smiles") or (d.get("input") or {}).get("smiles") or ""
-        m = Chem.MolFromSmiles(smi) if smi else None
-        if m is not None and Chem.MolToSmiles(m) == want and d.get("status", "ok") == "ok":
-            hit = (p, d)
-            break
-    if hit is None:
-        raise ValueError(f"conformers from {folder}: no molecule {want} with status ok in its *_summary.json files")
-    p, d = hit
+    p, d = _run_molecule(folder, want)
     sdf = p.with_name(p.name[: -len("_summary.json")] + "_conformers.sdf")
     if not sdf.is_file():
         raise ValueError(f"conformers from {folder}: {sdf.name} is missing (the run kept no conformer file)")
+    try:
+        mols = list(Chem.SDMolSupplier(str(sdf), removeHs=False, sanitize=False))
+    except OSError as exc:                                     # an empty file, or one that cannot be opened
+        raise ValueError(f"conformers from {folder}: {sdf.name} cannot be read ({exc})") from exc
     gref = _graph_only(ref)
-    rows = []
-    for m in Chem.SDMolSupplier(str(sdf), removeHs=False, sanitize=False):
+    rows, mirrored, others = [], [], 0
+
+    def is_wanted(xyz: np.ndarray) -> bool:
+        built = Chem.Mol(ref)                                  # the same graph, so its SMILES is the conformer's isomer
+        conf = Chem.Conformer(ref.GetNumAtoms())
+        for i, v in enumerate(xyz):
+            conf.SetAtomPosition(i, [float(c) for c in v])
+        built.AddConformer(conf, assignId=True)
+        return smiles_from_3d(built) == want
+
+    for m in mols:
         if m is None or m.GetNumAtoms() != ref.GetNumAtoms():
             continue
         match = _graph_only(m).GetSubstructMatch(gref)
@@ -825,16 +830,82 @@ def read_run_conformers(folder: str | Path, ref, n: int, window_kcal: float
             e = float(m.GetProp("QB_Energy_eV")) * 23.060548
         else:
             continue
-        rows.append((e, x, m.GetProp("QB_Method") if m.HasProp("QB_Method") else d.get("method", "")))
+        if is_wanted(x):
+            rows.append((e, x, _energy_level(m, d)))
+        elif is_wanted(x * [-1.0, 1.0, 1.0]):
+            mirrored.append((e, x * [-1.0, 1.0, 1.0], _energy_level(m, d)))
+        else:
+            others += 1
+    new = [r for r in mirrored if not any(_same_shape(r, q) for q in rows)]
+    rows += new
     if not rows:
-        raise ValueError(f"conformers from {folder}: no conformer of {sdf.name} matches the molecule's atoms")
+        raise ValueError(f"conformers from {folder}: no conformer of {sdf.name} matches the molecule's atoms"
+                         + (f" and stereo ({others} of another stereoisomer than {want})" if others else ""))
     rows.sort(key=lambda r: r[0])
     e0 = rows[0][0]
     kept = [r for r in rows if r[0] - e0 <= float(window_kcal)][: int(n)]
     notes = [f"{len(kept)} of the {len(rows)} conformers in {sdf.name} (within {window_kcal:g} kcal/mol, at most {n})"]
-    method = (f"{kept[0][2] or 'the run method'} energies (QuantaBench run {folder.name}, molecule "
-              f"{p.name[: -len('_summary.json')]})")
+    if new:
+        notes.append(f"{len(new)} of them {'was' if len(new) == 1 else 'were'} reflected: the file has "
+                     f"{'its' if len(new) == 1 else 'their'} mirror image{'' if len(new) == 1 else 's'}, with the same energy")
+    if others:
+        notes.append(f"{others} more in that file {'is' if others == 1 else 'are'} another stereoisomer, left out")
+    method = f"{kept[0][2]} (QuantaBench run {folder.name}, molecule {p.name[: -len('_summary.json')]})"
     return [r[1] for r in kept], [r[0] - e0 for r in kept], method, notes
+
+
+def _same_shape(a: tuple, b: tuple, tol_kcal: float = 0.05, tol: float = 0.1) -> bool:
+    """Whether two conformers (energy, coordinates, ...) of one molecule are the same: equal energies and equal sorted
+    interatomic distances, which do not depend on which of two equivalent atoms has which number."""
+    if abs(a[0] - b[0]) > tol_kcal:
+        return False
+    i, j = np.triu_indices(len(a[1]), 1)
+    da, db = (np.sort(np.linalg.norm(x[i] - x[j], axis=1)) for x in (np.asarray(a[1]), np.asarray(b[1])))
+    return bool(np.abs(da - db).max(initial=0.0) <= tol)
+
+
+def _run_molecule(folder: Path, want: str) -> tuple[Path, dict]:
+    """(``<id>_summary.json``, its content) of the run folder's molecule with the SMILES ``want``; without one, of the
+    molecule that is ``want`` but for stereo its SMILES leaves open (``read_run_conformers`` looks at the isomers)."""
+    from rdkit import Chem
+
+    from .forcefield import open_stereo
+
+    def flat(mol) -> str:
+        mol = Chem.Mol(mol)
+        Chem.RemoveStereochemistry(mol)
+        return Chem.MolToSmiles(Chem.RemoveHs(mol))            # the H that marks an open C=N-H is written as an atom
+
+    wanted, unmarked = flat(Chem.MolFromSmiles(want)), None
+    for p in sorted(folder.glob("*_summary.json")) + sorted(folder.glob("*/*_summary.json")):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        smi = d.get("smiles") or (d.get("input") or {}).get("smiles") or ""
+        m = Chem.MolFromSmiles(smi) if smi else None
+        if m is None or d.get("status", "ok") != "ok":
+            continue
+        if Chem.MolToSmiles(m) == want:
+            return p, d
+        if unmarked is None and flat(m) == wanted and open_stereo(m):
+            unmarked = (p, d)
+    if unmarked is None:
+        raise ValueError(f"conformers from {folder}: no molecule {want} with status ok in its *_summary.json files")
+    return unmarked
+
+
+def _energy_level(m, summary: Mapping) -> str:
+    """Where ``QB_RelEnergy_kcal`` of a run's conformer comes from, in words: the refinement, or the level that ranked
+    the refined conformers afterwards (``chem.rank``; the coordinates stay the refinement's)."""
+    how = (m.GetProp("QB_Method") if m.HasProp("QB_Method") else summary.get("method", "")) or "the run method"
+    if not m.HasProp("QB_RankLevel"):
+        return f"{how} energies"
+    level, rank = m.GetProp("QB_RankLevel"), summary.get("rank") or {}
+    name = str(rank.get("label") or level) if rank.get("level", level) == level else level
+    if level == "qm" and (summary.get("qm") or {}).get("task") == "optimize":
+        return f"{name} energies at geometries of its own, {how} coordinates"
+    return f"{name} energies on {how} geometries"
 
 
 def find_packmol() -> str | None:
@@ -2034,8 +2105,10 @@ def _start_section(cfg: LiquidSlabConfig, s: LiquidSetup) -> list[str]:
                  "random: " + ", ".join(f"+{e:.2f} kcal/mol x {m}" for e, m in zip(conf.get("energies_kcal", []), mols))
                  + " molecules." + asked)
         L += [f"  Note: {_ascii(n)}." for n in conf.get("notes", [])]
-        if conf.get("requested") == "auto":
-            L.append("  These energies are MMFF94s', not the run's force field's: the mix spreads the start over several "
+        if conf.get("requested") == "auto" and int(conf.get("n") or 1) > 1:
+            whose = ("come from the QuantaBench build that made the conformers, not from this simulation's force field"
+                     if conf.get("source") else "are MMFF94s', not the run's force field's")
+            L.append(f"  These energies {whose}: the mix spreads the start over several "
                      "conformers, it is not the liquid's equilibrium. md surface-tension checks whether the backbone "
                      "torsions moved during the run. --conformers 1 gives the start from one conformer.")
     else:
@@ -2189,6 +2262,7 @@ class PackedBox:
     contact: float                           # Å, the smallest distance between atoms of different molecules
     notes: list[str]
     start: dict
+    ensemble: ConformerEnsemble | None = None    # the conformers it was packed from; None: ``tm.positions`` alone
 
 
 def pack_box(tm: TypedMolecule, cfg: LiquidSlabConfig, n: int, target: Sequence[float], rho: float, out: Path,
@@ -2260,7 +2334,7 @@ def pack_box(tm: TypedMolecule, cfg: LiquidSlabConfig, n: int, target: Sequence[
     contact = min_contact(pos, tm.n_atoms, box)
     if contact < 0.8:
         raise RuntimeError(f"packing left atoms of different molecules {contact:.2f} Å apart")
-    return PackedBox(pos, tuple(box), packing, compress_to, contact, notes, start)
+    return PackedBox(pos, tuple(box), packing, compress_to, contact, notes, start, ensemble)
 
 
 def write_liquid_slab(tm: TypedMolecule, out_dir: str | Path, config: LiquidSlabConfig | None = None, *,

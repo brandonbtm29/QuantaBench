@@ -106,6 +106,15 @@ def _g(x) -> str:
     return "" if x is None else f"{x:g}" if isinstance(x, float) else str(x)
 
 
+def _ff_options(meta: Mapping) -> dict:
+    """The force field's options of a folder, without where a LigParGen result was kept: the same result read from the cache on
+    one computer and made on another is the same model."""
+    out = dict((meta.get("forcefield") or {}).get("options") or {})
+    if isinstance(out.get("ligpargen"), dict):
+        out["ligpargen"] = {k: v for k, v in out["ligpargen"].items() if k not in ("cache", "cache_entry", "stored", "stored_by")}
+    return out
+
+
 def _settings(f, result: Mapping) -> dict[str, str]:
     """The settings worth a line when they differ, as text."""
     cfg, meta = f.cfg, f.meta
@@ -143,7 +152,7 @@ def _settings(f, result: Mapping) -> dict[str, str]:
         "Conformers from": str(cfg.get("conformers_from") or ""),
         "Melt and cool (K)": _g(_num(anneal)) if anneal else "off",
         "Force field changes": json.dumps((f.molecule.get("overrides") or {}), sort_keys=True) if f.molecule.get("overrides") else "",
-        "Force field options": json.dumps((meta.get("forcefield") or {}).get("options") or {}, sort_keys=True),
+        "Force field options": json.dumps(_ff_options(meta), sort_keys=True),
     }
     return {k: v for k, v in out.items() if v not in ("", "{}")}
 

@@ -1,14 +1,16 @@
 """FF-2 (``md.ligpargen``, ``--ff ligpargen-cm1a-lbcc``): LigParGen's files read, mapped onto QuantaBench's molecules
 by graph isomorphism (never by index), cached by InChIKey with LigParGen's version and the charge model, and written
-for both engines with their provenance. The fixtures (tests/data/ligpargen/) are LigParGen 3.0.1's own output for four
-small molecules, so every test but the last runs without LigParGen; a stand-in program covers the run path. The
+for both engines with their provenance. The fixtures (tests/data/ligpargen/) are LigParGen 3.0.1's own output for eight
+small molecules (four of them used here, the others in test_md_ligpargen_wjlj.py), so every test but the last runs without LigParGen; a stand-in program covers the run path. The
 LAMMPS test (energies equal to LigParGen's own LAMMPS file) needs the ``lammps`` module."""
 
 import dataclasses
 import io
 import json
 import re
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -249,6 +251,9 @@ def test_cli_ligpargen_charges(cache, tmp_path, capsys):
     assert cli.main([*bulk, "-o", str(tmp_path / "bulk")]) == 0               # the check to run first
     out = capsys.readouterr().out
     assert "averaged over symmetry-equivalent atoms" in out and LPG.COMPARISON in out
+    flow = ["md", "transport", *bulk[2:8], "--engine", "lammps", "--force", "--ff", F.LIGPARGEN_FF]
+    assert cli.main([*flow, "--ligpargen-charges", "symmetric", "-o", str(tmp_path / "flow")]) == 0
+    assert "averaged over symmetry-equivalent atoms" in capsys.readouterr().out
 
 
 def test_backend_listed_and_options():
@@ -259,7 +264,7 @@ def test_backend_listed_and_options():
     assert "for comparison" in F.BACKENDS[F.LIGPARGEN_FF].description and F.LIGPARGEN_FF not in (F.DEFAULT_FF, F.FALLBACK_FF)
     with pytest.raises(F.ForceFieldError, match="OPLS-AA force fields"):
         F.type_molecule(C6F14, "m", F.LIGPARGEN_FF, fccf_torsion="wj2001")
-    with pytest.raises(F.ForceFieldError, match=rf"{F.LIGPARGEN_FF} \(cross-checks\)"):      # named, never picked
+    with pytest.raises(F.ForceFieldError, match=rf"Try --ff oplsaa-any .*to compare .*{F.LIGPARGEN_FF}"):     # named, never picked
         F.type_molecule("FC(F)(Cl)C(F)(Cl)Cl", "cfc")
 
 
@@ -269,7 +274,7 @@ PAPERS = ("10.1093/nar/gkx312", "10.1021/acs.jpcb.7b00272", "10.1002/jcc.20297",
 
 @pytest.mark.parametrize("key", sorted(p.name for p in DATA.iterdir() if p.is_dir()))
 def test_the_test_files_keep_ligpargens_header(key):
-    """The authors allow these files here with their header in place."""
+    """The test files are LigParGen's output as it wrote it, its own header line first."""
     lmp = (DATA / key / "MOL.lammps.lmp").read_text(encoding="utf-8")
     itp = (DATA / key / "MOL.gmx.itp").read_text(encoding="utf-8")
     assert lmp.splitlines()[0].strip() == "LAMMPS data file generated with LigParGen 3.0.1 - Jorgensen Lab"
@@ -295,6 +300,52 @@ def test_the_cache_keeps_the_files_as_ligpargen_wrote_them(cache):
     assert tm.options["ligpargen"]["header"].endswith("generated with LigParGen 3.0.1 - Jorgensen Lab")
 
 
+def _averaged(run: Path, out: Path):
+    """The run folder's twin with the symmetry-averaged charges, as ``md.write_up`` reads it."""
+    from quantabench.md import write_up as W
+
+    meta = json.loads((run / "liquid_setup.json").read_text(encoding="utf-8"))
+    mol = F.prepare_molecule(meta["molecule"]["smiles"])
+    tm = F.type_molecule(meta["molecule"]["smiles"], "mtfa", F.LIGPARGEN_FF, mol=mol, ligpargen_charges="symmetric")
+    L.write_liquid_slab(tm, out, L.LiquidSlabConfig(**SMALL), density_estimate=1.27, force=True)
+    return W.read(out)
+
+
+def test_the_variants_are_not_repeats_of_each_other(cache, tmp_path):
+    """``md compare`` pools runs of one force field; LigParGen's charges as they are and averaged ones are two models. Where a
+    result was kept (this computer's cache or a new run) is no difference."""
+    from quantabench.md import repeats as R
+
+    mol, _e = _seed(cache, "mtfa")
+    tm = F.type_molecule(MTFA, "mtfa", F.LIGPARGEN_FF, mol=mol)
+    L.write_liquid_slab(tm, tmp_path / "raw", L.LiquidSlabConfig(**SMALL), density_estimate=1.27, force=True)
+    tm.options["ligpargen"]["cache"] = "new"
+    L.write_liquid_slab(tm, tmp_path / "raw2", L.LiquidSlabConfig(**SMALL), density_estimate=1.27, force=True)
+    _averaged(tmp_path / "raw", tmp_path / "sym")
+    raw, raw2, sym = (R.read(tmp_path / x, structure=False) for x in ("raw", "raw2", "sym"))
+    assert raw.group == raw2.group != sym.group and sym.forcefield.endswith("with averaged charges")
+    key = "Force field options"
+    assert raw.settings[key] == raw2.settings[key] != sym.settings[key] and "3.0.1" in raw.settings[key]
+
+
+def test_said_on_water_too(cache, tmp_path, capsys):
+    """Films on water, a molecule dissolved in it or crossing its surface: the parameter file has LigParGen's header line and
+    says what the values are, and so does the film's methods paragraph."""
+    from quantabench import cli
+    from quantabench.md import write_up as W
+
+    _seed(cache, "mtfa")
+    mol = ["--smiles", MTFA, "--name", "mtfa", "--ff", F.LIGPARGEN_FF, "--force"]
+    for cmd, more in (("water-slab", ["--per-side", "5"]), ("solvation", [])):
+        out = tmp_path / cmd
+        assert cli.main(["md", cmd, *mol, *more, "-o", str(out)]) == 0, capsys.readouterr().err
+        text = " ".join((out / "ff.params").read_text(encoding="utf-8").replace("#", " ").split())
+        assert "generated with LigParGen 3.0.1 - Jorgensen Lab" in text and LPG.COMPARISON in text, cmd
+        assert text.count(LPG.COMPARISON) == 1                                      # the molecule's, not the water's
+    film = W.read(tmp_path / "water-slab")
+    assert "output of LigParGen 3.0.1, used for comparison" in " ".join(W.paragraphs([film]))
+
+
 def test_said_wherever_the_parameters_are_used(cache, tmp_path):
     """The run folder, the check before a run and the methods paragraph: LigParGen's values, for comparison."""
     from quantabench.md import preflight as PF
@@ -317,6 +368,11 @@ def test_said_wherever_the_parameters_are_used(cache, tmp_path):
     text = W._fallback_sentence([W.read(run)])
     assert "output of LigParGen 3.0.1, used for comparison" in text and "not been validated" in text
     assert "for comparison" in FF_LABELS[F.LIGPARGEN_FF]
+    sentences = W._fallback_sentence([W.read(run), _averaged(run, tmp_path / "sym")])       # two models of one molecule: one each
+    assert sentences.count("the output of LigParGen 3.0.1") == sentences.count("used for comparison") == 2
+    assert "3.0.1 (the charges averaged over symmetry-equivalent atoms), used" in sentences
+    assert "In the runs of mtfa with OPLS-AA from LigParGen 3.0.1, the parameters" in sentences
+    assert "In the runs of mtfa with OPLS-AA from LigParGen 3.0.1 with averaged charges, the parameters" in sentences
     plain = F.type_molecule(C6F14, "C6F14", "oplsaa")                  # nothing of this for another force field
     assert LPG.comparison_lines(plain) == [] and "LigParGen" not in " ".join([*plain.notes, *F.choice_lines(plain)])
 
@@ -386,6 +442,26 @@ def test_runs_ligpargen_then_uses_its_cache(tmp_path, monkeypatch):
     assert F.type_molecule(FTOH, "ftoh", F.LIGPARGEN_FF).options["ligpargen"]["version"] == "3.0.2"
     with pytest.raises(F.ForceFieldError, match="LigParGen refused the molecule: RDKit"):
         LPG.parameters(F.prepare_molecule("CCOC(=O)C(F)(F)F"), program=fake)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="looks for the child with ps")
+def test_a_run_out_of_time_ends_boss_too(tmp_path):
+    """The command starts BOSS as a child: when the time is up both end."""
+    script = tmp_path / "slow.py"
+    script.write_text("import subprocess, sys\nfrom pathlib import Path\n"
+                      "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+                      f"Path({str(tmp_path / 'child')!r}).write_text(str(p.pid))\np.wait()\n", encoding="utf-8")
+    with pytest.raises(LPG.LigParGenError, match="did not finish within 3 s"):
+        LPG.run(MTFA, 0, "CM1A-LBCC", tmp_path / "work", _Fake(str(script), "3.0.1", "5.1", "test"), timeout=3)
+    pid = (tmp_path / "child").read_text()
+    for _ in range(50):
+        state = subprocess.run(["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True).stdout.strip()
+        if not state or state.startswith("Z"):
+            break
+        time.sleep(0.1)
+    assert not state or state.startswith("Z")
+    with pytest.raises(LPG.LigParGenError, match="could not be started"):
+        LPG.run(MTFA, 0, "CM1A-LBCC", tmp_path / "work2", LPG.Program(str(tmp_path / "none"), "3.0.1", "5.1", "test"))
 
 
 def test_a_cached_entry_for_another_graph_is_skipped(cache):

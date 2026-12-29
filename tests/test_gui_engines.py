@@ -102,6 +102,11 @@ def test_settings_engines_tab_round_trip_and_detection(tmp_path, monkeypatch):
                                                                  "Surfaces && radii", "Display", "Controls", "Lookups",
                                                                  "Engines", "Machines", "Folders"]
     assert d.program_paths["xtb"].text() == "~/bin/xtb"
+    tabs.setCurrentIndex([tabs.tabText(i) for i in range(tabs.count())].index("Engines"))
+    d.show()
+    app.processEvents()
+    assert all(e.height() >= e.minimumSizeHint().height() for e in d.program_paths.values())     # none squeezed flat
+    d.hide()
     d.program_paths["xtb"].setText("")
     d.program_paths["crest"].setText("wsl:/home/u/miniforge3/envs/qb-tools/bin/crest")
     d.scratch.setText(str(tmp_path / "scratch"))
@@ -130,6 +135,7 @@ def test_settings_engines_tab_round_trip_and_detection(tmp_path, monkeypatch):
     assert _wait(app, lambda: "Searching" not in d.program_report.toPlainText())
     text = d.program_report.toPlainText()
     assert "xtb: not found" in text and "Psi4: not found" in text
+    assert "ligpargen: not found" in text and "ligpargen" in d.program_paths     # where its "not found" message sends people
     assert "crest: version ?" in text and "wsl:" in text          # a wsl: path is taken as given
     assert dict(os.environ) == env_before
     assert _wait(app, lambda: not d.__dict__.get("_live_workers"))   # the detection thread has ended

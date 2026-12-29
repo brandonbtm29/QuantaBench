@@ -18,9 +18,9 @@ closed source and the Jorgensen group sets LigParGen's terms, so it is never bun
 3. LigParGen numbers the atoms its own way, so its atoms are mapped onto QuantaBench's molecule by graph
    isomorphism (elements and bonds, hydrogens explicit; ``map_atoms``), never by index.
 4. Atoms with the same element, type name and Lennard-Jones parameters share one LAMMPS atom type (LigParGen gives
-   every atom its own: opls_800, opls_801, ...); the charges stay per atom. LigParGen computes them on one 3D
-   geometry and does not average symmetry-equivalent atoms (they can differ by a few hundredths of e);
-   ``charges="symmetric"`` (``--ligpargen-charges symmetric``) averages them, off by default.
+   every atom its own: opls_800, opls_801, ...); the charges stay per atom, as LigParGen gives them. Atoms that are
+   equivalent by symmetry can have slightly different ones, for example in the two halves of a chain (0.007 e at most
+   in the test molecules); ``charges="symmetric"`` (``--ligpargen-charges symmetric``) averages them, off by default.
 
 Charges: ``CM1A-LBCC`` (LigParGen's default, 1.14*CM1A-LBCC: AM1 CM1A charges scaled by 1.14 with localized
 bond-charge corrections, fitted for neutral molecules); LigParGen refuses it for ions and offers ``CM1A`` instead,
@@ -49,17 +49,19 @@ rules, atom by atom, so it also works on molecules FF-1 refuses as a whole:
   carbon or the O of an open-chain perfluoroether (between two such carbons, FF-1's Black et al. 2017 O) or
   hydrofluoroether (between one such carbon and an alkyl one). It takes FF-1's type for it: opls_961-964 (CF3, CF2,
   CF, CF4) or, bonded to such an O, Black et al.'s pfpe_181/189/139/141, whose LJ are W&J's numbers;
-* not counted, as FF-1 does not give them W&J's LJ either: a CF or CF2 with no perfluorinated carbon neighbour
-  (an alkyl fluoride or a gem-difluoride in a hydrocarbon), a fluorinated carbon bonded to an aromatic, carbonyl or
+* not counted, as FF-1 does not give them W&J's LJ either: a CF or CF2 with neither a perfluorinated carbon nor such an
+  O beside it (an alkyl fluoride or a gem-difluoride in a hydrocarbon), a fluorinated carbon bonded to an aromatic, carbonyl or
   other sp2 carbon, or to N, S, Cl, Br or any other O, and a CF2 or CF3 bonded to a carbon that carries
   H and a heteroatom (the -CF2CH2OH and CF3CH2OH ends, where FF-1 uses the TFE / Silva et al. types; a CF there
   counts, as in FF-1);
-* mixed carbons (CHF2, CH2F) never count, and their F keep LigParGen's LJ; a CF2 next to a CHF2 counts;
+* mixed carbons (CHF2, CH2F) never count, and their F keep LigParGen's LJ. A CF2 between a CHF2 and a perfluorinated
+  carbon counts; one whose only fluorinated neighbour is the CHF2 (HCF2CF2CH2OH) does not;
 * each F on a counted carbon takes W&J's F (opls_965, or Black et al.'s pfpe_965 with the same numbers).
 
 BOSS gives perfluoroalkyl carbons W&J's LJ already (σ 3.50 Å, ε 0.066 kcal/mol), so in practice this changes the
 fluorines (σ 2.90 -> 2.95 Å, ε 0.060 -> 0.053 kcal/mol) and a CF4 carbon (ε 0.066 -> 0.097). The ether O keeps
-LigParGen's LJ.
+LigParGen's LJ. A molecule with none of these atoms gets LigParGen's values as they are, and is described so (``options["wj_lj"]``
+is 0): the same model as ``ligpargen-cm1a-lbcc``.
 """
 
 from __future__ import annotations
@@ -71,7 +73,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -79,6 +80,7 @@ from pathlib import Path
 import numpy as np
 from rdkit import Chem
 
+from .. import proctree
 from .forcefield import ForceFieldError, LJType, TermType, TypedMolecule, _topology
 
 FF_KEY = "ligpargen-cm1a-lbcc"
@@ -174,14 +176,12 @@ def run(smiles: str, charge: int, cgen: str, workdir: Path, program: Program, *,
         w.writerow(["name", "smiles", "charge", "cgen"])
         w.writerow([STEM, smiles, int(charge), cgen])
     cmd = [*program.command(), "batch", "in.csv", "-o", "out", "-j", "1", "-f", "lammps,openmm,gromacs"]
-    try:
-        cp = subprocess.run(cmd, cwd=workdir, capture_output=True, text=True, timeout=timeout,  # noqa: S603
-                            stdin=subprocess.DEVNULL, errors="replace")
-    except subprocess.TimeoutExpired as exc:
-        raise LigParGenError(f"LigParGen did not finish within {timeout:g} s") from exc
-    except OSError as exc:
-        raise LigParGenError(f"LigParGen could not be started ({program.path}): {exc}") from exc
-    (workdir / "ligpargen.out").write_text((cp.stdout or "") + (cp.stderr or ""), encoding="utf-8")
+    cp = proctree.run_probe(cmd, timeout, cwd=workdir)         # ends BOSS too when the time is up, not only the command
+    if cp.error:
+        raise LigParGenError(f"LigParGen could not be started ({program.path}): {cp.error}")
+    if cp.timed_out:
+        raise LigParGenError(f"LigParGen did not finish within {timeout:g} s")
+    (workdir / "ligpargen.out").write_text(cp.text, encoding="utf-8")
     why = ""
     summary = workdir / "out" / "summary.json"
     if summary.is_file():
@@ -733,10 +733,11 @@ def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str
         listed = ", ".join(m[:6]) + (f" and {len(m) - 6} more" if len(m) > 6 else "")
         t.source = f"{who} OPLS-AA type {key[4:].split('_')[0]}; LigParGen's per-atom types {listed}"
     charges = np.array([out.charges[perm[i]] for i in range(n)], dtype=float)
+    n_wj = len(wj_lj_atoms(mol)) if lj_mode == "wj2001" else 0          # 0: LigParGen's model as it is
     notes = [f"OPLS-AA atom types, Lennard-Jones and bonded parameters and {CHARGE_MODELS[cgen]} charges from {who}"
+             + (" (except the Lennard-Jones named below)" if n_wj else "")
              + (f" (BOSS: {prov['boss_charge_model']})" if prov.get("boss_charge_model") else "")
-             + f", computed by LigParGen from the SMILES {prov.get('smiles_sent', smiles)} on its own geometry "
-             f"({prov.get('optimizations', 0)} optimizations)",
+             + f", computed by LigParGen from the SMILES {prov.get('smiles_sent', smiles)}",
              "LigParGen's atoms are mapped onto this molecule by graph isomorphism (elements and bonds, hydrogens "
              "explicit), not by index",
              f"{n} LigParGen atom types merged into {len(lj)} LAMMPS atom types (same element, OPLS-AA type and "
@@ -765,14 +766,14 @@ def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str
     else:
         prov.update(charges_averaged=False, raw_spread_e=round(spread, 6))
         if spread > 1e-4:
-            notes.append(f"charges of symmetry-equivalent atoms differ by up to {spread:.4f} e (CM1A on one 3D "
-                         "geometry; LigParGen does not average them; --ligpargen-charges symmetric averages them)")
+            notes.append(f"LigParGen's charges of symmetry-equivalent atoms differ by up to {spread:.4f} e and are kept as they "
+                         "are (md liquid-slab, bulk-liquid and transport: --ligpargen-charges symmetric averages them)")
     tm = TypedMolecule(
         name=name, smiles=smiles, forcefield=FF_KEY if lj_mode == "boss" else WJ_FF_KEY,
         label=f"OPLS-AA from {who} with {CHARGE_MODELS[cgen]} charges"
               + (", averaged over symmetry-equivalent atoms" if charges_mode == "symmetric" else "")
-              + ("" if lj_mode == "boss" else ", Watkins & Jorgensen 2001's Lennard-Jones on the perfluoroalkyl C and F")
-              + (": LigParGen's values, for comparison" if lj_mode == "boss" else ": LigParGen's values changed by QuantaBench, for comparison"),
+              + (", Watkins & Jorgensen 2001's Lennard-Jones on the perfluoroalkyl C and F" if n_wj else "")
+              + (": LigParGen's values changed by QuantaBench, for comparison" if n_wj else ": LigParGen's values, for comparison"),
         elements=elements,
         positions=(mol.GetConformer().GetPositions() if mol.GetNumConformers() else np.zeros((n, 3))),
         atom_types=atom_types, charges=charges, lj_types=lj,
@@ -815,14 +816,18 @@ def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str
     if lj_mode == "wj2001":
         from . import oplsaa_pf as PF
 
-        n_wj = _use_wj_lj(tm, mol)
         tm.options["wj_lj"] = n_wj
-        tm.references.append(PF.REFERENCES["watkins2001"])
-        if any(k.startswith("wj_pfpe") for k in tm.lj_types):
-            tm.references.append(PF.REFERENCES["black2017"])
-        notes.append(f"Lennard-Jones: {n_wj} perfluoroalkyl C and F atoms take Watkins & Jorgensen 2001's, as "
-                     "OPLS-AA/PF types them (ligpargen-cm1a-lbcc-wjlj); every other atom, the charges and the bonded "
-                     "terms are LigParGen's" + ("" if n_wj else " (none here: the option changes nothing)"))
+        if n_wj:
+            _use_wj_lj(tm, mol)
+            tm.references.append(PF.REFERENCES["watkins2001"])
+            if any(k.startswith("wj_pfpe") for k in tm.lj_types):
+                tm.references.append(PF.REFERENCES["black2017"])
+            notes.append(f"Lennard-Jones: {n_wj} perfluoroalkyl C and F atoms take Watkins & Jorgensen 2001's, as "
+                         "OPLS-AA/PF types them, put in by QuantaBench (ligpargen-cm1a-lbcc-wjlj); every other atom, the "
+                         f"charges and the bonded terms are LigParGen's. That leaves {len(tm.lj_types)} LAMMPS atom types")
+        else:
+            notes.append("no perfluoroalkyl C or F takes Watkins & Jorgensen 2001's Lennard-Jones here: these are LigParGen's "
+                         "values as they are, the same model as --ff ligpargen-cm1a-lbcc")
     c = prov.get("cache", "")
     notes.append(f"LigParGen's result: {c}, cache entry {prov.get('cache_entry', '')}"
                  + (f"; LigParGen made it {prov['generated']}" if prov.get("generated") else ""))
@@ -837,18 +842,18 @@ def provenance_line(tm: TypedMolecule) -> str:
         return ""
     avg = (", averaged over symmetry-equivalent atoms (--ligpargen-charges symmetric)" if p.get("charges_averaged")
            else "")
-    if "wj_lj" in (tm.options or {}):
-        avg += f"; Watkins & Jorgensen 2001's Lennard-Jones on {tm.options['wj_lj']} perfluoroalkyl C and F atoms"
+    n_wj = (tm.options or {}).get("wj_lj")
+    wj = (f" QuantaBench then put Watkins & Jorgensen 2001's Lennard-Jones on {n_wj} perfluoroalkyl C and F atoms." if n_wj else "")
     return (f"LigParGen {p.get('version', '?')} (BOSS {p.get('boss', '?')}), charges {p.get('charges', '?')}{avg}, "
             f"made {p.get('generated') or 'at an unknown time'}; {p.get('cache', '')} "
-            f"({p.get('cache_entry', '')}).")
+            f"({p.get('cache_entry', '')}).{wj}")
 
 
 def comparison_note(options: dict | None) -> str:
     """What a LigParGen model is for, from its ``options`` (``COMPARISON``, or ``WJ_COMPARISON`` when some of its
     Lennard-Jones parameters are not LigParGen's); '' for other models."""
     o = options or {}
-    return "" if not o.get("ligpargen") else WJ_COMPARISON if "wj_lj" in o else COMPARISON
+    return "" if not o.get("ligpargen") else WJ_COMPARISON if o.get("wj_lj") else COMPARISON
 
 
 def comparison_lines(tm: TypedMolecule) -> list[str]:

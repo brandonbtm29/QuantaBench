@@ -737,10 +737,21 @@ def ether_suffix(molecule: Mapping) -> str:
     return "" if not ether or (usual and ether == PF.PFE_TORSIONS_PUBLISHED) else f" with {ether} ether torsions"
 
 
+def ligpargen_suffix(molecule: Mapping) -> str:
+    """What sets one LigParGen model of a stored molecule apart from another (``md compare`` takes runs with the same short label
+    for repeats): " with W&J's Lennard-Jones", " with averaged charges" or both; "" for LigParGen's values as they are and for every
+    other force field."""
+    o = molecule.get("options") or {}
+    lpg = o.get("ligpargen") or {}
+    own = [x for x, there in (("W&J's Lennard-Jones", lpg and o.get("wj_lj")), ("averaged charges", lpg.get("charges_averaged"))) if there]
+    return " with " + " and ".join(own) if own else ""
+
+
 def short_label(molecule: Mapping) -> str:
     """The force field of a stored molecule in a few words, for a list of runs: "OPLS-AA/PF", or for a perfluoroether "OPLS-AA/PF
-    with refit2026 ether torsions" (``ether_suffix``)."""
-    return str(molecule.get("label") or "").split(" (")[0].split(":")[0].strip() + ether_suffix(molecule)
+    with refit2026 ether torsions" (``ether_suffix``, ``ligpargen_suffix``)."""
+    return (str(molecule.get("label") or "").split(" (")[0].split(":")[0].strip() + ether_suffix(molecule)
+            + ligpargen_suffix(molecule))
 
 
 def ether_beside(overrides: Mapping | None, smiles: str, other: str) -> str | None:
@@ -1019,7 +1030,8 @@ def type_molecule(smiles: str, name: str = "", ff: str | None = None, *, mol: Ch
             except ForceFieldError as exc2:
                 raise ForceFieldError(f"the default force field refuses this molecule. {DEFAULT_FF}: {why} "
                                       f"{FALLBACK_FF}, tried next: {str(exc2).removeprefix('OPLS-AA/PF: ')}. Try --ff "
-                                      f"openff, --ff gaff2 or --ff {LIGPARGEN_FF} (cross-checks)") from exc2
+                                      "oplsaa-any (any organic molecule; stand-ins are marked and graded), or to compare --ff "
+                                      f"openff, --ff gaff2 or --ff {LIGPARGEN_FF}") from exc2
             choice = {"requested": "default", "default": DEFAULT_FF, "used": FALLBACK_FF, "automatic": True,
                       "reason": f"{DEFAULT_FF} refused it: {why}", "strict": STRICT_NOTE}
             tm.notes.insert(0, f"force field: {FALLBACK_FF} chosen automatically because the default {DEFAULT_FF} "
@@ -1130,4 +1142,5 @@ def describe_backends(file=sys.stdout) -> None:
           f"fields: --fccf-torsion gromacs (default) | wj2001. Option of {' and '.join(ETHER_BACKENDS)}: --ether-torsions "
           f"{PF.PFE_TORSIONS_DEFAULT} (default for a perfluoroether) | {PF.PFE_TORSIONS_PUBLISHED} (default for any other molecule). "
           "oplsaa-any is never chosen automatically: it may use fallback parameters, and says so in a grade. "
-          f"{LIGPARGEN_FF} and {LIGPARGEN_WJ_FF} are used only when asked for: LigParGen's values for comparison.", file=file)
+          f"{LIGPARGEN_FF} (LigParGen's values) and {LIGPARGEN_WJ_FF} (a mix made here from them) are used only when asked for: "
+          "they are for comparison, not validated for fluorinated liquids.", file=file)

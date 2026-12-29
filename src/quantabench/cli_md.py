@@ -75,7 +75,8 @@ def register(msub) -> None:
                     "fluorinated groups, FF-1), oplsaa-any (any organic molecule, with labelled fallbacks and a grade; never "
                     "automatic), ligpargen-cm1a-lbcc (your own LigParGen's OPLS-AA parameters and charges, for "
                     "comparison: not validated for fluorinated liquids; never automatic), ligpargen-cm1a-lbcc-wjlj (the same with "
-                    "Watkins-Jorgensen 2001's LJ on the perfluoroalkyl C and F, as oplsaa-pf has them), openff, gaff2 (--list-ff)")
+                    "Watkins-Jorgensen 2001's LJ on the perfluoroalkyl C and F, as oplsaa-pf has them: a mix made here, for comparison too), "
+                    "openff, gaff2 (--list-ff)")
     ls.add_argument("--ff-charges", default="auto", metavar="SCHEME",
                     help="with --ff oplsaa-any: where the charges come from (default auto: the tables' when they fit, else "
                          "scaled CM5 charges from xtb; quantabench-cli ff build --help)")

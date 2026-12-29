@@ -550,17 +550,16 @@ force field here. How it is run and read (the atom map, the cache, provenance, i
 - **More than other charges.** Fluorine is BOSS's generic F (σ 2.90 Å, ε 0.060 kcal/mol) instead of Watkins & Jorgensen's (2.95 Å, 0.053), the F-C-C-F
   torsion has V3 = 0.25 kcal/mol (W&J's own, `oplsaa-pf`'s `wj2001` option), and torsions that a paper fitted to one group, such
   as the perfluoroethers', are BOSS's generic ones.
-- **Charges come from one geometry.** LigParGen computes CM1A on its own 3D structure from the SMILES and does not
-  average symmetry-equivalent atoms, which can differ by a few hundredths of e. QuantaBench
-  keeps them as LigParGen gives them and says so in the molecule's notes; `--ligpargen-charges symmetric` averages
-  them over symmetry classes (off by default).
+- **Charges are kept as LigParGen gives them.** Atoms that are equivalent by symmetry can have slightly different ones, for
+  example in the two halves of a chain (0.007 e at most in the test molecules). The molecule's notes say so;
+  `--ligpargen-charges symmetric` averages them over symmetry classes (off by default; `md liquid-slab`, `md bulk-liquid` and `md transport`).
 - **Terms and citations.** LigParGen and its output come under the Jorgensen group's terms (https://jorgensenresearch.com/ligpargen/). Its files keep
   their header wherever QuantaBench stores them. Cite [1, 17, 18, 41] with any result.
 
 ### The same with W&J's perfluoroalkyl LJ: `--ff ligpargen-cm1a-lbcc-wjlj`
 
 This choice keeps LigParGen's atom types, charges and bonded terms and gives the
-perfluoroalkyl carbons and their fluorines the Lennard-Jones OPLS-AA/PF gives them. BOSS already gives those carbons
+perfluoroalkyl carbons and their fluorines the Lennard-Jones OPLS-AA/PF gives them [2, 12]. BOSS already gives those carbons
 W&J's LJ (σ 3.50 Å, ε 0.066 kcal/mol), so in practice it changes the fluorines (σ 2.90 -> 2.95 Å, ε 0.060 -> 0.053)
 and a CF4 carbon (ε 0.066 -> 0.097). Set beside `ligpargen-cm1a-lbcc`, it shows what the Lennard-Jones does apart from the charges and the torsions.
 It is a comparison set too: a mix made here, not LigParGen's output as it stands, and not validated for fluorinated liquids. Never automatic;
@@ -573,16 +572,18 @@ refuses as a whole; the tests check it against FF-1's own typing):
   open-chain perfluoroether or hydrofluoroether. It takes FF-1's type: opls_961 to 964 (CF3, CF2,
   CF, CF4) or, next to such an O, Black et al.'s pfpe_181/189/139/141, whose LJ repeat W&J's numbers;
 - each F on such a carbon (opls_965, or pfpe_965 with the same numbers);
-- not counted, as FF-1 does not give them W&J's LJ either: a CF or CF2 with no perfluorinated carbon next to it (an
-  alkyl fluoride, a gem-difluoride in a hydrocarbon), a fluorinated carbon bonded to an aromatic, carbonyl or other
+- not counted, as FF-1 does not give them W&J's LJ either: a CF or CF2 with neither a perfluorinated carbon nor such an ether O
+  next to it (an alkyl fluoride, a gem-difluoride in a hydrocarbon), a fluorinated carbon bonded to an aromatic, carbonyl or other
   sp2 carbon or to N, S, Cl, Br or any other O, and a CF2 or CF3 bonded to a carbon that carries H and a
   heteroatom (the -CF2CH2OH and CF3CH2OH ends, where FF-1 uses the TFE and Silva et al. types; a CF there counts, as
   in FF-1);
-- mixed carbons (CHF2, CH2F) never count and their F keep BOSS's LJ. A CF2 next to a CHF2 counts.
+- mixed carbons (CHF2, CH2F) never count and their F keep BOSS's LJ. A CF2 between a CHF2 and a perfluorinated carbon counts; one whose
+  only fluorinated neighbour is the CHF2 (HCF2CF2CH2OH) does not.
 
 The ether O keeps BOSS's LJ (σ 2.90 Å, ε 0.140) where FF-1 has Black et al.'s (2.79 Å, 0.152), or their mean with OPLS-AA's in a hydrofluoroether.
 So all 20 atoms of C6F14 count, 20 of perfluorodiglyme's 23 (not the O) and 7 of 3:1 FTOH's 15 (the CF2
-next to CH2OH keeps BOSS's).
+next to CH2OH keeps BOSS's). A molecule with none of these atoms, such as methyl trifluoroacetate, gets LigParGen's values as they are, and
+its files say so. Cite [2] with a result of this choice as well, and [12] for a perfluoroether.
 
 ## Next steps (FF-1 follow-ups, BACKLOG)
 

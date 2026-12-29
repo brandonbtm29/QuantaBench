@@ -170,11 +170,14 @@ def write_data(path: Path, comps: Sequence[Component], positions: np.ndarray, bo
 
 
 def write_params(path: Path, comps: Sequence[Component]) -> None:
-    """``ff.params`` of all components, each coefficient with its type's name."""
+    """``ff.params`` of all components, each coefficient with its type's name; LigParGen's values with where they came from, the header
+    LigParGen put on them and that they are for comparison (``md.ligpargen.comparison_lines``)."""
+    from .ligpargen import comparison_lines
+
     out = [f"# Force-field coefficients (QuantaBench {__version__}). Units real (kcal/mol, Å, degrees).",
            "# Sources: README.txt and liquid_setup.json."]
     for c, tid in zip(comps, type_ids(comps)):
-        out += ["", f"# {c.tm.name}: {c.tm.label}"]
+        out += ["", f"# {c.tm.name}: {c.tm.label}", *(f"# {x}" for x in comparison_lines(c.tm))]
         for k, t in c.tm.lj_types.items():
             out.append(f"pair_coeff {tid['atom'][k]} {tid['atom'][k]} {L._g(t.epsilon)} {L._g(t.sigma)}  # {k} {t.element}")
         for kind, _n in KINDS:

@@ -490,24 +490,40 @@ def _refit_sentence(runs: Sequence[Facts]) -> str:
 
 def _fallback_sentence(runs: Sequence[Facts]) -> str:
     """What a methods paragraph must say when a molecule's parameters are not all published (``md.ff_any``'s grade), or are
-    LigParGen's (``md.ligpargen``: a comparison set)."""
-    seen: dict[str, str] = {}
+    LigParGen's (``md.ligpargen``: a comparison set). One sentence per molecule and force field; it names the force field where the
+    molecule was run with more than one."""
+    from .forcefield import short_label
+
+    seen: dict[tuple, str] = {}
+    models: dict[str, set] = {}
+    for f in runs:
+        models.setdefault(f.smiles or f.name, set()).add(short_label(f.molecule))
     for f in runs:
         m = f.molecule
+        mol, ff = f.smiles or f.name, short_label(m)
+        several = len(models[mol]) > 1
         tier = str(m.get("tier") or "")
         if m.get("forcefield") == "oplsaa-any" and tier and tier != "all published":
             charges = ((m.get("options") or {}).get("charges") or {})
             how = f" Its partial charges are {charges['label']}." if charges.get("status") == "computed" and charges.get("label") else ""
-            seen.setdefault(f.smiles or f.name, f"For {f.name}, not every parameter is a published value ({tier}: {m.get('recipe', '')}); "
+            who = f"{f.name} with {ff}" if several else f.name
+            seen.setdefault((mol, ff), f"For {who}, not every parameter is a published value ({tier}: {m.get('recipe', '')}); "
                             "the others come from the nearest OPLS-AA type, a generic term, a related group or a fit to quantum chemistry, each listed with its source "
                             f"in the run's force-field report.{how} This model has not been validated against measured liquid properties. ")
         lpg = (m.get("options") or {}).get("ligpargen")
         if lpg:
-            avg = ", averaged over symmetry-equivalent atoms" if lpg.get("charges_averaged") else ""
-            wj = (", with Watkins and Jorgensen's Lennard-Jones parameters on the perfluoroalkyl carbons and fluorines"
-                  if "wj_lj" in m["options"] else "")
-            seen.setdefault(f.smiles or f.name, f"The parameters and the partial charges{avg} of {f.name} are the output of LigParGen "
-                            f"{lpg.get('version', '')}{wj}, used for comparison; they have not been validated here against measured liquid properties. ")
+            avg = " (the charges averaged over symmetry-equivalent atoms)" if lpg.get("charges_averaged") else ""
+            who = f"In the runs of {f.name} with {ff}, the" if several else "The"
+            of = "" if several else f" of {f.name}"
+            by = f"the output of LigParGen {lpg.get('version', '')}{avg}"
+            if m["options"].get("wj_lj"):                  # QuantaBench's mix, not LigParGen's output as it stands
+                seen.setdefault((mol, ff), f"{who} atom types, bonded parameters and partial charges{of} are {by}; the Lennard-Jones parameters "
+                                "of its perfluoroalkyl carbons and fluorines were replaced by Watkins and Jorgensen's, as OPLS-AA/PF assigns them. "
+                                "This combination was made with QuantaBench for comparison; it is not LigParGen's output as it stands and has not been "
+                                "validated here against measured liquid properties. ")
+                continue
+            seen.setdefault((mol, ff), f"{who} parameters and the partial charges{of} are {by}, used for comparison; they have not been "
+                            "validated here against measured liquid properties. ")
     return "".join(seen.values())
 
 
@@ -538,6 +554,13 @@ def _n_conformers(f: Facts) -> int:
         return 1
 
 
+def _run_shapes(f: Facts) -> str:
+    """How a QuantaBench run folder's conformers were made (``--conformers-from``), "" for a start from the box's own
+    search: "tblite-gfn2 energies"."""
+    conf = ((f.meta.get("start") or {}).get("conformers") or {})
+    return str(conf.get("method") or "").split(" (QuantaBench run ")[0] if conf.get("source") else ""
+
+
 def _stereo_built(f: Facts) -> str:
     """The isomer built when the SMILES left stereo open with isomers that are different liquids, else ""."""
     st = (f.meta.get("start") or {}).get("stereo") or (f.meta.get("molecule") or {}).get("stereo") or {}
@@ -554,8 +577,11 @@ def _start(runs: Sequence[Facts], G) -> str:
     s = f"{'Each box' if len(runs) > 1 else 'The box'} held {n} molecules ({atoms} atoms)"
     if pack:
         s += ", " + _list([how.get(p, f"packed by {p}") for p in pack], "or")
-    nconf = [_n_conformers(f) for f in runs]
-    if max(nconf) == 1:
+    given = [f for f in runs if _run_shapes(f)]
+    nconf = [_n_conformers(f) for f in runs if not _run_shapes(f)]
+    if not nconf:
+        pass
+    elif max(nconf) == 1:
         s += " in the lowest-energy conformer of an MMFF94s conformer search" + _cite(G.R_MMFF94S, G.R_ETKDG3)
     else:                                       # CONF-START-1: what was built, not what was asked for
         many = sorted(_distinct(n for n in nconf if n > 1))
@@ -563,6 +589,12 @@ def _start(runs: Sequence[Facts], G) -> str:
               + ", assigned at random with the weights of their MMFF94s Boltzmann factors")
         if min(nconf) == 1:
             s += " (one conformer for the molecules without a backbone torsion)"
+    if given:                                   # BULK-START-1: shapes from a QuantaBench run folder
+        k = [_n_conformers(f) for f in given]
+        s += (f", or, in {_n(len(given), 'run')}," if nconf else "") + (
+            " in the lowest-energy conformer" if max(k) == 1 else f" in {_span(k)} low-energy conformers"
+        ) + f" of a separate conformer search ({'; '.join(_distinct(_run_shapes(f) for f in given))})" + (
+            "" if max(k) == 1 else ", assigned at random with the weights of their Boltzmann factors")
     s += ". "
     for name, built in _distinct((f.name, _stereo_built(f)) for f in runs if _stereo_built(f)):     # STEREO-1
         s += f"The stereochemistry of {name} was not given, and the isomer {built} was built. "
@@ -651,7 +683,9 @@ def _film_model(runs: Sequence[Facts], G, known) -> str:
     changed = _distinct(_overrides(f) for f in runs if f.molecule.get("overrides"))
     if changed:
         s += f" Parameters that differ from the published force field: {'; or '.join(changed)}."
-    return s + _refit_sentence([f for f in runs if f.meta.get("per_side")])
+    films_of = [f for f in runs if f.meta.get("per_side")]
+    said = _fallback_sentence(films_of).strip()
+    return s + _refit_sentence(films_of) + (f" {said}" if said else "")
 
 
 def _film_start(runs: Sequence[Facts], G) -> str:

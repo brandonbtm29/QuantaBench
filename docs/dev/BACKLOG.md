@@ -206,6 +206,17 @@ file; optional notifications and per-machine bars.
   folder and the workers' jobs have the live counts); molecules moved to another machine by work sharing still count
   in a batch's ETA until it ends.
 
+## FIX-18: The thorough ring search can turn one stereoisomer into another · ready
+Found 2026-12-28. `build --ring-conformers thorough` (`chem.conformers.twist_boats`) holds a ring at twist-boat torsions with
+a stiff restraint, and that can turn a ring's stereocentre over. The result stays in the molecule's conformers, although it is
+another isomer. With MMFF94s, the default seeds and a pool of 10 kcal/mol (the default window of 6, plus 4): cis-decalin gives
+2 of 6 conformers that are trans-decalin, one of them the lowest of all. Menthol 17 of 33, trans-1,4-dimethylcyclohexane 3 of 6,
+trans-1,3-dimethylcyclohexane 1 of 5. The normal search, the default, gives none in these molecules.
+- **To do:** drop a twist-boat whose isomer, read from its coordinates (`md.forcefield.smiles_from_3d`), is not its seed's, before the
+  pruning, and count it in the note. Tests on cis-decalin and menthol. Then repeat the comparison behind `TWIST_BOAT_SEEDS`
+  = 20: the lower conformers it found were all in fused polycyclics, and may have been other isomers.
+- **Also:** say in the changelog that results of thorough builds of molecules with stereocentres on six-membered rings need a check.
+
 ## FIX-14: Three faults found on 2026-12-24 · in-PR 2026-12-25 (branch `fix/resume-doi-reference`)
 1. **A run with results but no segment in `run.json`.** `supervisor.choose_checkpoint` and `choose_openmm_checkpoint` returned "start" whenever the part had no
    segment, so `md resume` began at step 0 over what was there. It happened to a solvation run whose engine had been started by hand and was stopped by a restart
@@ -1755,8 +1766,8 @@ docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, 
     0.14 at 298.15 K; C8F18 14.47 ± 0.18 at 298.35 K (was 14.50); C6F6 22.02 ± 0.18 at 298.45 K (was 22.11); C7F14
     15.10 ± 0.15 at 298.35 K (unchanged). `md.long_range.REFERENCES` / `FREIRE_C6F14`, the tests and the current docs
     use 12.23; dated records keep what they used.
-  - The charge method for groups no paper covers is FF-2's (below).
-- Next (FF-2 and later):
+  - The charge method for groups no paper covers is `oplsaa-any`'s (FF-PIPE); FF-2 (below) was meant for it until 2026-12-29 and is a comparison set now.
+- Next (the charge route is `oplsaa-any`'s since 2026-12-25; LigParGen, FF-2, is a comparison set since 2026-12-29):
   - A charge route for groups without published charges, with OPLS-AA LJ and bonded terms by bond type, gated by the
     bulk density of the σ set's esters and ethers before any slab.
     Charges (Brandon, 2026-11-28, after the literature review): 1.14·CM1A-LBCC through LigParGen (its web server
@@ -1766,6 +1777,15 @@ docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, 
   - CHF2 / HFC / HFE groups from class-specific force fields where they fit OPLS-AA's forms; the H-F cross term
     for semifluorinated molecules (`pair_coeff i j` in the writers and OpenMM).
   - Aqueous PFAS: a water model matched to the ions; PFCA anion heads beyond TFA.
+
+## BULK-START-1: A bulk liquid that starts from a run folder's conformers · in-PR 2026-12-28
+- **Built:** `md bulk-liquid --conformers-from RUN_FOLDER` and `--conformer-window`, as `md liquid-slab` has them; the gas copies
+  start from the same conformers in the same shares (`start.conformers.gas_copies` in liquid_setup.json). `read_run_conformers` leaves
+  out conformers of another stereoisomer, for slabs too, reflects those of the mirror image, and names the level that ranked
+  the rest; `md write-up` follows.
+- **Open:** without a run folder the gas copies all start from the lowest conformer, also where the liquid starts from up to 8.
+  That matters only for a torsion that does not turn in the gas's 100 ps of equilibration. A control for a run folder in the
+  Simulate dock (PARITY-1, gap 1).
 
 ## CONF-START-1: A flexible molecule's liquid starts from several conformers · in-PR 2026-12-24
 Found 2026-12-24 in finished runs: two builds of perfluorodibutyl ether had started from different single conformers
@@ -1832,7 +1852,8 @@ liquids. The route for molecules `oplsaa-pf` refuses is `oplsaa-any` (FF-PIPE). 
 comparison"; how it runs: docs/ENGINES.md.
 - Built: `md/ligpargen.py` runs the user's own LigParGen 3, reads its files, maps its atoms by the bond graph, caches by InChIKey with the files unedited, and
   records versions, charge model, header line and the four papers. Ions are refused for liquids; `typed_molecule(..., cgen="CM1A")` types one for later work.
-- Tests: `tests/test_md_ligpargen.py`, on LigParGen 3.0.1's own output for four small molecules (`tests/data/ligpargen/`, with the authors' permission).
+- Tests: `tests/test_md_ligpargen.py` and `tests/test_md_ligpargen_wjlj.py`, on LigParGen 3.0.1's own output for eight small molecules
+  (`tests/data/ligpargen/`, with the authors' permission).
 - `--ff ligpargen-cm1a-lbcc-wjlj` (PR #118): the same with W&J's Lennard-Jones on the perfluoroalkyl C and F (`md.ligpargen.wj_lj_atoms`, FF-1's rules atom
   by atom; `tests/test_md_ligpargen_wjlj.py` checks them against FF-1's typing). A comparison set too.
 - Next: one cache for several computers (FF-2c).
@@ -1841,9 +1862,9 @@ comparison"; how it runs: docs/ENGINES.md.
 Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked for a literature review first (started
 2026-11-28: published fluorinated force fields and how well they do, charge models, fitting methods).
 - Goal: OPLS-AA/PF's fluorinated atom types refit so that density, ΔHvap and surface tension of many fluorinated
-  liquids come out right together, starting with the covered σ liquids (29 of 93) and growing with FF-2.
+  liquids come out right together, starting with the covered σ liquids (29 of 93) and growing with `oplsaa-any`.
 - Parameters: mainly the LJ σ and ε of the fluorinated types, perhaps the junction torsions and the F-C-C-F term;
-  charges fixed by FF-2's method; each parameter with its published value as a prior, and bounds.
+  charges fixed by `oplsaa-any`'s method; each parameter with its published value as a prior, and bounds.
 - Targets: measured density and ΔHvap (bulk NPT and gas runs) and σ (slabs, on the GPU σ screen), with ThermoML as the
   first source; alkane + perfluoroalkane mixtures as well (Brandon, 2026-11-28); QM torsion scans and dimers where the
   liquid data cannot fix a term. Training and held-out sets split by class and chain length. One fit with σ as a
@@ -1855,7 +1876,7 @@ Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked
 - Review: `Literature Reviews/2026-11-28 Fluorinated force fields for MD/` in Brandon's files (not in the repository).
 - Output: a new, versioned force field with its training data, objective history and validation table, next to
   `oplsaa-pf` (never replacing it silently).
-- Depends on FF-1b; FF-2 for the classes beyond the 29; SCHED-3 PR 2 for many runs across machines.
+- Depends on FF-1b; `oplsaa-any` (FF-PIPE) for the classes beyond the 29; SCHED-3 PR 2 for many runs across machines.
 - **The sensitivity matrix and the step · in-PR 2026-12-24 (branch `feat/ff-reweight`):** `md bulk-liquid --frames-ps`,
   `md.basis_sums`, `md.reweight`, `md ff-gradients` / `ff-reweight` / `ff-step`, `tests/test_md_reweight.py`. One run per
   liquid gives the gradients of its density and ΔHvap by every parameter, instead of one run per parameter.
@@ -1871,7 +1892,7 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
 - What FF-3 does by hand becomes a pipeline for any class of molecules:
   1. Training set: molecules (from the Molecules dock or a list) with target data per molecule and condition
      (density, ΔHvap, σ; more later), imported from a table with their sources, and a held-out set.
-  2. Starting point: a force field's typing (coverage first, Simulate's rule), charges by FF-2's method, the
+  2. Starting point: a force field's typing (coverage first, Simulate's rule), charges by `oplsaa-any`'s method, the
      parameters to fit with priors and bounds.
   3. QM targets (optional): torsion scans and dimer energies as Calculate jobs.
   4. Runs: each iteration's bulk, gas and slab runs as MD jobs (SIM-1's supervisor, SCHED-3's planner, every machine).
@@ -1883,7 +1904,7 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
   Analyze and Library. Simulate works on one system and its runs; a fit works on a force field across tens of
   molecules and hundreds of runs, with its own views (training-set table, parameter table, objective plot, residuals,
   held-out check). It reuses Simulate's engines, protocols and jobs, Calculate's QM jobs and Analyze's table and
-  plots. Simulate keeps the per-molecule step (type one molecule, give it FF-2 charges) as a node of the
+  plots. Simulate keeps the per-molecule step (type one molecule, give it charges) as a node of the
   parameterization builder, with a link that opens a fit.
 - Order: after FF-3 has been done once from the CLI, so the pipeline follows a protocol that worked.
 - **The per-molecule step · in-PR 2026-12-25 (branch `feat/ff-any`):** `md.ff_any`, `md.ff_charges`, `quantabench-cli ff build` / `ff report`, `--ff oplsaa-any`, `--ff-charges`,
