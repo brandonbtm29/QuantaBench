@@ -157,6 +157,70 @@ def test_thorough_ring_conformers_add_twist_boats():
         conformers.generate(chain, 10, ring_conformers="exhaustive")
 
 
+def _fusion_angle(mol, cid) -> float:
+    """The H-C-C-H torsion (0 to 180) across decalin's shared bond: about 180 in the trans isomer, under 90 in the cis one."""
+    rings = mol.GetRingInfo()
+    i, j = (a.GetIdx() for a in mol.GetAtoms() if rings.NumAtomRings(a.GetIdx()) == 2)
+    h = [next(b.GetIdx() for b in mol.GetAtomWithIdx(k).GetNeighbors() if b.GetSymbol() == "H") for k in (i, j)]
+    return abs(rdMolTransforms.GetDihedralDeg(mol.GetConformer(cid), h[0], i, j, h[1]))
+
+
+@pytest.mark.parametrize("smiles, cis", [("C1CC[C@H]2CCCC[C@H]2C1", True), ("C1CC[C@H]2CCCC[C@@H]2C1", False)])
+def test_a_thorough_search_of_decalin_keeps_its_isomer(smiles, cis):
+    """FIX-18: forcing cis-decalin's rings into twist-boats turned a fusion carbon over, and the lowest conformer of the
+    build was trans-decalin. Looked at without RDKit's stereo perception, which the search itself uses."""
+    mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
+    cs = conformers.generate(mol, 10, 10.0, 0.5, seed=42, timeout_s=0, ring_conformers="thorough")
+    angles = [_fusion_angle(cs.mol, c.GetId()) for c in cs.mol.GetConformers()]      # the starts that prune dropped too
+    assert all((a < 90) == cis for a in angles), angles
+    note = next(n for n in cs.notes if "twist-boat start" in n)
+    assert "of them made again in small steps (a stereocentre turned over)" in note
+    rings = conformers.flexible_six_rings(cs.mol)
+    twisted = [c for c in cs.conf_ids if not all(_is_chair(_ring_torsions(cs.mol, c, r)) for r in rings)]
+    assert twisted                                                                    # and its own twist-boats are there
+
+
+@pytest.mark.parametrize("smiles", ["CC(C)[C@@H]1CC[C@@H](C)C[C@H]1O", "C[C@H]1CC[C@H](C)CC1", "C[C@@H]1CCCC[C@H]1C",
+                                    "CC1CCC(C)CC1", "C[C@H]1CC[C@H](B(C)C)CC1"],
+                         ids=["menthol", "trans-1,4", "trans-1,2", "open", "borane"])
+def test_every_twist_boat_is_the_isomer_of_its_seed(smiles):
+    """... also where the SMILES leaves the isomer open (each seed is one) and with UFF, which has the borane."""
+    from quantabench.md.forcefield import smiles_from_3d
+
+    mol = Chem.AddHs(Chem.MolFromSmiles(smiles))
+    cs = conformers.generate(mol, 6, 10.0, 0.5, seed=42, timeout_s=0)
+    seen = {smiles_from_3d(cs.mol, c) for c in cs.conf_ids}
+    assert cs.forcefield == ("UFF" if "B(" in smiles else "MMFF94s")
+    assert seen == {Chem.CanonSmiles(smiles)} or smiles == "CC1CCC(C)CC1"
+    for cid, e in zip(cs.conf_ids, cs.energies_kcal):
+        m, notes = Chem.Mol(cs.mol), []
+        ids, _e = conformers.twist_boats(m, [cid], [e], cs.forcefield, notes)
+        assert ids and {smiles_from_3d(m, i) for i in ids} == {smiles_from_3d(cs.mol, cid)}
+        assert "6 twist-boat start(s) of 1 six-membered ring(s)" in notes[0]
+        assert {c.GetId() for c in m.GetConformers()} == {c.GetId() for c in cs.mol.GetConformers()} | set(ids)
+
+
+def test_the_twisted_ring_of_trans_1_3_dimethylcyclohexane_is_still_found():
+    """The pool of ``build --ring-conformers thorough --window 15``: the way to a twisted ring for a liquid's start."""
+    mol = Chem.AddHs(Chem.MolFromSmiles("C[C@H]1CCC[C@H](C)C1"))
+    cs = conformers.generate(mol, 50, 15.0 + 4.0, 0.5, seed=42, timeout_s=0, ring_conformers="thorough")
+    ring = conformers.flexible_six_rings(cs.mol)[0]
+    shapes = [_is_chair(_ring_torsions(cs.mol, c, ring)) for c in cs.conf_ids]
+    assert shapes[0] and shapes.count(False) >= 2
+
+
+def test_a_start_that_turns_over_twice_is_left_out(monkeypatch):
+    """The isomer is read again after the small steps; what still differs is neither returned nor left in the molecule."""
+    mol = Chem.AddHs(Chem.MolFromSmiles("C[C@H]1CC[C@H](C)CC1"))
+    cs = conformers.generate(mol, 1, 10.0, 0.5, seed=42, timeout_s=0)
+    seed = cs.conf_ids[0]
+    monkeypatch.setattr(conformers, "_isomer", lambda _m, cid: "asked for" if cid == seed else "another")
+    m, notes = Chem.Mol(cs.mol), []
+    assert conformers.twist_boats(m, [seed], [0.0], "MMFF94s", notes) == ([], [])
+    assert [c.GetId() for c in m.GetConformers()] == [c.GetId() for c in cs.mol.GetConformers()]
+    assert notes[0].endswith("; 6 of them made again in small steps (a stereocentre turned over); 6 left out (turned over again)")
+
+
 def test_the_pipeline_passes_the_ring_option(monkeypatch):
     seen = []
     real = conformers.generate

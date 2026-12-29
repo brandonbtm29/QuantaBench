@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from rdkit import Chem, rdBase
-from rdkit.Chem import AllChem, rdMolAlign, rdMolDescriptors
+from rdkit.Chem import AllChem, rdMolAlign, rdMolDescriptors, rdMolTransforms
 
 KCAL_PER_EV = 23.060548
 
@@ -268,13 +268,16 @@ def prune(mol: Chem.Mol, conf_ids: list[int], energies: list[float], window_kcal
 #: twist-boats of every saturated six-membered ring (``twist_boats``)
 RING_CONFORMERS = ("normal", "thorough")
 #: "thorough": twist-boats are made from this many of the lowest force-field conformers (``BuildConfig.
-#: twist_boat_seeds``). 20, not 5: on 45 QSAR molecules with saturated six-membered rings (gas, MMFF94s, then AIMNet2
-#: on the 20 lowest), 20 seeds found a lower refined conformer for 6 of them, all fused polycyclics (steroids, cinchona
-#: alkaloids), by 0.1-2.8 kcal/mol, and never a higher one; the force-field step took 2.6x as long (DEVLOG 2026-11-22)
+#: twist_boat_seeds``). 20 gives a larger pool than 5. The check that chose it (DEVLOG 2026-11-22) had also found lower
+#: refined conformers for 6 fused polycyclics, but that was before FIX-18: repeated since, 20 seeds find no lower
+#: conformer than 5 for any of those 6, and the lower ones of four of them were other stereoisomers. The force-field
+#: step takes 2 to 3.3x as long as with 5
 TWIST_BOAT_SEEDS = 20
 #: ring torsions (degrees, around the ring) of a twist-boat; ``twist_boats`` holds a ring at each of its three
 #: rotations and their mirror images, then lets the force field relax it (cyclohexane: MMFF94s +5.9 kcal/mol)
 TWIST_BOAT_TORSIONS = (30.0, -65.0, 30.0, 30.0, -65.0, 30.0)
+#: steps in which ``twist_boats`` turns a ring whose stereocentres did not survive the direct way (FIX-18)
+TWIST_BOAT_STEPS = 8
 
 
 def check_ring_conformers(value: str) -> str:
@@ -300,13 +303,25 @@ def flexible_six_rings(mol: Chem.Mol) -> list[tuple[int, ...]]:
     return out
 
 
+def _isomer(mol: Chem.Mol, conf_id: int) -> str:
+    """The stereoisomer a conformer is, read from its coordinates (as ``md.liquid`` reads a run folder's conformers)."""
+    from ..md.forcefield import smiles_from_3d
+
+    return smiles_from_3d(Chem.Mol(mol, False, int(conf_id)))      # that conformer alone: the pool can hold thousands
+
+
 def twist_boats(mol: Chem.Mol, conf_ids: list[int], energies: list[float], forcefield: str,
                 notes: list[str] | None = None, n_seeds: int | None = None) -> tuple[list[int], list[float]]:
     """Twist-boat conformers ("thorough" ring conformers): for each saturated six-membered ring of each of the
     ``TWIST_BOAT_SEEDS`` lowest conformers, a copy with the ring held at a twist-boat (``TWIST_BOAT_TORSIONS``, its
     three rotations and their mirror images) is optimized with the force field, then optimized freely. Returns the
     new conformer ids (added to ``mol``) and their energies (kcal/mol); one that falls back to a chair is a duplicate
-    for ``prune`` to drop. Nothing without a force field or a flexible ring."""
+    for ``prune`` to drop. Nothing without a force field or a flexible ring.
+
+    Every one is the stereoisomer of the conformer it was made from (FIX-18). Forcing a ring into its twist-boat at once
+    can push a substituent through the ring and turn a stereocentre over: cis-decalin became trans-decalin. The isomer
+    is therefore read from the coordinates, and a start that changed it is made again, with the ring turned in
+    ``TWIST_BOAT_STEPS`` small steps. One that changes it again is left out, and ``notes`` says how many."""
     rings = flexible_six_rings(mol)
     if not rings or forcefield not in ("MMFF94s", "UFF") or not conf_ids:
         return [], []
@@ -318,6 +333,28 @@ def twist_boats(mol: Chem.Mol, conf_ids: list[int], energies: list[float], force
             return AllChem.MMFFGetMoleculeForceField(mol, props, confId=cid)
         return AllChem.UFFGetMoleculeForceField(mol, confId=cid)
 
+    def hold(ff, torsion: tuple[int, ...], target: float, k: float) -> None:
+        add = ff.MMFFAddTorsionConstraint if props is not None else ff.UFFAddTorsionConstraint
+        add(*torsion, False, target - 2.0, target + 2.0, k)
+
+    def twisted(cid: int, ring: tuple[int, ...], pattern: tuple[float, ...], steps: int) -> tuple[int, float]:
+        """A copy of conformer ``cid`` with ``ring`` brought to ``pattern`` in ``steps`` steps, then set free."""
+        nid = int(mol.AddConformer(Chem.Conformer(mol.GetConformer(cid)), assignId=True))
+        torsions = [tuple(ring[(k + j) % 6] for j in range(4)) for k in range(6)]
+        first = [rdMolTransforms.GetDihedralDeg(mol.GetConformer(nid), *torsion) for torsion in torsions]
+        for step in range(1, steps):                 # the way there: loosely, along the shorter turn of each torsion
+            ff = field(nid)
+            for torsion, target, a in zip(torsions, pattern, first):
+                hold(ff, torsion, a + ((target - a + 180.0) % 360.0 - 180.0) * step / steps, 100.0)
+            ff.Minimize(maxIts=200)
+        ff = field(nid)
+        for torsion, target in zip(torsions, pattern):
+            hold(ff, torsion, target, 500.0)
+        ff.Minimize(maxIts=2000)
+        ff = field(nid)
+        ff.Minimize(maxIts=2000)
+        return nid, float(ff.CalcEnergy())
+
     patterns = []
     for shift in range(3):
         rot = TWIST_BOAT_TORSIONS[shift:] + TWIST_BOAT_TORSIONS[:shift]
@@ -326,26 +363,32 @@ def twist_boats(mol: Chem.Mol, conf_ids: list[int], energies: list[float], force
     seeds = [conf_ids[i] for i in np.argsort(energies)[:n_seeds]]
     new_ids: list[int] = []
     new_e: list[float] = []
+    starts = again = left_out = 0
     with rdBase.BlockLogs():
         for cid in seeds:
+            isomer = _isomer(mol, cid)
             for ring in rings:
                 for pattern in patterns:
-                    nid = int(mol.AddConformer(Chem.Conformer(mol.GetConformer(cid)), assignId=True))
-                    ff = field(nid)
-                    for k, target in enumerate(pattern):
-                        a, b, c, d = (ring[(k + j) % 6] for j in range(4))
-                        if props is not None:
-                            ff.MMFFAddTorsionConstraint(a, b, c, d, False, target - 2.0, target + 2.0, 500.0)
-                        else:
-                            ff.UFFAddTorsionConstraint(a, b, c, d, False, target - 2.0, target + 2.0, 500.0)
-                    ff.Minimize(maxIts=2000)
-                    ff = field(nid)
-                    ff.Minimize(maxIts=2000)
+                    starts += 1
+                    nid, e = twisted(cid, ring, pattern, 1)
+                    if _isomer(mol, nid) != isomer:
+                        again += 1
+                        mol.RemoveConformer(nid)
+                        nid, e = twisted(cid, ring, pattern, TWIST_BOAT_STEPS)
+                        if _isomer(mol, nid) != isomer:
+                            left_out += 1
+                            mol.RemoveConformer(nid)
+                            continue
                     new_ids.append(nid)
-                    new_e.append(float(ff.CalcEnergy()))
+                    new_e.append(e)
     if notes is not None:
-        notes.append(f"thorough ring conformers: {len(new_ids)} twist-boat start(s) of {len(rings)} six-membered "
-                     f"ring(s) from the {len(seeds)} lowest conformer(s)")
+        note = (f"thorough ring conformers: {starts} twist-boat start(s) of {len(rings)} six-membered "
+                f"ring(s) from the {len(seeds)} lowest conformer(s)")
+        if again:
+            note += f"; {again} of them made again in small steps (a stereocentre turned over)"
+        if left_out:
+            note += f"; {left_out} left out (turned over again)"
+        notes.append(note)
     return new_ids, new_e
 
 
