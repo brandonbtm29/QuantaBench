@@ -102,6 +102,11 @@ def test_settings_engines_tab_round_trip_and_detection(tmp_path, monkeypatch):
                                                                  "Surfaces && radii", "Display", "Controls", "Lookups",
                                                                  "Engines", "Machines", "Folders"]
     assert d.program_paths["xtb"].text() == "~/bin/xtb"
+    tabs.setCurrentIndex([tabs.tabText(i) for i in range(tabs.count())].index("Engines"))
+    d.show()
+    app.processEvents()
+    assert all(e.height() >= e.minimumSizeHint().height() for e in d.program_paths.values())     # none squeezed flat
+    d.hide()
     d.program_paths["xtb"].setText("")
     d.program_paths["crest"].setText("wsl:/home/u/miniforge3/envs/qb-tools/bin/crest")
     d.scratch.setText(str(tmp_path / "scratch"))

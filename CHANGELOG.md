@@ -31,7 +31,8 @@
 - **The values are LigParGen's output, not validated for fluorinated liquids.** README.txt, ff.params and the check before a run say so. Compare the liquid's
   density or heat of vaporization with a measured value first (`md bulk-liquid`).
 - **LigParGen is found without setup** on Windows and macOS, inside its app. A path in Settings > Engines, `QUANTABENCH_LIGPARGEN` and PATH are looked at first. If
-  it is missing, the message names the download page.
+  it is missing, the message names the download page. **Detect now** looks for it too, and the Engines page scrolls: at the size it opened, its path fields were
+  squeezed flat.
 - **Results are kept** by InChIKey, LigParGen version and charge model, with LigParGen's files unedited and their header in place
   (`QUANTABENCH_LIGPARGEN_CACHE`, else this computer's cache folder). A computer without LigParGen uses a kept result and says so.
 - **`--ligpargen-charges symmetric`** (`md liquid-slab`, `md bulk-liquid`, `md transport`) averages the charges of atoms that are equivalent by symmetry; LigParGen's

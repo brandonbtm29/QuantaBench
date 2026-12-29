@@ -1132,9 +1132,19 @@ class SettingsDialog(QDialog):
                          ("Off: the scratch folder through /mnt/c (slow)", "off"))
 
     def _engines_tab(self) -> QWidget:
-        """Paths of external programs (blank = find automatically), scratch folder, OpenMP stack, QM memory."""
+        """Paths of external programs (blank = find automatically), scratch folder, OpenMP stack, QM memory. It scrolls: taller than
+        the dialog opens, it squeezed the path fields to nothing."""
         w = QWidget()
-        lay = QVBoxLayout(w)
+        outside = QVBoxLayout(w)
+        outside.setContentsMargins(0, 0, 0, 0)
+        inner = QWidget()
+        lay = QVBoxLayout(inner)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(inner)
+        outside.addWidget(scroll)
         e = self.s.engines
         box = QGroupBox("External programs")
         outer = QVBoxLayout(box)
