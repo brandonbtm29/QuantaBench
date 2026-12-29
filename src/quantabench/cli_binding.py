@@ -126,7 +126,7 @@ def _write_structure(folder: Path, b) -> None:
     (folder / f"{name}.xyz").write_text(b.xyz(), encoding="utf-8")
     missed = folder / f"{name}.missed.xyz"
     if b.missed is not None:
-        missed.write_text(b.xyz(b.missed.pose), encoding="utf-8")
+        missed.write_text(b.missed_xyz(), encoding="utf-8")
     else:
         missed.unlink(missing_ok=True)                                        # from an earlier run into the same folder
 

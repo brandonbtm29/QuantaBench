@@ -182,6 +182,16 @@ class Missed:
     pose: Pose
     alone: list[tuple[str, float]] = field(default_factory=list)        # (molecule, by how many kcal/mol its shape there is better for it alone too)
 
+    @property
+    def gain_kcal(self) -> float:
+        """What ΔG gains: a better shape of a molecule lowers the molecule alone as well, and that part cancels."""
+        return self.lower_kcal - sum(x for _name, x in self.alone)
+
+    @property
+    def free_kcal(self) -> float:
+        """ΔG of the pose against the molecules alone in their better shapes (``pose.free_kcal`` is against the shapes that were found for them)."""
+        return self.pose.free_kcal + sum(x for _name, x in self.alone)
+
 
 @dataclass
 class Binding:
@@ -212,8 +222,7 @@ class Binding:
             return ""
         m = self.missed
         shapes = "".join(f"The shape of {name} there is also {x:.1f} kcal/mol better for the molecule alone than the one found for it. " for name, x in m.alone)
-        gain = m.lower_kcal - sum(x for _name, x in m.alone)
-        effect = "probably too weak" if gain > RESEED_KCAL else "probably too strong" if gain < -RESEED_KCAL else "hardly affected"
+        effect = "probably too weak" if m.gain_kcal > RESEED_KCAL else "probably too strong" if m.gain_kcal < -RESEED_KCAL else "hardly affected"
         return (f"the pose search missed a better pose. With {m.borrower} laid into the pose of {m.lender}, the pair is {m.lower_kcal:.1f} kcal/mol lower in "
                 f"free energy than in the best pose that its own search found. {shapes}ΔG was not changed and is {effect}. Compute the pair again "
                 "with more start poses and more of them refined")
@@ -264,10 +273,15 @@ class Binding:
         """log10 of the association constant, L/mol."""
         return -self.free_kcal / (RT_KCAL * math.log(10))
 
-    def xyz(self, pose: int | Pose = 0) -> str:
-        """The pose of that number, or a pose such as ``missed.pose``, as an XYZ text."""
-        p = pose if isinstance(pose, Pose) else self.poses[pose]
-        return _xyz(self.numbers, p.positions, f"{self.host} + {self.guest}, dG(bind) {p.free_kcal:.2f} kcal/mol, charge {sum(self.charges)}")
+    def xyz(self, pose: int = 0) -> str:
+        return _xyz(self.numbers, self.poses[pose].positions, f"{self.host} + {self.guest}, dG(bind) {self.poses[pose].free_kcal:.2f} kcal/mol, "
+                                                               f"charge {sum(self.charges)}")
+
+    def missed_xyz(self) -> str:
+        """The better pose that the search missed, as an XYZ text."""
+        m = self.missed
+        return _xyz(self.numbers, m.pose.positions, f"{self.host} + {self.guest}, a pose that the search missed, dG(bind) {m.free_kcal:.2f} kcal/mol, "
+                                                    f"charge {sum(self.charges)}")
 
     def to_dict(self) -> dict:
         out = {**row(self), "poses": [{"dG_kcal": p.free_kcal, "dE_kcal": p.energy_kcal, "thermal_kcal": p.thermal_kcal,
@@ -276,9 +290,9 @@ class Binding:
                                        "contacts": p.contacts, "xyz": self.xyz(i)} for i, p in enumerate(self.poses)],
                "warning": self.warning, "tried_in_poses_of": list(self.tried_in), "missed_pose": None}
         if (m := self.missed) is not None:
-            out["missed_pose"] = {"pose_of": m.lender, "molecule": m.borrower, "lower_kcal": m.lower_kcal, "dG_kcal": m.pose.free_kcal,
+            out["missed_pose"] = {"pose_of": m.lender, "molecule": m.borrower, "lower_kcal": m.lower_kcal, "dG_kcal": m.free_kcal,
                                   "alone_lower_kcal": [{"molecule": name, "kcal": x} for name, x in m.alone],
-                                  "contacts": m.pose.contacts, "xyz": self.xyz(m.pose)}
+                                  "contacts": m.pose.contacts, "xyz": self.missed_xyz()}
         if self.alone is not None:
             out["search_dE_kcal"] = self.search_kcal
             out["alone"] = {k: {"name": m.name, "smiles": m.smiles, "found": m.found, "shapes": m.shapes, "free_kcal": m.free_kcal,

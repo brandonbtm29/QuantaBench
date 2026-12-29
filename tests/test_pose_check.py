@@ -143,7 +143,10 @@ def test_a_better_shape_of_the_molecule_alone_changes_nothing_either(engines):
     assert b.missed.pose.strain_kcal[1] == pytest.approx(-gain)                       # such a shape was there
     assert b.missed.alone == [("pentanol", pytest.approx(gain))]                      # and the warning tells of it
     assert "The shape of pentanol there is also 1.2 kcal/mol better for the molecule alone" in b.warning and "probably too weak" in b.warning
-    assert b.to_dict()["missed_pose"]["alone_lower_kcal"] == [{"molecule": "pentanol", "kcal": pytest.approx(gain)}]
+    d = b.to_dict()["missed_pose"]
+    assert d["alone_lower_kcal"] == [{"molecule": "pentanol", "kcal": pytest.approx(gain)}]
+    assert d["dG_kcal"] == pytest.approx(b.missed.pose.free_kcal + gain)              # ΔG gains only the rest
+    assert f"a pose that the search missed, dG(bind) {d['dG_kcal']:.2f} kcal/mol" in d["xyz"].splitlines()[1]
     b.missed.alone = [("pentanol", b.missed.lower_kcal)]
     assert "is hardly affected" in b.warning
     b.missed.alone = [("pentanol", b.missed.lower_kcal + 1.0)]
