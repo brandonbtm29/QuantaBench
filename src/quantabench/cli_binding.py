@@ -36,9 +36,11 @@ def register(sub) -> None:
     p.add_argument("--counterpoise", action="store_true", help="with functional/basis: correct for the basis set superposition error")
     p.add_argument("--poses", type=int, default=X.POSES, help=f"start poses (default {X.POSES})")
     p.add_argument("--refine", type=int, default=X.REFINE, help=f"poses that get frequencies and energies (default {X.REFINE})")
+    p.add_argument("--no-pose-check", action="store_true", help="do not try each pair in the poses of related molecules of the run at the end, which "
+                                                                "warns of a pose search that missed a better pose")
     p.add_argument("--threads", type=int, default=0, help="processor threads (default: half of this computer's)")
     p.add_argument("--out", metavar="FILE", help="write a CSV, one row per pair")
-    p.add_argument("--structures", metavar="DIR", help="write each pair's best pose as an XYZ file")
+    p.add_argument("--structures", metavar="DIR", help="write each pair's best pose as an XYZ file, and a better one that its search missed")
     p.add_argument("--json", action="store_true")
     p.add_argument("-q", "--quiet", action="store_true", help="no progress on stderr")
     p.set_defaults(func=run)
@@ -60,7 +62,7 @@ def run(args) -> int:
             print("Give a molecule and what it binds to: --to GROUP, --to SMILES, or --groups.", file=sys.stderr)
             return 2
         setup = X.Setup(level=args.level, solvent=args.solvent, poses=args.poses, refine=args.refine, counterpoise=args.counterpoise,
-                        threads=args.threads or max(1, (os.cpu_count() or 2) // 2))
+                        threads=args.threads or max(1, (os.cpu_count() or 2) // 2), pose_check=not args.no_pose_check)
 
         def tick(i: int, n: int, what: str) -> None:
             if not args.quiet:
@@ -73,17 +75,17 @@ def run(args) -> int:
 
         many = len(guests) * len(hosts) > 1
         done = []
-        for b in X.screen(hosts, guests, setup, progress=tick, on_error=lost if many else None):
-            done.append(b)
-            if args.out:                                                      # after every pair, so a stopped run keeps what it has
+
+        def keep(b) -> None:                                                  # after every pair, so a stopped run keeps what it has
+            if args.out:
                 X.write_csv(args.out, done)
             if args.structures:
                 _write_structure(Path(args.structures).expanduser(), b)
-        if any(b.revised for b in done):                                      # a later pair found a lower shape of a molecule alone
-            if args.out:
-                X.write_csv(args.out, done)
-            for b in done if args.structures else ():
-                _write_structure(Path(args.structures).expanduser(), b)
+
+        # a pair changes later when another one finds a lower shape of a molecule alone, or when the check at the end warns of its search
+        for b in X.screen(hosts, guests, setup, progress=tick, on_error=lost if many else None, on_revised=keep):
+            done.append(b)
+            keep(b)
     except (ValueError, OSError, RuntimeError) as exc:
         print(f"binding: {exc}", file=sys.stderr)
         return 2 if isinstance(exc, ValueError) else 1
@@ -102,3 +104,5 @@ def _write_structure(folder: Path, b) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     name = "_".join(re.sub(r"[^A-Za-z0-9.+-]+", "-", x).strip("-")[:40] or "x" for x in (b.guest, b.host))
     (folder / f"{name}.xyz").write_text(b.xyz(), encoding="utf-8")
+    if b.missed is not None:
+        (folder / f"{name}.missed.xyz").write_text(b.xyz(b.missed.pose), encoding="utf-8")

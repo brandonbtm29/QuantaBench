@@ -72,6 +72,7 @@ class BindingDialog(QDialog):
         self._relay.revised.connect(self.update_result)
         self._relay.failed.connect(self._pair_failed)
         self._lost: list[str] = []
+        self._before: list[X.Binding] = []                                    # earlier runs of this window: related molecules for the check at the end
 
         self.smiles = QLineEdit()
         self.smiles.setObjectName("binding_smiles")
@@ -131,6 +132,13 @@ class BindingDialog(QDialog):
         self.refine.setToolTip("How many of the best start poses get frequencies and the energies of the chosen level. More costs that many "
                                "times longer and finds a better pose now and then. The same as --refine on the command line")
         more.addRow("Poses refined", self.refine)
+        self.pose_check = QCheckBox("Check the search with related molecules")
+        self.pose_check.setObjectName("binding_pose_check")
+        self.pose_check.setChecked(True)
+        self.pose_check.setToolTip("At the end each pair is tried in the best poses of a related molecule with the same partner, from this run or from an "
+                                   "earlier one in this window. A better pose found there means that the pair's own search failed: the row gets a "
+                                   "⚠, and its numbers stay. The same as leaving out --no-pose-check on the command line")
+        more.addRow("", self.pose_check)
         self.go = QPushButton("Compute")
         self.go.setObjectName("binding_go")
         self.go.setDefault(True)
@@ -145,7 +153,7 @@ class BindingDialog(QDialog):
         side.addWidget(self.more)
         side.addWidget(self.bar)
         side.addWidget(self.go)
-        tab_chain(self.poses, self.more.toggle, self.refine, self.go)
+        tab_chain(self.poses, self.more.toggle, self.refine, self.pose_check, self.go)
 
         self.table = QTableWidget(0, len(HEADERS))
         self.table.setObjectName("binding_table")
@@ -243,9 +251,11 @@ class BindingDialog(QDialog):
         from . import workers
 
         stop = self._stop = threading.Event()
+        self._before += self.results
         self.clear()
         setup = X.Setup(level=self.level.currentData(), solvent=self.solvent.currentData(), poses=self.poses.value(), refine=self.refine.value(),
-                        counterpoise=self.counterpoise.isChecked(), threads=max(1, (os.cpu_count() or 2) // 2))
+                        counterpoise=self.counterpoise.isChecked(), threads=max(1, (os.cpu_count() or 2) // 2),
+                        pose_check=self.pose_check.isChecked(), known=tuple(self._before))
         relay = self._relay
 
         def tick(i, n, what):
@@ -304,14 +314,14 @@ class BindingDialog(QDialog):
         r = self.results.index(b)
         self.table.insertRow(r)
         p = b.best
-        cells = (b.host, f"{b.free_kcal:.1f}", f"{b.log_k:.1f}", f"{p.energy_kcal:.1f}", f"{p.thermal_kcal:.1f}", f"{p.solvation_kcal:.1f}",
+        cells = (f"⚠ {b.host}" if b.warning else b.host, f"{b.free_kcal:.1f}", f"{b.log_k:.1f}", f"{p.energy_kcal:.1f}", f"{p.thermal_kcal:.1f}", f"{p.solvation_kcal:.1f}",
                  ", ".join(p.contacts))
         for c, text in enumerate(cells):
             item = QTableWidgetItem(text)
             if 1 <= c <= 5:
                 item.setTextAlignment(int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter))
-            if b.notes:
-                item.setToolTip("\n".join(b.notes))
+            if b.warning or b.notes:
+                item.setToolTip("\n".join([*([f"Warning: {b.warning}"] if b.warning else []), *b.notes]))
             self.table.setItem(r, c, item)
         for w in (self.copy_btn, self.csv_btn, self.xyz_btn):
             w.setEnabled(True)
@@ -321,8 +331,8 @@ class BindingDialog(QDialog):
             self._say("")
 
     def update_result(self, b: X.Binding) -> None:
-        """A pair whose numbers changed after it was shown: a later pair found a lower shape of the molecule or of the group alone
-        (``chem.binding.screen``). Its row is written again, in its new place."""
+        """A pair that changed after it was shown (``chem.binding.screen``): a later pair found a lower shape of the molecule or of the group alone,
+        or the check at the end warns of its pose search. Its row is written again, in its new place."""
         if not any(x is b for x in self.results):
             return
         chosen = self.current() is b
@@ -342,6 +352,9 @@ class BindingDialog(QDialog):
         if r:
             text.append(f"{X.level_text(r.level)} energies, GFN2-xTB geometries and frequencies"
                         + (f", {r.solvation_model.upper()} solvation in {P.SOLVENTS[r.solvent][0]}." if r.solvent else ", gas phase."))
+        if missed := [b.host for b in self.results if b.missed]:
+            text.append(f"⚠ The pose search missed a better pose for {', '.join(missed)}, so ΔG there is probably too weak. Compute again with more "
+                        "start poses. Point at the row for the details.")
         text += [f"Failed: {x}." for x in self._lost]
         self.status.setText(" ".join([*text, *([WHAT] if r or not text else [])]))
 

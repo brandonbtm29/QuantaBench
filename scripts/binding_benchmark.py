@@ -198,7 +198,8 @@ def main(argv: list[str] | None = None) -> int:
         for s in chosen:
             found = {k.split("/", 2)[2]: v["dG_kcal"] for k, v in done.items() if k.startswith(f"{level}/{s.key}/") and "dG_kcal" in v}
             if found:
-                print("\n".join([f"\n{level}\n\n{table(s, compare(s, found))}", *older_reference(done, f"{level}/{s.key}/")]))
+                missed = [f"{name}: {done[f'{level}/{s.key}/{name}']['warning']}." for name in found if done[f"{level}/{s.key}/{name}"].get("warning")]
+                print("\n".join([f"\n{level}\n\n{table(s, compare(s, found))}", *older_reference(done, f"{level}/{s.key}/"), *missed]))
     return 0
 
 

@@ -21,6 +21,8 @@ The method:
    (g-xTB, a density functional through Psi4, or GFN2-xTB itself), the thermal free energy from GFN2-xTB frequencies (quasi-harmonic),
    and the free energy of solvation from CPCM-X, or from ALPB where xtb has no CPCM-X.
 5. ΔG for 1 mol/L of each; the poses are weighed by their free energies.
+6. When the run is done, each pair that has a related one in it is tried in the poses of its relative (``chem.pose_check``, BIND-1i). A pose that is
+   better than the pair's own is a warning that its search failed (``Binding.warning``). It changes no number.
 
 **What the number is good for.** A first guess at differences between groups for one PFAS, or between PFAS for one group. The absolute
 value of a pair of opposite ions in water is a small difference between two numbers of a hundred kcal/mol and more, and a continuum has no
@@ -164,6 +166,21 @@ class Pose:
     def free_kcal(self) -> float:
         return self.energy_kcal + self.thermal_kcal + self.solvation_kcal
 
+    @property
+    def total_kcal(self) -> float:
+        """The free energy of the pair by itself: two poses of one pair compare by it, whatever the molecules alone are."""
+        return sum(self.pair_kcal) + (self.counterpoise_kcal or 0.0)
+
+
+@dataclass
+class Missed:
+    """A pose that the search of a pair did not find, though a related molecule sits in it (``chem.pose_check``)."""
+
+    lender: str                              # the related molecule whose pose it was
+    borrower: str                            # the molecule of this pair that was laid into it
+    lower_kcal: float                        # how far it is below the best pose of the pair's own search, in free energy
+    pose: Pose
+
 
 @dataclass
 class Binding:
@@ -184,6 +201,18 @@ class Binding:
     alone: tuple[Molecule, Molecule] | None = None      # host, guest: shared by the pairs of a screen and updated when a lower shape turns up
     searched: tuple[float, float] = (0.0, 0.0)          # the free energies of the two alone that the poses were searched with
     revised: int = 0                                    # how often a lower shape of a molecule alone, found in another pair, changed the numbers
+    tried_in: list[str] = field(default_factory=list)   # the related molecules in whose poses this pair was tried (``chem.pose_check``)
+    missed: Missed | None = None                        # a better pose found there
+
+    @property
+    def warning(self) -> str:
+        """What the person must know before reading ΔG ("" = nothing)."""
+        if self.missed is None:
+            return ""
+        m = self.missed
+        return (f"the pose search missed a better pose. With {m.borrower} laid into the pose of {m.lender}, the pair is {m.lower_kcal:.1f} kcal/mol lower in "
+                "free energy than in the best pose that its own search found. ΔG was not changed and is probably too weak. Compute the pair again "
+                "with more start poses")
 
     @property
     def search_kcal(self) -> float | None:
@@ -198,17 +227,22 @@ class Binding:
             return
         host, guest = self.alone
         for p in self.poses:
-            if p.pair_kcal is None:
-                continue
-            e, th, solv = p.pair_kcal
-            p.energy_kcal = e - (host.energy_ev + guest.energy_ev) * KCAL_PER_EV + (p.counterpoise_kcal or 0.0)
-            p.thermal_kcal = th - host.thermal_kcal - guest.thermal_kcal + STANDARD_STATE_KCAL
-            p.solvation_kcal = solv - host.solvation_kcal - guest.solvation_kcal
-            if p.cut_kcal is not None:
-                p.strain_kcal = tuple(0.0 if len(m.numbers) == 1 else c - m.energy_ev * KCAL_PER_EV - m.solvation_kcal
-                                      for m, c in zip((host, guest), p.cut_kcal, strict=True))
+            self.set_against_alone(p)
         self.poses.sort(key=lambda p: p.free_kcal)
         self.notes = [x for x in self.notes if LOWER_ALONE not in x] + lower_alone((host.name, guest.name), self.poses[0].strain_kcal)
+
+    def set_against_alone(self, p: Pose) -> None:
+        """One pose's numbers against the two molecules alone."""
+        if p.pair_kcal is None:
+            return
+        host, guest = self.alone
+        e, th, solv = p.pair_kcal
+        p.energy_kcal = e - (host.energy_ev + guest.energy_ev) * KCAL_PER_EV + (p.counterpoise_kcal or 0.0)
+        p.thermal_kcal = th - host.thermal_kcal - guest.thermal_kcal + STANDARD_STATE_KCAL
+        p.solvation_kcal = solv - host.solvation_kcal - guest.solvation_kcal
+        if p.cut_kcal is not None:
+            p.strain_kcal = tuple(0.0 if len(m.numbers) == 1 else c - m.energy_ev * KCAL_PER_EV - m.solvation_kcal
+                                  for m, c in zip((host, guest), p.cut_kcal, strict=True))
 
     @property
     def best(self) -> Pose:
@@ -226,15 +260,20 @@ class Binding:
         """log10 of the association constant, L/mol."""
         return -self.free_kcal / (RT_KCAL * math.log(10))
 
-    def xyz(self, pose: int = 0) -> str:
-        return _xyz(self.numbers, self.poses[pose].positions, f"{self.host} + {self.guest}, dG(bind) {self.poses[pose].free_kcal:.2f} kcal/mol, "
-                                                               f"charge {sum(self.charges)}")
+    def xyz(self, pose: int | Pose = 0) -> str:
+        """The pose of that number, or a pose such as ``missed.pose``, as an XYZ text."""
+        p = pose if isinstance(pose, Pose) else self.poses[pose]
+        return _xyz(self.numbers, p.positions, f"{self.host} + {self.guest}, dG(bind) {p.free_kcal:.2f} kcal/mol, charge {sum(self.charges)}")
 
     def to_dict(self) -> dict:
         out = {**row(self), "poses": [{"dG_kcal": p.free_kcal, "dE_kcal": p.energy_kcal, "thermal_kcal": p.thermal_kcal,
                                        "solvation_kcal": p.solvation_kcal, "counterpoise_kcal": p.counterpoise_kcal,
                                        "strain_kcal": list(p.strain_kcal) if p.strain_kcal else None,
-                                       "contacts": p.contacts, "xyz": self.xyz(i)} for i, p in enumerate(self.poses)]}
+                                       "contacts": p.contacts, "xyz": self.xyz(i)} for i, p in enumerate(self.poses)],
+               "warning": self.warning, "tried_in_poses_of": list(self.tried_in), "missed_pose": None}
+        if (m := self.missed) is not None:
+            out["missed_pose"] = {"pose_of": m.lender, "molecule": m.borrower, "lower_kcal": m.lower_kcal, "dG_kcal": m.pose.free_kcal,
+                                  "contacts": m.pose.contacts, "xyz": self.xyz(m.pose)}
         if self.alone is not None:
             out["search_dE_kcal"] = self.search_kcal
             out["alone"] = {k: {"name": m.name, "smiles": m.smiles, "found": m.found, "shapes": m.shapes, "free_kcal": m.free_kcal,
@@ -334,6 +373,8 @@ class Setup:
     seed: int = 42
     solvation_model: str = ""                # "cpcm-x" or "alpb"; "" = CPCM-X where xtb has it
     shapes: dict[str, list] = field(default_factory=dict)     # more start shapes of a molecule alone, by its SMILES (``Molecule.xyz`` of an earlier run)
+    pose_check: bool = True                  # try each pair in the poses of related ones (``chem.pose_check``)
+    known: Sequence[Binding] = ()            # pairs of earlier runs whose poses serve for that too
 
 
 def compute(host: str, guest: str, level: str = "", *, solvent: str = "water", progress: Callable[[int, int, str], None] | None = None,
@@ -350,7 +391,8 @@ def screen(hosts: Sequence[str], guests: Sequence[str], setup: Setup | None = No
 
     The molecules alone are shared by the pairs. When a later pair finds a lower shape of one, the numbers of the earlier pairs with it are
     set against the new shape at once (the ``Binding`` objects that were handed out change), and when the last pair is done those pairs are
-    searched once more from that shape. ``on_revised(binding)`` tells of every such change."""
+    searched once more from that shape. At the very end each pair is tried in the poses of related pairs (``Setup.pose_check``), which can add
+    a warning to it. ``on_revised(binding)`` tells of every such change."""
     s = _checked(setup or Setup())
     pairs = [(group(h), group(g)) for g in guests for h in hosts]
     names = list(dict.fromkeys(x for p in pairs for x in p))
@@ -408,6 +450,24 @@ def screen(hosts: Sequence[str], guests: Sequence[str], setup: Setup | None = No
             old.revised += 1
             if on_revised:
                 on_revised(old)
+    if not s.pose_check or (should_stop is not None and should_stop()):
+        return
+    from . import pose_check
+
+    todo = [(b, near) for b in made if (near := pose_check.neighbours(b, [*s.known, *made]))]
+    total += len(todo)
+    for b, near in todo:
+        if should_stop is not None and should_stop():
+            break
+        tell(f"{b.host} + {b.guest}: in the poses of related molecules", 0)
+        notes = len(b.notes)
+        try:
+            pose_check.check(b, near, s, should_stop)
+        except (ValueError, RuntimeError) as exc:
+            b.notes.append(f"the check with the poses of related molecules failed: {str(exc).splitlines()[0]}")
+        tell(f"{b.host} + {b.guest}: tried in the poses of related molecules")
+        if on_revised and (b.missed or len(b.notes) > notes):
+            on_revised(b)
 
 
 def _note_lower(b: Binding) -> None:
@@ -899,7 +959,7 @@ def row(b: Binding) -> dict:
             "thermal_kcal": round(p.thermal_kcal, 2), "solvation_kcal": round(p.solvation_kcal, 2),
             "guest_charge": b.charges[1], "host_charge": b.charges[0], "contacts": ", ".join(p.contacts), "poses": len(b.poses), "level": b.level,
             "solvent": b.solvent or "gas", "solvation": b.solvation_model, "guest_smiles": b.guest_smiles, "host_smiles": b.host_smiles,
-            "notes": "; ".join(b.notes)}
+            "notes": "; ".join([*([f"WARNING: {b.warning}"] if b.warning else []), *b.notes])}
 
 
 def write_csv(path: str | Path, results: Sequence[Binding]) -> Path:
@@ -927,7 +987,12 @@ def report(results: Sequence[Binding]) -> list[str]:
             p = b.best
             out.append(f"  {b.host:<{w}}  {b.free_kcal:6.1f}  {b.log_k:6.1f}  {p.energy_kcal:6.1f}  {p.thermal_kcal:7.1f}  {p.solvation_kcal:9.1f}  "
                        + ", ".join(p.contacts))
+        out += [f"  WARNING, {b.host}: {b.warning}" for b in mine if b.warning]
         out += [f"  note, {b.host}: {n}" for b in mine for n in b.notes]
     if len(results) > 1:
         out += ["", "  Compare the rows with each other; a difference below 2 kcal/mol is none, and the absolute numbers are several kcal/mol uncertain."]
+    if tried := sum(1 for b in results if b.tried_in):
+        failed = sum(1 for b in results if b.missed)
+        out += [*([] if len(results) > 1 else [""]), f"  Pose check: {tried} of {len(results)} pairs were tried in the poses of related molecules. "
+                                                     + (f"{failed} of them missed a better pose (WARNING above)." if failed else "None had missed a better pose.")]
     return out

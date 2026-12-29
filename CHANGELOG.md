@@ -34,6 +34,11 @@
   used too: its conformers of the isomer that is built are taken, and those of its mirror image are reflected.
 - The notes, README.txt and the methods paragraph of `md write-up` name the level that ranked those conformers. The paragraph said MMFF94s before.
 
+### Binding energies warn of a pose search that failed (BIND-1i, 2026-12-29)
+- **At the end of a run each pair is tried in the poses of related molecules**, such as an acid one CF2 shorter or longer on the same host. If that gives a lower free
+  energy than the best pose of the pair's own search, the result carries a WARNING, and in the window a ⚠. The numbers do not change (docs/BINDING.md).
+- A run with related molecules takes longer for it. `--no-pose-check`, or More options > Check the search with related molecules, leaves it out.
+
 ## 0.4.0 (2026-12-27)
 
 The second tagged release (`v0.4.0`): five and a half weeks of work since 0.3.0, most of it on molecular dynamics of liquids. In short:

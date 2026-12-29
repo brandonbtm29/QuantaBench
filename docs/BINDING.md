@@ -42,9 +42,33 @@ It needs the xtb program ([ENGINES.md](ENGINES.md)); g-xTB for the better energi
    - the free energy of solvation from CPCM-X, or from ALPB where the xtb program was built without CPCM-X (conda-forge's is). The
      report says which.
 6. The poses are weighed by their free energies.
+7. **Did the search miss a better pose?** When every pair is done, each one that has a related pair is tried in the poses of its relative (below).
 
 Every pose also records what its shape in the pair costs each molecule (`strain_kcal` in the `--json` output): the energy and the solvation of the molecule cut out of the
 pose, less those of the molecule alone. It should be a few kcal/mol above zero. Below −2 the result carries a note, because the molecule alone is then not in its lowest shape.
+
+## When the search misses a better pose
+
+Sixty start poses are a sample, and now and then none of them ends in the best place. A related molecule in the same run can show it: two acids that differ by one CF2 should sit in nearly the
+same place on the same host. So at the end of a run each pair is tried in the poses of up to two others that have one molecule in common with it, while the other one is
+related: the same charge, and at least two thirds of the heavy atoms of the larger molecule in one common piece. In a series of acids those are the ones a CF2 shorter and longer.
+
+The molecule is laid into the relative's refined poses, atom on atom where the two agree. Up to eight such starts are relaxed with GFN2-xTB, and the three lowest that are new get the full free
+energy, as in step 5. If one of them is more than 0.5 kcal/mol below the best pose of the pair's own search, the result carries a warning. This one was provoked, by starting heptanol with the water at the wrong end:
+
+```
+WARNING, water: the pose search missed a better pose. With heptanol laid into the pose of hexanol, the pair is 1.2 kcal/mol lower in free energy than in the best pose that
+its own search found. ΔG was not changed and is probably too weak. Compute the pair again with more start poses
+```
+
+- **It is a warning and changes nothing.** ΔG, the poses and the molecules alone stay what the pair's own search gave. Mixing in borrowed poses would treat the pairs of a table differently.
+- **It compares free energies**, because ΔG is what people read. A pose that is lower only in the energy the search goes by gives no warning.
+- **What to do:** compute that pair again with more start poses (`--poses 200`) and more of them refined (`--refine 6`), together with the relative, so that it is checked again.
+- **No warning is no proof.** The relative's search can have missed the same place. A pair without a relative is not checked at all. The last line of the report says how many were, and
+  `tried_in_poses_of` in the `--json` output names the relatives.
+- The warning stands in the report, in the `notes` of the CSV and in the `--json` output, which has the better pose too (`missed_pose`). `--structures` writes that pose as `*.missed.xyz`. In the window the row
+  gets a ⚠. The window computes one molecule at a time, so there the results of its earlier runs count as relatives too, until the window is closed.
+- **What it costs:** nothing for a pair without a relative. Three small acids on one ammonium took 1:49 minutes instead of 1:28. `--no-pose-check`, or the tick box under More options, leaves it out.
 
 ## How good it is
 

@@ -70,6 +70,43 @@ def test_a_run_fills_the_table_strongest_first(monkeypatch, tmp_path):
 
 
 @needs_display
+def test_a_failed_pose_search_is_marked(monkeypatch):
+    """BIND-1i: the warning comes after the row was shown, and the results of the window's earlier runs serve for the check."""
+    from quantabench.gui import binding_dialog as D
+
+    setups = []
+
+    def screen(hosts, guests, setup, *, progress, should_stop, on_error, on_revised):
+        setups.append(setup)
+        rows = [made("amide", 3.0), made("urea", -2.0)]
+        yield from rows
+        if len(setups) == 1:
+            rows[0].missed = X.Missed("butanol", "water", 4.2, made("amide", -1.2).best)
+            on_revised(rows[0])
+
+    monkeypatch.setattr(X, "screen", screen)
+    monkeypatch.setattr(X, "available", lambda level="": (True, ""))
+    app = _app()
+    d = D.BindingDialog()
+    try:
+        d.smiles.setText("O")
+        d.compute()
+        assert _wait(app, lambda: d._stop is None and d.table.rowCount() == 2 and "⚠" in d.table.item(1, 0).text())
+        assert [d.table.item(r, 0).text() for r in range(2)] == ["urea", "⚠ amide"] and d.table.item(1, 1).text() == "3.0"      # marked, not moved
+        assert "4.2 kcal/mol lower" in d.table.item(1, 0).toolTip() and not d.table.item(0, 0).toolTip()
+        assert "missed a better pose for amide" in d.status.text() and "⚠ amide" in d.table_text()
+        assert setups[0].pose_check and setups[0].known == ()
+        first = list(d.results)
+        d.pose_check.setChecked(False)
+        d.compute()
+        assert _wait(app, lambda: d._stop is None and len(setups) == 2 and d.table.rowCount() == 2)
+        assert not setups[1].pose_check and [any(b is k for b in first) for k in setups[1].known] == [True, True]
+        assert "⚠" not in d.table_text() + d.status.text()
+    finally:
+        d.close()
+
+
+@needs_display
 def test_the_view_turns():
     from quantabench.gui.pose_view import PoseView
 

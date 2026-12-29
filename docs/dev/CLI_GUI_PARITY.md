@@ -127,7 +127,7 @@ Table when both are done. The pairing is `pair`'s code. Size: one to two days, m
 
 <!-- parity tables: begin (scripts/write_parity_doc.py) -->
 
-quantabench-cli has 111 commands and groups with 1106 options. 38 are in the window in full, 36 in part, 9 not at all, and 28 stay on the command line by choice. Of the 830 options of the commands in the window, 554 have a control, 53 are fixed there, 144 cannot be reached and 79 stay on the command line by choice.
+quantabench-cli has 111 commands and groups with 1107 options. 38 are in the window in full, 36 in part, 9 not at all, and 28 stay on the command line by choice. Of the 831 options of the commands in the window, 555 have a control, 53 are fixed there, 144 cannot be reached and 79 stay on the command line by choice.
 
 ## Every command
 
@@ -1669,6 +1669,7 @@ Tools > Binding energy....
 | `--counterpoise` | control | Counterpoise correction |
 | `--poses` | control | Start poses |
 | `--refine` | control | More options > Poses refined |
+| `--no-pose-check` | control | More options > Check the search with related molecules |
 | `--threads` | fixed in the window | half of this computer's |
 | `--out` | control | Save table... |
 | `--structures` | control | Save pose... (one at a time) |
