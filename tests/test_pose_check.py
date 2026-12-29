@@ -142,18 +142,55 @@ def test_a_better_shape_of_the_molecule_alone_changes_nothing_either(engines):
     gain = 0.05 * X.KCAL_PER_EV
     assert b.missed.pose.strain_kcal[1] == pytest.approx(-gain)                       # such a shape was there
     assert b.missed.alone == [("pentanol", pytest.approx(gain))]                      # and the warning tells of it
-    assert "The shape of pentanol there is also 1.2 kcal/mol better for the molecule alone" in b.warning and "probably too weak" in b.warning
+    assert "The shape of pentanol there is also 1.2 kcal/mol better for the molecule alone, so its other pairs can be too strong by as much." in b.warning
+    assert "probably too weak" in b.warning
     d = b.to_dict()["missed_pose"]
     assert d["alone_lower_kcal"] == [{"molecule": "pentanol", "kcal": pytest.approx(gain)}]
     assert d["dG_kcal"] == pytest.approx(b.missed.pose.free_kcal + gain)              # ΔG gains only the rest
     assert f"a pose that the search missed, dG(bind) {d['dG_kcal']:.2f} kcal/mol" in d["xyz"].splitlines()[1]
-    b.missed.alone = [("pentanol", b.missed.lower_kcal)]
-    assert "is hardly affected" in b.warning
-    b.missed.alone = [("pentanol", b.missed.lower_kcal + 1.0)]
-    assert "is probably too strong" in b.warning
     for name, x in got.items():
         assert numbers_of(x) == numbers_of(plain[name]) and x.notes == plain[name].notes and x.revised == plain[name].revised
         assert x.alone[1].positions == pytest.approx(plain[name].alone[1].positions) and x.alone[1].found == plain[name].alone[1].found
+
+
+def test_a_better_shape_that_explains_it_all_is_a_note(engines):
+    engines["finds"], engines["curled"], engines["depth"] = {BUTANOL}, 0.05, 0.05
+    got = run(["butanol", "pentanol"])
+    b = got["pentanol"]
+    assert b.missed is None and b.warning == "" and b.tried_in == ["butanol"]
+    assert b.notes == ["with pentanol laid into the pose of butanol, the pair is 1.1 kcal/mol lower, but ΔG would hardly change. The shape of pentanol there "
+                       "is also 1.2 kcal/mol better for the molecule alone, so its other pairs can be too strong by as much"]
+    text = "\n".join(X.report(list(got.values())))
+    assert "WARNING" not in text and "No pose there would change ΔG by more than 0.5 kcal/mol, which is no proof" in text
+
+
+@pytest.mark.parametrize("guest, gains, change, told, says", [
+    (PENTANOL, (0.0, 0.0), -2.0, 0, "weak"),
+    (PENTANOL, (0.05, 0.9), -1.05, 1, "weak"),
+    (PENTANOL, (0.8, 0.9), -0.3, 2, ""),                                             # both together leave next to nothing
+    (PENTANOL, (0.0, 2.8), 0.8, 1, "strong"),
+    (BUTANOL, (1.6, 0.0), 1.2, 1, "strong"),                                         # a molecule with itself: the shape counts for both
+    (BUTANOL, (0.9, 0.8), -0.2, 1, "")])
+def test_what_the_better_shapes_leave_of_it(monkeypatch, guest, gains, change, told, says):
+    """A pose that is 2.0 kcal/mol lower, with shapes that are ``gains`` better for the host and the guest alone."""
+    host = molecule(BUTANOL)
+    alone = (host, molecule(guest))
+    places = np.vstack([host.positions, alone[1].positions + [9.0, 0.0, 0.0]])
+    b = X.Binding("a", "b", BUTANOL, guest, (0, 0), "gfn2", "", "", host.numbers + alone[1].numbers,
+                  [X.Pose(0.0, 0.0, 0.0, places, search_ev=0.0, pair_kcal=(0.0, 0.0, 0.0))], n_host=len(host.numbers), alone=alone)
+    c = X.Binding("a", "c", BUTANOL, PROPANOL, (0, 0), "gfn2", "", "", [], [])
+    left = list(gains)
+    monkeypatch.setattr(C, "laid_in", lambda *x: [[places + 1.0]])
+    monkeypatch.setattr(X, "_poses", lambda *x: ([(-0.1, places)], None))
+    monkeypatch.setattr(X, "_refined", lambda *x: X.Pose(0.0, 0.0, 0.0, places, search_ev=-0.1, pair_kcal=(-2.0, 0.0, 0.0)))
+    monkeypatch.setattr(C, "_alone_gains", lambda *x: left.pop(0))
+    b.set_against_alone(b.best)
+    C.check(b, [(c, "")], setup())
+    if says:
+        assert b.missed.change_kcal == pytest.approx(change) and len(b.missed.alone) == told and f"is probably too {says}" in b.warning and not b.notes
+        assert b.missed.free_kcal - b.best.free_kcal == pytest.approx(change)
+    else:
+        assert b.missed is None and len(b.notes) == 1 and b.notes[0].count("better for the molecule alone") == told
 
 
 def test_free_energies_are_compared(engines):
@@ -221,6 +258,22 @@ def test_a_laid_in_pose_that_reacts_is_no_better_pose(engines, monkeypatch):
     assert b.missed is None and b.tried_in == []                                     # and it does not count as a check that was passed
 
 
+def test_a_laid_in_pose_that_reacts_in_the_last_step(engines, monkeypatch):
+    engines["finds"] = {BUTANOL}
+    real, hit = X._refined, []
+
+    def refined(host, guest, start, *rest):
+        if len(guest.numbers) == ATOMS[PENTANOL] and oxygens(host.numbers + guest.numbers, start) < 3.5:
+            hit.append(1)
+            return None
+        return real(host, guest, start, *rest)
+
+    monkeypatch.setattr(X, "_refined", refined)
+    got = run(["butanol", "pentanol"], setup(refine=1))
+    assert hit and got["pentanol"].missed is None and got["pentanol"].tried_in == []
+    assert "Pose check: 1 of 2 pairs were tried" in "\n".join(X.report(list(got.values())))
+
+
 def test_a_refinement_that_fails_does_not_stop_the_others(engines):
     engines["finds"], engines["depth"] = {BUTANOL}, 0.2                              # two poses to refine: the good one and one farther off
     checking = []
@@ -229,7 +282,9 @@ def test_a_refinement_that_fails_does_not_stop_the_others(engines):
         checking[:] = [text] if "pentanol: check with" in text else []
 
     engines["fails"] = lambda atoms, far: bool(checking) and far > 3.5
-    b = run(["butanol", "pentanol"], progress=told)["pentanol"]
+    got = run(["butanol", "pentanol"], progress=told)
+    b = got["pentanol"]
+    assert "Pose check: 2 of 2 pairs were tried" in "\n".join(X.report(list(got.values())))
     assert b.missed.lender == "butanol" and b.missed.lower_kcal > 3.0                 # what the first one found is kept
     assert b.notes == ["the check with the poses of related molecules failed: the Hessian failed"] and b.tried_in == []
     engines["fails"] = lambda atoms, far: bool(checking) and far < 3.5
@@ -336,7 +391,7 @@ def test_report_table_and_json(engines):
     assert e["missed_pose"] is None and e["warning"] == "" and json.dumps([d, e])
     engines["finds"] = {BUTANOL, PENTANOL}
     text = "\n".join(X.report(list(run(["butanol", "pentanol"]).values())))
-    assert "WARNING" not in text and "No better pose turned up there, which is no proof" in text
+    assert "WARNING" not in text and "No pose there would change ΔG by more than 0.5 kcal/mol, which is no proof" in text
     assert "Pose check" not in "\n".join(X.report(list(run(["butanol"]).values())))
 
 
@@ -384,15 +439,35 @@ def test_a_table_that_is_open_in_excel(engines, monkeypatch, tmp_path, capsys):
     said = capsys.readouterr()
     assert "WARNING, O" in said.out and "the files lack the last results" in said.err and "Permission denied" in said.err and "Wrote" not in said.err
     tries.clear()
-    locked |= {1}
-    assert cli.main(argv) == 1 and tries == [1]                                      # a file that cannot be written at all is told at once
+    locked = {1}                                                                     # opened while the first pair is computed
+    assert cli.main(argv) == 0 and tries == [1, 2, 2, 2]
+    tries.clear()
+    locked, folder = {2, 3, 4}, tmp_path / "poses"                                    # the poses are written all the same
+    assert cli.main([*argv, "--structures", str(folder)]) == 1
+    assert sorted(p.name for p in folder.iterdir()) == ["butanol_O.xyz", "pentanol_O.missed.xyz", "pentanol_O.xyz"]
 
 
-def test_two_long_names_do_not_share_a_file(engines):
-    from quantabench import cli_binding
+def test_no_place_for_the_results_is_told_before_anything_is_computed(engines, tmp_path, capsys):
+    argv = ["binding", NAMED["butanol"], "--to", "O", "--level", "gfn2", "--solvent", "gas", "--poses", "6", "-q"]
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    for wrong in (["--out", str(tmp_path / "nowhere" / "b.csv")], ["--out", str(tmp_path)], ["--structures", str(tmp_path / "file")]):
+        assert cli.main([*argv, *wrong]) == 1 and engines["refined"] == 0
+        said = capsys.readouterr()
+        assert said.err.startswith("binding: ") and said.out == ""
+    old = tmp_path / "old.csv"
+    old.write_text("the table of an earlier run", encoding="utf-8")
+    assert cli.main(["binding", "no SMILES", *argv[2:], "--out", str(old)]) == 2
+    assert old.read_text(encoding="utf-8") == "the table of an earlier run"          # looking does not empty it
 
-    names = {cli_binding._file_name(acid(n), acid(n)) for n in (8, 10, 12)}
-    assert len(names) == 3 and all(len(x) == 40 for x in names) and cli_binding._file_name("PFOA 1", acid(8)) == "PFOA-1"
+
+def test_two_molecules_do_not_share_a_file(engines):
+    from quantabench.cli_binding import _file_name
+
+    names = {_file_name(acid(n), acid(n)) for n in (8, 10, 12)}
+    assert len(names) == 3 and all(len(x) == 40 for x in names) and _file_name("PFOA 1", acid(8)) == "PFOA-1" and _file_name("O", "O") == "O"
+    for two in (("CC(=O)O", "CC(=O)[O-]"), ("C[C@H](O)CC", "C[C@@H](O)CC"), ("C=CC", "C#CC"), ("c1ccccc1", "C1CCCCC1")):
+        assert len({_file_name(x, x).lower() for x in two}) == 2
+        assert _file_name("mine", two[0]) == "mine"
 
 
 def test_the_benchmark_says_what_was_checked(engines, monkeypatch, tmp_path, capsys):
@@ -480,7 +555,7 @@ def test_a_longer_chain_goes_on_where_there_is_room():
         carbon = max(i for i, z in enumerate(old.numbers) if z == 6)
         out = old.positions[blocked] - old.positions[carbon]
         wall = old.positions[blocked] + 2.9 * out / np.linalg.norm(out)              # an atom of the host: it leaves room for that F, not for a CF3
-        laid = C.overlay(new, acid(4), C.common(acid(4), acid(5))[1], old.positions, ([8], wall[None]))
+        laid = [x for _side, x in C.overlay(new, acid(4), C.common(acid(4), acid(5))[1], [(old.positions, wall[None])], [8])]
         assert len(laid) == 3                                                       # the chain can go on from each of the three F
         gaps = [np.linalg.norm(x - wall, axis=1).min() for x in laid]
         assert gaps[0] > 2.7 > gaps[2]                                               # the one that runs into the wall is the last choice
@@ -492,8 +567,7 @@ def test_a_longer_chain_goes_on_where_there_is_room():
 
 def test_a_shorter_chain_and_the_direction_of_a_hydrogen():
     old, new = molecule(PENTANOL), molecule(BUTANOL)
-    far = ([8], np.array([[50.0, 0.0, 0.0]]))
-    x = C.overlay(new, PENTANOL, C.common(PENTANOL, BUTANOL)[1], old.positions, far)[0]
+    x = C.overlay(new, PENTANOL, C.common(PENTANOL, BUTANOL)[1], [(old.positions, np.array([[50.0, 0.0, 0.0]]))], [8])[0][1]
 
     def hydroxyl(m, p):
         o = m.numbers.index(8)
@@ -501,6 +575,110 @@ def test_a_shorter_chain_and_the_direction_of_a_hydrogen():
         return p[[o, h]]
 
     assert hydroxyl(new, x) == pytest.approx(hydroxyl(old, old.positions), abs=0.05)
+
+
+def relaxed(smiles: str, seed: int = 7) -> X.Molecule:
+    """As GFN2-xTB would leave it: angles and bonds that are not those RDKit embeds with."""
+    from dataclasses import replace
+
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+
+    m = X._structure("", smiles)
+    AllChem.EmbedMolecule(m, randomSeed=seed)
+    Chem.SanitizeMol(m)
+    assert AllChem.MMFFOptimizeMolecule(m, maxIters=2000) == 0
+    return replace(molecule(smiles, seed), positions=m.GetConformer().GetPositions())
+
+
+@pytest.mark.parametrize("smiles, relative", [("CCCCC(=O)O", "CCCCCC(=O)O"), ("CCOC(=O)NCC", "CCOC(=O)NCCC"), ("COC(=O)NC", "CC(=O)NC"),
+                                              ("CCC(=O)NCCO", "CCCC(=O)NCCO"), ("CCCn1cc[n+](C)c1", "CCCCn1cc[n+](C)c1")])
+def test_atom_on_atom_in_a_relaxed_pose(smiles, relative):
+    """RDKit does not manage to embed around the hydrogens of a relaxed structure too."""
+    piece = C.common(smiles, relative)[1]
+    for seed in (1, 2, 3):
+        new, old = relaxed(smiles, seed + 10), relaxed(relative, seed)
+        got = C.overlay(new, relative, piece, [(old.positions, np.array([[50.0, 0.0, 0.0]]))], [8])
+        polar = [i for i, z in enumerate(old.numbers) if z in (7, 8)]
+        polar += [j if i in polar else i for i, j in old.bonds if 1 in (old.numbers[i], old.numbers[j]) and (i in polar or j in polar)]
+        for i in polar:                                                              # N and O in their places, and their H point the same way
+            mine = [k for k, z in enumerate(new.numbers) if z == old.numbers[i]]
+            assert np.linalg.norm(got[0][1][mine] - old.positions[i], axis=1).min() < (0.6 if old.numbers[i] == 1 else 0.3)
+
+
+def test_what_differs_goes_where_the_relative_differs():
+    """Aniline in the place of phenol: the N on the O, however the SMILES is written. The other ways round leave the place of the O empty."""
+    for phenol in ("Oc1ccccc1", "c1ccccc1O", "C1=CC=C(C=C1)O"):
+        new, old = molecule("Nc1ccccc1"), molecule(phenol)
+        o = old.positions[old.numbers.index(8)]
+        got = C.overlay(new, phenol, C.common(new.smiles, phenol)[1], [(old.positions, o[None] + 60.0)], [8])
+        assert len(got) == 6 and np.linalg.norm(got[0][1][new.numbers.index(7)] - o) < 0.3 < np.linalg.norm(got[1][1][new.numbers.index(7)] - o)
+
+
+def test_a_cage_beside_a_molecule_that_has_a_mirror_image():
+    """Adamantane has no isomers, but its atoms can be numbered in two ways that are mirror images. Only one fits, and here the pose cannot be mirrored."""
+    new, old = "[O-]C(=O)C12CC3CC(CC(C3)C1)C2", "[O-]C(=O)CC12CC3CC(CC(C3)C1)C2"
+    piece = C.common(new, old)[1]
+    for seed, other in ((1, 21), (2, 23), (3, 21), (3, 22), (4, 22)):                # with one numbering only the first of them works
+        m, lent = molecule(new, seed), molecule(old, other)
+        got = C.overlay(m, old, piece, [(lent.positions, np.array([[50.0, 0.0, 0.0]]))], [8])
+        carbons, theirs = ([i for i, z in enumerate(x.numbers) if z == 6] for x in (m, lent))
+        gap = np.linalg.norm(got[0][1][carbons[1:]][:, None] - lent.positions[theirs][None], axis=-1)
+        assert gap.min(1).max() < 0.4
+
+
+def test_a_ring_fits_wherever_it_is_the_same_isomer():
+    from rdkit import Chem
+
+    new, old = "CC1CCC(O)CC1", "CCC1CCC(O)CC1"
+    piece = C.common(new, old)[1]
+    fits = []
+    for seed in range(1, 5):
+        for other in (21, 22, 23):
+            m, lent = molecule(new, seed), molecule(old, other)
+            same = Chem.CanonSmiles("C" + isomer(new, m.positions)) == Chem.CanonSmiles(isomer(old, lent.positions))
+            assert bool(C.overlay(m, old, piece, [(lent.positions, np.array([[50.0, 0.0, 0.0]]))], [8])) == same
+            fits.append(same)
+    assert 2 < sum(fits) < 10
+
+
+def test_a_phosphonate_has_no_isomers():
+    """RDKit takes the P of a monoanion for a centre, because the SMILES has one O with a double bond and one with a charge."""
+    new, old = "OP(=O)([O-])CCCC", "OP(=O)([O-])CCCCC"
+    piece = C.common(new, old)[1]
+    for seed in range(1, 7):
+        m, lent = molecule(new, seed), molecule(old, seed + 20)
+        got = C.overlay(m, old, piece, [(lent.positions, np.array([[50.0, 0.0, 0.0]]))], [8])
+        assert len(got) == 2 and min(np.linalg.norm(x[0] - lent.positions[0]) for _side, x in got) < 0.2       # the OH on the OH
+
+
+def test_a_guest_turned_round_in_a_cyclodextrin_is_another_pose():
+    from rdkit import Chem
+
+    ring = Chem.AddHs(Chem.MolFromSmiles(X.group("beta-cyclodextrin")[1]))
+    host, guest = X.stored_structure(ring), molecule("CCCCCCO")
+    middle = host - host.mean(0)
+    axis = np.linalg.svd(middle[[a.GetIdx() for a in ring.GetAtoms() if a.GetAtomicNum() > 1]], full_matrices=False)[2]
+    chain = guest.positions - guest.positions.mean(0)
+    chain = chain @ np.linalg.svd(chain, full_matrices=False)[2].T                    # its length along x
+    one, other = (np.vstack([middle @ axis.T, (chain * [a, b, 1.0])[:, [2, 1, 0]]]) for a, b in ((1.0, 1.0), (-1.0, -1.0)))
+    b = X.Binding("ring", "hexanol", "", "CCCCCCO", (0, 0), "gfn2", "", "", [a.GetAtomicNum() for a in ring.GetAtoms()] + guest.numbers, [],
+                  bonds=[(x.GetBeginAtomIdx(), x.GetEndAtomIdx()) for x in ring.GetBonds()] + [(i + len(host), j + len(host)) for i, j in guest.bonds],
+                  n_host=len(host))
+    alike = C._alike(b)
+    assert len(host) == 7 * 21 and len(set(alike[:len(host)])) == 20                 # seven units that are the same, and the two H of a CH2 are
+    noisy = one + np.random.default_rng(1).normal(0.0, 0.03, one.shape)
+    assert C._same((0.0, one), (0.01, noisy), alike, len(host))
+    assert not C._same((0.0, one), (0.01, other), alike, len(host))
+    unlabelled = [np.sort(np.linalg.norm(p[:len(host), None] - p[None, len(host):], axis=-1).ravel()) for p in (one, other)]
+    assert np.abs(unlabelled[0] - unlabelled[1]).mean() < X.SAME_A                    # the distances all together do not tell
+
+
+def test_the_two_oxygens_of_an_anion_are_alike():
+    m = molecule(acid(3))
+    b = X.Binding("w", "a", "O", m.smiles, (0, -1), "gfn2", "", "", m.numbers, [], bonds=m.bonds)
+    alike = C._alike(b)
+    assert alike[0] == alike[2] and len({int(alike[i]) for i, z in enumerate(m.numbers) if z == 9}) == 2       # O, C, O; two F and three F
 
 
 def isomer(smiles: str, positions) -> str:

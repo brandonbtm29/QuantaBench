@@ -78,31 +78,31 @@ def run(args) -> int:
         done = []
         behind = False
 
-        def write(pairs) -> None:
-            if args.out:
-                X.write_csv(args.out, done)
-            for b in pairs if args.structures else ():
-                _write_structure(Path(args.structures).expanduser(), b)
+        def write(pairs) -> list[str]:
+            """The table and the poses of ``pairs``. Returns what went wrong: Excel locks a table that is open in it, and the poses can still be written."""
+            wrong = []
+            try:
+                if args.out:
+                    X.write_csv(args.out, done)
+            except OSError as exc:
+                wrong.append(str(exc))
+            try:
+                for b in pairs if args.structures else ():
+                    _write_structure(Path(args.structures).expanduser(), b)
+            except OSError as exc:
+                wrong.append(str(exc))
+            return wrong
 
         def keep(b) -> None:                                                  # after every pair, so a stopped run keeps what it has
             nonlocal behind
-            try:
-                write([b])
-            except OSError:
-                if len(done) < 2:                                             # a wrong folder: say so before the other pairs are computed
-                    raise
-                behind = True                                                 # Excel locks a table that is open in it: once more at the end
+            behind = bool(write([b])) or behind
 
+        _can_write(args)
         # a pair changes later when another one finds a lower shape of a molecule alone, or when the check at the end warns of its search
         for b in X.screen(hosts, guests, setup, progress=tick, on_error=lost if many else None, on_revised=keep):
             done.append(b)
             keep(b)
-        unwritten = ""
-        try:
-            if behind:
-                write(done)
-        except OSError as exc:
-            unwritten = str(exc)
+        unwritten = write(done) if behind else []
     except (ValueError, OSError, RuntimeError) as exc:
         print(f"binding: {exc}", file=sys.stderr)
         return 2 if isinstance(exc, ValueError) else 1
@@ -113,11 +113,23 @@ def run(args) -> int:
     for f in failed:
         print(f"failed: {f}", file=sys.stderr)
     if unwritten:
-        print(f"binding: the files lack the last results, because one could not be written: {unwritten}", file=sys.stderr)
+        print(f"binding: the files lack the last results, because one could not be written: {'; '.join(unwritten)}", file=sys.stderr)
         return 1
     if args.out and done:
         print(f"Wrote {len(done)} pairs to {args.out}", file=sys.stderr)
     return 1 if failed and not done else 0
+
+
+def _can_write(args) -> None:
+    """Say before hours of computing that there is no place for the results."""
+    if args.out:
+        out = Path(args.out).expanduser()
+        if out.exists():
+            open(out, "r+b").close()
+        elif not out.parent.is_dir():
+            raise FileNotFoundError(f"there is no folder {out.parent} for {out.name}")
+    if args.structures:
+        Path(args.structures).expanduser().mkdir(parents=True, exist_ok=True)
 
 
 def _write_structure(folder: Path, b) -> None:
@@ -132,6 +144,10 @@ def _write_structure(folder: Path, b) -> None:
 
 
 def _file_name(name: str, smiles: str) -> str:
-    """The name of a molecule in a file name. One that has to be cut gets a mark from its SMILES, or two long acids would share a file."""
+    """The name of a molecule in a file name. One that has to be cut gets a mark from its SMILES, or two long acids would share a file. So does a
+    SMILES that stands for the name, unless it is plain: an acid and its anion differ only by signs that a file name cannot have, and benzene
+    and cyclohexane by capitals, which are the same to Windows."""
     clean = re.sub(r"[^A-Za-z0-9.+-]+", "-", name).strip("-") or "x"
-    return clean if len(clean) <= 40 else f"{clean[:32]}-{hashlib.sha256(smiles.encode()).hexdigest()[:7]}"
+    if len(clean) <= 40 and (name != smiles or re.fullmatch(r"[A-Z0-9]+", name)):
+        return clean
+    return f"{clean[:32]}-{hashlib.sha256(smiles.encode()).hexdigest()[:7]}"

@@ -181,16 +181,29 @@ class Missed:
     lower_kcal: float                        # how far it is below the best pose of the pair's own search, in free energy
     pose: Pose
     alone: list[tuple[str, float]] = field(default_factory=list)        # (molecule, by how many kcal/mol its shape there is better for it alone too)
+    alone_kcal: float = 0.0                  # how much that takes off ΔG's gain, all together
 
     @property
-    def gain_kcal(self) -> float:
-        """What ΔG gains: a better shape of a molecule lowers the molecule alone as well, and that part cancels."""
-        return self.lower_kcal - sum(x for _name, x in self.alone)
+    def change_kcal(self) -> float:
+        """What this pose, and the better shapes of the molecules alone, would do to ΔG."""
+        return self.alone_kcal - self.lower_kcal
 
     @property
     def free_kcal(self) -> float:
         """ΔG of the pose against the molecules alone in their better shapes (``pose.free_kcal`` is against the shapes that were found for them)."""
-        return self.pose.free_kcal + sum(x for _name, x in self.alone)
+        return self.pose.free_kcal + self.alone_kcal
+
+    @property
+    def shapes(self) -> str:
+        """What to say about the molecules alone, with a space in front ("" = nothing)."""
+        return "".join(f" The shape of {name} there is also {x:.1f} kcal/mol better for the molecule alone"
+                       + (", so its other pairs can be too strong by as much." if x > RESEED_KCAL else ".") for name, x in self.alone)
+
+    @property
+    def explained(self) -> str:
+        """The note for a pose that is lower only because of such a shape."""
+        return (f"with {self.borrower} laid into the pose of {self.lender}, the pair is {self.lower_kcal:.1f} kcal/mol lower, but ΔG would hardly change."
+                f"{self.shapes}").rstrip(".")
 
 
 @dataclass
@@ -221,11 +234,9 @@ class Binding:
         if self.missed is None:
             return ""
         m = self.missed
-        shapes = "".join(f"The shape of {name} there is also {x:.1f} kcal/mol better for the molecule alone than the one found for it. " for name, x in m.alone)
-        effect = "probably too weak" if m.gain_kcal > RESEED_KCAL else "probably too strong" if m.gain_kcal < -RESEED_KCAL else "hardly affected"
         return (f"the pose search missed a better pose. With {m.borrower} laid into the pose of {m.lender}, the pair is {m.lower_kcal:.1f} kcal/mol lower in "
-                f"free energy than in the best pose that its own search found. {shapes}ΔG was not changed and is {effect}. Compute the pair again "
-                "with more start poses and more of them refined")
+                f"free energy than in the best pose that its own search refined.{m.shapes} ΔG was not changed and is probably too "
+                f"{'weak' if m.change_kcal < 0 else 'strong'}. Compute the pair again with more start poses and more of them refined")
 
     @property
     def search_kcal(self) -> float | None:
@@ -1024,5 +1035,5 @@ def report(results: Sequence[Binding]) -> list[str]:
         failed = sum(1 for b in results if b.missed)
         out += [*([] if len(results) > 1 else [""]), f"  Pose check: {tried} of {len(results)} pairs were tried in the poses of related molecules. "
                 + (f"The search of {failed} missed a better pose (WARNING above)." if failed else
-                   "No better pose turned up there, which is no proof that there is none.")]
+                   "No pose there would change ΔG by more than 0.5 kcal/mol, which is no proof that none does.")]
     return out
