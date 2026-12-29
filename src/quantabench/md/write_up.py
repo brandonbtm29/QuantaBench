@@ -1211,6 +1211,8 @@ def _check_physics(runs, add, names) -> None:
 
 
 def _check_force_field(runs, add, names) -> None:
+    from .ligpargen import changes_here
+
     guessed, over = [], []
     for f in runs:
         for c in getattr(f.run.parameterization, "checks", None) or []:
@@ -1225,9 +1227,10 @@ def _check_force_field(runs, add, names) -> None:
     if changed:
         add("say", "Force field", f"changed parameters: give the old and the new values in a table ({names(changed)})")
     lpg = [f for f in runs if (f.molecule.get("options") or {}).get("ligpargen")]
-    if lpg:
-        add("say", "Force field", "LigParGen's values are a comparison set: say so, cite its four papers, and compare the density or the "
-                                  f"heat of vaporization with a measured value ({names(lpg)})")
+    for what in _distinct(tuple(changes_here(f.molecule)) for f in lpg):
+        add("say", "Force field", "LigParGen's values " + (f"with changes made in QuantaBench ({', '.join(what)}) " if what else "")
+            + "are a comparison set: say so, cite LigParGen's four papers, and compare the density or the heat of vaporization with a "
+              f"measured value ({names([f for f in lpg if tuple(changes_here(f.molecule)) == what])})")
     if not guessed and not changed and not lpg:
         add("ok", "Force field", "published parameters for every term, each with its source in liquid_setup.json")
     if over:

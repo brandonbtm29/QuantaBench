@@ -7,7 +7,7 @@ value before using them as anything more.
 LigParGen 3.0.1 (BOSS 5.1), the Jorgensen group's program (https://jorgensenresearch.com/ligpargen/), run by QuantaBench
 (`md.ligpargen.run`: `ligpargen batch in.csv -o out -j 1 -f lammps,openmm,gromacs`) on 2026-12-06. Each folder holds
 the five files QuantaBench keeps (`MOL.lammps.lmp`, `MOL.openmm.pdb`, `MOL.gmx.itp`, `MOL.log`, `MOL.z`), unedited and with
-LigParGen's header:
+LigParGen's header (`MOL.openmm.pdb` came without one):
 
 | folder | molecule | SMILES sent | charges |
 |---|---|---|---|

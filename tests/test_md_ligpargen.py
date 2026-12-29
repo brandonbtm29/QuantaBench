@@ -251,7 +251,9 @@ def test_cli_ligpargen_charges(cache, tmp_path, capsys):
     assert cli.main([*bulk, "-o", str(tmp_path / "bulk")]) == 0               # the check to run first
     out = capsys.readouterr().out
     assert "charges averaged over symmetry-equivalent atoms), for comparison. They are no longer LigParGen's output" in out
-    assert LPG.COMPARISON not in out and "compare this run's density" in out      # not told to run what this is
+    assert LPG.COMPARISON not in out and "compare this run's density and heat of vaporization with" in out      # not told to run what this is
+    assert cli.main([*bulk, "--no-gas", "-o", str(tmp_path / "dense")]) == 0
+    assert "compare this run's density with measured values" in capsys.readouterr().out
     flow = ["md", "transport", *bulk[2:8], "--engine", "lammps", "--force", "--ff", F.LIGPARGEN_FF]
     assert cli.main([*flow, "--ligpargen-charges", "symmetric", "-o", str(tmp_path / "flow")]) == 0
     assert "averaged over symmetry-equivalent atoms" in capsys.readouterr().out
@@ -343,6 +345,8 @@ def test_said_on_water_too(cache, tmp_path, capsys):
         text = " ".join((out / "ff.params").read_text(encoding="utf-8").replace("#", " ").split())
         assert "generated with LigParGen 3.0.1 - Jorgensen Lab" in text and LPG.COMPARISON in text, cmd
         assert text.count(LPG.COMPARISON) == 1                                      # the molecule's, not the water's
+        said = capsys.readouterr().out                   # its density is the water's: the liquid has to be run by itself
+        assert f"md bulk-liquid --ff {F.LIGPARGEN_FF}" in said and "compare this run's density" not in said, cmd
     film = W.read(tmp_path / "water-slab")
     assert "output of LigParGen 3.0.1, used for comparison" in " ".join(W.paragraphs([film]))
 
@@ -369,7 +373,7 @@ def test_said_wherever_the_parameters_are_used(cache, tmp_path):
     text = W._fallback_sentence([W.read(run)])
     assert "output of LigParGen 3.0.1, used for comparison" in text and "not been validated" in text
     said = [i.text for i in W.checklist([W.read(run)]) if i.topic == "Force field"]          # neither "by analogy" nor "published"
-    assert len(said) == 1 and said[0].startswith("LigParGen's values are a comparison set: say so, cite its four papers")
+    assert len(said) == 1 and said[0].startswith("LigParGen's values are a comparison set: say so, cite LigParGen's four papers")
     assert "1.14\\*CM1A-LBCC" in W.write_up([run]).markdown() and "1.14*CM1A" not in W.write_up([run]).markdown()
     assert "for comparison" in FF_LABELS[F.LIGPARGEN_FF]
     sentences = W._fallback_sentence([W.read(run), _averaged(run, tmp_path / "sym")])       # two models of one molecule: one each
@@ -399,6 +403,8 @@ def test_changed_values_are_no_longer_called_ligpargens_output(cache, tmp_path):
         assert note in text and LPG.COMPARISON not in text, name
     text = W._fallback_sentence([W.read(tmp_path / "run")])
     assert "are, apart from the changed ones, the output of LigParGen 3.0.1, used for comparison" in text
+    said = [i.text for i in W.checklist([W.read(tmp_path / "run")]) if i.topic == "Force field"]
+    assert any(x.startswith("LigParGen's values with changes made in QuantaBench (parameters replaced with --overrides) are a") for x in said)
     assert LPG.changes_here(F.type_molecule(C6F14, "C6F14", "oplsaa")) == []
 
 

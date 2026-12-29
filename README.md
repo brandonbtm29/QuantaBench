@@ -142,7 +142,8 @@ Please cite the methods and programs behind a result when you publish it. A fini
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Model weights downloaded at run time carry their own licenses.
+MIT. See [LICENSE](LICENSE). Model weights downloaded at run time carry their own licenses. The files in
+[tests/data/ligpargen](tests/data/ligpargen/README.md) are LigParGen's output, included with the authors' permission: LigParGen's terms apply to them, not this license.
 
 Third-party code downloaded at run time keeps its own license too: the optional Sketch dock's editor,
 Schrödinger's Sketcher, is BSD-3-Clause ("Copyright (c) 2024, Schrodinger, LLC"; copy in

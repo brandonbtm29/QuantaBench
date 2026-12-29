@@ -107,11 +107,11 @@ def _g(x) -> str:
 
 
 def _ff_options(meta: Mapping) -> dict:
-    """The force field's options of a folder, without when a LigParGen result was made and where it was kept: the same result read from the cache on
+    """The force field's options of a folder, without when a LigParGen result was made, its header line and where it was kept: the same result read from the cache on
     one computer and made on another is the same model."""
     out = dict((meta.get("forcefield") or {}).get("options") or {})
     if isinstance(out.get("ligpargen"), dict):
-        out["ligpargen"] = {k: v for k, v in out["ligpargen"].items() if k not in ("cache", "cache_entry", "stored", "stored_by", "generated")}
+        out["ligpargen"] = {k: v for k, v in out["ligpargen"].items() if k not in ("cache", "cache_entry", "stored", "stored_by", "generated", "header")}
     return out
 
 

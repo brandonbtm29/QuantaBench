@@ -501,8 +501,8 @@ def find_program(name: str, *, version: bool = True, refresh: bool = False,
     """Locate an external program. ``None`` if it is not installed anywhere QuantaBench looks.
 
     Order: this machine's path in the settings (``engines.machine_paths``, else ``engines.paths``; may be
-    ``wsl:<command>``), ``QUANTABENCH_<NAME>``, PATH, the running Python environment, conda/mamba environments
-    in the usual places, the folder of the program's own app (LigParGen's).
+    ``wsl:<command>``), ``QUANTABENCH_<NAME>``, PATH, the running Python environment, the folder of the program's
+    own app (LigParGen's), conda/mamba environments in the usual places.
     Results are cached per process, and versions on disk by (path, size, mtime); ``refresh=True`` looks
     and probes again (e.g. after the user edits settings). A ``wsl:`` program's version is only probed
     with ``probe_wsl=True`` (starting WSL can take seconds; ``doctor`` and Settings > Detect now do it).
