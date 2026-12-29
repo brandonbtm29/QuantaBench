@@ -24,6 +24,16 @@
   works as before with `--ether-torsions black2017`.
 - `md setup`, `ff build` and `--ff oplsaa-any` take `--ether-torsions` too. The methods paragraph names the refit for films on water as well.
 
+### A bulk liquid that starts from given shapes (BULK-START-1, 2026-12-28)
+- **`md bulk-liquid --conformers-from RUN_FOLDER`** starts the liquid and the gas from the conformers of a QuantaBench run folder, as `md liquid-slab` could
+  for its liquid. With `--conformers 1` every molecule has that run's lowest one. It is for a ring that MMFF94s puts in another shape than a better method
+  does: a ring may keep its shape for the whole run, and the heat of vaporization needs the same shape in the liquid and in the gas.
+  `--conformer-window` sets how far above the lowest a conformer may lie. Without these options the liquid, the gas and the results are what they were.
+- **Conformers of another stereoisomer are left out** when a liquid or a slab starts from a run folder, and the notes say how many. `build --ring-conformers
+  thorough` can turn one cis/trans isomer into the other, and such a conformer went into the box unnoticed. A run whose SMILES leaves the stereo open can now be
+  used too: its conformers of the isomer that is built are taken, and those of its mirror image are reflected.
+- The notes, README.txt and the methods paragraph of `md write-up` name the level that ranked those conformers. The paragraph said MMFF94s before.
+
 ## 0.4.0 (2026-12-27)
 
 The second tagged release (`v0.4.0`): five and a half weeks of work since 0.3.0, most of it on molecular dynamics of liquids. In short:

@@ -8,6 +8,12 @@
   exclude molecule/inter``; OpenMM: only the pairs inside a molecule exist), with no cutoff that a molecule can reach
   and Langevin dynamics at T: the ideal gas at the same temperature, with the same force field.
 
+The start (BULK-START-1). The gas copies start from the lowest conformer of QuantaBench's own search (MMFF94s), the
+liquid from the same one or, where the molecule has a backbone torsion, from several. With ``conformers_from`` both
+start from the conformers of a QuantaBench run folder instead, in the same shares. A ring may keep the shape it starts
+in for the whole run, so it needs the right one, and the same one in the liquid and in the gas: otherwise ΔHvap would
+hold the energy between the two shapes.
+
 ``md.bulk_analysis`` reads both: the density, ΔHvap = ⟨U⟩gas − ⟨U⟩liquid/N + RT, the cohesive energy density and the
 solubility parameter, the thermal expansion and the compressibility from the NPT fluctuations.
 
@@ -64,6 +70,8 @@ class BulkLiquidConfig:
     packing: str = "auto"
     seed: int = 20261120
     conformers: int | str = "auto"           # the start's conformers, as md.liquid.LiquidSlabConfig (CONF-START-1)
+    conformer_window: float = 3.0            # kcal/mol above the lowest conformer that the ensemble may take
+    conformers_from: str = ""                # a QuantaBench run folder whose conformers the liquid and the gas start from
     stereo: str = "warn"                     # stereo the SMILES leaves open: warn | error (STEREO-1)
     # the gas phase
     gas: bool = True
@@ -127,6 +135,7 @@ def liquid_config(tm: TypedMolecule, density: float, cfg: BulkLiquidConfig) -> L
                              bulk_ns=float(cfg.equil_ns) + float(cfg.production_ns), dump_every=0, frame_every=0,
                              kb_every=0, ta_every=0, reference_density=cfg.reference_density,
                              reference_note=cfg.reference_note, conformers=cfg.conformers,
+                             conformer_window=float(cfg.conformer_window), conformers_from=str(cfg.conformers_from or ""),
                              stereo=cfg.stereo)
     if float(cfg.timestep) != float(out.timestep):
         out = L.at_timestep(out, float(cfg.timestep))
@@ -177,15 +186,31 @@ def gas_record(tm: TypedMolecule, cfg: BulkLiquidConfig) -> dict | None:
             "langevin_damp_fs": 100.0}
 
 
-def gas_positions(tm: TypedMolecule, gas: Mapping) -> tuple[np.ndarray, tuple[float, float, float]]:
-    """(positions, box) of the copies on a cubic grid."""
+def gas_positions(tm: TypedMolecule, gas: Mapping, ensemble: L.ConformerEnsemble | None = None
+                  ) -> tuple[np.ndarray, tuple[float, float, float]]:
+    """(positions, box) of the copies on a cubic grid, each in ``tm.positions`` or, with ``ensemble``, in its conformers
+    by their weights (``ensemble.counts``)."""
     n, a = int(gas["copies"]), float(gas["spacing_A"])
     k = int(math.ceil(n ** (1.0 / 3.0) - 1e-9))
-    p0 = tm.positions - tm.positions.mean(axis=0)
+    shapes, counts = ([tm.positions], [n]) if ensemble is None else (ensemble.positions, ensemble.counts(n))
+    centred = [p - p.mean(axis=0) for p in shapes]
     cells = [(i, j, m) for i in range(k) for j in range(k) for m in range(k)][:n]
-    pos = np.concatenate([p0 + a * (np.array(c, dtype=float) + 0.5) for c in cells])
+    pos = np.concatenate([centred[s] + a * (np.array(c, dtype=float) + 0.5)
+                          for s, c in zip(np.repeat(np.arange(len(shapes)), counts), cells)])
     edge = max(k * a, 2.0 * float(gas["cutoff_A"]) + 5.0)
     return pos, (edge, edge, edge)
+
+
+def start_notes(ensemble: L.ConformerEnsemble, n: int, gas: Mapping | None) -> list[str]:
+    """What README.txt and the command say of a start from a run folder's conformers (``pack_box`` has said how many
+    molecules each has when there are several)."""
+    one = len(ensemble.positions) == 1
+    out = [f"one conformer in all {n} molecules ({ensemble.method})"] if one else []
+    out += ensemble.notes
+    if gas:
+        copies = "/".join(str(c) for c in ensemble.counts(int(gas["copies"])))
+        out.append(f"the gas copies start from the same conformer{'' if one else f's, {copies}'}")
+    return out
 
 
 def gas_steps(cfg: L.LiquidSlabConfig, gas: Mapping) -> tuple[int, int, int]:
@@ -379,6 +404,11 @@ def write_bulk_liquid(tm: TypedMolecule, out_dir: str | Path, config: BulkLiquid
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     pk = L.pack_box(tm, cfg, n, target, float(rho), out)
+    given = pk.ensemble if cfg.conformers_from else None        # BULK-START-1: the gas in the liquid's own shapes
+    if given is not None:
+        pk.notes += start_notes(given, n, gas)
+        if gas:
+            pk.start["conformers"]["gas_copies"] = given.counts(int(gas["copies"]))
     inputs = {"in.bulk": L.bulk_input(tm, cfg, pk.compress_to, rho_ref=float(rho),
                                       compress_from=pk.box if pk.compress_to else None)}
     if gas:
@@ -397,7 +427,7 @@ def write_bulk_liquid(tm: TypedMolecule, out_dir: str | Path, config: BulkLiquid
     meta["counts"] = L.write_data(out / "system.data", tm, pk.positions, n, pk.box, f"{tm.name} liquid ({tm.forcefield})")
     L.write_ff_params(out / "ff.params", tm)
     if gas:
-        pos, box = gas_positions(tm, gas)
+        pos, box = gas_positions(tm, gas, given)
         L.write_data(out / "gas.data", tm, pos, int(gas["copies"]), box, f"{tm.name} gas copies ({tm.forcefield})")
     for name, text in inputs.items():
         (out / name).write_text(text, encoding="utf-8")

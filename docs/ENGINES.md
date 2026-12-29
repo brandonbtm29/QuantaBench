@@ -1935,6 +1935,7 @@ most force fields are fitted to.
 ```
 quantabench-cli md bulk-liquid --smiles CCCCCC --name hexane -o hexane_bulk \
     [--equil-ns 0.5] [--production-ns 5] [--gas-ns 1] [--overrides arm.json] \
+    [--conformers 1 --conformers-from RUN_FOLDER] \
     [--refs measured, or --density-ref 0.6548 --dhvap-ref 31.56 --ref-note "where they are from"]
 quantabench-cli md run hexane_bulk                      # or Simulate > Set up > Bulk liquid
 quantabench-cli md bulk-properties hexane_bulk [more folders for a table] [--skip-ns NS] [--json]
@@ -1949,6 +1950,17 @@ quantabench-cli md bulk-properties hexane_bulk [more folders for a table] [--ski
   off`: the GPU package's neighbour lists cannot exclude); OpenMM gets each molecule's own pairs as bonds and nothing
   else (`openmm_engine._gas_nonbonded`). Every pair inside a molecule counts in full, whatever its length. Langevin at
   the liquid's temperature. A paused gas part starts again on LAMMPS (it takes minutes) and continues on OpenMM.
+
+**The start** (BULK-START-1). The liquid starts as a slab's does: from this build's lowest MMFF94s conformer, or from up to
+8 where the molecule has a backbone torsion. The gas copies start from the lowest. `--conformers-from RUN_FOLDER` takes the
+conformers of a QuantaBench run folder instead, for the liquid and for the gas in the same shares, and `--conformers 1` its
+lowest alone. This is for rings above all: a ring may keep the shape it starts in for the whole run, MMFF94s does not
+always put the right one lowest, and with one shape in the liquid and another in the gas ΔHvap would hold the energy
+between them. `quantabench-cli build SMILES --method gfn2-xtb --ring-conformers thorough --window 15` also looks for twisted
+six-membered rings: `--window` widens the force field's pool, and the ranking then keeps what lies within `--rank-window`
+(30 kJ/mol) of its lowest conformer. The energies are those of the level that ranked them (`--rank`). A conformer that is
+another stereoisomer than the liquid's is left out, and the notes say so; the liquid slab does the same. A mirror image
+is reflected instead, because it has the same energy and is the same liquid.
 
 **Long range** (`--long-range auto`): LJ-PME on OpenMM, as the slabs run, so the density is that of a slab of the same
 model; an LJ cutoff with the homogeneous tail in the energy and the pressure on LAMMPS, which is sound in a uniform

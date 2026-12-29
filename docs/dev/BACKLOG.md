@@ -206,6 +206,17 @@ file; optional notifications and per-machine bars.
   folder and the workers' jobs have the live counts); molecules moved to another machine by work sharing still count
   in a batch's ETA until it ends.
 
+## FIX-18: The thorough ring search can turn one stereoisomer into another · ready
+Found 2026-12-28. `build --ring-conformers thorough` (`chem.conformers.twist_boats`) holds a ring at twist-boat torsions with
+a stiff restraint, and that can turn a ring's stereocentre over. The result stays in the molecule's conformers, although it is
+another isomer. With MMFF94s, the default seeds and a pool of 10 kcal/mol (the default window of 6, plus 4): cis-decalin gives
+2 of 6 conformers that are trans-decalin, one of them the lowest of all. Menthol 17 of 33, trans-1,4-dimethylcyclohexane 3 of 6,
+trans-1,3-dimethylcyclohexane 1 of 5. The normal search, the default, gives none in these molecules.
+- **To do:** drop a twist-boat whose isomer, read from its coordinates (`md.forcefield.smiles_from_3d`), is not its seed's, before the
+  pruning, and count it in the note. Tests on cis-decalin and menthol. Then repeat the comparison behind `TWIST_BOAT_SEEDS`
+  = 20: the lower conformers it found were all in fused polycyclics, and may have been other isomers.
+- **Also:** say in the changelog that results of thorough builds of molecules with stereocentres on six-membered rings need a check.
+
 ## FIX-14: Three faults found on 2026-12-24 · in-PR 2026-12-25 (branch `fix/resume-doi-reference`)
 1. **A run with results but no segment in `run.json`.** `supervisor.choose_checkpoint` and `choose_openmm_checkpoint` returned "start" whenever the part had no
    segment, so `md resume` began at step 0 over what was there. It happened to a solvation run whose engine had been started by hand and was stopped by a restart
@@ -1766,6 +1777,15 @@ docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, 
   - CHF2 / HFC / HFE groups from class-specific force fields where they fit OPLS-AA's forms; the H-F cross term
     for semifluorinated molecules (`pair_coeff i j` in the writers and OpenMM).
   - Aqueous PFAS: a water model matched to the ions; PFCA anion heads beyond TFA.
+
+## BULK-START-1: A bulk liquid that starts from a run folder's conformers · in-PR 2026-12-28
+- **Built:** `md bulk-liquid --conformers-from RUN_FOLDER` and `--conformer-window`, as `md liquid-slab` has them; the gas copies
+  start from the same conformers in the same shares (`start.conformers.gas_copies` in liquid_setup.json). `read_run_conformers` leaves
+  out conformers of another stereoisomer, for slabs too, reflects those of the mirror image, and names the level that ranked
+  the rest; `md write-up` follows.
+- **Open:** without a run folder the gas copies all start from the lowest conformer, also where the liquid starts from up to 8.
+  That matters only for a torsion that does not turn in the gas's 100 ps of equilibration. A control for a run folder in the
+  Simulate dock (PARITY-1, gap 1).
 
 ## CONF-START-1: A flexible molecule's liquid starts from several conformers · in-PR 2026-12-24
 Found 2026-12-24 in finished runs: two builds of perfluorodibutyl ether had started from different single conformers

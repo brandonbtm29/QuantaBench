@@ -530,6 +530,13 @@ def _n_conformers(f: Facts) -> int:
         return 1
 
 
+def _run_shapes(f: Facts) -> str:
+    """How a QuantaBench run folder's conformers were made (``--conformers-from``), "" for a start from the box's own
+    search: "tblite-gfn2 energies"."""
+    conf = ((f.meta.get("start") or {}).get("conformers") or {})
+    return str(conf.get("method") or "").split(" (QuantaBench run ")[0] if conf.get("source") else ""
+
+
 def _stereo_built(f: Facts) -> str:
     """The isomer built when the SMILES left stereo open with isomers that are different liquids, else ""."""
     st = (f.meta.get("start") or {}).get("stereo") or (f.meta.get("molecule") or {}).get("stereo") or {}
@@ -546,8 +553,11 @@ def _start(runs: Sequence[Facts], G) -> str:
     s = f"{'Each box' if len(runs) > 1 else 'The box'} held {n} molecules ({atoms} atoms)"
     if pack:
         s += ", " + _list([how.get(p, f"packed by {p}") for p in pack], "or")
-    nconf = [_n_conformers(f) for f in runs]
-    if max(nconf) == 1:
+    given = [f for f in runs if _run_shapes(f)]
+    nconf = [_n_conformers(f) for f in runs if not _run_shapes(f)]
+    if not nconf:
+        pass
+    elif max(nconf) == 1:
         s += " in the lowest-energy conformer of an MMFF94s conformer search" + _cite(G.R_MMFF94S, G.R_ETKDG3)
     else:                                       # CONF-START-1: what was built, not what was asked for
         many = sorted(_distinct(n for n in nconf if n > 1))
@@ -555,6 +565,12 @@ def _start(runs: Sequence[Facts], G) -> str:
               + ", assigned at random with the weights of their MMFF94s Boltzmann factors")
         if min(nconf) == 1:
             s += " (one conformer for the molecules without a backbone torsion)"
+    if given:                                   # BULK-START-1: shapes from a QuantaBench run folder
+        k = [_n_conformers(f) for f in given]
+        s += (f", or, in {_n(len(given), 'run')}," if nconf else "") + (
+            " in the lowest-energy conformer" if max(k) == 1 else f" in {_span(k)} low-energy conformers"
+        ) + f" of a separate conformer search ({'; '.join(_distinct(_run_shapes(f) for f in given))})" + (
+            "" if max(k) == 1 else ", assigned at random with the weights of their Boltzmann factors")
     s += ". "
     for name, built in _distinct((f.name, _stereo_built(f)) for f in runs if _stereo_built(f)):     # STEREO-1
         s += f"The stereochemistry of {name} was not given, and the isomer {built} was built. "
