@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -62,6 +63,23 @@ def method_label(key: str) -> str:
     info = engines.all_engines()[key]
     ok, _why = engines.available(key, quick=True)     # no torch import for a menu label
     return info.label + ("" if ok else "  (not installed)")
+
+
+class _WheelScrolls(QObject):
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt's name
+        if event.type() == QEvent.Type.Wheel and not obj.hasFocus():
+            event.ignore()                  # goes on to the page
+            return True
+        return super().eventFilter(obj, event)
+
+
+def _wheel_scrolls(page: QWidget) -> None:
+    """On a page that scrolls, the mouse wheel changes a number or a choice only after a click into it. Otherwise it scrolls the
+    page: a value that slipped under the pointer would be changed without anyone noticing."""
+    guard = _WheelScrolls(page)
+    for box in (*page.findChildren(QAbstractSpinBox), *page.findChildren(QComboBox)):
+        box.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        box.installEventFilter(guard)
 
 
 class SettingsDialog(QDialog):
@@ -1120,6 +1138,7 @@ class SettingsDialog(QDialog):
                       ("mopac", "MOPAC", "MOPAC executable"), ("psi4_python", "Psi4 Python", "Python with psi4"),
                       ("obabel", "Open Babel", "obabel executable (file formats QuantaBench does not read)"),
                       ("lammps", "LAMMPS", "lmp executable (MD; the Windows installer's lmp.exe has the GPU package)"),
+                      ("ligpargen", "LigParGen", "ligpargen command (MD: LigParGen's force field, for comparison)"),
                       ("openmm_python", "OpenMM Python", "Python with openmm (the qb-openmm environment of "
                                                          "envs/openmm.yml: QuantaBench's second MD engine)"))
     #: (label, engines.md_engine) of Engines > Molecular dynamics > MD engine (OPENMM-1)
@@ -1131,9 +1150,18 @@ class SettingsDialog(QDialog):
                          ("Off: the scratch folder through /mnt/c (slow)", "off"))
 
     def _engines_tab(self) -> QWidget:
-        """Paths of external programs (blank = find automatically), scratch folder, OpenMP stack, QM memory."""
+        """Paths of external programs (blank = find automatically), scratch folder, OpenMP stack, QM memory. It scrolls: taller than
+        the dialog opens, it squeezed the path fields to nothing."""
         w = QWidget()
-        lay = QVBoxLayout(w)
+        outside = QVBoxLayout(w)
+        outside.setContentsMargins(0, 0, 0, 0)
+        inner = QWidget()
+        lay = QVBoxLayout(inner)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(inner)
+        outside.addWidget(scroll)
         e = self.s.engines
         box = QGroupBox("External programs")
         outer = QVBoxLayout(box)
@@ -1244,6 +1272,7 @@ class SettingsDialog(QDialog):
         mf.addRow(note)
         lay.addWidget(md)
         lay.addStretch(1)
+        _wheel_scrolls(inner)
         return w
 
     def _browse_program(self, edit: QLineEdit, title: str) -> None:
@@ -1260,7 +1289,7 @@ class SettingsDialog(QDialog):
 
         def detect():
             rows = []
-            for name in ("xtb", "crest", "mopac", "obabel", "lammps"):
+            for name in ("xtb", "crest", "mopac", "obabel", "lammps", "ligpargen"):
                 if typed.get(name):
                     info = external.inspect_path(name, typed[name])
                     rows.append((name, info, "typed path does not exist" if info is None else ""))

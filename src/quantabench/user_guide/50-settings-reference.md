@@ -434,6 +434,9 @@ runs a Linux build inside WSL. The paths and the MD engine are saved for this co
 - **LAMMPS**: Where LAMMPS is: the lmp executable (MD; the Windows installer's lmp.exe has the GPU package). *Default:*
   blank (automatic). *Stored:* this computer's own entry in `engines.machine_paths` (settings.json). *Command line:*
   `settings --engine-path lammps=PATH`.
+- **LigParGen**: Where LigParGen is: the ligpargen command (MD: LigParGen's force field, for comparison). *Default:*
+  blank (automatic). *Stored:* this computer's own entry in `engines.machine_paths` (settings.json). *Command line:*
+  `settings --engine-path ligpargen=PATH`.
 - **OpenMM Python**: Where OpenMM Python is: the Python with openmm (the qb-openmm environment of envs/openmm.yml:
   QuantaBench's second MD engine). *Default:* blank (automatic). *Stored:* this computer's own entry in
   `engines.machine_paths` (settings.json). *Command line:* `settings --engine-path openmm_python=PATH`.

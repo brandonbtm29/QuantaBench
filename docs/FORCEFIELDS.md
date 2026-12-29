@@ -83,7 +83,7 @@ fields/`, has the wider evidence; this table adds [12, 14, 16, 25, 26, 29, 30] r
 | route | fits our validated C6F14 model | PFAS functional groups | charges | runs locally | verdict |
 |---|---|---|---|---|---|
 | **OPLS-AA + published fluorinated groups (`oplsaa-pf`)** | identical | only where a paper parameterized the group | OPLS-AA transferable group charges | yes, in process | **build now (FF-1)** |
-| OPLS-AA + LigParGen (BOSS typing, 1.14·CM1A-LBCC) [17, 18] | same LJ family | any organic molecule | per molecule, CM1A from AM1 x 1.14 + bond corrections | no: BOSS is closed, the web server sends the SMILES out | the standard way to fill the gaps; needs a local equivalent |
+| OPLS-AA + LigParGen (BOSS typing, 1.14·CM1A-LBCC) [17, 18, 41] | same LJ family | any organic molecule | per molecule, CM1A from AM1 x 1.14 + bond corrections | since LigParGen 3 (a local app with BOSS inside; the user's own copy) | **a comparison set** (`ligpargen-cm1a-lbcc`, below); not validated for fluorinated liquids |
 | OPLS-AA + 1.2·CM5 [19] or AM1-BCC | same LJ family | any | CM5 from a Hirshfeld analysis (Psi4) or AM1-BCC (AmberTools) | yes (Psi4, AmberTools) | candidate for the gaps; not published for PFAS liquids, must be validated |
 | OpenFF Sage 2.x [22] | Lorentz-Berthelot | any | AM1-BCC | yes (conda env) | cross-check; run the 1 ns C6F14 density first |
 | GAFF2 (+ Träg & Zahn torsions) [21] | Lorentz-Berthelot | any | AM1-BCC / RESP | yes | out for fluorinated liquids (pilot) |
@@ -353,6 +353,7 @@ the figure (`figure`). The scans are in `tests/data/ether_torsions_qm.json`.
 `oplsaa-pf` refuses a molecule when one of its groups has no published parameters. `oplsaa-any` types it anyway, says which numbers
 are published and which are not, and gives the molecule a grade. It is a separate choice: nothing picks it for you, and `oplsaa-pf` refuses
 what it refused before. With it QuantaBench no longer needs LigParGen for a first set of parameters.
+LigParGen's own values are there for comparison (`ligpargen-cm1a-lbcc`, below).
 
 ```
 quantabench-cli ff build "CCCCOC(=O)C(F)(F)C(F)(F)C(F)(F)F" -o butyl_hfb      # types, charges, report, torsions to fit
@@ -535,6 +536,26 @@ What this shows:
 - **Not tested**: σ (that needs slabs: proposal in the FF-1 report), the perfluoroethers, the sulfonates (ions; the
   liquid stage refuses them), and anything in water.
 
+## LigParGen's values, for comparison: `--ff ligpargen-cm1a-lbcc` (FF-2, `md.ligpargen`)
+
+LigParGen 3 is a local desktop app with BOSS 5.1 and a command line, so a SMILES does not leave the computer. This choice takes the whole OPLS-AA
+model LigParGen gives a molecule, BOSS's atom types, Lennard-Jones and bonded terms with 1.14·CM1A-LBCC charges [1, 17, 18, 41], and runs it like any other
+force field here. How it is run and read (the atom map, the cache, provenance, ions): docs/ENGINES.md, "LigParGen's OPLS-AA, for comparison".
+
+- **What it is for.** A comparison set beside `oplsaa-pf` and `oplsaa-any`, for the same molecule: what do LigParGen's parameters and charges give? Anyone
+  who wants it can use it. It is never the default and never chosen automatically.
+- **What it is not.** LigParGen's output, not a set of values validated for fluorinated liquids. Compute a density or a heat of vaporization with it and
+  compare that with a measured value before you use it for anything else: `md bulk-liquid --smiles SMILES --ff ligpargen-cm1a-lbcc -o run`. README.txt, ff.params
+  and the check before a run say the same.
+- **More than other charges.** Fluorine is BOSS's generic F (σ 2.90 Å, ε 0.060 kcal/mol) instead of Watkins & Jorgensen's (2.95 Å, 0.053), the F-C-C-F
+  torsion has V3 = 0.25 kcal/mol (W&J's own, `oplsaa-pf`'s `wj2001` option), and torsions that a paper fitted to one group, such
+  as the perfluoroethers', are BOSS's generic ones.
+- **Charges are kept as LigParGen gives them.** Atoms that are equivalent by symmetry can have slightly different ones, for
+  example in the two halves of a chain (0.007 e at most in the test molecules). The molecule's notes say so;
+  `--ligpargen-charges symmetric` averages them over symmetry classes (off by default; `md liquid-slab`, `md bulk-liquid` and `md transport`).
+- **Terms and citations.** LigParGen and its output come under the Jorgensen group's terms (https://jorgensenresearch.com/ligpargen/). Its files keep
+  their header wherever QuantaBench stores them. Cite [1, 17, 18, 41] with any result.
+
 ## Next steps (FF-1 follow-ups, BACKLOG)
 
 1. σ slabs for the covered liquids that have measured σ, as Brandon's decision (proposal in the FF-1 report).
@@ -628,3 +649,5 @@ What this shows:
     2001, 22, 1340-1352. doi:10.1002/jcc.1092 (the ester types; checked 2026-12-25)
 40. Rizzo, Jorgensen. OPLS all-atom model for amines: resolution of the amine hydration problem. J. Am. Chem. Soc. 1999, 121, 4827-4836.
     doi:10.1021/ja984106u (the amine types; checked 2026-12-25)
+41. Jorgensen, Tirado-Rives. Molecular modeling of organic and biomolecular systems using BOSS and MCPRO. J. Comput. Chem. 2005, 26, 1689-1700.
+    doi:10.1002/jcc.20297 (cited with LigParGen's parameters)

@@ -51,8 +51,9 @@ Edit the data there, not this file (a test checks that the two agree).
   estimated](#surface-activity), [Surface tension against concentration: Langmuir, Volmer,
   Frumkin](#surface-isotherm)
 - **MD force fields:** [MD force fields: which one, and the rules](#mdff-overview), [OPLS-AA
-  (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [OPLS-AA/any (oplsaa-any)](#oplsaa-any), [OpenFF
-  Sage (openff)](#openff-sage), [GAFF2 (gaff2)](#gaff2), [Which parameter, and which way: gradients and
+  (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [OPLS-AA/any (oplsaa-any)](#oplsaa-any),
+  [LigParGen's OPLS-AA, for comparison (ligpargen-cm1a-lbcc)](#ligpargen), [OpenFF Sage
+  (openff)](#openff-sage), [GAFF2 (gaff2)](#gaff2), [Which parameter, and which way: gradients and
   reweighting](#md-ff-fit), [The force field all the runs point to: a surrogate of the
   simulations](#md-ff-surrogate), [UFF, rigid (the steered pull)](#md-rigid-uff), [Water and ion
   models](#md-water-ions)
@@ -2114,13 +2115,14 @@ Lennard-Jones parameters (the mixing rule) and a scaling of the interactions of 
 scaling). Unlike the [conformer-search force fields](#mmff94s), an MD force field has to reproduce a liquid:
 its density, its heat of vaporization and, for QuantaBench's slabs, its surface tension. `md liquid-slab --ff`
 chooses one: [OPLS-AA (oplsaa)](#oplsaa), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [OPLS-AA/any
-(oplsaa-any)](#oplsaa-any), [openff](#openff-sage) or [GAFF2 (gaff2)](#gaff2) (`--list-ff` lists those
-installed). The default is `oplsaa`, which switches to `oplsaa-pf` for a molecule `oplsaa` refuses. The
-steered pull uses [rigid UFF](#md-rigid-uff); water and ions: [Water and ion models](#md-water-ions). Every
-parameter goes into the run folder with its source (`ff.params`, README.txt, `liquid_setup.json`), so the run
-needs only the MD program, and anyone can check what it ran. Which parameter to change when a liquid comes out
-wrong: [Which parameter, and which way: gradients and reweighting](#md-ff-fit) and [The force field all the
-runs point to: a surrogate of the simulations](#md-ff-surrogate).
+(oplsaa-any)](#oplsaa-any), [ligpargen-cm1a-lbcc](#ligpargen), [openff](#openff-sage) or [GAFF2
+(gaff2)](#gaff2) (`--list-ff` lists those installed). The default is `oplsaa`, which switches to `oplsaa-pf`
+for a molecule `oplsaa` refuses. The steered pull uses [rigid UFF](#md-rigid-uff); water and ions: [Water and
+ion models](#md-water-ions). Every parameter goes into the run folder with its source (`ff.params`,
+README.txt, `liquid_setup.json`), so the run needs only the MD program, and anyone can check what it ran.
+Which parameter to change when a liquid comes out wrong: [Which parameter, and which way: gradients and
+reweighting](#md-ff-fit) and [The force field all the runs point to: a surrogate of the
+simulations](#md-ff-surrogate).
 
 - **Good for:** Choosing a force field, and the rules QuantaBench follows for every system
   (docs/SIMULATE\_DESIGN.md §9). Coverage before writing: a molecule the force field cannot type is refused,
@@ -2354,8 +2356,61 @@ density functional calculation and makes xtb's far too large.
   - Canongia Lopes, Pádua, Shimizu. Molecular force field for ionic liquids IV: trialkylimidazolium and
     alkoxycarbonyl-imidazolium cations; alkylsulfonate and alkylsulfate anions. J. Phys. Chem. B 112,
     5039-5046 (2008). [doi:10.1021/jp800281e](https://doi.org/10.1021/jp800281e)
-- **Also found as:** `opls-aa/any`, `ff build`, `ff report`, `ff-charges`, `fallback parameters`, `ligpargen`,
-  `cm5`, `ff-pipe`
+- **Also found as:** `opls-aa/any`, `ff build`, `ff report`, `ff-charges`, `fallback parameters`, `cm5`,
+  `ff-pipe`
+
+<a id="ligpargen"></a>
+
+### LigParGen's OPLS-AA, for comparison (ligpargen-cm1a-lbcc)
+
+> OPLS-AA as LigParGen (BOSS) types it, with 1.14\*CM1A-LBCC charges: LigParGen's values for comparison.
+
+LigParGen is the Jorgensen group's OPLS-AA parameter generator: BOSS assigns OPLS-AA atom types, Lennard-Jones
+and bonded terms to an organic molecule, and the charges are 1.14\*CM1A-LBCC, AM1 CM1A charges scaled by 1.14
+with localized bond-charge corrections. LigParGen 3 is a desktop app with a command line, so it runs on this
+computer and the molecule never leaves it. `--ff ligpargen-cm1a-lbcc` runs the user's own copy once per
+molecule, reads its LAMMPS file, maps its atoms onto QuantaBench's molecule by matching the bond graph (never
+by atom number) and caches its files, unedited, by InChIKey, with LigParGen's version and the charge model.
+Geometric mixing, 1-4 scaling 0.5/0.5, like [OPLS-AA (oplsaa)](#oplsaa). README.txt, `ff.params`,
+`liquid_setup.json` and `run.json` record LigParGen's and BOSS's versions, the charge model, when the
+parameters were made and LigParGen's own header line.
+
+- **Use for:** Comparing LigParGen's OPLS-AA parameters and charges with another force field's for the same
+  neutral molecule.
+- **Avoid for:** Results to rely on before the liquid's density or heat of vaporization was checked; ions.
+- **Good for:** Setting LigParGen's parameters and charges beside [OPLS-AA (oplsaa)](#oplsaa), [OPLS-AA/PF
+  (oplsaa-pf)](#oplsaa-pf) or [OPLS-AA/any (oplsaa-any)](#oplsaa-any) for the same molecule. It is there for
+  anyone who wants it and never chosen automatically.
+- **Watch out:** These are LigParGen's output, not values validated for fluorinated liquids. Compute the
+  density or the heat of vaporization of the liquid and compare it with a measured value before relying on
+  them (`md bulk-liquid`). It is not OPLS-AA/PF with other charges: BOSS's generic fluorine (σ 2.90 Å, ε 0.060
+  kcal/mol) replaces Watkins and Jorgensen's, and torsions fitted to one group become generic ones. Atoms that
+  are equivalent by symmetry can have slightly different charges, for example in the two halves of a chain;
+  QuantaBench keeps them as LigParGen gives them unless `--ligpargen-charges symmetric` averages each symmetry
+  class (the net charge stays). Neutral molecules only: LigParGen offers plain CM1A for ions, and a pure
+  liquid of ions is refused anyway. Cite the four papers below with any result.
+- **Cost:** A few seconds per molecule; a cached molecule types in under a second. It needs LigParGen 3 from
+  the Jorgensen group, whose terms apply to the program and to what it writes; QuantaBench finds its command
+  inside the app on Windows and macOS.
+- **Dispersion:** As [OPLS-AA (oplsaa)](#oplsaa): Lennard-Jones 12-6, geometric mixing; a slab needs full
+  long-range dispersion ([Long-range dispersion and σ](#st-long-range)).
+- **Solvation:** Neutral molecules in liquids and in or on explicit water ([Water and ion
+  models](#md-water-ions)); ions are refused.
+- **See also:** [OPLS-AA/any (oplsaa-any)](#oplsaa-any), [OPLS-AA/PF (oplsaa-pf)](#oplsaa-pf), [MD force
+  fields: which one, and the rules](#mdff-overview), [OPLS-AA (oplsaa)](#oplsaa)
+- **References:**
+  - Dodda, Cabeza de Vaca, Tirado-Rives, Jorgensen. LigParGen web server: an automatic OPLS-AA parameter
+    generator for organic ligands. Nucleic Acids Res. 45, W331-W336 (2017).
+    [doi:10.1093/nar/gkx312](https://doi.org/10.1093/nar/gkx312)
+  - Dodda, Vilseck, Tirado-Rives, Jorgensen. 1.14\*CM1A-LBCC: localized bond-charge corrected CM1A charges for
+    condensed-phase simulations. J. Phys. Chem. B 121, 3864-3870 (2017).
+    [doi:10.1021/acs.jpcb.7b00272](https://doi.org/10.1021/acs.jpcb.7b00272)
+  - Jorgensen, Tirado-Rives. Molecular modeling of organic and biomolecular systems using BOSS and MCPRO. J.
+    Comput. Chem. 26, 1689-1700 (2005). [doi:10.1002/jcc.20297](https://doi.org/10.1002/jcc.20297)
+  - Jorgensen, Maxwell, Tirado-Rives. Development and testing of the OPLS all-atom force field on
+    conformational energetics and properties of organic liquids. J. Am. Chem. Soc. 118, 11225-11236 (1996).
+    [doi:10.1021/ja9621760](https://doi.org/10.1021/ja9621760)
+- **Also found as:** `ligpargen-cm1a-lbcc`, `lpg`, `cm1a-lbcc`, `1.14*cm1a-lbcc`, `ff-2`, `ligpargen 3`
 
 <a id="openff-sage"></a>
 
