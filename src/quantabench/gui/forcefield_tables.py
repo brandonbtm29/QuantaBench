@@ -368,16 +368,24 @@ class MoleculesTab(QWidget):
 
     def fill(self) -> None:
         """The panel's entries as rows, the selection kept."""
-        entries = self.panel.entries
-        keep = {id(e) for e in self.selected()}
+        entries, replaced = self.panel.entries, self.panel.replaced
+
+        def now(e):
+            while id(e) in replaced:
+                e = replaced[id(e)][1]
+            return e
+
+        keep = {id(now(e)) for e in self.selected()}
+        line = self.table.line_at(self.table.currentIndex())
         self._filling = True
         try:
             self.table.set_lines([self._line(e) for e in entries])
             self.table.setColumnHidden(FROM, not any(e.origin for e in entries))
-            if keep:
-                self.table.select_lines(lambda e: id(e) in keep)
+            self._start_at(now(line.data) if line is not None else None)
+            self.table.select_lines(lambda e: id(e) in keep)
         finally:
             self._filling = False
+            replaced.clear()
         self.show_current()
         self._fill_groups(entries)
         grades = [e.grade for e in entries if e.tm is not None]
@@ -447,13 +455,17 @@ class MoleculesTab(QWidget):
             return
         self._filling = True
         try:
-            at = next((i for i, ln in enumerate(self.table.shown()) if ln.data is e), None)
-            if at is not None:
-                self.table.setCurrentIndex(self.table.proxy.index(at, 0))       # where Shift+click and the arrow keys start
-            self.table.select_lines(lambda x: x is e)                           # after it: with Ctrl held it takes the row out
+            self._start_at(e)
+            self.table.select_lines(lambda x: x is e)
         finally:
             self._filling = False
         self.remove_btn.setEnabled(bool(self.selected()))
+
+    def _start_at(self, e) -> None:
+        """Shift+click and the arrow keys start at the row of ``e``. This selects or, with Ctrl held, deselects too: set the selection after."""
+        at = next((i for i, ln in enumerate(self.table.shown()) if ln.data is e), None)
+        if at is not None:
+            self.table.setCurrentIndex(self.table.proxy.index(at, 0))
 
     def _on_double(self, index) -> None:
         if (line := self.table.line_at(index)) is not None:
@@ -488,7 +500,8 @@ class ParametersTab(QWidget):
         self.panel = panel
         self._rows: list = []
         self._marking = False              # the selection in the views is this tree's own doing
-        self._for = None
+        self._for = None                                             # the entry ``_rows`` is of
+        self._listed = None                                          # the entry the tree lists
         self.title = _gray("ff_parameters_title")
         self.find = _search("ff_parameters_find", "Find a type, a term or a source", self.fill)
         self.find.setMaximumWidth(260)
@@ -533,6 +546,9 @@ class ParametersTab(QWidget):
     def fill(self) -> None:
         e = self.panel.current
         tree = self.tree
+        it = tree.currentItem() if self._listed is e else None
+        at = (it.text(0), it.data(0, ATOMS)) if it is not None else None     # the selected line stays when only the numbers change
+        self._listed = e
         tree.blockSignals(True)
         try:
             tree.clear()
@@ -570,6 +586,11 @@ class ParametersTab(QWidget):
                 tree.addTopLevelItem(head)
                 head.setExpanded(True)
                 shown += len(items)
+                if at is not None:
+                    for it in (x for i in items for x in (i, *(i.child(k) for k in range(i.childCount())))):
+                        if (it.text(0), it.data(0, ATOMS)) == at:
+                            tree.setCurrentItem(it)
+                            tree.scrollToItem(it)
             what = f"{e.name} · {self.panel.look(e).forcefield} · {e.grade}"
             if self.near.isChecked() and not sel:
                 self.title.setText(f"{what}: select atoms in the 2D or 3D view")
@@ -731,7 +752,7 @@ class CompareTab(QWidget):
             return
         cell = line.data.cells[col]
         if cell is not None:
-            self.panel.set_current(self.entries[col])
+            self.panel.set_current(self.entries[col], show=True)
             self.panel.mark([i for t in cell.atoms for i in t])
 
 

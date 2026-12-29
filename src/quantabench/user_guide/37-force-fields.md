@@ -80,7 +80,9 @@ folder you already have, also of an MD run.
 
 **All molecules** goes through the Molecules list. **Molecules** in the Parameters dock then has a line for each: the force field that
 was used, the grade, the groups that `oplsaa-pf` has no parameters for, and how many values are not published. A click on a row
-brings that molecule into the views and the dock.
+brings that molecule into the views and the dock, where it stays until you use the Molecules list or the form again. The views
+then show the form that got the parameters. For an acid that was built as its anion that is the acid of its SMILES, and a click
+on it in the Molecules list brings the built conformers back.
 
 Beside the table is the same turned around: each missing group with the number of molecules that need it. Select a group and
 the rows of its molecules are selected in the table. The first in the list is the group that most molecules need. The line below

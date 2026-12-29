@@ -177,8 +177,12 @@ class ForceFieldPanel(QWidget):
         self._picking = False
         self._map: tuple | None = None                   # (typed molecule, molecule in the view, mapping)
         self._wait: tuple | None = None                  # (entry, atoms) to mark once the list's molecule is read
-        self._own: tuple | None = None                   # (entry, molecule in the view) while the view has the entry's own geometry
+        # which molecule the page is about, see ``set_current`` and ``_settle``
+        self._own: tuple | None = None                   # (entry, molecule in the view): the last entry shown with its own geometry
+        self.replaced: dict[int, tuple] = {}             # id of an entry -> (it, the one in its place) until the Molecules table is filled
         self._keep = None                                # the entry picked last, until the list or the form asks for another one
+        self._at: str | None = None                      # the list's molecule when the current one was set; None: a click released it
+        self._moving = False                             # ``bring_into_view`` is at work
         self._filling = False
 
         lay = QVBoxLayout(self)
@@ -210,6 +214,9 @@ class ForceFieldPanel(QWidget):
         self.overrides_edit.editingFinished.connect(self._on_overrides)
         win.mol_list.currentIdChanged.connect(self._on_molecule)
         win.mol_list.clicked.connect(lambda _i: self._on_clicked())
+        for emptied in (win.mol_list.proxy.modelReset, win.mol_list.proxy.rowsRemoved):
+            emptied.connect(lambda *_a: QTimer.singleShot(0, self, self._on_empty_list))          # once the views were emptied too
+        win.viewModeChanged.connect(lambda _m: QTimer.singleShot(0, self, self._settle))          # the Surface Builder was closed
         win.resultChanged.connect(lambda _res: self._on_view())
         win.displayChanged.connect(lambda _d: self._show_summary())
         self._on_choice()
@@ -476,7 +483,6 @@ class ForceFieldPanel(QWidget):
         if self.worker is not None:
             return False
         self._say("")
-        self._keep = None
         items = self._items(ids)
         if not items:
             if empty and not ids:
@@ -490,6 +496,7 @@ class ForceFieldPanel(QWidget):
         if (why := self.missing_program(choice.ff)) and choice.ff not in F.LIGPARGEN_FFS:        # LigParGen's cache needs no program
             self._say(f"Not available on this computer: {why}")
             return False
+        self._keep = None                                # the list's molecule is shown when they are done
         self.worker = TypeWorker(items, choice, lambda: bool(getattr(self.win, "_closing", False)))
         self.worker.entry.connect(self._on_entry)
         self.worker.progress.connect(self._on_progress)
@@ -547,12 +554,18 @@ class ForceFieldPanel(QWidget):
         place = {ident: i for i, ident in enumerate(self.win.model.ids())}
         self.entries.sort(key=lambda e: place.get(e.ident, len(place)) if not e.origin else len(place))       # the list's order, then the rest
         self.entriesChanged.emit()
+        if self._kept():
+            return
         ident = self.win.mol_list.current_id()
-        now = next((e for e in entries if e.ident == ident), entries[0] if entries and (self.current is None or not ident) else None)
-        if now is not None and not self._kept():
+        now = next((e for e in entries if e.ident == ident), None)
+        if now is not None:
             self.set_current(now)
             if worker is not None and worker.choice != self.choice():      # the form was changed while it ran
                 self._look_at_selected()
+        elif self.current is None and ident:
+            self._look_at_selected()
+        elif self.current is None and entries:
+            self.set_current(entries[0], show=True)
 
     def _on_failed(self, msg: str) -> None:
         self.worker = None
@@ -575,14 +588,22 @@ class ForceFieldPanel(QWidget):
             at = self.entries.index(old[0]) if old else len(self.entries)
             for x in old:
                 self._forget(x)
+                if x is not e:
+                    self.replaced[id(x)] = (x, e)
             self.entries.insert(at, e)
             self._stamps[id(e)] = stamp
             if glance and not kept:
                 self._glances[e.ident] = e
-            if any(x is self.current for x in old):
-                self.set_current(e)
+            if (was := next((x for x in old if x is self.current), None)) is not None:
+                self._replace_current(was, e)
         if not quiet or len(self.entries) <= 50:         # a long list is redrawn when it is done
             self.entriesChanged.emit()
+
+    def _drop_replaced(self) -> None:
+        """Rows of a molecule that has another structure in the list now (Replace in the Model Kit or the Sketch dock) go."""
+        old = [e for e in self.entries if not e.origin and (row := self.win.model.row(e.ident)) is not None and not self._same_structure(e, row)]
+        if old:
+            self.remove(old)
 
     def _forget(self, entry) -> None:
         self.entries = [x for x in self.entries if x is not entry]
@@ -596,7 +617,6 @@ class ForceFieldPanel(QWidget):
             self._forget(e)
         if self.current is not None and not any(x is self.current for x in self.entries):
             self.set_current(None)
-            self.win.show_selected()
         self.entriesChanged.emit()
 
     def clear(self) -> None:
@@ -630,11 +650,13 @@ class ForceFieldPanel(QWidget):
         if self._picking or not self._in_view():
             return
         self._keep = None
+        self._drop_replaced()
         if self.win.kit_owns_view():
             self._pending = True                         # ``_on_view`` comes back to it when the edit ends
             return
         row = self.win._current_row()
         if row is None:
+            self._on_empty_list()
             return
         choice = self.choice()
         have = next((e for e in self.entries if e.ident == row.id and not e.origin and e.choice == choice and self._up_to_date(e, row)), None)
@@ -644,15 +666,22 @@ class ForceFieldPanel(QWidget):
         if choice.ff and F.BACKENDS[choice.ff].external:
             self.set_current(None)
             return
-        if self._glance is not None:
-            self._pending = True                         # one at a time; the latest selection is looked at next
-            return
         item = self._item(row)
         if item is None:
             self.set_current(None)
             return
+        if self._glance is not None:                     # one at a time; the latest selection is looked at next
+            g = self._glance
+            self._pending = g.items != [item] or g.choice != choice or g.stamp != overrides_stamp(choice.overrides_file)
+            return
+        self._pending = False
         self._glance = TypeWorker([item], choice, lambda: bool(getattr(self.win, "_closing", False)))
         workers.start(self._glance, self.win, self._on_glance, self._on_glance_failed)
+
+    def _on_empty_list(self) -> None:
+        """The Molecules list has no molecule to show any more: the page's own stays in the views."""
+        if self.current is not None and self._in_view() and self.win._current_row() is None:
+            self.set_current(self.current, show=True)
 
     @staticmethod
     def _same_structure(e, row) -> bool:
@@ -685,21 +714,21 @@ class ForceFieldPanel(QWidget):
     def _on_clicked(self) -> None:
         """A click on the molecule that is selected already: back to it from a folder's molecule, a scan's geometry, the form a force field
         typed or an empty dock."""
-        if self._in_view() and (self.current is None or self.current.origin or self.mapping() is None or self.win.structure_shown()):
+        e, row = self.current, self.win._current_row()
+        if self._in_view() and row is not None and (e is None or e.origin or e.ident != row.id or self.win.structure_shown()):
+            self._keep = self._at = None
             self.win.show_selected()
             self._look_at_selected()
 
     def on_shown(self) -> None:
         """A dock of the page came into view. What was picked stays, unless the list or the overrides file moved on meanwhile."""
+        self._drop_replaced()
         e, row = self.current, self.win._current_row()
-        if e is not None and e.origin:
-            if self.mapping() is None and not self.win.structure_shown():          # ``left`` gave the views back to the list
-                if row is not None:
-                    self._look_at_selected()
-                else:
-                    self.bring_into_view()
-        elif e is None or row is None or e.ident != row.id or not self._up_to_date(e, row):
+        if e is None or self._at != self.win.mol_list.current_id() or (
+                not e.origin and row is not None and e.ident == row.id and not self._up_to_date(e, row)):
             self._look_at_selected()
+        else:
+            self._settle()
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt's name
         super().showEvent(event)
@@ -711,19 +740,53 @@ class ForceFieldPanel(QWidget):
             self.win.show_selected()
 
     # ------------------------------------------------------------------ the current molecule
+    # The dock and the tables are about one entry, ``current``. It comes from the Molecules list, which it then follows (the selected
+    # molecule with the form's force field), or it was picked: a row of a table, a folder. A picked one stays until the list or the form
+    # is used again, whatever else happens meanwhile: molecules that get their parameters, results that are read, an edit that ends.
+    # The views follow ``current``, and all that changes them or it ends in ``_settle``.
     def set_current(self, entry, show: bool = False) -> None:
-        """Make ``entry`` the molecule that One molecule and this dock show; ``show`` also brings it into the 2D and 3D views."""
-        if entry is not self.current:
-            self.current = entry
+        """Make ``entry`` the molecule that One molecule and this dock show. ``show``: it was picked, so it goes into the 2D and 3D views and
+        is selected in the list, when that has it."""
+        changed, self.current = entry is not self.current, entry
+        if changed:
             self._show_summary()
             self.currentChanged.emit()
         if show and entry is not None:
+            self._pending = False                         # a look at the list's molecule that is still to come
             self.bring_into_view()
             self._keep = entry
+        self._at = self.win.mol_list.current_id()
+        self._settle()
+
+    def _replace_current(self, old, new) -> None:
+        """``new`` is the molecule of ``old`` with the parameters it has now."""
+        if self._keep is old:
+            self._keep = new
+        if self._own is not None and self._own[0] is old and new.tm is not None and new.smiles == old.smiles:
+            self._own = (new, self._own[1])
+        self.current = new
+        self._show_summary()
+        self.currentChanged.emit()
+        self._settle()
 
     def _kept(self) -> bool:
-        """The current molecule was picked after the work that ends now was started, so it stays."""
-        return self._keep is not None and self._keep is self.current
+        """The current molecule was picked, and the list has not moved on since."""
+        return self._keep is not None and self._keep is self.current and self._at == self.win.mol_list.current_id()
+
+    def _settle(self) -> None:
+        """Make the views agree with the current molecule, after either of them changed. A scan's geometry stays until its tab is left."""
+        e, win = self.current, self.win
+        if self._moving or not self._in_view() or win.kit_owns_view() or win._surface_preview:
+            return
+        own = self._own is not None and self._own[1] is win.shown_mol
+        if (own and self._own[0] is e) or (win.structure_shown() and not own):
+            return
+        own_only = e is not None and (e.origin or win.model.row(e.ident) is None)         # the list does not have it
+        if e is not None and self._at == win.mol_list.current_id() and (own_only or self._kept()):
+            if own_only or self.mapping() is None:
+                self.bring_into_view()
+        elif own:
+            win.show_selected()
 
     def look(self, e) -> Look:
         known = self._looks.get(id(e))
@@ -844,32 +907,48 @@ class ForceFieldPanel(QWidget):
 
     def bring_into_view(self) -> bool:
         """The current molecule in the 2D and 3D views: the list's molecule when it is one of them, else its own geometry (a folder's
-        molecule, or one the list has in another form, such as an acid that was built as its anion)."""
+        molecule, or one the list has in another form, such as an acid that was built as its anion). False when that has to wait."""
         e, win = self.current, self.win
-        if e is None or win.kit_owns_view() or win._surface_preview:
+        if e is None or self._moving:
             return False
-        if self._own is not None and self._own[0] is e and self._own[1] is win.shown_mol:
-            return True
-        row = win.model.row(e.ident) if e.ident and not e.origin else None
-        if row is not None and win.mol_list.current_id() != e.ident:
-            self._picking = True                          # the row picked here stays, whatever the form's force field is
-            try:
-                win.mol_list.select_id(e.ident)
-            finally:
-                self._picking = False
-        elif row is not None:
-            win.show_selected()                           # the built molecule, where a folder's or a scan's was shown
-        if e.tm is None:
-            return False                                  # refused: the list has it, the tables have nothing to mark
-        if row is not None and getattr(win, "_loading", None) == e.ident:
-            return False                                  # its result is being read: ``_on_view`` follows
-        if row is not None and self.mapping() is not None:
-            return True
-        name = f"{e.name} from {Path(e.origin).name}" if e.origin else e.name
-        if not win.show_structure(entry_mol(e.tm), e.tm.charges, name):
-            return False
-        self._own = (e, win.shown_mol)
-        return self.mapping() is not None
+        self._moving = True
+        try:
+            row = win.model.row(e.ident) if e.ident and not e.origin else None
+            if row is not None and win.mol_list.current_id() != e.ident:
+                self._picking = True                      # the row picked here stays, whatever the form's force field is
+                try:
+                    win.mol_list.select_id(e.ident)
+                finally:
+                    self._picking = False
+            if win.kit_owns_view() or win._surface_preview:
+                return False                              # ``_on_view`` follows when they give the views back
+            if self._own is not None and self._own[0] is e and self._own[1] is win.shown_mol:
+                return True
+            if row is not None or e.tm is None:
+                win.show_selected()                       # the built molecule, where a folder's or a scan's was shown
+            if e.tm is None:
+                return False                              # refused: there is nothing to mark
+            if row is not None and getattr(win, "_loading", None) == e.ident:
+                return False                              # its result is being read: ``_on_view`` follows
+            before = self.mapping()
+            if row is not None and before is not None:
+                return True
+            name = f"{e.name} from {Path(e.origin).name}" if e.origin else e.name
+            if not win.show_structure(entry_mol(e.tm), e.tm.charges, name):
+                return False
+            self._own = (e, win.shown_mol)
+            if before is not None and before != self.mapping():      # the tables had the numbers of the molecule shown before
+                self.currentChanged.emit()
+                self._fill_fits(e)
+            return self.mapping() is not None
+        finally:
+            self._moving = False
+
+    def end_scan(self) -> None:
+        """The geometry of a scan leaves the views."""
+        if self.win.structure_shown() and not (self._own is not None and self._own[1] is self.win.shown_mol):
+            self.win.show_selected()
+            self._settle()
 
     def mark(self, atoms) -> bool:
         """Select ``atoms`` (the current molecule's own numbers) in the 2D and 3D views."""
@@ -885,7 +964,6 @@ class ForceFieldPanel(QWidget):
 
     def _on_view(self) -> None:
         """The list's molecule was shown (again): the numbers in the tables are the view's."""
-        wait, self._wait = self._wait, None
         if self._pending and self._glance is None and not self.win.kit_owns_view():
             self._pending = False
             self._look_at_selected()
@@ -894,8 +972,11 @@ class ForceFieldPanel(QWidget):
         self.currentChanged.emit()
         if self.current.tm is not None:
             self._fill_fits(self.current)
-        if wait is not None and wait[0] is self.current and self.mapping() is not None:
-            self.mark(wait[1])
+        self._settle()
+        if self._wait is not None and not self._moving and not self.win.kit_owns_view():
+            (e, atoms), self._wait = self._wait, None
+            if e is self.current:
+                self.mark(atoms)
 
     # ------------------------------------------------------------------ what the tables ask for
     def to_compare(self) -> tuple[list, str]:
@@ -1059,8 +1140,8 @@ class ParametersPanel(QTabWidget):
 
     def _on_tab(self, _i: int) -> None:
         """The Fits tab puts a scan's geometry into the views; the other tables are about the current molecule."""
-        if self.currentWidget() is not self.fits and self.isVisible() and self.win.structure_shown() and not self.panel.bring_into_view():
-            self.win.show_selected()
+        if self.currentWidget() is not self.fits and self.isVisible():
+            self.panel.end_scan()
 
     def refresh_units(self) -> None:
         self.parameters.fill()

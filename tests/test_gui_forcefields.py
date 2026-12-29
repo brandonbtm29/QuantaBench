@@ -102,6 +102,11 @@ def _row(table, name):
     return table.proxy.index(shown.index(name), 0)
 
 
+def _in_list(w, ident):
+    v = w.mol_list
+    return v.proxy.index(next(i for i in range(v.count()) if v.row_at(i).id == ident), 1)
+
+
 def _slow(monkeypatch, seconds):
     """Typing takes at least ``seconds`` a molecule, as it does for a large one."""
     real = FC.type_one
@@ -444,7 +449,7 @@ def test_a_list_that_moved_on(win):
     assert p.type_selected() and _wait(lambda: p.worker is None) and [e.ident for e in p.entries].count("hexane") == 2
     win.model.row("hexane").smiles = "CCCCCCC"
     p._look_at_selected()
-    assert _wait(lambda: p.current.smiles == "CCCCCCC") and [e.smiles for e in p.entries if e.ident == "hexane"] == ["CCCCCCC"]
+    assert _wait(lambda: p.current is not None and p.current.smiles == "CCCCCCC") and [e.smiles for e in p.entries if e.ident == "hexane"] == ["CCCCCCC"]
     # another project
     assert p.type_all()
     win.project._reset()
@@ -498,6 +503,181 @@ def test_a_folders_molecule_that_was_picked_stays(win, tmp_path, monkeypatch):
     assert _wait(lambda: win.shown_mol is None)
     win.set_workspace("forcefields")
     assert _wait(lambda: win.shown_mol is not None) and win.shown_mol.GetNumAtoms() == 15 and p.current.origin
+
+
+def _folder(tmp_path, name="dma"):
+    """A folder with dimethylacetamide as ``ff build`` leaves it: 15 atoms."""
+    from quantabench.md import ff_any as A
+
+    A.write_folder(FC.type_one("CC(=O)N(C)C", name, choice=FC.Choice(ff="oplsaa-any", charges="published")).tm, tmp_path / name)
+    return str(tmp_path / name)
+
+
+def _agree(w):
+    """The dock, the highlighted row, the list, the views and the status bar are about one molecule, which Simulate would get. Returns it."""
+    p, t = w.forcefield_panel, w.parameters_panel.molecules
+    e = p.current
+    assert e is not None and e.name in p.title.text() and [x is e for x in t.selected()] == [True]
+    assert t.table.line_at(t.table.currentIndex()).data is e
+    if w.model.row(e.ident) is not None and not e.origin:
+        assert w.mol_list.current_id() == e.ident
+    else:
+        assert w.structure_shown() and p._own[0] is e
+    assert e.tm is None or p.mapping() is not None
+    assert (e.ident if e.ident and not w.structure_shown() else e.name) in w.mol_status.text()
+    return e
+
+
+def test_a_row_picked_right_after_a_click_in_the_list_stays(win, tmp_path, monkeypatch):
+    """Typing the molecule that was clicked in the list ends after the pick: it must not come back, above all not in Simulate."""
+    p, t = win.forcefield_panel, win.parameters_panel
+    assert p.add_folders([_folder(tmp_path)]) == 1
+    e = p.current
+    _slow(monkeypatch, 0.3)
+    for ident in ("ether", "hexane"):
+        win.mol_list.scrollTo(_in_list(win, ident))
+        _click(win.mol_list, _in_list(win, ident))
+        assert p._glance is not None and win.mol_list.current_id() == ident
+        _click(t.molecules.table, _row(t.molecules.table, "dma"))
+        assert _wait(lambda: p._glance is None) and not _wait(lambda: p._glance is not None, 0.2)
+        assert _agree(win) is e
+    assert p.use_in_simulate() and win.simulate_panel.read_form().ff == "oplsaa-any"
+
+
+def test_the_list_and_the_form_take_the_page_back(win, tmp_path):
+    """After a folder's molecule: another force field, the buttons, and Clear."""
+    p = win.forcefield_panel
+    folder = _folder(tmp_path)
+    _select(win, "hexane")
+    for step in (lambda: _choose(win, ff="oplsaa-any"), p.type_all, p.type_selected):
+        p.remove([e for e in p.entries if e.origin])
+        assert p.add_folders([folder]) == 1 and _agree(win).origin
+        step()
+        assert _wait(lambda: p.worker is None and p._glance is None) and _agree(win).ident == "hexane"
+    p.remove([e for e in p.entries if e.origin])
+    assert p.add_folders([folder]) == 1
+    p.clear()
+    assert p.current is None and win.shown_mol.GetNumAtoms() == 20 and "hexane" in win.mol_status.text()
+
+
+def test_a_value_clicked_in_compare_stays_and_so_do_its_rows(win, tmp_path, monkeypatch):
+    from PySide6.QtCore import Qt
+
+    p, t = win.forcefield_panel, win.parameters_panel
+    _all(win)
+    assert p.add_folders([_folder(tmp_path)]) == 1
+    _select(win, "nitrile")
+    table = t.molecules.table
+    _click(table, _row(table, "hexane"))
+    _click(table, _row(table, "dma"), Qt.KeyboardModifier.ControlModifier)
+    _select(win, "nitrile")
+    _slow(monkeypatch, 0.1)
+    assert p.type_all()
+    t.setCurrentWidget(t.compare)
+    assert _wait(lambda: len(t.compare.entries) == 2)
+    row = next(i for i, ln in enumerate(t.compare.table.shown()) if ln.data is not None and ln.data.cells[1] is not None)
+    ix = t.compare.table.proxy.index(row, 3)
+    t.compare.table.scrollTo(ix)
+    _click(t.compare.table, ix)
+    marked = list(win.selection.atoms)
+    assert p.current.origin and marked and win.shown_mol.GetNumAtoms() == 15
+    assert _wait(lambda: p.worker is None) and p.current.origin and list(win.selection.atoms) == marked
+    # both rows are still the ones compared, though hexane has new parameters
+    assert [e.name for e in t.molecules.selected()] == ["hexane", "dma"] and all(any(x is e for x in p.entries) for e in t.molecules.selected())
+
+
+def test_the_arrow_keys_after_the_table_was_filled_again(win):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    t = win.parameters_panel.molecules
+    _all(win)
+    _click(t.table, _row(t.table, "nitrile"))
+    _all(win)
+    assert _agree(win).ident == "nitrile"
+    QTest.keyClick(t.table, Qt.Key.Key_Down)
+    assert _agree(win).ident == "amide"
+    _all(win)
+    _click(t.table, _row(t.table, "nitrile"), Qt.KeyboardModifier.ShiftModifier)
+    assert [e.ident for e in t.selected()] == ["nitrile", "amide"]
+
+
+def test_a_picked_molecule_comes_back_after_others_had_the_views(win, tmp_path):
+    """A run that ends, a Model Kit edit and the Surface Builder show the list's molecule for a moment."""
+    p, t = win.forcefield_panel, win.parameters_panel
+    _add_built(win, "built", "CCCCCC")
+    assert p.add_folders([_folder(tmp_path)]) == 1
+    e = _agree(win)
+    win._shown_key = None                                       # as when a run gives this molecule its result
+    win._on_molecule_selected()
+    assert _agree(win) is e
+    assert win.model_kit.edit_selected() and win.model_kit.active
+    win.model_kit.close_edit()
+    assert _agree(win) is e
+    win._surface_preview, win._shown_key, win.shown_mol = True, None, None
+    win._surface_dialog_closed()
+    assert _wait(lambda: win.structure_shown()) and _agree(win) is e
+    # picked while an edit has the views: the list follows at once, the views when it ends
+    assert win.model_kit.edit_selected() and win.mol_list.current_id() == "built"
+    other = FC.type_one("CCO", "ethanol", ident="hexane")
+    win.model.row("hexane").smiles = "CCO"
+    p.add([other])
+    _click(t.molecules.table, _row(t.molecules.table, "hexane"))
+    assert p.current is other and win.mol_list.current_id() == "hexane"
+    win.model_kit.close_edit()
+    assert p.current is other and win.mol_list.current_id() == "hexane" and p.mapping() is not None
+
+
+def test_an_acid_read_from_its_folder(win, tmp_path):
+    """The views wait for a result that is being read, then show the form that was typed."""
+    from quantabench.chem import export
+
+    p, t = win.forcefield_panel, win.parameters_panel
+    _add_built(win, "acid", "OC(=O)CCC", built="[O-]C(=O)CCC")
+    _choose(win, ff="oplsaa-any")
+    export.write_molecule(win.results.pinned["acid"], tmp_path / "acid", export.DEFAULT_FORMATS)
+    _select(win, "hexane")
+    win.results.discard("acid")
+    win.model.update("acid", folder=str(tmp_path / "acid"))
+    _click(t.molecules.table, _row(t.molecules.table, "acid"))
+    assert win._loading == "acid" and p.current.ident == "acid"
+    p.mark([0, 1])
+    assert _wait(lambda: win._loading is None and win.shown_mol.GetNumAtoms() == 14)
+    assert _agree(win).ident == "acid" and len(win.selection.atoms) == 2
+
+
+def test_rows_of_a_structure_that_is_gone(win):
+    """Replace while a program's force field waits for its button: no row with the old structure is left to pick."""
+    p = win.forcefield_panel
+    _select(win, "hexane")
+    _all(win)
+    p.ff_box.setCurrentIndex(p.ff_box.findData("gaff2"))
+    win.model.row("hexane").smiles = "CCCCCCC"
+    win.mol_list.currentIdChanged.emit("hexane")
+    assert "hexane" not in [e.ident for e in p.entries] and len(p.entries) == 3
+
+
+def test_an_emptied_list(win):
+    p = win.forcefield_panel
+    _select(win, "ether")
+    win.clear_all()
+    assert _wait(lambda: win.structure_shown()) and _agree(win).ident == "ether" and "0 molecules" in win.mol_status.text()
+    p.clear()
+    assert win.shown_mol is None and win.mol_status.text() == "0 molecules"
+
+
+def test_the_selected_line_stays_when_the_table_is_filled_again(win):
+    t = win.parameters_panel
+    _select(win, "hexane")
+    t.setCurrentWidget(t.parameters)
+    tree = t.parameters.tree
+    line = tree.topLevelItem(tree.topLevelItemCount() - 1).child(1)
+    tree.setCurrentItem(line)
+    want = line.text(0), line.text(1)
+    t.refresh_units()
+    assert (tree.currentItem().text(0), tree.currentItem().text(1)) == want and tree.currentItem().isSelected()
+    _select(win, "ether")
+    assert tree.currentItem() is None or tree.currentItem().text(0) != want[0]
 
 
 def test_back_from_the_geometry_of_a_scan_of_the_same_molecule(win):

@@ -1797,6 +1797,7 @@ class MainWindow(QMainWindow):
         self.mol_info.setText("")
         self._clear_notes()
         self.props_view.setText("")
+        self._update_molecule_status()
         self.setWindowTitle(f"QuantaBench {__version__}")
 
     def selected_input(self) -> inputs_mod.MoleculeInput | None:
