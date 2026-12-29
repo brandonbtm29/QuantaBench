@@ -447,9 +447,13 @@ def test_the_benchmark_runs_a_set_as_one_screen(engines, tmp_path, capsys):
     out = capsys.readouterr().out
     assert set(done) == {"gfn2/ion-pairs/guanidinium", "gfn2/ion-pairs/butylammonium"} and "Acetate ion pairs" in out and "alone is" not in out
     done["gfn2/ion-pairs/butylammonium"]["alone"]["guest"]["free_kcal"] -= 3.0             # the second run found a lower acetate
+    done["gfn2/ion-pairs/butylammonium"]["warning"] = "the pose search missed a better pose"
     file.write_text(json.dumps(done), encoding="utf-8")
     assert bench.main([str(file), "--set", "ion-pairs", "--report"]) == 0
-    assert "guanidinium: its CC(=O)[O-] alone is 3.0 kcal/mol above the lowest shape in this file" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "guanidinium: its CC(=O)[O-] alone is 3.0 kcal/mol above the lowest shape in this file" in out
+    assert "butylammonium: the pose search missed a better pose." in out
+    assert "Pose check: 1 of 2 pairs were tried in the poses of related molecules" in out
 
 
 def test_ghost_atoms_of_the_psi4_driver():

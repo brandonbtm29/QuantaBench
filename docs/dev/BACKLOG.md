@@ -3354,6 +3354,7 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
   −1.3 is measured (docs/BINDING.md). Open: the whole set with `scripts/binding_benchmark.py` on the workstation, into a new results file, and the other three sets, which are from the old recipe.
 - BIND-1g: weigh the shapes of a molecule alone by their free energies, as the poses are (at most RT ln 3 = 0.65 kcal/mol today).
 - BIND-1h: the lowest β ring has its CH2OH arms at 115 degrees. Check it with g-xTB or a density functional. If it is an artefact of GFN2-xTB with ALPB, the search needs another level.
+- BIND-1i, a warning when a related molecule's pose is better than the pair's own · in-PR 2026-12-29: `chem/pose_check.py`, docs/BINDING.md. Open: the check with cyclodextrins, g-xTB and CPCM-X.
 - BIND-1d: a build's list as guests from the table, and the result as a column.
 
 ### ISO-1: Surface tension against concentration · in-PR 2026-12-24 (branch `feat/isotherm`)

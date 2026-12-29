@@ -2009,7 +2009,9 @@ each at 298 K. A pose in which a proton moves is another species and is left out
   β-cyclodextrin (−0.90) came out in the wrong order. For the cyclodextrin the reason is known and repaired:
   the ring alone was in a worse shape than the ring in the pairs. The full test has not been run again, so
   cyclodextrins are not validated. One pair is no isotherm: chains, counter-ions, pores and PFAS holding on to
-  each other are missing.
+  each other are missing. The pose search is a sample. A pair is also tried in the poses of related molecules
+  of the same run, and the result warns when one of them would change ΔG by more than 0.5 kcal/mol. No warning
+  is no proof.
 - **Cost:** Minutes a pair of about 40 atoms; a cyclodextrin takes hours.
 - **Dispersion:** D4 in GFN2-xTB and g-xTB; a density functional needs its own.
 - **Solvation:** ALPB for geometries and frequencies, CPCM-X for the free energy of solvation (ALPB where xtb

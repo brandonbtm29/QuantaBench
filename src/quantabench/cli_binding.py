@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -36,9 +37,11 @@ def register(sub) -> None:
     p.add_argument("--counterpoise", action="store_true", help="with functional/basis: correct for the basis set superposition error")
     p.add_argument("--poses", type=int, default=X.POSES, help=f"start poses (default {X.POSES})")
     p.add_argument("--refine", type=int, default=X.REFINE, help=f"poses that get frequencies and energies (default {X.REFINE})")
+    p.add_argument("--no-pose-check", action="store_true", help="do not try each pair in the poses of related molecules of the run at the end, which "
+                                                                "warns of a pose search that missed a better pose")
     p.add_argument("--threads", type=int, default=0, help="processor threads (default: half of this computer's)")
     p.add_argument("--out", metavar="FILE", help="write a CSV, one row per pair")
-    p.add_argument("--structures", metavar="DIR", help="write each pair's best pose as an XYZ file")
+    p.add_argument("--structures", metavar="DIR", help="write each pair's best pose as an XYZ file, and a better one that its search missed")
     p.add_argument("--json", action="store_true")
     p.add_argument("-q", "--quiet", action="store_true", help="no progress on stderr")
     p.set_defaults(func=run)
@@ -60,7 +63,7 @@ def run(args) -> int:
             print("Give a molecule and what it binds to: --to GROUP, --to SMILES, or --groups.", file=sys.stderr)
             return 2
         setup = X.Setup(level=args.level, solvent=args.solvent, poses=args.poses, refine=args.refine, counterpoise=args.counterpoise,
-                        threads=args.threads or max(1, (os.cpu_count() or 2) // 2))
+                        threads=args.threads or max(1, (os.cpu_count() or 2) // 2), pose_check=not args.no_pose_check)
 
         def tick(i: int, n: int, what: str) -> None:
             if not args.quiet:
@@ -73,17 +76,33 @@ def run(args) -> int:
 
         many = len(guests) * len(hosts) > 1
         done = []
-        for b in X.screen(hosts, guests, setup, progress=tick, on_error=lost if many else None):
+        behind = False
+
+        def write(pairs) -> list[str]:
+            """The table and the poses of ``pairs``. Returns what went wrong: Excel locks a table that is open in it, and the poses can still be written."""
+            wrong = []
+            try:
+                if args.out:
+                    X.write_csv(args.out, done)
+            except OSError as exc:
+                wrong.append(str(exc))
+            try:
+                for b in pairs if args.structures else ():
+                    _write_structure(Path(args.structures).expanduser(), b)
+            except OSError as exc:
+                wrong.append(str(exc))
+            return wrong
+
+        def keep(b) -> None:                                                  # after every pair, so a stopped run keeps what it has
+            nonlocal behind
+            behind = bool(write([b])) or behind
+
+        _can_write(args)
+        # a pair changes later when another one finds a lower shape of a molecule alone, or when the check at the end warns of its search
+        for b in X.screen(hosts, guests, setup, progress=tick, on_error=lost if many else None, on_revised=keep):
             done.append(b)
-            if args.out:                                                      # after every pair, so a stopped run keeps what it has
-                X.write_csv(args.out, done)
-            if args.structures:
-                _write_structure(Path(args.structures).expanduser(), b)
-        if any(b.revised for b in done):                                      # a later pair found a lower shape of a molecule alone
-            if args.out:
-                X.write_csv(args.out, done)
-            for b in done if args.structures else ():
-                _write_structure(Path(args.structures).expanduser(), b)
+            keep(b)
+        unwritten = write(done) if behind else []
     except (ValueError, OSError, RuntimeError) as exc:
         print(f"binding: {exc}", file=sys.stderr)
         return 2 if isinstance(exc, ValueError) else 1
@@ -93,12 +112,48 @@ def run(args) -> int:
         print("\n".join(X.report(done)))
     for f in failed:
         print(f"failed: {f}", file=sys.stderr)
+    if unwritten:
+        print(f"binding: the files lack the last results, because one could not be written: {'; '.join(unwritten)}", file=sys.stderr)
+        return 1
     if args.out and done:
         print(f"Wrote {len(done)} pairs to {args.out}", file=sys.stderr)
     return 1 if failed and not done else 0
 
 
+def _can_write(args) -> None:
+    """Say before hours of computing that there is no place for the results. An old table is left as it is."""
+    import tempfile
+
+    if args.out:
+        out = Path(args.out).expanduser()
+        if out.exists():
+            open(out, "r+b").close()
+        elif not out.parent.is_dir():
+            raise FileNotFoundError(f"there is no folder {out.parent} for {out.name}")
+        else:
+            tempfile.TemporaryFile(dir=out.parent).close()
+    if args.structures:
+        folder = Path(args.structures).expanduser()
+        folder.mkdir(parents=True, exist_ok=True)
+        tempfile.TemporaryFile(dir=folder).close()
+
+
 def _write_structure(folder: Path, b) -> None:
     folder.mkdir(parents=True, exist_ok=True)
-    name = "_".join(re.sub(r"[^A-Za-z0-9.+-]+", "-", x).strip("-")[:40] or "x" for x in (b.guest, b.host))
+    name = f"{_file_name(b.guest, b.guest_smiles)}_{_file_name(b.host, b.host_smiles)}"
     (folder / f"{name}.xyz").write_text(b.xyz(), encoding="utf-8")
+    missed = folder / f"{name}.missed.xyz"
+    if b.missed is not None:
+        missed.write_text(b.missed_xyz(), encoding="utf-8")
+    else:
+        missed.unlink(missing_ok=True)                                        # from an earlier run into the same folder
+
+
+def _file_name(name: str, smiles: str) -> str:
+    """The name of a molecule in a file name. One that has to be cut gets a mark from its SMILES, or two long acids would share a file. So does a
+    SMILES that stands for the name, unless it is plain: an acid and its anion differ only by signs that a file name cannot have, and benzene
+    and cyclohexane by capitals, which are the same to Windows."""
+    clean = re.sub(r"[^A-Za-z0-9.+-]+", "-", name).strip("-") or "x"
+    if len(clean) <= 40 and (name != smiles or re.fullmatch(r"[A-Z0-9]+", name)):
+        return clean
+    return f"{clean[:32]}-{hashlib.sha256(smiles.encode()).hexdigest()[:7]}"
