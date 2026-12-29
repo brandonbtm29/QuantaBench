@@ -1490,7 +1490,8 @@ def new_run_dir(base: str | Path, label: str) -> Path:
 def run(inputs: list[MoleculeInput], cfg: BuildConfig, progress: ProgressFn = _noop,
         should_stop: Callable[[], bool] = lambda: False, log: Callable[[str], None] = _noop,
         run_dir: Path | None = None,
-        on_result: Callable[[MoleculeResult], None] = _noop) -> tuple[list[MoleculeResult], Path | None]:
+        on_result: Callable[[MoleculeResult], None] = _noop, control=None) -> tuple[list[MoleculeResult], Path | None]:
+    """``control``: a ``jobs.BatchControl``, for a run that follows this computer's pause."""
     threads = resources.apply_thread_limits(priority.budget_of(cfg))   # threads 0: all but the free ones
     device = gpu_env.device_for(cfg)                  # "gpuenv:cuda:0": ML refinements in the GPU environment
     log(f"Resources: {threads} CPU threads, device {gpu_env.describe(device)}")
@@ -1500,23 +1501,50 @@ def run(inputs: list[MoleculeInput], cfg: BuildConfig, progress: ProgressFn = _n
     inputs = salts.expand(inputs, cfg, log)            # counter-ions as entries of their own (counterion_entries)
     try:
         with priority.children_at(cfg.priority):      # xtb, CREST, Psi4 started here run at the run's priority
-            return _run_inputs(inputs, cfg, device, threads, progress, should_stop, log, run_dir, on_result)
+            return _run_inputs(inputs, cfg, device, threads, progress, should_stop, log, run_dir, on_result, control)
     finally:
         gpu_worker.close_all()                        # a helper's GPU context ends with the run
 
 
-def _run_inputs(inputs, cfg, device, threads, progress, should_stop, log, run_dir, on_result):
+def _may_start(control, should_stop, log) -> bool:
+    """Wait while a pause holds; False once the run is cancelled."""
+    told = False
+    while not should_stop():
+        if control is None or control.poll() == "run":
+            if told:
+                log("Resumed")
+            return True
+        control.interrupt = False                     # nothing runs now
+        if not told:
+            told = True
+            log("Paused: no molecule starts until the resume" + (f": {control.why}" if control.why else ""))
+        time.sleep(0.2)
+    return False
+
+
+def _run_inputs(inputs, cfg, device, threads, progress, should_stop, log, run_dir, on_result, control=None):
+    def stop_now() -> bool:                           # a cancel, or a pause "now" that comes meanwhile
+        if control is not None:
+            control.poll()
+        return should_stop() or (control is not None and control.stopping_running)
+
     if cfg.write_files and run_dir is None:
         label = inputs[0].id if len(inputs) == 1 else f"batch_{len(inputs)}"
         run_dir = new_run_dir(cfg.output_dir or Settings().output_path(), label)
     results = []
     total = len(inputs)
     for i, inp in enumerate(inputs):
-        if should_stop():
+        res = None
+        while res is None and _may_start(control, should_stop, log):
+            progress(i, total, "start", inp.id)
+            res = run_molecule_limited(inp, cfg, device, threads, stop_now, log,
+                                       stage=lambda s, i=i, inp=inp: progress(i, total, s, inp.id))
+            if res.status == "cancelled" and control is not None and not should_stop():
+                log(f"Paused now: {inp.id} stopped at a checkpoint; it starts again on resume")
+                progress(i, total, "queued", inp.id)   # it no longer runs
+                res = None
+        if res is None:
             break
-        progress(i, total, "start", inp.id)
-        res = run_molecule_limited(inp, cfg, device, threads, should_stop, log,
-                                   stage=lambda s, i=i, inp=inp: progress(i, total, s, inp.id))
         if cfg.write_files and run_dir is not None and res.status == "ok":
             files = export.write_molecule(res, run_dir / inp.id, cfg.formats)
             res.files = [str(p) for p in files]
@@ -1529,4 +1557,6 @@ def _run_inputs(inputs, cfg, device, threads, progress, should_stop, log, run_di
     line = fallback_summary(fallback_count(results), len(results))
     if line:
         log(line)
+    if not results and run_dir is not None and not Path(run_dir).exists():
+        run_dir = None                                # cancelled before anything was written (during a pause, say)
     return results, run_dir

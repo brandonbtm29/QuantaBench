@@ -49,6 +49,7 @@ from PySide6.QtWidgets import (
 
 from ..dist import campaign as C
 from . import workers
+from .computer_pause import PauseNotice
 
 REFRESH_MS = 30_000
 MACHINE_COLUMNS = ("Machine", "State", "Now", "Done", "Failed", "Last change", "Stop file")
@@ -97,6 +98,7 @@ class CampaignsPanel(QWidget):
         self.ov: dict | None = None
         self.extra: list[str] = []               # campaigns opened by hand (Open folder...)
         self._loading = False
+        self._again = False                      # the pause of a computer has changed while a look was under way
         self._finding = False
         self._acting = False
         self.loaded_at = 0.0
@@ -126,6 +128,8 @@ class CampaignsPanel(QWidget):
         self.summary.setWordWrap(True)
         self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.summary)
+        self.notice = PauseNotice(self._lift)
+        lay.addWidget(self.notice)
         self.machines = QTreeWidget()
         self.machines.setObjectName("campaign_machines")
         self.machines.setHeaderLabels(list(MACHINE_COLUMNS))
@@ -256,18 +260,28 @@ class CampaignsPanel(QWidget):
             QDesktopServices.openUrl(QUrl.fromLocalFile(f))
 
     # ------------------------------------------------------------------ reading
+    def look_again(self) -> None:
+        """The pause of a computer has changed: show it, also when a look that began before the change is still under way."""
+        if self._loading:
+            self._again = True
+        elif self.isVisible():
+            self.refresh()
+
     def refresh(self, wait: bool = False):
         folder = self.current()
         if not folder or self._loading:
             return None
+        self._again = False
 
         def done(ov):
             self._loading = False
             if ov is not None and ov.get("folder") == str(Path(folder)) and folder == self.current():
                 self.show_overview(ov)
+            if self._again:
+                self.refresh()
 
         def failed(msg):
-            self._loading = False
+            self._loading = self._again = False
             self.summary.setText(f"Could not read {folder}: {msg}")
 
         if wait:
@@ -359,8 +373,12 @@ class CampaignsPanel(QWidget):
         self._buttons(v)
         if v is None:
             self.log.setPlainText("")
+            self.notice.show_pause(None, None)
             return
         self.detail.setText(v.detail or v.state)
+        self.notice.show_pause(v.machine, v.computer)
+        if getattr(self.win, "computer_pause", None) is not None:
+            self.win.computer_pause.check()          # the notice's link may just have lifted it
         lines = (self.ov or {}).get("logs", {}).get(v.machine) or []
         self.log.setPlainText("\n".join(lines) or f"No log/{v.machine}.log yet")
         self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
@@ -412,6 +430,14 @@ class CampaignsPanel(QWidget):
         workers.start(workers.FunctionWorker(fn), self, done, failed)
         return None
 
+    def _lift(self, fn) -> None:
+        """The pause notice's link: lift the pause of the computer or of every computer, and read the campaign again."""
+        def done(text) -> None:
+            self.result.setText(str(text))
+            self.refresh()
+
+        workers.start(workers.FunctionWorker(fn), self, done, self.result.setText)
+
     # ------------------------------------------------------------------ shown or not
     def on_visibility(self, visible: bool) -> None:
         if visible:
@@ -458,5 +484,7 @@ def install(win) -> None:
             action.menu().addAction(toggle)
             break
     dock.visibilityChanged.connect(panel.on_visibility)
+    if getattr(win, "computer_pause", None) is not None:
+        win.computer_pause.changed.connect(lambda _st: panel.look_again())
     win.campaigns_dock = dock
     win.campaigns_panel = panel

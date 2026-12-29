@@ -244,13 +244,15 @@ def test_machines_dock_split_share_pause_and_budget(tmp_path, monkeypatch):
     split.combo.setCurrentIndex(1)
     c = sm.load().machine_control_for("tower-test")
     assert c["split"] == "manual" and c["weight"] == 3.0
-    # pause this computer: its pause file (its worker, a grid's local share and this window's batch follow it)
-    t.cellWidget(row[here], COL["Run"]).click()
+    # Pause holds all the work of this computer (PAUSE-1, tests/test_gui_computer_pause.py); the arrow has its molecule jobs alone: its
+    # pause file (its worker, a grid's local share and this window's batch follow it)
+    arrow = {a.text(): a for a in t.cellWidget(row[here], COL["Run"]).menu().actions()}
+    arrow["Pause its molecule jobs only"].trigger()
     assert control.read_pause()["paused"] and "Paused this computer" in panel.note.text()
     assert t.item(row[here], COL["Status"]).text().startswith("paused (drain)")
     assert t.cellWidget(row[here], COL["Run"]).text() == "Resume"
     t.cellWidget(row[here], COL["Run"]).click()
-    assert not control.read_pause()["paused"]
+    assert not control.read_pause()["paused"] and t.cellWidget(row[here], COL["Run"]).text() == "Pause"
     # pause a worker: through its worker, off the GUI thread
     panel.pause("tower-test", True, "now")
     assert _wait(app, lambda: paused_calls) and paused_calls[0] == ("http://100.101.1.2:8765", True, "now")

@@ -87,7 +87,9 @@ def test_pipeline_pages_map_onto_build_config_and_settings(tmp_path):
 
 
 def test_settings_engines_tab_round_trip_and_detection(tmp_path, monkeypatch):
-    from PySide6.QtWidgets import QTabWidget
+    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QScrollArea, QTabWidget
 
     from quantabench import settings as sm
     from quantabench.chem import external
@@ -102,6 +104,23 @@ def test_settings_engines_tab_round_trip_and_detection(tmp_path, monkeypatch):
                                                                  "Surfaces && radii", "Display", "Controls", "Lookups",
                                                                  "Engines", "Machines", "Folders"]
     assert d.program_paths["xtb"].text() == "~/bin/xtb"
+    tabs.setCurrentIndex([tabs.tabText(i) for i in range(tabs.count())].index("Engines"))
+    d.show()
+    app.processEvents()
+    assert all(e.height() >= e.minimumSizeHint().height() for e in d.program_paths.values())     # none squeezed flat
+    page = d.program_paths["xtb"]
+    while not isinstance(page, QScrollArea):
+        page = page.parentWidget()
+    d.resize(d.width(), 640)
+    app.processEvents()
+    page.ensureWidgetVisible(d.qm_memory)
+    app.processEvents()
+    bar, memory = page.verticalScrollBar(), d.qm_memory.value()
+    at, spot = bar.value(), QPointF(d.qm_memory.mapTo(d, d.qm_memory.rect().center()))
+    QTest.wheelEvent(d.windowHandle(), spot, QPoint(0, -120 if at < bar.maximum() else 120))
+    app.processEvents()
+    assert bar.value() != at and d.qm_memory.value() == memory    # over a number that was not clicked into the page scrolls
+    d.hide()
     d.program_paths["xtb"].setText("")
     d.program_paths["crest"].setText("wsl:/home/u/miniforge3/envs/qb-tools/bin/crest")
     d.scratch.setText(str(tmp_path / "scratch"))
@@ -130,6 +149,7 @@ def test_settings_engines_tab_round_trip_and_detection(tmp_path, monkeypatch):
     assert _wait(app, lambda: "Searching" not in d.program_report.toPlainText())
     text = d.program_report.toPlainText()
     assert "xtb: not found" in text and "Psi4: not found" in text
+    assert "ligpargen: not found" in text and "ligpargen" in d.program_paths     # where its "not found" message sends people
     assert "crest: version ?" in text and "wsl:" in text          # a wsl: path is taken as given
     assert dict(os.environ) == env_before
     assert _wait(app, lambda: not d.__dict__.get("_live_workers"))   # the detection thread has ended

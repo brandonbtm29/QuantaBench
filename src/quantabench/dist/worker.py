@@ -23,6 +23,9 @@ API (version 1; every request needs ``Authorization: Bearer <settings.dist.worke
     POST /v1/pause                   {"paused": true|false, "mode": "drain"|"now"}: pause this machine (DIST-7): it
                                      takes no new molecules; "drain" lets the running ones finish, "now" stops them
                                      at their next checkpoint. Saved, so a restart stays paused until resumed.
+                                     This is the worker's own pause; the one of the whole computer, and of every
+                                     computer, comes with the synced settings (``dist.pause``). The queue it answers
+                                     with is "paused" under any of them, "own_paused" only under its own.
     POST /v1/bench                   {"methods": ["md"], "by"?: machine}: run this machine's MD benchmark again now
                                      (MD-BENCH-3; the Machines dock's re-run for another machine). New jobs wait
                                      meanwhile; refused (409) while a job runs, the machine is paused or a benchmark
@@ -652,6 +655,25 @@ def _lock_owner_alive(info: dict | None) -> bool:
     return abs(start - float(started)) < 1.0
 
 
+def lives_here(record: dict) -> bool | None:
+    """Whether the worker of this computer that wrote ``record`` (its status file) still runs. A worker that was killed, or lost to a reboot,
+    has not written that it ended. None when nothing tells: an older QuantaBench wrote no pid."""
+    if record.get("event") == "stop":
+        return False
+    pid, started = record.get("pid"), record.get("pid_started")
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return None
+    start = _process_start(pid)
+    if start is None or not isinstance(started, (int, float)) or abs(start - float(started)) < 1.0:
+        return start is not None
+    import psutil
+
+    try:                                          # another start: another process, or on Linux the clock has been set since
+        return re.search(r"quantabench(-cli)?(\.exe)? worker\b", " ".join(psutil.Process(pid).cmdline())) is not None
+    except (psutil.Error, OSError):               # it has just ended, or it is another account's, which the worker was not
+        return False
+
+
 @contextlib.contextmanager
 def keep_awake(log: Callable[[str], None] = _noop) -> Iterator[None]:
     """Keep the machine from idle-sleeping while a job runs: ``caffeinate -i -w <pid>`` on macOS (it also
@@ -845,6 +867,9 @@ class JobManager:
         self.pause_dir = Path(pause_dir).expanduser() if pause_dir else (self.state_dir or control_mod.state_dir())
         self.pause_info: dict = {"paused": False, "mode": "drain", "since": "", "by": "", "reason": ""}
         self.pause_mode = "drain"
+        # the pause of this computer with all its work, or of every computer (``dist.pause``): a second layer above
+        # ``paused``, which stays this worker's own (the battery and the time window change only that one)
+        self.over: dict = {"paused": False, "mode": "drain", "scope": "", "why": "", "at": {}}
         self._on_change = on_change
         self._watch_on = watch
         self._clock = control_mod.ClockWatch(interval=self.WATCH_S)
@@ -877,9 +902,20 @@ class JobManager:
         self._watch_thread: threading.Thread | None = None
         self._pause_key: tuple = (False, "drain", "")
 
+    @property
+    def at_rest(self) -> bool:
+        """No work starts: this worker is paused, or its computer, or every computer."""
+        return self.paused or bool(self.over["paused"])
+
+    @property
+    def stops_now(self) -> bool:
+        """At rest, and the molecules in progress are to stop as well."""
+        return (self.paused and self.pause_mode == "now") or (bool(self.over["paused"]) and self.over["mode"] == "now")
+
     # -------------------------------------------------------------- lifecycle
     def start(self) -> None:
         from . import control as control_mod
+        from . import pause as pause_mod
 
         st = control_mod.read_pause(self.pause_dir)     # a pause lasts across restarts until resumed (DIST-7)
         self._pause_key = (st["paused"], st["mode"], st["since"])     # the watcher acts when the file changes
@@ -890,6 +926,9 @@ class JobManager:
                       + (" (on battery)" if st["reason"] == "battery" else "")
                       + (" (outside its time window)" if st["reason"] == "window" else "")
                       + f": no job starts until `quantabench-cli worker resume` ({control_mod.pause_path(self.pause_dir)})")
+        self.over = pause_mod.state(None, self.name)
+        if self.over["paused"]:
+            self._log(f"No job starts here: {self.over['why']} ({pause_mod.resume_command(self.over)})")
         self._read_settings()
         self._check_window()                  # outside its time window it starts paused (before any job runs)
         if self.state_dir is not None:
@@ -979,7 +1018,7 @@ class JobManager:
                 if job.state not in STATES:
                     continue
                 self._jobs[job.id] = job
-                if job.state == "paused" and self.paused:
+                if job.state == "paused" and self.at_rest:
                     self._log(f"Job {job.id} ({job.label}) stays paused until this machine is resumed")
                     continue
                 if job.state not in ("running", "interrupted", "queued", "paused"):
@@ -1197,16 +1236,17 @@ class JobManager:
 
     def _mode_of(self, job: Job) -> str:
         """The batch mode a job should run in: paused machine -> drain, waiting for its grid client -> hold."""
-        if self.paused:
+        if self.at_rest:
             return "drain"
         if job.rejoin is not None:
             return "hold"
         return "run"
 
-    def _apply_mode(self, job: Job, interrupt: bool = False) -> None:
-        ctl = job.control
+    def _apply_mode(self, job: Job) -> None:
+        """Give a running batch its mode, and the interrupt while a pause that holds says "now"."""
+        ctl, mode = job.control, self._mode_of(job)
         if ctl is not None and job.state == "running":
-            ctl.set(mode=self._mode_of(job), interrupt=interrupt if self._mode_of(job) != "run" else False)
+            ctl.set(mode=mode, interrupt=mode != "run" and self.stops_now)
 
     def set_paused(self, paused: bool, mode: str = "drain", by: str = "", reason: str = "user",
                    persist: bool = True) -> dict:
@@ -1219,7 +1259,7 @@ class JobManager:
 
         mode = mode if mode in control_mod.PAUSE_MODES else "drain"
         with self._cond:
-            was = self.paused
+            was, rested = self.paused, self.at_rest
             self.paused = bool(paused)
             self.pause_mode = mode
             if persist:
@@ -1231,30 +1271,59 @@ class JobManager:
                     self.pause_info = {"paused": self.paused, "mode": mode, "since": _now(), "by": by, "reason": reason}
             else:
                 self.pause_info = control_mod.read_pause(self.pause_dir)
-            requeued = []
-            for job in self._jobs.values():
-                if job.state == "running":
-                    self._apply_mode(job, interrupt=self.paused and mode == "now")
-                elif job.state == "paused" and not self.paused:
-                    requeued.append(job)
-            for job in sorted(requeued, key=lambda j: j.created, reverse=True):
-                job.state = "queued"
-                if job.id not in self._queue:
-                    self._queue.appendleft(job.id)
-            if requeued or was != self.paused:
-                self._persist()
-            self._cond.notify_all()
+            requeued = self._settle(rested)
         if paused:
             self._log(("Paused now: molecules in progress stop at their next checkpoint" if mode == "now" else
                        "Paused: molecules in progress finish") + "; no new molecule starts"
                       + (f" (by {by})" if by else "") + (" (on battery)" if reason == "battery" else "")
                       + (f" (outside its time window {self._window_label()})" if reason == "window" else ""))
         elif was:
-            self._log("Resumed" + (f" (by {by})" if by else "") + (f"; {len(requeued)} paused job(s) go on"
-                                                                   if requeued else ""))
+            self._log("Resumed" + (f" (by {by})" if by else "")
+                      + (f"; {requeued} paused job(s) go on" if requeued else "")
+                      + (f"; no job starts yet: {self.over['why']}" if self.over["paused"] else ""))
         if self._on_change is not None and was != self.paused:
             self._on_change("pause")
         return dict(self.pause_info)
+
+    def _settle(self, rested: bool) -> int:
+        """Apply the pauses as they are now to every job (with the lock held): running batches get their mode, and
+        once nothing holds any more the paused jobs queue again, first. Returns how many. ``rested``: ``at_rest``
+        before the change."""
+        requeued = []
+        for job in self._jobs.values():
+            if job.state == "running":
+                self._apply_mode(job)
+            elif job.state == "paused" and not self.at_rest:
+                requeued.append(job)
+        for job in sorted(requeued, key=lambda j: j.created, reverse=True):
+            job.state = "queued"
+            if job.id not in self._queue:
+                self._queue.appendleft(job.id)
+        if requeued or rested != self.at_rest:
+            self._persist()
+        self._cond.notify_all()
+        return len(requeued)
+
+    def check_computer_pause(self) -> None:
+        """Follow the pause of this computer and of every computer (``dist.pause``; the watcher calls it)."""
+        from . import pause as pause_mod
+
+        st = pause_mod.state(None, self.name)
+        with self._cond:
+            old, rested = self.over, self.at_rest
+            self.over = st
+            if all(st[k] == old[k] for k in ("paused", "mode", "scope", "at")):
+                return
+            requeued = self._settle(rested)
+        if st["paused"] and any(st[k] != old[k] for k in ("paused", "mode", "scope")):
+            self._log(f"{st['why'][0].upper()}{st['why'][1:]}: "
+                      + ("molecules in progress stop at their next checkpoint" if st["mode"] == "now" else
+                         "molecules in progress finish") + "; no new molecule starts")
+        elif old["paused"] and not st["paused"]:
+            self._log("The pause of this computer is lifted" + (f"; {requeued} paused job(s) go on" if requeued else "")
+                      + ("; this worker stays paused by itself (`quantabench-cli worker resume`)" if self.paused else ""))
+        if self._on_change is not None:
+            self._on_change("pause")             # also says that this machine has seen the change
 
     def set_hold(self, reason: str) -> None:
         """Hold new jobs for ``reason`` (running ones finish), or release with ""; separate from a user's pause."""
@@ -1262,12 +1331,28 @@ class JobManager:
             self.hold = reason
             self._cond.notify_all()
 
+    @property
+    def every_only(self) -> bool:
+        """Only the pause of every computer holds this worker: it goes on when all the others do (a grid client reads it)."""
+        return bool(self.over["every"]) and not self.over["computer"] and not self.paused
+
+    def _pause_shown(self) -> dict | None:
+        """The pause that holds, as ``pause.json`` has it: this worker's own, else the computer's (reason "computer") or
+        that of every computer (reason "every"), with ``why`` in words."""
+        if self.over["paused"]:
+            return {"paused": True, "mode": "now" if self.stops_now else "drain", "since": self.over["since"],
+                    "by": self.over["by"], "reason": self.over["scope"], "why": self.over["why"], "own": self.paused}
+        return dict(self.pause_info) if self.paused else None
+
     def queue_state(self) -> dict:
+        from . import pause as pause_mod
+
         with self._lock:
             running = [j.id for j in self._jobs.values() if j.state == "running"]
-            return {"running": running, "queued": list(self._queue), "paused": self.paused,
+            return {"running": running, "queued": list(self._queue), "paused": self.at_rest,
                     "max_jobs": self.max_jobs, "hold": self.hold,
-                    "pause": dict(self.pause_info) if self.paused else None,
+                    "pause": self._pause_shown(), "own_paused": self.paused, "every_only": self.every_only,
+                    pause_mod.SEEN: pause_mod.seen(self.over),
                     "paused_jobs": [j.id for j in self._jobs.values() if j.state == "paused"],
                     "rejoin": [j.id for j in self._jobs.values() if j.rejoin is not None],
                     "last_wake": dict(self.last_wake) or None}
@@ -1493,6 +1578,7 @@ class JobManager:
                     self._pause_key = key
                     if st["paused"] != self.paused or (st["paused"] and st["mode"] != self.pause_mode):
                         self.set_paused(st["paused"], st["mode"], by=st["by"], reason=st["reason"], persist=False)
+                self.check_computer_pause()
                 away = self._clock.check()
                 if away:
                     self.on_wake(away, self._clock.asleep_from)
@@ -1524,7 +1610,7 @@ class JobManager:
     def _runner(self) -> None:
         while True:
             with self._cond:
-                while not self._stopping and (self.paused or self.hold or not self._queue
+                while not self._stopping and (self.at_rest or self.hold or not self._queue
                                               or self._jobs[self._queue[0]].rejoin is not None):
                     self._cond.wait(1.0)
                 if self._stopping:
@@ -1543,11 +1629,13 @@ class JobManager:
                     job.finished = _now() if job.state in FINAL_STATES else job.finished
                     if job.state in FINAL_STATES:
                         self._drop_inputs(job.id)
-                    if job.state == "paused" and not self.paused:   # resumed while its batch was stopping: go on
+                    if job.state == "paused" and not self.at_rest:   # resumed while its batch was stopping: go on
                         job.state = "queued"
                         self._queue.appendleft(job.id)
                         self._cond.notify_all()
                     self._persist()
+                if self.over["paused"] and self._on_change is not None:
+                    self._on_change("stopped")       # ``machines paused`` shows that nothing runs here any more
             except Exception as exc:  # bookkeeping must not end this thread: the queue would stall silently
                 self._log(f"Job {job.id}: could not record its end ({type(exc).__name__}: {exc})")
 
@@ -1585,7 +1673,7 @@ class JobManager:
                 job.handoff = jobs_mod.Handoff()
                 job.control = jobs_mod.BatchControl()
                 with self._lock:
-                    self._apply_mode(job, interrupt=self.paused and self.pause_mode == "now")
+                    self._apply_mode(job)
                 with keep_awake(log) if self._awake else contextlib.nullcontext():
                     jobs_mod.run_resumable(inputs or None, cfg, run_dir, progress=progress,
                                            should_stop=job.stop.is_set, log=log, lanes=lanes, chunk=chunk,
@@ -1716,7 +1804,7 @@ class JobManager:
         return {**{k: v for k, v in job.to_record().items() if k != "config"},
                 "method": job.config.get("method", ""), "run_folder": Path(job.run_dir).name,
                 "worker": self.name, "counts": counts, "progress": dict(job.progress), "log_tail": lines,
-                "machine_paused": self.paused, "rejoin": job.rejoin is not None,
+                "machine_paused": self.at_rest, "every_only": self.every_only, "rejoin": job.rejoin is not None,
                 "progress_record": _progress_record(job)}
 
 
@@ -2125,11 +2213,14 @@ class Worker:
         if not self.publish:
             return
         from . import control as control_mod
+        from . import pause as pause_mod
 
         with contextlib.suppress(Exception):
             q = self.manager.queue_state()
-            control_mod.publish_status(self.name, {"url": self.url, "event": what, "paused": q["paused"],
-                                                   "pause": q["pause"], "last_wake": q["last_wake"],
+            control_mod.publish_status(self.name, {"url": self.url, "event": what, "computer": pause_mod.key(), "paused": q["paused"],
+                                                   "pid": os.getpid(), "pid_started": _process_start(os.getpid()),
+                                                   "pause": q["pause"], "own_paused": q["own_paused"],
+                                                   pause_mod.SEEN: q[pause_mod.SEEN], "last_wake": q["last_wake"],
                                                    "battery": self.manager.battery or None,
                                                    "running": q["running"], "queued": len(q["queued"]),
                                                    "quantabench_version": __version__})
@@ -2293,8 +2384,9 @@ class Worker:
     def _run_benchmark(self, methods: list[str] | None = None) -> None:
         """Measure molecules/hour once (``profile.local_profile(bench=True)``), with new jobs held meanwhile,
         then publish the profile. A stop (Ctrl+C, the service stopping) ends it after the current molecule
-        and saves nothing; it runs again on the next start. ``methods``: what ``POST /v1/bench`` asked for (["md"]);
-        None = the join-time benchmark's own list (``_methods_to_measure``)."""
+        and saves nothing; it runs again on the next start. A pause of this computer "now" ends it too, and the join-time one
+        starts again after it. ``methods``: what ``POST /v1/bench`` asked for (["md"]); None = the join-time benchmark's own
+        list (``_methods_to_measure``)."""
         from . import profile as profile_mod
 
         asked = methods is not None
@@ -2305,11 +2397,32 @@ class Worker:
             self.log("Measuring this machine's throughput once, so other machines can size its share of a split "
                      "(a few minutes; jobs wait meanwhile; `worker --bench never` skips this)")
         last = {"state": "failed", "text": ""}
+        kw = {"max_seconds": self.bench_seconds} if self.bench_seconds else {}
+
+        def paused_now() -> bool:
+            return self.manager.over["paused"] and self.manager.over["mode"] == "now"
+
         try:
-            kw = {"max_seconds": self.bench_seconds} if self.bench_seconds else {}
-            prof = profile_mod.local_profile(bench=True, methods=methods if asked else self._methods_to_measure(),
-                                             address=self.url, should_stop=self._bench_stop.is_set, log=self.log,
-                                             **kw)
+            while True:
+                if not asked and self.manager.over["paused"]:
+                    self.log("The benchmark waits until this computer may work again")
+                    while self.manager.over["paused"] and not self._bench_stop.wait(self.manager.WATCH_S):
+                        pass
+                cut = threading.Event()             # a pause "now" that came while it ran: what was measured is not kept
+
+                def should_stop(cut=cut, was=paused_now()) -> bool:
+                    if paused_now() and not was:    # one asked for by hand on a computer that is paused already may run
+                        cut.set()
+                    return self._bench_stop.is_set() or cut.is_set()
+
+                prof = profile_mod.local_profile(bench=True, methods=methods if asked else self._methods_to_measure(),
+                                                 address=self.url, should_stop=should_stop, log=self.log, **kw)
+                if asked or not cut.is_set() or self._bench_stop.is_set():
+                    break
+            if cut.is_set() and not self._bench_stop.is_set():
+                self.log("Benchmark stopped, because this computer is paused now; nothing saved")
+                last = {"state": "stopped", "text": "stopped for the pause of this computer; nothing saved"}
+                return
             if self._bench_stop.is_set():
                 self.log("Benchmark stopped; nothing saved" + ("" if asked else " (it runs again on the next start)"))
                 last = {"state": "stopped", "text": "stopped; nothing saved"}

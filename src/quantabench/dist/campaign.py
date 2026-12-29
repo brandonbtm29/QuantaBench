@@ -38,7 +38,10 @@ from the synced files on each machine rather than stored. The agent:
    without hydrogen), runs ``md run`` in a process of its own, then ``md surface-tension --rerun lammps`` (the FP64
    frame check; the MacBook's single-precision sigma needs it) in the background while the next run starts.
 
-A ``STOP`` file in the campaign folder (or ``STOP_<machine>``) lets the current run finish and starts no new one.
+A ``STOP`` file in the campaign folder (or ``STOP_<machine>``) lets the current run finish and starts no new one; the
+agent ends. The pause of a computer, or of every computer (``dist.pause``), holds its agent beside its worker and its MD
+queue: the agent stays, waits, and goes on by itself. An agent that runs the campaign's own frozen code from before that
+pause existed does not know it.
 Two machines that claim the same slot during a network gap both run it under their own names; the summary uses the
 run that finished first and lists the other as a duplicate.
 
@@ -81,6 +84,10 @@ WATCHDOG_K = (150.0, 600.0)           # a slab or bulk temperature outside this 
 MAX_RERUNS = 2                        # frame reruns per run before its machine gives up on it
 MAX_STARTS = 6                        # md run / resume launches per run before its machine gives up on it
 PAUSE_GRACE_S = 60.0                  # wait before resuming a run that paused on request (its STOP file may follow)
+REST_POLL_S = 30.0                    # how often an agent looks again while its computer is paused (``dist.pause``)
+KEEP_POLL_S = 600.0                   # how often it then looks whether its unfinished runs begin to look abandoned
+AGENT_FRESH_S = 24 * 3600.0           # another computer's agent counts as alive when it was heard from within this time, or runs something
+AGENT_BEAT_S = 3600.0                 # an agent that only waits logs nothing: it writes the time into its agent.json this often
 STOP_GLOBAL = ("STOP", "STOP.txt")    # in the campaign folder: every machine finishes its run and starts no new one
 
 
@@ -822,7 +829,7 @@ def gpu_busy() -> bool:
         if p.info["pid"] == me:
             continue
         cmd = " ".join(p.info.get("cmdline") or [])
-        if "quantabench.md.openmm_run" in cmd or re.search(r"quantabench(\.cli)? md (run|resume) ", cmd):
+        if "quantabench.md.openmm_run" in cmd or re.search(r"quantabench(\.cli|-cli(\.exe)?)? md (run|resume) ", cmd):
             return True
     return False
 
@@ -870,8 +877,12 @@ class Agent:
         self.building: str = ""
         self.status_written = 0.0
         self._spec: Spec | None = None
+        self._seen: dict | None = None         # the computer's pause as ``agent.json`` has it
+        self._asked = False                    # the run that goes on was asked to stop, because the computer is paused "now"
+        self._kept = 0.0                       # when it last looked at its unfinished runs during a pause (``_keep_mine``)
+        self._beat = 0.0                       # when it last wrote into ``agent.json`` that it lives
         self.env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "QUANTABENCH_MD_DETACHED": "1",
-                    "OMP_NUM_THREADS": "1"}
+                    "QUANTABENCH_MD_STARTED_BY": "campaign", "OMP_NUM_THREADS": "1"}
 
     # ---------------------------------------------------------------------------------- small helpers
     def log(self, text: str) -> None:
@@ -887,6 +898,21 @@ class Agent:
     def stop_requested(self) -> str:
         return stop_reason(self.folder, self.machine)
 
+    def computer(self) -> dict:
+        """The pause of this computer, or of every computer (``dist.pause``), as it is now. Unlike a stop file it does not end the agent,
+        which waits and goes on by itself. ``agent.json`` says that the agent has seen it, and every hour that it lives."""
+        from . import pause as P
+
+        st = P.state(None, self.machine)
+        if P.seen(st) != self._seen or not 0.0 <= self.clock() - self._beat < AGENT_BEAT_S:
+            path = self.folder / LOG_DIR / f"{self.machine}.agent.json"
+            d = _read_json(path)
+            if d.get("pid") == os.getpid():
+                with contextlib.suppress(OSError):
+                    write_json(path, {**d, "beat": now_iso(), P.SEEN: P.seen(st)})
+                    self._seen, self._beat = P.seen(st), self.clock()
+        return st
+
     def note(self, name: str, **upd) -> None:
         """Update the run folder's campaign_run.json (only this machine writes its runs' notes)."""
         path = self.folder / RUNS_DIR / name / RUN_NOTE
@@ -901,6 +927,8 @@ class Agent:
         """Take this machine's agent lock (log/<machine>.agent.json); "" when taken, else who holds it."""
         import psutil
 
+        from . import pause as P
+
         path = self.folder / LOG_DIR / f"{self.machine}.agent.json"
         d = _read_json(path)
         pid, ct = d.get("pid"), d.get("create_time")
@@ -909,8 +937,9 @@ class Agent:
                 p = psutil.Process(int(pid))
                 if ct is None or abs(p.create_time() - float(ct)) < 1.0:
                     return f"pid {pid} since {d.get('started', '?')}"
+        self._seen = P.seen(P.state(None, self.machine))
         write_json(path, {"pid": os.getpid(), "create_time": psutil.Process().create_time(), "started": now_iso(),
-                          "code": code_version(), "python": sys.executable})
+                          "code": code_version(), "python": sys.executable, "computer": P.key(), P.SEEN: self._seen})
         return ""
 
     def unlock(self) -> None:
@@ -951,13 +980,31 @@ class Agent:
             self.log("agent done")
 
     def _loop(self) -> int:
-        idle_logged = False
+        idle_logged, rests = False, ()
+        asked: set[str] = set()                 # runs of an earlier agent that this one has asked to stop
         while True:
             self.poll_reruns()
             stop = self.stop_requested()
             if stop:
                 self.log(f"{stop} present: no new run")
                 return 0
+            over = self.computer()
+            if over["paused"]:
+                if rests != (over["scope"], over["mode"]):
+                    rests = (over["scope"], over["mode"])
+                    self.log(f"{over['why']}: no new run until it goes on")
+                if over["mode"] == "now":
+                    self._stop_earlier(over, asked)
+                if over["scope"] == "every" and self.clock() - self._kept > KEEP_POLL_S:
+                    self._keep_mine()
+                self.tick()
+                self.sleep(min(self.poll_s, REST_POLL_S))
+                continue
+            if rests:
+                rests = ()
+                asked.clear()
+                self.log("the computer goes on")
+                self._keep_mine()
             spec = self._spec = Spec.load(self.folder)
             runs, claims, plans = self.state(spec)
             if self._mark_dead_builds(runs):
@@ -978,9 +1025,41 @@ class Agent:
                 self.log("nothing left for this machine")
                 return 0
             idle_logged = False
-            self.do(spec, job)
-            if self.once:
+            cut = self.do(spec, job)
+            if self.once and not cut:
                 return 0
+
+    def _stop_earlier(self, over: Mapping, asked: set[str]) -> None:
+        """Ask a run of this machine to stop that an earlier agent has started and that went on when that one ended, as ``_run_md`` asks its
+        own (the computer is paused "now"). One that somebody has taken up in a terminal is left alone."""
+        from ..md import sim
+        from ..md import supervisor as SV
+
+        for r in observe(self.folder):
+            if r.machine != self.machine or r.state != "running" or r.name in asked or SV.run_by(r.folder) not in ("campaign", "?"):
+                continue
+            with contextlib.suppress(sim.RunError, OSError):
+                if SV.read_stop(r.folder) is None:
+                    SV.request_pause(r.folder)
+                asked.add(r.name)
+                starts = int(_read_json(Path(r.folder) / RUN_NOTE).get("starts") or 1)
+                self.note(r.name, starts=max(0, starts - 1), event={"what": "asked to stop", "why": over["why"]})
+                self.log(f"{r.name}: asked to stop with a checkpoint: {over['why']}")
+
+    def _keep_mine(self) -> None:
+        """Note in this machine's unfinished runs that they are still its own, once a quarter of ``stale_claim_h`` has gone by without a
+        change. Else a pause of a few days makes them look abandoned, and when every computer goes on at once another one (or this agent
+        itself) starts the same slot anew. A slot that another machine has taken over is left alone."""
+        self._kept = now = self.clock()
+        with contextlib.suppress(CampaignError, OSError, ValueError):
+            spec = Spec.load(self.folder)
+            runs, claims = observe(self.folder), read_claims(self.folder)
+            for p in plan(spec, runs, claims, now):
+                if p.state in ("active", "claimed", "filled") and p.machine != self.machine:
+                    continue
+                for r in p.runs:
+                    if r.machine == self.machine and r.state in ACTIVE_STATES and now - r.changed > 900.0 * float(spec.stale_claim_h):
+                        self.note(r.name, event={"what": "kept", "why": "the computer was paused"})
 
     def _mark_dead_builds(self, runs: list[RunObs]) -> bool:
         dead = [r for r in runs if r.machine == self.machine and r.state == "building" and r.name != self.building]
@@ -1004,13 +1083,15 @@ class Agent:
                 self.status_written = self.clock()
 
     def tick(self) -> None:
-        """What the agent does while it waits: notes finished frame reruns, writes the status files."""
+        """What the agent does while it waits: notes finished frame reruns, looks at the computer's pause, writes the status files."""
         self.poll_reruns()
+        self.computer()
         if self._spec is not None:
             self.maybe_status(self._spec)
 
     # ---------------------------------------------------------------------------------- one job
-    def do(self, spec: Spec, job: Job) -> None:
+    def do(self, spec: Spec, job: Job) -> bool:
+        """One job. True when the pause of the computer cut it short: it is taken up again when the computer goes on."""
         liq = spec.liquid(job.slot.liquid)
         name, folder = job.name, self.folder / RUNS_DIR / job.name
         if job.kind == "claim":
@@ -1023,7 +1104,11 @@ class Agent:
             if lost:
                 write_claim(self.folder, name, state="withdrawn", note=lost)
                 self.log(f"{name}: withdrawn ({lost})")
-                return
+                return False
+            over = self.computer()
+            if over["paused"]:
+                self.log(f"{name}: {over['why']}: claimed, built when it goes on")
+                return True
         if job.kind in ("claim", "build"):
             self.building = name
             seed = spec.seed_for(liq.key, job.slot.size, job.slot.rep, job.attempt)
@@ -1037,7 +1122,7 @@ class Agent:
                 self.note(name, outcome="build-failed", error=msg[:500], event={"what": "build-failed", "error": msg[:500]})
                 write_claim(self.folder, name, state="build-failed", note=msg[:300])
                 self.log(f"{name}: build failed: {msg}")
-                return
+                return False
             self.building = ""
             self.note(name, campaign=spec.name, slot=job.slot.slot, attempt=job.attempt, machine=self.machine,
                       seed=seed, timestep_fs=timestep_for(liq), code=code_version(),
@@ -1048,10 +1133,11 @@ class Agent:
             # file with the run's pause request; SyncThing may bring the pause first. Wait before taking it up again.
             self.sleep(self.pause_grace_s)
         self.wait_gpu()
-        if self.stop_requested():
+        over = self.computer()
+        if self.stop_requested() or over["paused"]:
             what = "not resumed" if job.kind == "resume" else "built but not started"
-            self.log(f"{name}: {self.stop_requested()} present: {what}")
-            return
+            self.log(f"{name}: " + (f"{self.stop_requested()} present" if self.stop_requested() else over["why"]) + f": {what}")
+            return not self.stop_requested()
         d = _read_json(folder / RUN_NOTE)
         starts, quick = int(d.get("starts") or 0), int(d.get("quick_fails") or 0)
         if starts >= MAX_STARTS or quick >= 2:
@@ -1059,21 +1145,24 @@ class Agent:
                    f"started {starts} times without finishing") + f" (see {name}/supervisor.err)"
             self.note(name, outcome="failed", error=why, event={"what": "gave up", "why": why})
             self.log(f"{name}: {why}: counted as a failed attempt")
-            return
+            return False
         resume = job.kind == "resume"
         cmd = md_command(child_python(), folder, self.rule(spec), resume=resume)
         self.note(name, starts=starts + 1, event={"what": "resume" if resume else "start", "cmd": " ".join(cmd[3:])})
         self.log(f"{name}: md {'resume' if resume else 'run'} ({self.rule(spec).variant}, {self.rule(spec).priority})")
-        t0 = self.clock()
+        t0, self._asked = self.clock(), False
         rc, killed = self.runner(cmd, folder)
         hours = (self.clock() - t0) / 3600.0
         if killed:
             self.note(name, outcome="blowup", error=killed, event={"what": "stopped", "why": killed})
             self.log(f"{name}: {killed}: stopped after {hours:.1f} h (counted as a blow-up)")
-            return
+            return False
         upd = {"quick_fails": quick + 1} if rc != 0 and hours < 0.05 else {}
+        if self._asked and rc == 0:
+            upd["starts"] = starts                  # stopped for the computer's pause: not a run that keeps ending
         self.note(name, **upd, event={"what": "md exit", "rc": rc, "hours": round(hours, 2)})
         self.log(f"{name}: md exit {rc} after {hours:.1f} h")
+        return self._asked and inspect_folder(folder).get("state") in ("paused", "stopped")
 
     def wait_gpu(self) -> None:
         ok, said = 0, False
@@ -1099,12 +1188,28 @@ class Agent:
             while p.poll() is None:
                 self.sleep(60.0)
                 self.tick()
+                self._stop_for_pause(folder)
                 t = last_temperature(folder)
                 if t is not None and not lo <= t <= hi:
                     killed = f"watchdog: T = {t:.0f} K"
                     kill_tree(p.pid)
                     break
             return p.wait(), killed
+
+    def _stop_for_pause(self, folder: Path) -> None:
+        """Ask the run to stop at its next pause point once the computer is paused "now" (``md pause``); it is resumed first when the
+        computer goes on."""
+        from ..md import sim
+        from ..md import supervisor as SV
+
+        over = self.computer()
+        if self._asked or not over["paused"] or over["mode"] != "now":
+            return
+        with contextlib.suppress(sim.RunError, OSError):          # not running yet, or no more: looked at again
+            if SV.read_stop(folder) is None:                      # else somebody has asked already, perhaps with "now"
+                SV.request_pause(folder)
+            self._asked = True
+            self.log(f"{folder.name}: asked to stop with a checkpoint: {over['why']}")
 
     # ---------------------------------------------------------------------------------- frame reruns
     def start_reruns(self, spec: Spec, plans: list[SlotPlan]) -> None:
@@ -1300,6 +1405,7 @@ def status_lines(spec: Spec, runs: list[RunObs], claims: list[Claim], plans: lis
     if stops:
         out += [f"Stop files present: {', '.join(stops)}.", ""]
     out += ["## Machines", ""]
+    rests = _paused_computers(spec, folder) if folder else {}
     for m in spec.machines:
         mine = [r for r in runs if r.machine == m]
         now_on = [r for r in mine if r.state in ("running", "pausing", "rerunning", "building")]
@@ -1308,7 +1414,8 @@ def status_lines(spec: Spec, runs: list[RunObs], claims: list[Claim], plans: lis
         last = max((r.changed for r in mine), default=0.0)
         seen = datetime.fromtimestamp(last).astimezone().strftime("%m-%d %H:%M") if last else "never"
         out.append(f"- {m}: {done} done, {bad} failed; now: "
-                   + (", ".join(f"{r.name} ({r.state})" for r in now_on) or "nothing") + f"; last change {seen}")
+                   + (", ".join(f"{r.name} ({r.state})" for r in now_on) or "nothing") + f"; last change {seen}"
+                   + (f"; {rests[m]}" if m in rests else ""))
     out += ["", "## Liquids", "",
             "| Liquid | Ref | " + " | ".join(f"{s} sigma (n)" for s in spec.sizes) + " | Box-corrected | Diff raw | "
             "Diff corr. | Density rel. | Slots | Repeats |",
@@ -1353,6 +1460,14 @@ def status_lines(spec: Spec, runs: list[RunObs], claims: list[Claim], plans: lis
     if fails:
         out += ["", "## Failed runs", ""] + [f"- {r.name}: {r.state}: {r.error[:200]}" for r in fails]
     return out
+
+
+def _paused_computers(spec: Spec, folder: str | Path | None = None) -> dict[str, str]:
+    """{machine: why} of the campaign's machines whose computer is paused (``dist.pause``)."""
+    from . import pause as P
+
+    got = {m: P.state(computer_of(agent_record(folder, m), m) if folder else m, m) for m in spec.machines}
+    return {m: st["why"] for m, st in got.items() if st["paused"]}
 
 
 RUN_COLUMNS = ("name", "slot", "liquid", "size", "rep", "attempt", "machine", "state", "sigma", "se", "precision",
@@ -1465,13 +1580,15 @@ def find_campaigns(root: str | Path, depth: int = 2, max_dirs: int = 3000) -> li
 
 
 def agent_record(folder: str | Path, machine: str) -> dict:
-    """``log/<machine>.agent.json`` (the agent's lock: pid, started, ended, code) and ``alive``: True or False when
-    the machine is this computer (its process is checked), None for another machine."""
+    """``log/<machine>.agent.json`` (the agent's lock: pid, started, ended, code, and the computer it runs on, which is not ``machine``
+    for ``campaign work --machine NAME``) and ``alive``: True or False when that is this computer (its process is checked), None for
+    another one."""
     from ..md import supervisor as SV
+    from . import pause as P
 
     d = _read_json(Path(folder) / LOG_DIR / f"{machine}.agent.json")
     alive = None
-    if machine == SV.machine_name():
+    if machine == SV.machine_name() or d.get("computer") == P.key():
         alive = False
         pid, ct = d.get("pid"), d.get("create_time")
         if pid:
@@ -1481,6 +1598,50 @@ def agent_record(folder: str | Path, machine: str) -> dict:
                 p = psutil.Process(int(pid))
                 alive = ct is None or abs(p.create_time() - float(ct)) < 1.0
     return {**d, "alive": alive}
+
+
+def agent_works(folder: str | Path, machine: str, rec: Mapping, going: bool) -> bool:
+    """Whether the agent of ``rec`` (``agent_record``) is at work. One of another computer cannot be asked: its record stays as it was when
+    that computer was switched off, so it counts while a run of it is under way (``going``) or it was heard from lately (``agent_heard``)."""
+    if not rec.get("pid") or rec.get("alive") is not None:
+        return bool(rec.get("alive"))
+    return going or time.time() - agent_heard(folder, machine, rec) < AGENT_FRESH_S
+
+
+def agent_heard(folder: str | Path, machine: str, rec: Mapping) -> float:
+    """When the agent of ``rec`` last said something: a line in its log, or the ``beat`` in its record. 0.0 for never."""
+    heard = 0.0
+    with contextlib.suppress(OSError):
+        heard = (Path(folder) / LOG_DIR / f"{machine}.log").stat().st_mtime
+    with contextlib.suppress(ValueError):
+        heard = max(heard, datetime.fromisoformat(str(rec.get("beat") or "")).timestamp())
+    return heard
+
+
+def agent_silent(folder: str | Path, machine: str, rec: Mapping) -> str:
+    """For an agent that does not count as at work: "its agent is not running", or for one of another computer that has not said so when it
+    was last heard from."""
+    from ..md.run_queue import clock_text
+
+    if not rec.get("pid") or rec.get("alive") is not None:
+        return "its agent is not running"
+    return f"its agent was last heard from {clock_text(agent_heard(folder, machine, rec)) or 'at an unknown time'}"
+
+
+def by_hand(runs: Iterable[RunObs]) -> list[RunObs]:
+    """The runs that somebody has started or resumed in a terminal of their computer: a computer's pause does not hold them."""
+    from ..md import supervisor as SV
+
+    return [r for r in runs if r.state == "running" and r.folder and SV.started_by(r.folder) == "hand"]
+
+
+def computer_of(rec: Mapping, machine: str) -> str:
+    """The computer (``pause.key``) on which the agent of ``rec`` works."""
+    from . import pause as P
+
+    with contextlib.suppress(P.PauseError):
+        return P.key(str(rec.get("computer") or machine))
+    return machine
 
 
 def log_tail(folder: str | Path, machine: str, n: int = 30) -> list[str]:
@@ -1522,7 +1683,8 @@ class MachineView:
     """One machine of a campaign as the Campaigns panel shows it. ``state``: working (a run under way), stopping (a
     stop file, its run still going), paused (a stop file and a paused run), stopped (a stop file, nothing under way),
     idle (no stop file, nothing under way: its agent waits for a slot, or is not running; ``detail`` says which when
-    it can tell)."""
+    it can tell). ``computer``: the pause of that computer or of every computer (``dist.pause``), which makes it
+    stopping or paused without a stop file; an agent whose frozen code does not know it goes on, and ``detail`` says so."""
 
     machine: str
     rule: MachineRule
@@ -1534,6 +1696,7 @@ class MachineView:
     last_change: float = 0.0
     last_log: float = 0.0
     agent: dict = field(default_factory=dict)
+    computer: dict = field(default_factory=dict)
     state: str = "idle"
     detail: str = ""
 
@@ -1543,6 +1706,8 @@ class MachineView:
 
 
 def machine_views(folder: str | Path, spec: Spec, runs: list[RunObs]) -> list[MachineView]:
+    from . import pause as P
+
     out = []
     for m, rule in spec.machines.items():
         mine = [r for r in runs if r.machine == m]
@@ -1557,7 +1722,19 @@ def machine_views(folder: str | Path, spec: Spec, runs: list[RunObs]) -> list[Ma
         with contextlib.suppress(OSError):
             v.last_log = (Path(folder) / LOG_DIR / f"{m}.log").stat().st_mtime
         alive = v.agent.get("alive")
-        if v.stop:
+        v.computer = P.state(computer_of(v.agent, m), m)
+        works = agent_works(folder, m, v.agent, bool(going))
+        ignores = v.computer["paused"] and works and P.SEEN not in v.agent
+        if v.computer["paused"] and not v.stop and not ignores:
+            v.state = "stopping" if going else "paused"
+            v.detail = v.computer["why"] + (": " + ("its run was started in a terminal, and goes on" if by_hand(going) else
+                                                    "its run goes on, because its agent is not running" if not works else
+                                                    "its run stops at its next checkpoint" if v.computer["mode"] == "now" else
+                                                    "its run finishes") if going else ": it goes on with the computer" if works else
+                                            f"; {agent_silent(folder, m, v.agent)}")
+            if not works and v.agent.get("pid") and P.SEEN not in v.agent and alive is None:
+                v.detail += ", and its older code does not know that pause"
+        elif v.stop:
             v.state = "stopping" if going else "paused" if paused else "stopped"
             v.detail = {"stopping": f"{v.stop}: its run finishes, then its agent stops",
                         "paused": f"{v.stop}: paused; Resume continues it from its checkpoint",
@@ -1572,6 +1749,9 @@ def machine_views(folder: str | Path, spec: Spec, runs: list[RunObs]) -> list[Ma
             v.state = "idle"
             v.detail = ("its agent is not running" if alive is False else "its agent is running and waits for a slot"
                         if alive else "nothing under way")
+        if ignores and not v.stop:
+            v.detail = (f"{v.computer['why']}, but its agent runs this campaign's own older code, which does not know that pause: "
+                        "stop it here")
         out.append(v)
     return out
 
@@ -1637,6 +1817,12 @@ def agent_command(folder: str | Path, machine: str, python: str | None = None) -
     return cmd, env
 
 
+def follows_pause(folder: str | Path) -> bool:
+    """Whether the code this campaign's agent runs knows the pause of a computer: a frozen ``code/`` from before does not."""
+    code = Path(folder) / "code" / "quantabench"
+    return not (code / "__init__.py").is_file() or (code / "dist" / "pause.py").is_file()
+
+
 def start_agent(folder: str | Path, machine: str) -> subprocess.Popen:
     """Start this computer's agent in a process of its own (it outlives the window), its output in log/<machine>.out."""
     folder = Path(folder)
@@ -1667,7 +1853,18 @@ def resume_machine(folder: str | Path, machine: str, start: bool = True) -> list
     still = [n for n in STOP_GLOBAL if (folder / n).exists()]
     if still:
         msgs.append(f"{' and '.join(still)} still stops every machine: remove it to resume all")
-    if machine != SV.machine_name():
+    from . import pause as P
+
+    rec = agent_record(folder, machine)
+    here = machine == SV.machine_name() or rec["alive"] is not None          # also an agent of this computer with a name of its own
+    over = P.state(None, machine) if here else P.state(machine)
+    older = over["paused"] and not follows_pause(folder)
+    if older:
+        msgs.append(f"{over['why']}, and this campaign's own older code (code/) does not know that pause: start its agent once the pause is "
+                    f"lifted ({P.resume_command(over, None if here else machine)})")
+    elif over["paused"]:
+        msgs.append(f"it starts no run yet: {over['why']} ({P.resume_command(over, None if here else machine)})")
+    if not here:
         cmd, env = agent_command(folder, machine, python="python")
         pre = " ".join(f"{k}={v}" for k, v in env.items())
         msgs.append(f"{machine} is another computer: start its agent there if it is not running "
@@ -1675,8 +1872,10 @@ def resume_machine(folder: str | Path, machine: str, start: bool = True) -> list
         return msgs
     if not start:
         return msgs
-    if agent_record(folder, machine).get("alive"):
+    if rec["alive"]:
         msgs.append("its agent is running: it goes on")
+    elif older:
+        msgs.append("agent not started")
     else:
         p = start_agent(folder, machine)
         msgs.append(f"agent started (pid {p.pid}): it continues a paused run first; log/{machine}.log")
@@ -1691,11 +1890,11 @@ def register_cli(subparsers) -> None:
                                           "replica when two disagree, and a summary. See docs/CAMPAIGNS.md.")
     cs = p.add_subparsers(dest="campaign_command", required=True)
     c = cs.add_parser("check", help="check campaign.json and show what each machine would do next")
-    c.add_argument("folder")
+    c.add_argument("folder", type=_folder)
     c.add_argument("--type", action="store_true", help="also type every molecule with its force field (slow)")
     c.set_defaults(func=_cli_check)
     w = cs.add_parser("work", help="this machine's agent: claim, build and run slots until none is left")
-    w.add_argument("folder")
+    w.add_argument("folder", type=_folder)
     w.add_argument("--machine", help="this machine's name in campaign.json (default: this machine's name)")
     w.add_argument("--keep-going", action="store_true",
                    help="when nothing is open, keep checking (new thirds, other machines' failures) until a STOP file")
@@ -1705,7 +1904,7 @@ def register_cli(subparsers) -> None:
     w.add_argument("--claim-wait", type=float, help="seconds to wait after a claim (default: the spec's claim_wait_s)")
     w.set_defaults(func=_cli_work)
     s = cs.add_parser("status", help="where the campaign stands, per machine and per liquid")
-    s.add_argument("folder")
+    s.add_argument("folder", type=_folder)
     s.add_argument("--write", action="store_true", help="also write status.md, summary.csv and runs.csv")
     s.add_argument("--json", action="store_true", help="the summary as JSON")
     s.set_defaults(func=_cli_status)
@@ -1715,11 +1914,16 @@ def register_cli(subparsers) -> None:
             ("stop", "let a machine finish its current run, then start no new one (its stop file)", _cli_stop),
             ("resume", "remove a machine's stop file; on this computer also start its agent", _cli_resume)):
         q = cs.add_parser(name, help=text)
-        q.add_argument("folder")
+        q.add_argument("folder", type=_folder)
         q.add_argument("--machine", help="the machine in campaign.json (default: this computer)")
         if name == "resume":
             q.add_argument("--no-start", action="store_true", help="only remove the stop file")
         q.set_defaults(func=fn)
+
+
+def _folder(text: str) -> str:
+    """A folder as typed; a shell of Windows does not expand ``~``."""
+    return str(Path(text).expanduser())
 
 
 def _load(folder: str) -> Spec | None:

@@ -1057,6 +1057,10 @@ def _ff_choice_comments(tm: TypedMolecule) -> list[str]:
         from . import ff_any
 
         out += [f"# {x}" for x in ff_any.grade_lines(tm)]
+    if tm.options.get("ligpargen"):                         # where the parameters came from, with LigParGen's own header line
+        from . import ligpargen as LPG
+
+        out += [f"# {x}" for x in LPG.comparison_lines(tm)]
     out += [f"# Override: {k}: {override_text(v)}." for k, v in tm.overrides.items()]
     return [_ascii(x) for x in out]
 

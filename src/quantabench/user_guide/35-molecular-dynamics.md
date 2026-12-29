@@ -79,11 +79,14 @@ times over.
 | `oplsaa`, the default | alkanes, perfluoroalkanes, benzene and fluorobenzenes | anything else: it says what is missing |
 | `oplsaa-pf` | the same and fluorotelomer-like chains, fluoroaromatics, alkyl fluorides, alcohols and fluoroalcohols, dialkyl ethers, open-chain perfluoroethers and hydrofluoroethers such as HFE-7000 to HFE-7500, from published parameters, with a few fitted torsions beside an ether O | molecules with a group nobody has published |
 | `oplsaa-any` | any organic molecule: published numbers where there are some, marked stand-ins elsewhere, and a grade | results you want to rely on, unless the grade is "all published" and the liquid was checked |
+| `ligpargen-cm1a-lbcc` | LigParGen's values for a neutral organic molecule, to compare with the others; needs your own LigParGen 3 | results you want to rely on: not validated for fluorinated liquids |
+| `ligpargen-cm1a-lbcc-wjlj` | the same with `oplsaa-pf`'s Lennard-Jones on the perfluoroalkyl C and F, to see what those do: a mix made here, not LigParGen's output | results you want to rely on, for the same reason |
 | `openff` | most organic molecules | not tested here on perfluorinated liquids |
 | `gaff2` | most organic molecules | perfluorinated chains: perfluorohexane's σ came out 2.6 times too high |
 
 Leave the choice alone and QuantaBench takes `oplsaa`, or `oplsaa-pf` where only that one types the molecule, and records
-which. `openff` and `gaff2` need a conda environment of their own ([docs/ENGINES.md](../../../docs/ENGINES.md)).
+which. `openff` and `gaff2` need a conda environment of their own ([docs/ENGINES.md](../../../docs/ENGINES.md)). LigParGen is the Jorgensen
+group's program, with their terms: [when it is not found](60-troubleshooting.md), and [what to cite](methods:ligpargen).
 
 How well OPLS-AA/PF does depends on the class of molecule. In QuantaBench's own slabs perfluorohexane came out 2.4 %
 above the measured σ and perfluoromethylcyclohexane 13.5 %, part of it because of the box (below); alkanes with one

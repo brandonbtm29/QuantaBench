@@ -346,8 +346,8 @@ not tried again in the run; `--retry-failed` (with a higher limit, or 0) redoes 
 
 QuantaBench looks, in this order, at: Settings > Engines (a path, or `wsl:/full/path` on Windows),
 the `QUANTABENCH_XTB` / `QUANTABENCH_CREST` / `QUANTABENCH_MOPAC` / `QUANTABENCH_PSI4_PYTHON`
-environment variables, PATH, the running Python environment, and conda/mamba environments in the usual
-places (`~/miniforge3/envs/*`, `~/mambaforge`, `~/miniconda3`, `~/micromamba`, ...).
+environment variables, PATH, the running Python environment, the program's own app folder (LigParGen only), and
+conda/mamba environments in the usual places (`~/miniforge3/envs/*`, `~/mambaforge`, `~/miniconda3`, `~/micromamba`, ...).
 
 **Several conda environments with the program:** the newest version wins, read from each environment's
 `conda-meta/<package>-<version>-<build>.json` record (nothing runs; the version cache for a program without one).
@@ -1395,7 +1395,7 @@ A pure liquid's surface tension σ from a liquid-vapour slab in LAMMPS, starting
 
 ```
 quantabench-cli md liquid-slab --smiles "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F" --name c6f14 -o c6f14_ewald \
-    [--ff oplsaa|oplsaa-pf|oplsaa-any|openff|gaff2] [--fccf-torsion gromacs|wj2001] [--ether-torsions black2017|refit2026] \
+    [--ff oplsaa|oplsaa-pf|oplsaa-any|ligpargen-cm1a-lbcc|ligpargen-cm1a-lbcc-wjlj|openff|gaff2] [--fccf-torsion gromacs|wj2001] [--ether-torsions black2017|refit2026] \
     [--long-range auto|ewald|cutoff] [--cutoff RC] [--purpose screen|reference] \
     [--gpu auto|yes|no] [--size pilot|full] [--molecules N] [--refs measured] [--sigma-ref 12.23 --density-ref 1.67 --ref-note "..."]
 cd c6f14_ewald && lmp -in in.bulk && lmp -in in.slab          # README.txt: OpenMP, MPI and GPU commands
@@ -1669,6 +1669,7 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
 | `oplsaa` (default) | OPLS-AA with Watkins & Jorgensen's 2001 perfluoroalkane types (opls_961-965) | the force field's | geometric, 0.5 / 0.5 | alkanes, perfluoroalkanes (CF4, branched, cyclic), benzene and fluorobenzenes (GROMACS' ring C-F types: 718/719, 727/728 next to one ring F, 720/721 between two); everything else is refused with a pointer to the others | in process, core install |
 | `oplsaa-pf` | OPLS-AA/PF (FF-1, `md.oplsaa_pf`): `oplsaa` plus published fluorinated-group parameters (GROMACS' other fluorine types, Pádua 2002's fluorocarbon/hydrocarbon junction torsions, Silva et al. 2016's 1H,1H-perfluoroalcohols, Black et al. 2017's perfluoroethers, CL&P's sulfonate and trifluoroacetate heads) | the published group charges, never redistributed | geometric, 0.5 / 0.5 | everything `oplsaa` covers (same model), plus semifluorinated chains, ring F/CF3/CH3/Br, monoalkyl fluorides, alcohols, TFE and n:1 FTOHs, dialkyl ethers, hydrofluoroethers (HFE-7000 to -7500), open-chain perfluoroethers (with the published torsions written with `dihedral_style fourier`); anions and Li+/Na+/K+ typed but not run as liquids | in process, core install |
 | `oplsaa-any` | OPLS-AA/any (FF-PIPE, `md.ff_any`): `oplsaa-pf` where it types the molecule, else published OPLS-AA types and terms (foyer's oplsaa.xml, CL&P's alkylsulfates and alkylsulfonates) with labelled fallbacks; every molecule gets a grade. Never chosen automatically | published where all atoms have one, else computed (0.65 × CM5 from GFN1-xTB; `--ff-charges`) | geometric, 0.5 / 0.5 | any organic molecule or anion of H, C, N, O, F, P, S, Cl, Br, I | in process; xtb for the charges |
+| `ligpargen-cm1a-lbcc` | LigParGen's values, for comparison (FF-2, `md.ligpargen`): OPLS-AA atom types, Lennard-Jones and bonded terms from LigParGen 3 (BOSS 5.1), the Jorgensen group's program. Not validated for fluorinated liquids; never chosen automatically | 1.14·CM1A-LBCC from LigParGen | geometric, 0.5 / 0.5 | neutral organic molecules LigParGen types | the user's own LigParGen (below) |
 | `gaff2` | GAFF2 (AmberTools' gaff2.dat + parmchk2) | AM1-BCC (antechamber, sqm) | Lorentz-Berthelot, 0.5 / 0.8333 | any organic molecule | AmberTools' Python (below) |
 | `openff` | OpenFF Sage, `openff-2.3.0.offxml` (`--offxml` for another) | AM1-BCC (AmberTools sqm through the OpenFF toolkit) | Lorentz-Berthelot, 0.5 / 0.8333 | any organic molecule Sage covers | AmberTools' Python, exported by OpenFF Interchange |
 
@@ -1697,6 +1698,43 @@ For the Simulate panel (SIM-1): `md.long_range.options()` (choices, labels, defa
   (CH3OCF3 has none of these torsions), and never for a molecule without a fluorinated carbon on an ether O. It is in ff.params, liquid_setup.json and
   run.json (`options`) and in the methods paragraph. A run folder keeps what it was built with, whatever the default is when it goes on. Why, and the
   checks: docs/FORCEFIELDS.md.
+- **LigParGen's OPLS-AA, for comparison** (FF-2, `--ff ligpargen-cm1a-lbcc`, `md.ligpargen`). A choice beside QuantaBench's own force fields, never the
+  default and never picked for you. The values are LigParGen's output, not validated for fluorinated liquids: compute the density or the heat of
+  vaporization first (`md bulk-liquid --ff ligpargen-cm1a-lbcc`) and compare it with a measured value. Every run says so in its README.txt and ff.params.
+  QuantaBench runs the user's own LigParGen 3 (https://jorgensenresearch.com/ligpargen/; BOSS inside, the Jorgensen
+  group's terms, never bundled) once per molecule: `ligpargen batch in.csv -o out -j 1 -f lammps,openmm,gromacs`
+  with the molecule's canonical SMILES (a file, so cmd.exe never reads a SMILES), then reads LigParGen's LAMMPS data
+  file (every parameter, in the styles QuantaBench writes: harmonic, harmonic, `opls`, `cvff`), its PDB (elements and
+  bonds) and its .itp (the OPLS-AA type names CT, CF, F, HC ... used as labels), and maps LigParGen's atoms onto the
+  molecule by graph isomorphism (elements and bonds, hydrogens explicit), never by index. Atoms with the same type
+  name and Lennard-Jones parameters share a LAMMPS atom type (`lpg_CF`, `lpg_F`, ...); charges stay per atom, as
+  LigParGen gives them. Atoms that are equivalent by symmetry can have slightly different ones, for example in the two halves of a chain
+  (0.007 e at most in the test molecules): the notes say so. `--ligpargen-charges symmetric` (`md liquid-slab`, `md bulk-liquid` and
+  `md transport`) gives each symmetry class, from RDKit's canonical ranks without tie-breaking, its mean charge, keeps the net charge
+  and records it; `raw` is the default.
+  - *With W&J's fluorine:* `--ff ligpargen-cm1a-lbcc-wjlj` gives the perfluoroalkyl C and F the Lennard-Jones `oplsaa-pf` has (docs/FORCEFIELDS.md) and
+    keeps the rest. A comparison set too, but a mix made here and not LigParGen's output as it stands.
+  - *Finding it:* Settings > Engines or `quantabench-cli settings --engine-path ligpargen=PATH`,
+    `QUANTABENCH_LIGPARGEN`, PATH, then inside the app (Windows `...\LigParGen\resources\bin\ligpargen.cmd` under
+    Program Files or AppData\Local\Programs; macOS `/Applications/LigParGen.app/Contents/Resources/bin/ligpargen`), so
+    the app's About > "Set up the ligpargen command" is needed only for a Linux AppImage.
+  - *The cache* keeps each result, with LigParGen's files unedited and their header in place, in
+    `<cache>/<InChIKey>/lpg<version>-boss<version>_<cgen>_q<charge>/`
+    (`QUANTABENCH_LIGPARGEN_CACHE`, else `ligpargen/` in QuantaBench's per-machine cache folder): a new LigParGen
+    version makes a new entry, a computer without LigParGen uses the newest cached one (with a note), and a cached
+    graph that does not match (a tautomer under the same standard InChIKey) is skipped.
+  - *Provenance* (LigParGen and BOSS
+    versions, the charge model, when LigParGen made the parameters, LigParGen's header line, the
+    cache entry) is in README.txt, ff.params, liquid_setup.json and run.json (`options.ligpargen`). BOSS's own label for the charge
+    model, "CM1L x1.14", is in all of them but ff.params.
+  - *Ions:* LigParGen allows 1.14·CM1A-LBCC for neutral molecules only and offers CM1A for ions (its output: "CM1Ax1.00", no
+    1.14 scale); QuantaBench refuses ions with this force field, and `md.ligpargen.typed_molecule(...,
+    cgen="CM1A")` types one for later work.
+  - *Checked:* QuantaBench's files for C6F14, 3:1 FTOH and methyl
+    trifluoroacetate at LigParGen's geometry give LigParGen's own LAMMPS energy term by term
+    (tests/test_md_ligpargen.py). That checks the reading and the writing, not the force field.
+  - *Cite* with any result: the server (Nucleic Acids Res. 2017, 45, W331), the charges (J. Phys. Chem. B 2017, 121, 3864), BOSS (J. Comput.
+    Chem. 2005, 26, 1689) and OPLS-AA (J. Am. Chem. Soc. 1996, 118, 11225); README.txt lists them in full.
 - **Where the OPLS-AA/PF numbers come from.** `md/oplsaa_pf.py` keeps each value as GROMACS' oplsaa.ff or CL&P's
   il.ff (github.com/paduagroup/clandp, commit 898c19d5a4, MIT) or Black et al.'s PFE.xml
   (github.com/mosdef-hub/forcefield_perfluoroethers, commit f8fa0aff6c) writes it, with its line;
@@ -2157,8 +2195,14 @@ No file is written from both sides, so a synced folder makes no conflict unless 
 says so when SyncThing has left a conflict copy. Folders are kept relative to the home folder (`~/...`).
 
 **When it waits.** While `md run`, `md resume` or an OpenMM part of another run goes on this computer (`campaign.gpu_busy`, two free looks 10 s
-apart before the next start); while it is paused; and when it holds. It holds after a run that somebody paused by itself, and after a failed one
-with `on-failure stop`. Resume ends a hold.
+apart before the next start), also when that is a run of its own list that somebody else has started or resumed; while it is paused; and when it
+holds. It holds after a run that somebody paused by itself, also when it was not the queue that had started it, and after a failed one with `on-failure stop`. Resume
+ends a hold.
+
+**The pause of the computer** (PAUSE-1; `run_queue.computer_pause`, docs/WORKERS.md) holds the queue together with the computer's worker and its
+campaigns, and never changes `queue.json`: the queue's own pause, times and hours are as they were when it is lifted. The current run finishes, or is asked
+to stop with a checkpoint when that pause says "now"; such a stop does not count against the 6 starts either. `state.json` holds what the process has seen
+of it (`computer_pause`), so other computers can tell a queue that follows from one that was started before this existed.
 
 **By the clock** (RUN-QUEUE-2; `run_queue.blocked`). `queue.json` holds `hours` ("machine": the computer's time window from Machines, `dist.control`,
 which its worker keeps to as well; "any"; or "HH:MM-HH:MM"), `pause_at` and `resume_at` (each once, in seconds since 1970), `finish_first`, and
@@ -2325,6 +2369,7 @@ quantabench-cli md run DIR [--ignore-preflight]   # refuses to start a folder wi
 |---|---|---|
 | Force-field coverage | an atom type without Lennard-Jones parameters, a bonded term without parameters | |
 | Missing or guessed parameters | | a term transferred by analogy (OPLS-AA/PF's `TRANSFER`), marked guessed (parmchk2's ATTN), or matched by a fully generic SMIRKS; a composed recipe or an automatic force-field switch is a note |
+| Force field for comparison | | LigParGen's values (`ligpargen-cm1a-lbcc`) or the mix made here from them (`ligpargen-cm1a-lbcc-wjlj`): not validated for fluorinated liquids |
 | Charges and net charge | a molecule whose charges do not sum to its formal charge (1e-4 e); a charged liquid; a rigid-pull cell without an integral charge | a charged rigid-pull cell (PPPM's neutralizing background) |
 | Symmetry-equivalent charges | | equivalent atoms (same element and environment) more than 0.01 e apart |
 | Cutoff against half the box | rc not below half the bulk box's smallest width; a slab's lateral edge not over 2 rc + 1 Å | rc + the 2 Å skin reaching half the box; the box the barostat may reach (25 % denser, the blow-up guard's limit); a molecule longer than half the box; for the rigid pull, a surface cell under 2 rc (the adsorbate meets its images) |
