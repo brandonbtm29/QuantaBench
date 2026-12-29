@@ -690,7 +690,7 @@ def _openmm_process(folder: Path, steps: list[int], eps_list: list[float], platf
     echo(f"  test area: OpenMM {platform} platform, {n} threads, {len(steps)} frames ({py})")
     try:
         out = subprocess.run(cmd, env=OE.openmm_env(py, n), capture_output=True, text=True,  # noqa: S603
-                             timeout=30 * 86400)
+                             timeout=20 * 86400)       # poll() takes no more than 24 days
     finally:
         with contextlib.suppress(OSError):
             lst.unlink()

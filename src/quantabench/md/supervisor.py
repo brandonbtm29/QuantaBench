@@ -63,6 +63,8 @@ from . import guard as G
 from . import sim
 from . import telemetry as T
 
+#: the templates whose folder is a liquid (``liquid_setup.json``): the slab (md.liquid) and the bulk (md.bulk)
+LIQUIDS = ("liquid-slab", "bulk-liquid", "liquid-transport", "water-slab", "solvation", "water-surface")
 GRACE_S = 30.0                  # "Stop now": the STOP file's chance to end the run cleanly before LAMMPS is stopped
 PROGRESS_EVERY_S = 2.0
 STALE_S = 300.0                 # a heartbeat this old from another machine: that supervisor is gone
@@ -410,6 +412,8 @@ def openmm_build_record(info: OpenMMInfo, accel: str, sigma: str | None = None, 
         if int(cfg.get("mts_every") or 1) > 1:          # MTS-1: the slab's NVT only
             rec["mts_every"] = int(cfg["mts_every"])
             rec["mts_split"] = str(cfg.get("mts_split") or "nonbonded")
+        if cfg.get("mts_source"):                       # MTS-2: who chose it (also when it is off), and why
+            rec["mts_source"], rec["mts_why"] = str(cfg["mts_source"]), str(cfg.get("mts_why") or "")
     return rec
 
 
@@ -430,27 +434,72 @@ def openmm_command(info: OpenMMInfo, part: str, log_name: str, accel: str, threa
         cmd += ["--sigma-precision", sigma]
     if sys.platform == "darwin" and Path("/usr/bin/caffeinate").is_file():
         cmd = ["/usr/bin/caffeinate", "-i", "-s", *cmd]
-    extra = {k: v for k, v in OE.openmm_env(info.path, n).items() if k in ("PYTHONPATH", "OPENMM_CPU_THREADS",
+    extra = {k: v for k, v in OE.openmm_env(info.path, n).items() if k in ("PYTHONPATH", "PYTHONSAFEPATH", "OPENMM_CPU_THREADS",
                                                                          "PYTHONUNBUFFERED")}
     return cmd, n, external.program_env(n, extra)
 
 
-def choose_openmm_checkpoint(folder: str | Path, run: sim.Run, part: sim.Part) -> sim.Checkpoint:
+def choose_openmm_checkpoint(folder: str | Path, run: sim.Run, part: sim.Part, unrecorded: bool = False
+                             ) -> sim.Checkpoint:
     """Where the next OpenMM segment of ``part`` starts: the furthest of its state XML files (the pause one, the
-    periodic ones) within the part. They are portable (any machine, platform or OpenMM build reads them)."""
+    periodic ones) within the part. They are portable (any machine, platform or OpenMM build reads them).
+    ``unrecorded``: the part has results but no segment in run.json (``unrecorded_results``); then only a checkpoint
+    that fits the outputs counts (``fits_outputs``)."""
     from . import openmm_run as OR
 
     folder = Path(folder)
-    if not run.part_segments(part.name):
+    if not run.part_segments(part.name) and not unrecorded:
         return sim.Checkpoint("start")
     cands: list[tuple[int, int, sim.Checkpoint]] = []
     for pref, name in ((1, OR.pause_file(part.name)), *((0, n) for n in OR.state_files(part.name))):
         s = OR.xml_step(folder / name)
-        if s is not None and part.first_step <= s <= part.last_step:
+        if s is not None and part.first_step <= s <= part.last_step and (not unrecorded or fits_outputs(folder, part, s)):
             cands.append((s, pref, sim.Checkpoint("xml", name, s)))
     if not cands:
         return sim.Checkpoint("start")
     return max(cands, key=lambda c: (c[0], c[1]))[2]
+
+
+# ------------------------------------------------------------------------------------------- results without a record
+def unrecorded_results(folder: str | Path, run: sim.Run, part: sim.Part) -> dict:
+    """What ``part`` has in the folder although run.json records no segment of it: {"outputs": {file: (rows, last
+    step)}, "checkpoints": {file: step}}, both empty for a folder that has not run. This happens when the engine was
+    started by hand instead of through ``md run``, or when run.json was replaced. A file that holds nothing beyond
+    the part's first step does not count: starting again loses nothing of it."""
+    from . import openmm_run as OR
+
+    folder = Path(folder)
+    out: dict = {"outputs": {}, "checkpoints": {}}
+    if run.part_segments(part.name):
+        return out
+    for o in part.outputs:
+        rows, last, _every = sim.output_reach(folder / o.name, o.kind)
+        if last is not None and last > part.first_step:
+            out["outputs"][o.name] = (rows, last)
+    if run.engine == "openmm":
+        found = {n: OR.xml_step(folder / n) for n in (OR.pause_file(part.name), *OR.state_files(part.name))}
+    else:
+        found = {n: sim.restart_step(folder / n) for n in (part.pause_restart, *part.restart_files)}
+        found[part.pause_data] = sim.data_step(folder / part.pause_data)
+    out["checkpoints"] = {n: s for n, s in found.items() if s is not None and part.first_step < s <= part.last_step}
+    return out
+
+
+def fits_outputs(folder: str | Path, part: sim.Part, step: int) -> bool:
+    """Whether a checkpoint at ``step`` can belong to the outputs in the folder: every output that has rows must
+    reach the checkpoint, give or take one of its own intervals. An output that stops well before the checkpoint
+    comes from another run, and continuing would leave a gap in it."""
+    for o in part.outputs:
+        rows, last, every = sim.output_reach(Path(folder) / o.name, o.kind)
+        if rows and last is not None and last < step - max(int(o.every or 0), every):
+            return False
+    return True
+
+
+def describe_unrecorded(found: dict) -> str:
+    said = [f"{name} with {rows:,} rows up to step {last:,}" for name, (rows, last) in found["outputs"].items()]
+    said += [f"the checkpoint {name} at step {step:,}" for name, step in found["checkpoints"].items()]
+    return ", ".join(said)
 
 
 def engine_command(info, input_name: str, accelerator: str, threads: int, log_name: str | None
@@ -475,26 +524,30 @@ def _input_has_log(path: Path) -> bool:
 
 
 # ------------------------------------------------------------------------------------------- checkpoints
-def choose_checkpoint(folder: str | Path, run: sim.Run, part: sim.Part, machine: str, build: dict
-                      ) -> sim.Checkpoint:
+def choose_checkpoint(folder: str | Path, run: sim.Run, part: sim.Part, machine: str, build: dict,
+                      unrecorded: bool = False) -> sim.Checkpoint:
     """Where the next segment of ``part`` starts: the furthest checkpoint this machine and build may read. Binary
     restart files (the pause restart, the periodic ones) only when the last segment of the part that ran ran here
     with this LAMMPS; the pause data file always (portable). A "rerun" part, or a part with no checkpoint, starts
-    from its beginning."""
+    from its beginning. ``unrecorded``: the part has results but no segment in run.json (``unrecorded_results``);
+    then only a checkpoint that fits the outputs counts, and a binary restart is tried, since nothing says which
+    LAMMPS wrote it. If this LAMMPS cannot read it, the segment fails after the outputs were cut to the checkpoint's
+    step, and they keep every row up to there."""
     folder = Path(folder)
     segs = run.part_segments(part.name)
-    if part.resume == "rerun" or not segs:
+    if part.resume == "rerun" or (not segs and not unrecorded):
         return sim.Checkpoint("start")
     ran = [s for s in segs if s.last_step is not None or s.status != "running"]
-    binary_ok = bool(ran) and ran[-1].same_build(machine, build)
+    binary_ok = (bool(ran) and ran[-1].same_build(machine, build)) or (unrecorded and not segs)
+    fits = (lambda s: fits_outputs(folder, part, s)) if unrecorded and not segs else (lambda s: True)
     cands: list[tuple[int, int, sim.Checkpoint]] = []       # (step, preference, checkpoint)
     if binary_ok:
         for name in [part.pause_restart, *part.restart_files]:
             s = sim.restart_step(folder / name)
-            if s is not None and part.first_step <= s <= part.last_step:
+            if s is not None and part.first_step <= s <= part.last_step and fits(s):
                 cands.append((s, 2, sim.Checkpoint("restart", name, s)))
     s = sim.data_step(folder / part.pause_data)
-    if s is not None and part.first_step <= s <= part.last_step:
+    if s is not None and part.first_step <= s <= part.last_step and fits(s):
         cands.append((s, 1, sim.Checkpoint("data", part.pause_data, s)))
     if not cands:
         return sim.Checkpoint("start")
@@ -553,6 +606,12 @@ def read_status(folder: str | Path) -> dict:
                parts=[{"name": p.name, "done": run.part_done(p.name), "ns": p.ns} for p in run.protocol.parts])
     if holder:
         out["supervisor"] = holder
+    with contextlib.suppress(Exception):            # results of a run that run.json does not record (unrecorded_results)
+        part = run.next_part()
+        if part is not None and not alive and part.resume != "rerun":
+            found = unrecorded_results(folder, run, part)
+            if found["outputs"] or found["checkpoints"]:
+                out["unrecorded"] = {"part": part.name, "text": describe_unrecorded(found)}
     with contextlib.suppress(Exception):            # SIM-3: what the pre-flight checks found (run.json)
         from . import preflight as PF
 
@@ -585,6 +644,10 @@ def format_status(st: dict) -> str:
          + (" (no supervisor is running it: md resume continues)" if st.get("stale") else "")]
     if blowup_error(st):
         L.append(f"  {G.START_OVER} (md resume --after-blowup continues anyway)")
+    if st.get("unrecorded"):
+        u = st["unrecorded"]
+        L.append(f"  part {u['part']} has results that run.json does not record ({u['text']}): md resume continues from "
+                 "the newest checkpoint that fits them, md run refuses")
     p = st.get("progress") or {}
     done, total = st.get("ns_done") or 0.0, st.get("ns_total") or 0.0
     line = f"  {done:.3g} / {total:.3g} ns"
@@ -670,6 +733,9 @@ class Supervisor:
                         raise sim.RunError(f"{folder}: {G.START_OVER}. md resume --after-blowup continues anyway")
                     self.log("Resuming a run that blew up (--after-blowup): from its newest checkpoint, which can "
                              f"already hold the blow-up ({err})")
+            first = run.next_part()
+            if first is not None:             # before anything in the folder is touched: refuse, or go on below
+                self._unrecorded_start(run, first, {}, tell=False)
             if clear_stop(folder):
                 self.log("Removed a STOP file left from before.")
             if not run.segments:
@@ -711,13 +777,14 @@ class Supervisor:
                         self._progress(run, None, None, state="done", message="done")
                         self.log("Done.")
                         return run
+                    self._prepare(run, part)
                     missing = [n for n in part.needs if not (folder / n).is_file()]
                     if missing:
                         run.state = "failed"
                         run.save(folder)
                         raise sim.RunError(f"part {part.name}: {', '.join(missing)} missing")
                     seg = self._segment(run, part, info, build, accel, threads)
-                    if seg.status == "done" and run.template == "liquid-slab" and part.name == "bulk":
+                    if seg.status == "done" and run.template in LIQUIDS and part.name == "bulk":
                         self._bulk_end_check(run, part, seg)
                     if seg.status != "done":
                         run.state = {"paused": "paused", "stopped": "stopped"}.get(seg.status, "failed")
@@ -730,7 +797,7 @@ class Supervisor:
                                     "; continue with: quantabench-cli md resume " + str(folder)
                                     if run.state in sim.RESUMABLE else ""))
                         return run
-                    if run.template == "liquid-slab" and part.name == "bulk":
+                    if run.template in LIQUIDS and part.name == "bulk":
                         self._bulk_isotropy()
                     stop_why = self._after_part(run, part)
                     if stop_why:                      # SIM-3: an error after the bulk stops it before the slab
@@ -739,6 +806,21 @@ class Supervisor:
                         self._progress(run, None, None, state="stopped", message=stop_why)
                         self.log(stop_why)
                         return run
+
+    def _prepare(self, run: sim.Run, part: sim.Part) -> None:
+        """What a part needs made from the one before it (``md.transport.prepare``: the box at the mean volume)."""
+        if run.template != "liquid-transport":
+            return
+        from . import transport as TR
+
+        try:
+            line = TR.prepare(self.folder, part.name)
+        except (TR.TransportError, ValueError, OSError, KeyError) as exc:
+            run.state = "failed"
+            run.save(self.folder)
+            raise sim.RunError(f"part {part.name}: {exc}") from exc
+        if line:
+            self.log(line)
 
     # ------------------------------------------------------------------ pre-flight checks (SIM-3)
     def _preflight(self, run: sim.Run) -> None:
@@ -844,11 +926,11 @@ class Supervisor:
 
     # ------------------------------------------------------------------ the blow-up guard (md.guard)
     def _setup_config(self) -> dict:
-        """A liquid slab's config (``liquid_setup.json``), {} for other folders."""
+        """A liquid folder's config (``liquid_setup.json``), {} for other folders."""
         return (sim.read_json(self.folder / "liquid_setup.json") or {}).get("config") or {}
 
     def _guard_settings(self, run: sim.Run) -> dict | None:
-        if run.template != "liquid-slab":
+        if run.template not in LIQUIDS:
             return None
         return G.settings(run.protocol.guard, run.engine, self._setup_config())
 
@@ -916,6 +998,31 @@ class Supervisor:
         except Exception:  # noqa: BLE001 - defaults without settings
             return prio_mod.DEFAULT_PRIORITY
 
+    def _unrecorded_start(self, run: sim.Run, part: sim.Part, build: dict, tell: bool = True) -> sim.Checkpoint | None:
+        """The checkpoint to continue from when ``part`` has results that run.json records no segment of
+        (``unrecorded_results``); None for a part that has none. Such a part is never started again over its
+        results: ``md run`` is refused, and so is ``md resume`` when no checkpoint fits the outputs."""
+        folder = self.folder
+        found = unrecorded_results(folder, run, part)
+        if part.resume == "rerun" or not (found["outputs"] or found["checkpoints"]):
+            return None                       # a "rerun" part always starts again and writes its files anew
+        what = f"{folder}: part {part.name} has results that run.json does not record ({describe_unrecorded(found)})"
+        if not self.resume:
+            raise sim.RunError(f"{what}. md run would start the part again and overwrite them, so nothing was "
+                               "changed. Continue it with quantabench-cli md resume, or set the run up again in a "
+                               "new folder")
+        ckpt = (choose_openmm_checkpoint(folder, run, part, True) if run.engine == "openmm"
+                else choose_checkpoint(folder, run, part, self.machine, build, True))
+        if ckpt.kind == "start":
+            raise sim.RunError(f"{what}, and no checkpoint that fits them. Resuming would start the part again and "
+                               "overwrite them, so nothing was changed. Analyse what is there, or set the run up "
+                               "again in a new folder")
+        if tell:
+            self.log(f"Part {part.name}: run.json records no segment of it, but the folder has "
+                     f"{describe_unrecorded(found)}. Continuing from {ckpt.file} (step {ckpt.step:,}), the newest "
+                     "checkpoint that fits the outputs")
+        return ckpt
+
     # ------------------------------------------------------------------ one segment
     def _segment(self, run: sim.Run, part: sim.Part, info, build: dict, accel: str, threads: int) -> sim.Segment:
         from ..chem import external
@@ -924,8 +1031,11 @@ class Supervisor:
         folder = self.folder
         n = len(run.segments) + 1
         openmm = run.engine == "openmm"
-        ckpt = (choose_openmm_checkpoint(folder, run, part) if openmm
-                else choose_checkpoint(folder, run, part, self.machine, build))
+        ckpt = self._unrecorded_start(run, part, build)
+        loose = ckpt is not None
+        if ckpt is None:
+            ckpt = (choose_openmm_checkpoint(folder, run, part) if openmm
+                    else choose_checkpoint(folder, run, part, self.machine, build))
         if ckpt.kind == "start":
             input_name = part.input
             log_name = part.log
@@ -957,7 +1067,8 @@ class Supervisor:
         seg = sim.Segment(n=n, part=part.name, machine=self.machine, platform=sys.platform, build=build,
                           variant=variant, threads=used_threads,
                           command=[Path(cmd[0]).name, *cmd[1:]], input=input_name, log=log_name,
-                          screen=f"screen.{part.name}.seg{n}.txt", start=ckpt.__dict__, started=sim.now_iso(),
+                          screen=f"screen.{part.name}.seg{n}.txt",
+                          start={**ckpt.__dict__, **({"unrecorded": True} if loose else {})}, started=sim.now_iso(),
                           first_step=None)
         run.segments.append(seg)
         run.state = "running"
@@ -1076,7 +1187,7 @@ class Supervisor:
         return seg
 
     def _write_segment_input(self, run: sim.Run, part: sim.Part, ckpt: sim.Checkpoint, n: int) -> str:
-        if run.template == "liquid-slab":
+        if run.template in LIQUIDS:
             from . import liquid as L
 
             return L.write_segment_input(self.folder, part.name, ckpt, n)
@@ -1127,7 +1238,7 @@ class Supervisor:
 
     def _target_T(self, run: sim.Run) -> float | None:
         with contextlib.suppress(Exception):
-            if run.template == "liquid-slab":
+            if run.template in LIQUIDS:
                 meta = sim.read_json(self.folder / "liquid_setup.json") or {}
                 return float((meta.get("config") or {}).get("temperature"))
         return None

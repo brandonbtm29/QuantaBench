@@ -21,7 +21,8 @@ quantabench-cli campaign status DIR [--write] [--json]
 | `claims/<same name>.json` | that machine | its claim on the slot, written before it builds |
 | `log/<machine>.log` | that machine | what its agent did; `log/<machine>.agent.json` is its lock |
 | `status.md`, `summary.csv`, `runs.csv` | the machine whose rule has `writes_status` | the summary |
-| `STOP`, `STOP_<machine>` | you | let the current run finish, start no new one |
+| `log/repeats_<machine>.json` | that machine | what it read from the runs' structure files for the Repeats column, so the next status reads only new runs |
+| `STOP`, `STOP_<machine>` | you, `campaign pause/stop`, the Campaigns dock | let the current run finish, start no new one |
 
 Every file has one writer, so SyncThing never has to merge two machines' changes. The plan is not stored: each
 machine works it out from the spec and the synced files, and two machines with the same files see the same plan.
@@ -58,6 +59,21 @@ machine works it out from the spec and the synced files, and two machines with t
 - **The recipe** is the validated template (`md templates`): `liquid-slab-validated` at 1 fs, `liquid-slab-2fs` at 2 fs
   (OPLS-AA/PF, LJ-PME, 1 ns bulk, 2 ns settle, 10 ns production), with the size's box edge and the slot's seed.
   `production_ns` changes the production for every run.
+- **Multiple time stepping** (`mts`, MTS-2): `auto` (the default) follows `md setup`: 4/2 fs for a molecule without
+  hydrogen at 2 fs, off otherwise. A liquid that already has a run built without it in this campaign keeps its later
+  runs without it, so a campaign that was under way when the default changed does not mix the two within one liquid.
+  `"mts": "off"` turns it off for every run. Each run's `liquid_setup.json` says what it used and why.
+- **Perfluoroether torsions** (`ether_torsions`, FF-1g): `auto` (the default) follows `md setup`: the refitted set for a perfluoroether, the
+  published one for any other molecule. A campaign that was under way when the default changed (2026-12-28) does not mix the two: a liquid
+  that has a run keeps that run's set, and where a perfluoroether has a run with the published set, the other liquids get it too.
+  `"black2017"` or `"refit2026"` names one set for every run (docs/FORCEFIELDS.md). **Update every machine of a campaign first**, and its
+  frozen code if it has any: QuantaBench 0.4.0 gives a perfluoroether the published set and stops at a `campaign.json` that has this field.
+- **Conformers** (`conformers`, CONF-START-1): `auto` (the default) starts a molecule with a backbone torsion from up
+  to 8 conformers, the same set for every seed, and any other molecule from one. A number is used as given, and 1 is
+  the start from one conformer that campaigns before 2026-12-24 had. Runs built before keep their start, so a campaign
+  that was under way has runs of both kinds: their `liquid_setup.json` says which (`start.conformers`).
+- **Stereo.** A liquid whose SMILES leaves a stereocentre or a ring's cis/trans open is built as one isomer, the same
+  in every run, with a warning. Write the stereo in the SMILES to choose the isomer (docs/ENGINES.md, "The start").
 - **Seeds.** `seed + 1000 x the liquid's place + 100 x the size's place + 10 x (replica - 1) + (attempt - 1)`: every
   run of the campaign has its own.
 - **Machines** are named as `quantabench-cli machines` names them (`supervisor.machine_name()`). `max_area` (in
@@ -119,6 +135,35 @@ cd ~/SyncThing/QuantaBench/Runs/set2a && PYTHONPATH="$PWD/code" nohup nice -n 19
 A closed laptop sleeps with its run suspended, and the run goes on when it wakes. After a reboot (or a run that did
 not survive the sleep), start the agent again: it continues its stopped run from the last checkpoint first.
 
+## Pausing, stopping and resuming a machine (CAMPAIGN-2)
+
+From the app, View > Campaigns (in the Simulate workspace beside Results and Jobs), or from the command line:
+
+```sh
+quantabench-cli campaign pause DIR [--machine NAME]     # its stop file, and its running run paused at its next
+                                                        # pause point (a checkpoint is written there)
+quantabench-cli campaign stop DIR [--machine NAME]      # its stop file only: the current run finishes, then nothing
+quantabench-cli campaign resume DIR [--machine NAME] [--no-start]
+```
+
+`--machine` defaults to this computer. These write files only: `STOP_<machine>` in the campaign folder and, for
+pause, the run's own pause request in its folder. SyncThing carries both to the machine that runs it (seconds to a
+minute), so the Mac can be paused from NOVA and the other way round. `resume` removes the stop file; on this
+computer it also starts the machine's agent (with the campaign's frozen `code/` on PYTHONPATH when there is one),
+which continues the paused run from its checkpoint first. For another computer it removes the stop file and prints
+the command that starts the agent there (or use the campaign's own launcher).
+
+Pause the machine, not the run: a run paused by itself (Jobs dock, Simulate, `md pause`) is taken up again by its
+machine's agent within a minute, and each start counts toward the agent's limit of six. An agent waits
+`PAUSE_GRACE_S` (60 s) before resuming a run that paused on request, so a stop file that SyncThing brings a little
+after the run's pause still holds it.
+
+The **Campaigns** dock lists the campaigns under the output folder (two levels down; Open folder... adds one from
+elsewhere) and reads the chosen one every 30 s while it is shown: the slot counts and MAE, one row per machine
+(working, stopping, paused, stopped or idle, what it runs now with ns done and the ETA, done and failed runs, its
+stop file), and tabs for the liquids (the summary table), the runs, and the selected machine's log. Pause now, Stop
+after this run and Resume act on the selected machine as above.
+
 ## The summary
 
 `status.md`: slots by state, what each machine runs now, one row per liquid, the failures. `summary.csv`, per
@@ -127,6 +172,13 @@ more than their SEs say), the box-corrected sigma (`sigma - b/area` for each siz
 its statistical error and the box error from b's SE kept apart), the differences from the reference, and the bulk
 density against its reference. `runs.csv`: one row per run folder. The mean absolute error is given raw (1x) and
 box-corrected.
+
+**The Repeats column** (MD-REPEATS-1) says whether the runs that a liquid's pooled values are made of agree: empty with fewer than
+two runs, `ok`, or the kinds of flags, for example `density, torsion`. The flags are those of
+[`md compare`](ENGINES.md#do-the-repeats-agree-md-compare-md-repeats-1): densities or surface tensions too far apart, another isomer
+built, a backbone torsion that ends in different states. `status.md` lists each one under "Repeats that disagree". It is a warning
+only. The pooled numbers include the flagged runs as before, and no replica is added because of a flag.
+`quantabench-cli md compare DIR/runs` gives the tables behind it.
 
 ## Limits
 

@@ -1,5 +1,9 @@
 """FF-2: OPLS-AA from LigParGen (BOSS) with 1.14*CM1A-LBCC charges, as the ``ligpargen-cm1a-lbcc`` force field.
 
+A comparison set: LigParGen's values beside QuantaBench's own force fields, used only when somebody asks for them and
+never chosen automatically. They are LigParGen's output, not values validated for fluorinated liquids: check a density
+or a heat of vaporization against a measured value before relying on them (``COMPARISON``; every run says so).
+
 LigParGen 3 is the Jorgensen group's OPLS-AA parameter generator as a desktop app (Windows, macOS, a Linux AppImage)
 with BOSS inside and a command-line engine, ``ligpargen``. QuantaBench runs that program as the user's own (BOSS is
 closed source and the Jorgensen group sets LigParGen's terms, so it is never bundled), once per molecule:
@@ -15,7 +19,7 @@ closed source and the Jorgensen group sets LigParGen's terms, so it is never bun
    isomorphism (elements and bonds, hydrogens explicit; ``map_atoms``), never by index.
 4. Atoms with the same element, type name and Lennard-Jones parameters share one LAMMPS atom type (LigParGen gives
    every atom its own: opls_800, opls_801, ...); the charges stay per atom. LigParGen computes them on one 3D
-   geometry and does not average symmetry-equivalent atoms (they differ by up to 0.055 e in the σ set's liquids);
+   geometry and does not average symmetry-equivalent atoms (they can differ by a few hundredths of e);
    ``charges="symmetric"`` (``--ligpargen-charges symmetric``) averages them, off by default.
 
 Charges: ``CM1A-LBCC`` (LigParGen's default, 1.14*CM1A-LBCC: AM1 CM1A charges scaled by 1.14 with localized
@@ -31,6 +35,8 @@ tautomer under the same standard InChIKey) is skipped, and a new run is kept bes
 
 Provenance (LigParGen's and BOSS's versions, the charge model, when LigParGen made the parameters, the cache entry)
 goes into ``TypedMolecule.options["ligpargen"]``, so into liquid_setup.json, run.json, ff.params and README.txt.
+LigParGen's own header line ("... generated with LigParGen 3.0.1 - Jorgensen Lab") goes with it: the cached files are
+LigParGen's, unedited, and what QuantaBench writes from them repeats the line (``comparison_lines``).
 """
 
 from __future__ import annotations
@@ -63,7 +69,10 @@ FILES = ("lammps.lmp", "openmm.pdb", "gmx.itp", "log", "z")
 STEM = "MOL"
 TIMEOUT_S = 600.0
 SITE = "https://jorgensenresearch.com/ligpargen/"
-#: the papers LigParGen asks its users to cite (its batch output), plus OPLS-AA itself
+#: what these parameters are for, said wherever they are used (README.txt, ff.params, the CLI, the pre-flight check)
+COMPARISON = ("LigParGen's values, for comparison. They are LigParGen's output and not validated for fluorinated "
+              "liquids: check a density or a heat of vaporization against a measured value before relying on them.")
+#: the four papers to cite with LigParGen's parameters: the server, the charges, BOSS, OPLS-AA
 REFERENCES = [
     "Dodda, Cabeza de Vaca, Tirado-Rives, Jorgensen. LigParGen web server: an automatic OPLS-AA parameter generator "
     "for organic ligands. Nucleic Acids Res. 2017, 45, W331-W336. doi:10.1093/nar/gkx312",
@@ -182,6 +191,7 @@ class Output:
     net_charge: int = 0                    # the log's MOLECULE CHARGE USED
     optimizations: int = 0
     generated: str = ""                    # the log's first time stamp (LigParGen's local time)
+    header: str = ""                       # the data file's first line, as LigParGen wrote it
     notes: list[str] = field(default_factory=list)
 
     @property
@@ -302,6 +312,13 @@ def parse_z_scale(text: str) -> str:
     return f"{m.group(1)} x{m.group(2)}" if m else ""
 
 
+def header_line(text: str) -> str:
+    """LigParGen's header, the first line of its LAMMPS data file ("LAMMPS data file generated with LigParGen 3.0.1 -
+    Jorgensen Lab"); '' when the file does not name LigParGen there."""
+    first = text.split("\n", 1)[0].strip()
+    return first if "LigParGen" in first else ""
+
+
 def _read(folder: Path, ext: str) -> str:
     p = folder / f"{STEM}.{ext}"
     return p.read_text(encoding="utf-8", errors="replace") if p.is_file() else ""
@@ -359,7 +376,8 @@ def read_output(folder: str | Path) -> Output:
                   angles=terms("Angles", 3, ac), dihedrals=terms("Dihedrals", 4, dc),
                   impropers=terms("Impropers", 4, ic), version=data["version"], cgen=log.get("cgen", ""),
                   charge_scale=parse_z_scale(_read(folder, "z")), net_charge=int(log.get("net_charge", 0)),
-                  optimizations=int(log.get("optimizations", 0)), generated=log.get("generated", ""))
+                  optimizations=int(log.get("optimizations", 0)), generated=log.get("generated", ""),
+                  header=header_line(lmp_text))
 
 
 # ------------------------------------------------------------------------------------------ the atom mapping
@@ -436,6 +454,7 @@ def _cached(mol: Chem.Mol, root: Path, pattern: str) -> tuple[Output, list[int],
         try:
             r = json.loads(rec.read_text(encoding="utf-8"))
             out = Output.from_dict(r["output"])
+            out.header = out.header or header_line(_read(d, "lammps.lmp"))      # a record from before it was kept
             return out, map_atoms(mol, out), dict(r.get("provenance") or {}), d
         except (LigParGenError, KeyError, TypeError, ValueError):
             continue                  # a tautomer under the same InChIKey, or an unreadable entry: look further
@@ -606,7 +625,7 @@ def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str
     ranks = list(Chem.CanonicalRankAtoms(mol, breakTies=False))
     classes = {r: [i for i in range(n) if ranks[i] == r] for r in dict.fromkeys(ranks)}
     spread = max((float(np.ptp(charges[idx])) for idx in classes.values()), default=0.0)
-    prov = dict(prov)
+    prov = dict(prov, header=out.header)
     if charges_mode == "symmetric":
         averaged = [idx for idx in classes.values() if len(idx) > 1]
         for idx in averaged:
@@ -626,7 +645,8 @@ def typed_molecule(mol: Chem.Mol, name: str = "", smiles: str = "", *, cgen: str
     tm = TypedMolecule(
         name=name, smiles=smiles, forcefield=FF_KEY,
         label=f"OPLS-AA from {who} with {CHARGE_MODELS[cgen]} charges"
-              + (", averaged over symmetry-equivalent atoms" if charges_mode == "symmetric" else "") + " (FF-2)",
+              + (", averaged over symmetry-equivalent atoms" if charges_mode == "symmetric" else "")
+              + ": LigParGen's values, for comparison",
         elements=elements,
         positions=(mol.GetConformer().GetPositions() if mol.GetNumConformers() else np.zeros((n, 3))),
         atom_types=atom_types, charges=charges, lj_types=lj,
@@ -683,3 +703,13 @@ def provenance_line(tm: TypedMolecule) -> str:
     return (f"LigParGen {p.get('version', '?')} (BOSS {p.get('boss', '?')}), charges {p.get('charges', '?')}{avg}, "
             f"made {p.get('generated') or 'at an unknown time'}; {p.get('cache', '')} "
             f"({p.get('cache_entry', '')}).")
+
+
+def comparison_lines(tm: TypedMolecule) -> list[str]:
+    """What goes with a LigParGen model wherever its parameters are written or shown: where they came from,
+    LigParGen's own header line, and that they are there for comparison; [] for other models."""
+    p = (tm.options or {}).get("ligpargen")
+    if not p:
+        return []
+    header = str(p.get("header") or "")
+    return ["Parameters: " + provenance_line(tm), *([f"LigParGen's header: {header}"] if header else []), COMPARISON]

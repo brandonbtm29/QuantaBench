@@ -95,12 +95,23 @@ default) shrinks the dock to one row for a molecule with a single conformer, so 
 - **Edit:** Undo and Redo (Ctrl+Z and Ctrl+Y, for the Model Kit), Paste (Ctrl+V), Copy molecules (Ctrl+Shift+C),
   Copy as (SMILES, canonical SMILES, InChI, InChIKey, MOL / SDF, XYZ, CDXML) and Find a molecule (Ctrl+F).
 - **Build:** Review molecules... (F6), Review before each run, New job... (Ctrl+J), Run (F5), Cancel (Shift+Esc),
-  Resume run folder, Surface builder..., Sketch a molecule..., Model kit (Build mode), Minimize the Model Kit's
+  Resume run folder, Surface builder..., Sketch a molecule..., Model Kit (Build mode), Minimize the Model Kit's
   structure, and Clean up the 2D layout or the 3D structure.
-- **View:** Workspace, Show 2D, Hydrogens in 2D, Mouse mode, a toggle per dock, Pop out panel, Dock all panels,
-  Reset layout and Reset all workspace layouts ([Arranging the docks](#arranging-the-docks)).
-- **Tools:** Settings... (Ctrl+comma), Keyboard controls..., Hardware report and Monolayer calculator... (the
-  close-packed monolayer of the selected molecule, a SMILES or a typed area: see below).
+- **View**, in groups: what the views show (Workspace, Show 2D, Hydrogens in 2D, Mouse mode, Open in OVITO viewport);
+  a toggle per dock, in the order of the workspaces (Molecules, Model Kit, Sketch and Appearance; Pipeline, Simulate,
+  Jobs, Run queue, Machines and Campaigns; Results, Spectra, Table, Plot, Surfaces panel and Library); then the arrangement (Fold
+  Results for one conformer, Pop out panel, Dock all panels, Reset layout and Reset all workspace layouts:
+  [Arranging the docks](#arranging-the-docks)).
+- **Tools**, in four groups:
+  - where to begin: Find a property... (Ctrl+Shift+F), Molecule sheet... and Measured properties...;
+  - one molecule: pKa..., Partition coefficients..., Bond strengths... and Binding energy...;
+  - surfaces: Monolayer calculator... and Surface tension isotherm...;
+  - the app: Settings... (Ctrl+comma), Keyboard controls... and Hardware report.
+
+  ![The Tools menu](img/tools-menu.png)
+
+  Each of the first nine opens a window of its own that stays open beside the main one:
+  [The Tools windows](#the-tools-windows) below.
 - **Help:** a search field at the top (on macOS, Help > Search menus and settings...; Ctrl+Shift+P anywhere in the
   window) that finds menu commands, settings, keys and Methods guide entries; Check for updates..., Create app
   shortcuts..., User guide..., Methods guide... (F1) and About QuantaBench.
@@ -130,7 +141,7 @@ Ways to add molecules:
   ([Optional extras](../../../docs/INSTALL.md#optional-extras)), and the first time it offers to download the
   editor's files.
 
-The **Model Kit** dock builds and edits in the 3D view. Build mode (Ctrl+4, or Build > Model kit (Build mode)) starts
+The **Model Kit** dock builds and edits in the 3D view. Build mode (Ctrl+4, or Build > Model Kit (Build mode)) starts
 an edit on the selected molecule, or on an empty model when none is selected (**New** starts an empty one, **Edit
 selected** loads the selected molecule):
 
@@ -151,6 +162,8 @@ The **Appearance** dock (also in Calculate, Simulate and Analyze) sets the style
 shown.
 
 ## Calculate: setting up and running builds
+
+![The Calculate workspace after a run of six molecules](img/calculate.png)
 
 **Calculate** (Alt+2) is where molecules are built. Its docks: Molecules on the left; the Pipeline, Machines and
 Appearance on the right (the Pipeline in front); Results and Jobs at the bottom (Results in front).
@@ -179,8 +192,11 @@ Build > Resume run folder continues the unfinished molecules of a run folder wit
 **Simulate** (Alt+3) is for molecular dynamics. Its docks: Molecules on the left; Simulate and Appearance on the
 right; Results and Jobs at the bottom.
 
-The **Simulate** dock is a stepper: choose what to set up (a **liquid slab** for its surface tension, or a
-**molecule on a surface**, which opens the Surface builder), then go through six steps. Each step folds away to one
+The **Simulate** dock is a stepper: choose what to set up (a **liquid slab** for its surface tension, a **bulk liquid**
+for its density and heat of vaporization or for its viscosity, a **film on water** for its surface pressure, **water
+and another liquid** for their interfacial tension, **one molecule in water or another liquid** for its free energy of
+solvation, **one molecule through the surface of water** for how strongly it gathers there, or a **molecule on a
+surface**, which opens the Surface builder), then go through six steps. Each step folds away to one
 line that says what it holds, with ✓ when it is done and ⚠ or ✗ when something needs a look.
 
 1. **System:** the molecule selected in the Molecules dock (**Use selected** takes another), the box's lateral edge
@@ -202,13 +218,46 @@ line that says what it holds, with ✓ when it is done and ⚠ or ✗ when somet
 5. **Review and write:** **Check** runs the pre-flight checks without writing anything: errors stop the folder from
    being written, warnings and notes explain. Select a finding and **Apply** where it offers a fix. **Write folder**
    writes the run folder (in the output folder unless you choose one); **Write and run** also starts it as a job.
-6. **Runs:** the MD runs in the output folder: the selected run's state, how far it is, its speed and time left, a plot
-   of its temperature, energy, density or pressure, and **Run** / **Resume**, **Pause**, **Stop now**, **Open folder**
-   and **Surface tension** (σ with its error bar, and a report in the folder).
+6. **Runs:** the MD runs in the output folder: the selected run's state, how far it is, its speed and time left, and a
+   plot of what it has measured so far: a slab's surface tension (each point a block of 0.25 ns, the line the running
+   mean with its error, a dashed line the measured value when the folder has one; the settling time before the dotted
+   line is left out), the bulk density, or a pull's force against the distance. The temperature, energy, density and
+   pressure are in the same list. Then **Run** / **Resume**, **Pause**, **Stop now**, **Open folder** and **Surface
+   tension** (σ with its error bar and checks, and a report in the folder: the number to use). Beside it, **Write
+   up...** turns finished runs into the methods paragraphs, references and results table of a paper
+   ([the recipe](25-how-do-i-calculate.md#the-methods-section-of-a-paper)), and **Structure...** reads a finished
+   slab's frames for the neighbours, the chains' shape and what the surface shows
+   ([the recipe](25-how-do-i-calculate.md#how-a-liquid-is-built)).
+
+A **bulk liquid** takes the same steps with fewer choices: no vacuum or slab, a box size that is automatic unless you
+give a number of molecules, and the lengths of the equilibration, the production and the **gas phase** (copies of the
+molecule that do not see each other, which the heat of vaporization needs). For such a run the last button of the Runs
+step is **Bulk properties**: the density, the heat of vaporization, the solubility parameter, the thermal expansion and
+the compressibility, each with its error, and a report in the folder. It is the quickest way to see whether a force
+field suits a liquid before a slab run.
+
+**Bulk liquid (viscosity, self-diffusion)** keeps the liquid flowing with a weak force: you choose the equilibration, the
+time for the mean volume, the strengths of the force and the time at each. The Runs step plots the viscosity so far, and its
+last button is **Viscosity**.
+
+**Film on water (surface tension, surface pressure)** puts the selected molecule on both surfaces of a layer of water: you
+choose the area per molecule, the water model and, for an anion, the counter-ion. Untick **On both surfaces** for clean water,
+which needs no molecule and which every film is compared with. The Runs step plots the surface tension so far, and its last
+button is **Film on water**: with a finished run of clean water in the same folder of runs, the report has the surface
+pressure too.
+
+**Water and another liquid (interfacial tension)** puts a layer of the selected liquid next to a layer of water, with no
+vapour ([the recipe](25-how-do-i-calculate.md#water-and-another-liquid)). **One molecule in water or another liquid
+(free energy of solvation)** switches the selected molecule off step by step
+([the recipe](25-how-do-i-calculate.md#a-molecule-in-a-liquid-by-simulation)). **One molecule through the surface of
+water (adsorption K_ia)** holds it at every depth in turn, with 1, 2 or 4 molecules at each surface
+([the recipe](25-how-do-i-calculate.md#how-strongly-it-gathers-at-the-surface-of-water)). For the last two the Runs
+step's last button is **Solvation energy** or **Surface energy**.
 
 Below the steps: **Surface builder...** (also Build > Surface builder...: the selected molecule on a graphite slab,
 moved with the mouse, written out as a LAMMPS steered-MD set-up), **Run MD folder...** (runs any folder written by the
-panel, the Surface builder or `quantabench-cli md liquid-slab` / `md smd` as a job) and **Open in OVITO viewport**
+panel, the Surface builder or `quantabench-cli md liquid-slab` / `md bulk-liquid` / `md transport` / `md water-slab` /
+`md solvation` / `md water-surface` / `md smd` as a job) and **Open in OVITO viewport**
 (with the `ovito` package installed). The text at the top links the Methods guide's chapters on
 [surface tension from MD](methods:st-overview) and [MD force fields](methods:mdff-overview).
 
@@ -217,12 +266,14 @@ it running, and the next window follows it again.
 
 ## Analyze: tables, plots, spectra and surfaces
 
+![The Analyze workspace: the table, a plot of two columns and the selected molecule](img/analyze.png)
+
 **Analyze** (Alt+4) is for looking at results. Its docks: Molecules on the left; Plot, Surfaces and Appearance on the
 right (Plot in front); Table, Results and Spectra at the bottom (Table in front).
 
 - **Table:** one row per molecule of the list and a column per property: the list's own fields, the data fields a
   file brought, and every summary value and descriptor of the built molecules. Its toolbar has **Columns** (show or
-  hide columns, a new formula column, join columns from a CSV file), **Features** (ready-made formula columns),
+  hide columns, a new formula column, join columns from a CSV file, look up measured values, compute a pKa or a partition coefficient), **Features** (ready-made formula columns),
   **Models** (fit a formula, model a property) and **Export** (CSV, or an Excel workbook). Click a header to sort,
   type in its filter box to filter, and select a row to select the molecule. Ctrl+C copies the selected cells,
   Ctrl+Shift+C with the column titles.
@@ -240,6 +291,21 @@ right (Plot in front); Table, Results and Spectra at the bottom (Table in front)
 
 Energies in the table, the plot, the conformers and the surfaces are shown in the units of Settings > Display; the
 files keep their own units.
+
+## The Tools windows
+
+The nine windows of the Tools menu work on the selected molecule or on one you type. None of them needs a build first,
+and each has a command of the same name. The four below are described here; for the others the recipe is the place:
+
+| Window | What it answers | Recipe |
+|---|---|---|
+| Find a property... (Ctrl+Shift+F) | which way leads to a property, how good each is and how long it takes | [How do I calculate ...?](25-how-do-i-calculate.md) |
+| Molecule sheet... | everything about one molecule on a page, computed beside measured | [One page about a molecule](25-how-do-i-calculate.md#one-page-about-a-molecule) |
+| pKa... | the pKa of every acidic and basic group, and the charge at a pH | [How acidic, how basic](25-how-do-i-calculate.md#how-acidic-how-basic) |
+| Binding energy... | which functional group of a sorbent holds a molecule best | [Binding to a functional group](25-how-do-i-calculate.md#binding-to-a-functional-group) |
+| Surface tension isotherm... | the surface excess, the area per molecule and the CMC from measured surface tensions, and an estimate of the curve from the structure | [Surface tension against concentration](25-how-do-i-calculate.md#surface-tension-against-concentration) |
+
+Molecule sheet... and Measured properties... are also on the right-click menu of the Molecules list.
 
 ### Monolayer calculator
 
@@ -261,6 +327,57 @@ an upper bound: charged head groups and water keep real monolayers looser. On th
 `quantabench-cli monolayer "PFOA:OC(=O)C(F)(F)..." --orientation all --surface-m2 1000`, or `--run RUN_DIR` for a run
 folder's molecules, or `--area 30 --molar-mass 414.07` for a typed area. The method and its accuracy are in the
 Methods guide's entry *Projected area and monolayer packing*.
+
+### Partition coefficients
+
+**Tools > Partition coefficients...** computes how the selected neutral molecule divides itself at 25 °C between air and
+water (log Kaw, with Henry's law constant), octanol and water (log Kow), octanol and air (log Koa) and, if you choose
+one, another solvent. It needs the xtb program and takes seconds to a minute; **Stop** ends it.
+
+- **Measured relative:** a close relative's SMILES and its measured value. The method's error is much the same for close
+  relatives, so the column **From the relative** is the better answer when there is one. **Look up** finds its log Kaw in Sander's
+  compilation of Henry's law constants, or its log Kow in PubChem's records.
+- **Compare with measured values** asks the same two for the molecule itself. The **Measured** column shows the median and the range;
+  point at it for every source.
+- **Ionizes, pKa:** the value at a pH, where only the neutral form leaves the water. Changing the pKa, the pH or the
+  measured value needs no new run.
+- **Uncorrected** is the value before the constants that aliphatic OH groups and iodine get.
+
+On the command line `quantabench-cli partition SMILES`, or `--list FILE --out FILE` for many molecules. How the numbers are
+made and how good they are, class by class: [docs/PARTITION.md](../../../docs/PARTITION.md).
+
+### Bond strengths
+
+**Tools > Bond strengths...** computes how much energy it takes to break each single bond of the selected molecule outside
+its rings. Choose where the energies come from (a density functional through Psi4, or g-xTB for an answer in about a minute),
+clear **Bonds to hydrogen too** for a shorter table, and press **Compute**; **Stop** ends it.
+
+- The drawing has the strengths in kcal/mol on the bonds, *H* and a number at an atom for its weakest bond to hydrogen, and
+  the weakest bond of all marked. **Save drawing...** writes it as SVG.
+- The table numbers the atoms as in the SMILES. **Alike** is how many bonds are the same by symmetry.
+
+On the command line `quantabench-cli bond-strengths SMILES`. [The recipe](25-how-do-i-calculate.md#bond-strengths) says how good the numbers are.
+
+### Measured properties
+
+**Tools > Measured properties...**, or the same entry in the Molecules list's right-click menu, looks up what has been
+measured for a pure compound: density, surface tension, heat of vaporization, vapour pressure and viscosity, or with
+**All properties** also heat capacity, refractive index, boiling and critical points, log Kow, solubility in water, pKa and more. Type
+a name, a CAS RN or a SMILES (the selected molecule's is filled in), set the temperature and press **Look up**.
+
+- The table gives each property at that temperature from two kinds of source, side by side: **Articles**, the data of
+  journal articles in NIST's ThermoML Archive, and **Handbooks**, compiled values; where neither has one, values from PubChem's
+  records stand there, and the note says so. A pKa stands under Articles, from IUPAC's tables. **±** is the larger of half the
+  sources' range and the measurement's own uncertainty; **No.** is how many sources there are.
+- Select a property to see its sources, with sample purity and method, and a plot of every measured point against the
+  temperature. The circle is the articles' value, the square the handbooks'. Double-click an article to open it.
+- Change the temperature at any time: the table follows without asking again. Where nothing was measured near it, the
+  note gives the range that was.
+- **Copy table** copies the table; **Export values...** writes every measured value with its article to a CSV.
+
+The articles need the network the first time; the answers are then kept on this computer. The handbook values need one
+extra package, `pip install "quantabench[data]"`. On the command line: `quantabench-cli measured perfluorohexane
+--sources`, and `quantabench-cli measured --list molecules.csv --out measured.csv` for a whole list.
 
 ## Library: run folders
 

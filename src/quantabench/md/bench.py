@@ -640,7 +640,7 @@ def run_openmm_variant(work: Path, v: Variant, threads: int, *, steps: int = MAX
            "--platform", "gpu" if v.accelerator == "openmm-gpu" else "CPU", "--threads", str(n),
            "--steps", str(int(steps)), "--max-seconds", f"{max_seconds:g}"]
     env = external.program_env(n, {k: val for k, val in OE.openmm_env(py, n).items()
-                                   if k in ("PYTHONPATH", "OPENMM_CPU_THREADS")})
+                                   if k in ("PYTHONPATH", "PYTHONSAFEPATH", "OPENMM_CPU_THREADS")})
     try:
         run = external.run_program(cmd, work, threads=n, env=env, log_name=f"out.{v.name}", should_stop=should_stop,
                                    check=False, timeout=2.0 * max_seconds + 300.0)
@@ -784,8 +784,9 @@ def prepare_system(size: str, lammps: LammpsInfo, threads: int, *, log: Callable
         tm = F.type_molecule(SMILES, MOLECULE, FORCEFIELD, mol=mol)
         # orientation "aligned": the benchmark box stays the one every earlier benchmark measured (SLAB-START-1 made
         # random orientations the default for liquid slabs)
+        # ... and conformers 1: one conformer in every molecule, as before CONF-START-1 made "auto" the default
         cfg = L.LiquidSlabConfig(dispersion="cutoff12", packing="auto", seed=SEED, orientation="aligned",
-                                 **SYSTEMS[size]["config"])
+                                 conformers=1, **SYSTEMS[size]["config"])
         setup = L.write_liquid_slab(tm, tmp, cfg, density_estimate=rho, density_source=how,
                                     force=True)    # a box to time, not a run: SIM-3's checks do not apply
         for name in ("in.bulk", "in.slab", "in.run", "README.txt"):

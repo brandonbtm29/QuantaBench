@@ -1,34 +1,513 @@
 # Changelog
 
-## Unreleased (after 0.3.0)
+## Unreleased (after 0.4.0)
 
-### FF-2: OPLS-AA with LigParGen's 1.14*CM1A-LBCC charges, `--ff ligpargen-cm1a-lbcc` (2026-12-06)
-- **A second force-field route for the fluorinated liquids OPLS-AA/PF refuses** (`md.ligpargen`): QuantaBench runs
-  your own LigParGen 3 (the Jorgensen group's local app with BOSS inside; https://jorgensenresearch.com/ligpargen/)
-  once per molecule and takes its OPLS-AA atom types, Lennard-Jones and bonded terms and 1.14*CM1A-LBCC charges.
-  LigParGen's atoms are mapped onto the molecule by graph isomorphism, never by index; atoms of the same type share a
-  LAMMPS atom type, charges stay per atom. Both engines run it (LAMMPS styles harmonic, harmonic, opls, cvff).
-- **Found without setup** on Windows and macOS: inside the app (`...\LigParGen\resources\bin\ligpargen.cmd`,
-  `/Applications/LigParGen.app/Contents/Resources/bin/ligpargen`), after Settings > Engines
-  (`--engine-path ligpargen=...`), `QUANTABENCH_LIGPARGEN` and PATH. A missing LigParGen gives a message with the
-  download page and the app's "Set up the ligpargen command" (needed for a Linux AppImage).
-- **Cached by InChIKey** with LigParGen's and BOSS's versions, the charge model and the charge
-  (`QUANTABENCH_LIGPARGEN_CACHE`, else the per-machine cache folder): a computer without LigParGen types a cached
-  molecule, with a note.
-- **Provenance** (LigParGen 3.0.1, BOSS 5.1, 1.14*CM1A-LBCC and BOSS's own "CM1L x1.14", when LigParGen made the
-  parameters, the cache entry) in README.txt, ff.params, liquid_setup.json and run.json.
-- **`--ligpargen-charges symmetric`** averages LigParGen's charges over symmetry-equivalent atoms (they differ by up
-  to 0.055 e in the σ set's liquids: CM1A on one 3D geometry); the net charge is kept and the choice recorded.
-  `raw`, LigParGen's charges as given, stays the default until the FF-2 gate has compared the two.
-- **Ions are refused** (1.14*CM1A-LBCC is for neutral molecules; LigParGen offers CM1A for ions, which
-  `md.ligpargen.typed_molecule(..., cgen="CM1A")` uses for later work). `oplsaa-pf` stays the choice wherever it
-  types: FF-2 is never picked without `--ff`, and the default's refusal message now names it.
-- Checked: QuantaBench's files give LigParGen's own LAMMPS energy term by term (C6F14, 3:1 FTOH, methyl
-  trifluoroacetate); LigParGen types all 64 of the 93 fluorinated σ liquids that OPLS-AA/PF refuses. The FF-2 gate
-  (density and ΔHvap against OPLS-AA/PF on C6F14, C6F6, 3:1 FTOH and perfluorodiglyme) is built, not run.
-- `chem.external`: a program can be found in its app's own install folder (`ProgramSpec.app_paths`; `doctor` shows
-  "its app's folder"). Docs: ENGINES.md, FORCEFIELDS.md ("FF-2"), the methods guide's new LigParGen entry, user
-  guide chapter 60. Test fixtures: LigParGen 3.0.1's own output for four small molecules (tests/data/ligpargen/).
+### Perfluoroethers get the refitted torsions by default (FF-1g, 2026-12-28)
+- **The same command can give another answer than in 0.4.0.** A perfluoroether, which here means carbon, fluorine and open-chain ether O and nothing else, now
+  gets the five torsions that were refitted to quantum chemistry (`refit2026`). With the published ones the bonds beside the O have barriers of 9 to 13 kcal/mol,
+  against 3 to 5 in quantum chemistry, so the liquid kept the conformers it was built with. `--ether-torsions black2017`, or the same choice in Simulate's Force
+  field step, gives the published set again.
+- **Every other molecule keeps the published set.** One C-H bond is enough: hydrofluoroethers such as HFE-7000 and chains with a -CF2CH2OH end do not change, and
+  neither does a perfluoroether chain on an ionic head. The refit is still there by name for them. The molecule's notes say which set it has, and whether
+  that is its default or was given by name, by the command, an overrides file or a campaign.
+- **Runs that exist keep their force field.** A run folder holds its own parameters, so a run that goes on, or is run again from its folder, is what it was. A
+  campaign whose perfluoroethers have runs with the published set stays with it, for the liquids it has not started as well. `"ether_torsions"` in
+  `campaign.json` names one set for all its runs. A new folder set up with the old command gets the new default, so add `--ether-torsions black2017` to a
+  series that began with 0.4.0. Update all machines of a campaign together: 0.4.0 gives a perfluoroether the published set, and it stops at the new field.
+- **The two sets are not mixed by accident.** `md compare` no longer takes runs with different sets for repeats, the Molecule sheet and the table of `md write-up` name the
+  set of a perfluoroether, log K from two solvation runs needs one set in both, and `md ff-step` and `md ff-surrogate` refuse to fit one liquid with both. The overrides
+  files those two write now carry the set, and the next run takes it from there. In a file from 0.4.0, add `"ether_torsions": "black2017"`.
+- A perfluoroether is now labelled `transferred`, and the check before a run says so, because its torsions are not published values. Compare the density of
+  your liquid with a measured one before a slab.
+- With the refit, most perfluoroethers have no phase angles left and are written with `dihedral_style opls`. An `--overrides` file that
+  replaces one of the five torsions as published (`pfe OS-CF-CF-F` and so on), or holds `[K, n, phase]` values for such a molecule, then stops and says so. It
+  works as before with `--ether-torsions black2017`.
+- `md setup`, `ff build` and `--ff oplsaa-any` take `--ether-torsions` too. The methods paragraph names the refit for films on water as well.
+
+### LigParGen's parameters and charges, for comparison (FF-2, 2026-12-29)
+- **`--ff ligpargen-cm1a-lbcc`** runs a molecule with the OPLS-AA parameters and 1.14*CM1A-LBCC charges your own LigParGen 3 gives it (the Jorgensen group's
+  desktop app, https://jorgensenresearch.com/ligpargen/). It is there to set LigParGen's values beside `oplsaa-pf` and `oplsaa-any`. It is never the default and
+  never chosen for you.
+- **The values are LigParGen's output, not validated for fluorinated liquids.** README.txt, ff.params and the check before a run say so. Compare the liquid's
+  density or heat of vaporization with a measured value first (`md bulk-liquid`).
+- **LigParGen is found without setup** on Windows and macOS, inside its app; after that Settings > Engines, `QUANTABENCH_LIGPARGEN` and PATH count too. If it is
+  missing, the message names the download page.
+- **Results are kept** by InChIKey, LigParGen version and charge model, with LigParGen's files unedited and their header in place
+  (`QUANTABENCH_LIGPARGEN_CACHE`, else this computer's cache folder). A computer without LigParGen uses a kept result and says so.
+- **`--ligpargen-charges symmetric`** averages the charges of atoms that are equivalent by symmetry; LigParGen's own charges are the default. Ions are refused.
+- A run lists LigParGen's and BOSS's versions, the charge model and the four papers to cite. QuantaBench's files give the energy of LigParGen's own LAMMPS file term
+  by term for three molecules. The test files are LigParGen's own output for four small molecules, included with the authors' permission.
+
+## 0.4.0 (2026-12-27)
+
+The second tagged release (`v0.4.0`): five and a half weeks of work since 0.3.0, most of it on molecular dynamics of liquids. In short:
+
+- **Liquids and their surfaces, from the window or the command line.** The Simulate workspace and `quantabench-cli md` set up, check, run and analyze liquid
+  slabs (surface tension), bulk liquids (density, heat of vaporization), viscosity and self-diffusion, films on water, water beside another liquid, solvation
+  and one molecule through the surface of water, with LAMMPS or OpenMM. Runs pause and resume, wait in a queue that goes on when the window is closed, and
+  can be spread over several computers as a campaign.
+- **Force fields for fluorinated molecules.** OPLS-AA/PF from published parameters, hydrofluoroethers, an optional refit of the perfluoroether torsions, and
+  parameters for any organic molecule with the source of every number.
+- **Properties of a molecule.** Measured values from journals, handbooks, IUPAC, PubChem and Sander's compilation; pKa, partition coefficients, bond
+  strengths, binding energies and surface tension isotherms; all of it on one page with the molecule sheet.
+- **The app.** A User guide and a search for everything, an Update button, launchers without a terminal, paste and drag-and-drop, a 3D build mode, Clean up, keys
+  of your own, and a server that lets assistants such as Claude use QuantaBench.
+
+**The same command can give another answer than in 0.3.0 or an earlier `main`:**
+
+- Liquids start from up to eight conformers (`--conformers 1` gives the old start).
+- OpenMM slabs of molecules without hydrogen at 2 fs use multiple time stepping (`--mts off`).
+- The run queue follows the computer's Time window from View > Machines.
+
+**Not validated yet:** `--ff oplsaa-any` has been run on no liquid, and binding energies in cyclodextrins missed the measured ones. Both say so in the app. IUPAC's
+pKa values are not for commercial use (CC BY-NC 4.0); QuantaBench fetches them when you ask for a measured pKa and does not contain them.
+
+Computers that share work need the same version, so update them together and restart their workers.
+
+### Three recipes run again where OpenMM has a Python of its own (FIX-17, 2026-12-25)
+- Viscosity (`md transport`), solvation (`md solvation`) and one molecule through the surface of water (`md water-surface`) stopped at the first line of their
+  main part with `No module named 'rdkit'` when OpenMM lives in its own small environment (`envs/openmm.yml`), as it does on Windows and macOS. The liquid
+  part before it is kept: `quantabench-cli md resume FOLDER` goes on from there. Liquids, slabs and films on water were not affected.
+- A test now loads everything an OpenMM run imports with numpy and openmm alone, and runs a very short viscosity run that way.
+- Run queue: a time to go on now also lifts a hold, as **Resume** does. A run that had been paused by itself kept the queue waiting past that time.
+
+### OpenMM is found whatever lies in the temporary folder (FIX-16, 2026-12-25)
+- QuantaBench checked for OpenMM from the computer's shared temporary folder. Python looks for its modules in the current folder first, so a file called `re.py`
+  that another program had left there made the check fail, and with it every OpenMM run. The checks now run in an empty folder of their own, and OpenMM's
+  Python no longer imports anything from the current folder.
+- In the run queue, a paused run that could not be started again was shown as "paused by itself", and the queue waited for Resume. It is now shown as failed, with the reason,
+  and the queue goes on with the next run.
+
+### The run queue keeps to the clock (RUN-QUEUE-2, 2026-12-25)
+- **Times...** in the Run queue dock: the hours the queue may work, a time to pause once and a time to go on once. When it is time, the current run stops with a
+  checkpoint and later goes on from there, or it finishes first if you choose that. The expected end counts the rests.
+- A queue follows its computer's **Time window** from View > Machines unless you give it hours of its own. **If a time window is set there, MD runs in the queue
+  now stop outside it.** Resume lets the queue work anyway until the window ends the next time.
+- `quantabench-cli md queue pause --at 11:00`, `md queue resume --at 23:00`, `md queue hours 22:00-07:00`.
+
+### Force-field parameters for any organic molecule (FF-PIPE, 2026-12-25)
+- **`quantabench-cli ff build MOLECULE`** gives any organic molecule (a SMILES, a name or a file) OPLS-AA parameters and says where each number comes from. Published
+  values are used where they exist. A missing one is taken from the nearest group or a general rule and marked as a fallback. Charges are computed with xtb where no
+  published ones fit. The result has a grade: all published, some fallbacks or mostly fallbacks. `ff report FOLDER` prints the report again, also for an MD run.
+- **`--ff oplsaa-any`** runs the same parameters in every MD recipe, and `--ff-charges` chooses the charges in `md liquid-slab` and `md bulk-liquid`. It is never chosen automatically, and
+  `oplsaa-pf` refuses what it refused before. The grade stands in the README, the reports, the checks before a run and the methods paragraph.
+- It lists the torsions that should be fitted, the most important first, and takes the fitted values back through `--overrides`.
+- Dodecyl sulfate and other alkyl sulfates and sulfonates can be films on water now (`md water-slab --ff oplsaa-any`), from published parameters.
+- No liquid has been run with fallback parameters yet. The plan for that, group by group, is in docs/FORCEFIELDS.md.
+- The general OPLS-AA table comes from the foyer project. It is not part of QuantaBench: it is downloaded the first time it is needed (0.4 MB), checked
+  and kept. `quantabench-cli ff table --file oplsaa.xml` is for a computer without internet.
+
+### A rare freeze of the window on Windows (FIX-15, 2026-12-25)
+- The window could stop answering for good when a background task ended in the same instant as a dock's tab bar went away. The two threads waited for
+  each other. A test run on GitHub caught it with the stacks of both threads. A background task's object now stays in the window's own thread the whole
+  time, so nothing has to be moved back at the end, which is where it got stuck.
+
+### A run queue for MD that goes on when the window is closed (RUN-QUEUE-1, 2026-12-25)
+- **View > Run queue**, a tab beside Jobs in the Simulate workspace: a list of run folders that this computer works through one after another. Each run
+  gets its analysis when it is done, and its result stands in the list with the start and end times. The runs that wait show when they are expected to
+  start and end.
+- It is a process of its own, so a night of runs no longer needs an open window or a script. **Pause after this run**, **Pause now** and **Resume** work
+  at any time. After a failed run it goes on with the next one, or waits, as you choose. A run that was cut off continues from its checkpoint.
+- **Add to queue** in Simulate's Runs step, **Add runs...** in the dock, and `quantabench-cli md queue` with `add`, `start`, `pause`, `resume`, `move`,
+  `remove`, `retry`, `clear` and `on-failure`.
+- Computers that share the settings folder see and change each other's queues. Only Start has to be pressed on the computer itself.
+- The Simulate workspace's saved arrangement starts afresh once, because it has a new dock.
+
+### A running job no longer blinks out of the Jobs dock on Windows (JOBS-PROGRESS-2, 2026-12-25)
+- Reading a job's progress file in the instant its writer replaced it failed on Windows, and the job was gone until the
+  next look. The reader tries again for up to 0.1 s. It showed as a test that failed once in a while on GitHub.
+
+### The User guide after a day of new features (USER-GUIDE-1, FIND-1, 2026-12-25)
+- **Two new recipes in "How do I calculate ...?":** "A force field that fits your liquid" (which parameter to change, and an overrides file with
+  charges and torsions, with what the folder then says) and "The methods section of a paper" (`md write-up`).
+- **Chapter 20** lists the View and Tools menus as they are now, in their groups, names all eight kinds of run of the Simulate dock and the Runs
+  step's **Write up...** and **Structure...**, and has a table of the Tools windows.
+- **Chapter 35:** hydrofluoroethers in the force field table, with what `transferred` means; the three sections of an overrides file.
+  **Chapter 70:** the files of `md solvation` and `md water-surface` folders.
+- **Six new pictures** (the molecule sheet, Compute more columns, the Tools menu, the error window, a film on water in the Simulate dock, the
+  write-up window), each with a method in `scripts/user_guide_shots.py`.
+- **Fixed in the guide:** `quantabench-cli columns pfas.csv --with surface` is `--add surface --out FILE`.
+- **Find a property** knows three more things to ask for: a force field that fits a liquid, the methods section for a paper, and a vapour pressure
+  from a simulation; a table's computed and measured columns are routes of "Descriptors for QSAR".
+- **Fixed: `quantabench-cli find pKa` ended with "pKa: not in QuantaBench"**, under the two ways it had just listed. That line and the one that
+  said no interfacial tension of two liquids were from before both were built. Three numbers in the finder that no document has are gone (IUPAC's
+  tables have 24,000 values for 10,600 compounds, as docs/MEASURED_DATA.md says).
+### Binding energies: a molecule alone is searched together with its pairs (BIND-1f, 2026-12-25)
+- **Fixed: a pair could gain energy from a shape that the molecule alone was never allowed to take.** Each molecule is now cut out of the poses and relaxed by itself. A lower shape
+  becomes the reference for every pair of the run, and is put into the pairs as well. Pairs computed earlier are corrected and searched again. The window rewrites their rows.
+- The stored α-, β- and γ-cyclodextrin rings are 16.1, 11.4 and 15.1 kcal/mol lower than before (GFN2-xTB, ALPB water).
+- The cyclodextrin test now compares with measured association constants of all five acids instead of a rule of 1 kcal/mol per CF2.
+- **Cyclodextrins are still not validated.** On the poses of the first run the repair takes the reversed order away (rank correlation −0.60 to 0.30 in the search energy), but
+  does not make it right. The full calculation has not been run again. The window shows a note when a cyclodextrin is ticked.
+- docs/BINDING.md lists what is and what is not balanced between a pair and the two molecules alone.
+
+### Binding energies: the cyclodextrin test failed, and the texts say what was tested (BIND-1f, 2026-12-25)
+- The benchmark's cyclodextrin set has run: five perfluorocarboxylates in β-cyclodextrin come out in the reverse of the measured order with GFN2-xTB and CPCM-X
+  (rank correlation −0.90, n = 5), and 2 to 9 kcal/mol too strongly bound. Do not use `binding` for cyclodextrins yet. docs/BINDING.md has the table and the reason:
+  the ring alone was not searched as well as the ring in a pair, so up to 10 kcal/mol of the ring's own energy was counted as binding.
+- **A result now says when this happens.** Every pose records what its shape in the pair costs each molecule (`strain_kcal` in `--json` output and the benchmark's
+  file). A molecule that is more than 2 kcal/mol lower in the pair's shape than alone gets a note with the amount, in the table, the CSV file and the window.
+- docs/BINDING.md, the user guide, the Methods guide, the window and the command's help now claim what the benchmark measured: sulfonate against carboxylate on one
+  site comes out right, the length of a perfluoroalkyl chain for the most part (rank correlation 0.72 for nine PFAS, with a mean absolute error larger than that of
+  calling all nine equal), the chains on a quaternary nitrogen and the cyclodextrin do not, and the kind of group has not been tested against measurements.
+- Reference 4 of docs/BINDING.md is in *Water Research* 2025, volume 268, not 2024.
+### The new windows on a Mac (UI-13, 2026-12-24)
+A walk through every window and dock added on 2026-12-24, on macOS and on Linux, and what it turned up.
+- Fixed: on a Retina screen the five workspace icons at the left showed only their top left quarter.
+- Fixed: on macOS the fields of the new windows kept their smallest size, so a SMILES field showed a dozen characters and a list's
+  text was cut (Partition coefficients, pKa, Bond strengths, Binding energy, Molecule sheet, Surface tension isotherm, Monolayer
+  calculator, the Simulate steps, the Surface builder, the table's two look-up windows, the Machines dock). They fill their row
+  now, as on Windows and Linux.
+- Fixed: the Machines dock set the smallest size of the whole window. In the Calculate workspace the window could not be made
+  narrower than 1734 points on a MacBook, wider than its 1728-point screen. The dock scrolls now and its four buttons stand in
+  two rows, and the Simulate dock's OVITO button has a short name. The smallest window in Calculate is 1636 x 785 points there
+  now, in Simulate 1486 x 817.
+- Fixed: in the Machines dock on macOS the Split list showed its text twice, one over the other.
+- The plots of Simulate > Runs > Structure... are in the window's colours before the first result too, not black.
+- Build > Model Kit (Build mode) is spelled like the dock. Tooltips on a dozen fields that said little by themselves.
+### Liquids start from several conformers, open stereo is named, and stuck torsions are reported (CONF-START-1, STEREO-1, CONF-CHECK-1, 2026-12-24)
+- **Why.** Every liquid started from one conformer, picked with the run's seed. In two finished builds of
+  perfluorodibutyl ether the seeds picked different conformers, and the C-C-C-O torsion never changed state in any of
+  371 molecules over 13 ns, so the two repeats were different liquids. And a SMILES of
+  perfluoro-4-isopropyl-1-methylcyclohexane without stereo marks was built cis or trans by chance.
+- **`--conformers auto` is the default** for liquid slabs, bulk liquids and viscosity runs: a molecule with a backbone
+  torsion starts from up to 8 distinct conformers within 3 kcal/mol, weighted by their MMFF94s energies, the same set
+  for every seed. A molecule without one starts from one conformer. `--conformers 1` gives the old start. MMFF94s
+  energies are not the populations of the run's force field, so this is a hedge, not an equilibrium start. On C8F18,
+  whose torsions relax, an 8-conformer start had moved σ by +0.45 ± 0.80 mN/m, which is nothing.
+- **Open stereo gives a warning and one isomer for every seed.** A stereocentre, a double bond or a ring's cis/trans
+  that the SMILES leaves open is named in the command's output, in the pre-flight findings (so in Simulate's Review),
+  in README.txt and in the notes. The isomer with the lowest MMFF94s energy is built, and its SMILES is written to
+  `liquid_setup.json` (`start.stereo.built_smiles`). `--stereo error` stops instead. Write `@` and `@@` to choose.
+- **`md surface-tension` checks whether the backbone torsions moved** between the start and the end of the slab
+  (trans, gauche or cis per molecule). It warns, with the torsion's atom types, when all molecules started in a state
+  that is not trans and at least 99 % stayed, or when a mixed start changed in fewer than 1 % of the molecules.
+  `md bulk-properties` notes the same. A torsion that stays trans does not warn.
+- Folders that exist keep their start. `conformers` in campaign.json sets it for a campaign.
+
+### Multiple time stepping is the default for liquids without hydrogen (MTS-2, 2026-12-24)
+- **An OpenMM liquid slab of a molecule without hydrogen at the 2 fs time step now runs at 4/2 fs by default:** the
+  nonbonded forces every 4 fs, the bonded forces and the thermostat every 2 fs. This applies to
+  `md setup --template liquid-slab-2fs`, Simulate at 2 fs and campaigns. A molecule with hydrogen keeps 1 fs with every
+  force every step, and `md liquid-slab`, whose folders are at 1 fs, is unchanged.
+- Measured against plain 2 fs on the workstation, two 1x slabs each way: perfluorodecalin σ −1.7 ± 1.8 mN/m and
+  slab-centre density +0.02 %, perfluorodibutyl ether −0.4 ± 1.2 mN/m and +0.04 %. The slabs ran 1.08 to 1.11
+  times faster. A shift of σ under about 2 mN/m would not show in these pairs. The density is the sharp check.
+- **`--mts off`** turns it off and `--mts OUTER/INNER` sets another: a set choice always wins. Simulate has a Multiple
+  time stepping row (Default or Off) in the Protocol step. `"mts": "off"` in campaign.json does it for a campaign.
+- The choice and its reason are recorded (`mts_source`, `mts_why` in liquid_setup.json and run.json, README.txt, the
+  Review), and the methods text of `md write-up` says which films ran with it.
+- Folders that exist run as they were written. In a campaign, a liquid that already has a run without it keeps its
+  later runs without it.
+### Do the repeats of a liquid agree? (MD-REPEATS-1, 2026-12-25)
+- **Simulate > Runs > Compare repeats...**, **Tools > Compare MD repeats...** and **`quantabench-cli md compare RUN...`** put the runs of the same
+  liquid side by side: σ, density, interface width, speed and seed of each, with a flag where two runs differ too much. Give it single runs or a
+  folder of runs, such as a campaign's; it groups them by molecule, force field, temperature and box.
+- Four things are flagged. Densities more than 0.3 % and four combined standard errors apart. Surface tensions more than three combined standard
+  errors apart. Builds that hold different stereoisomers, read from the start structure, which happens when a SMILES leaves cis and trans open.
+  And a backbone torsion that ends in different states in two runs, with a note when the runs also started in different conformers there.
+- Settings that differ between the runs (time step, multiple time stepping, cutoff, precision, versions) are listed, so a difference you meant is
+  seen as one. Nothing is written into the run folders, and the command's exit code stays 0.
+- A campaign's `status.md` and `summary.csv` have a **Repeats** column with these flags and a list of what was found. The pooled numbers are
+  unchanged.
+- The Runs step shows the result line under its buttons now, where it has the dock's whole width.
+### What the command line can do, the window can do: an audit and the first gaps closed (PARITY-1, 2026-12-25)
+- **Simulate > Force field > More options > Parameter overrides** takes the overrides file that `--overrides` takes, for all six
+  set-ups. The file is read as the command line reads it. What it replaces, or what is wrong with it, shows under the field, and
+  the folder records every replaced parameter.
+- New under **More options** in the tool windows: Only these bonds (Bond strengths, `--bond`), Poses refined (Binding energy,
+  `--refine`), Groups: acids or bases only (pKa, `--acids`, `--bases`), Measured values at a temperature (Molecule sheet,
+  `--at`), the surface tension without surfactant (Surface tension isotherm, `--sigma0`). The Structure window has how far g(r)
+  goes (`--r-max`). More options is closed until asked for, so each window looks as it did.
+- **docs/dev/CLI_GUI_PARITY.md** lists every command and option of `quantabench-cli` with where it is in the window, and ranks the
+  gaps that are left. A test fails when a new command or option has no line in `docs/dev/cli_gui_parity.toml`.
+### Three faults found on 2026-12-24 (FIX-14)
+- Fixed: **`md resume` could start a run again from step 0 and write over its results.** This happened when the folder had results but `run.json` had
+  no record of a segment: the engine had been started by hand, or the computer restarted first. `md resume` now goes on from the newest checkpoint
+  that fits the output files, cuts them back to that step, and records the segment. With no such checkpoint it refuses and changes nothing.
+  `md run` refuses such a folder and points to `md resume`. `md status` says when a folder is in this state, and the Run button reads Resume.
+  It holds for every kind of run: slab, bulk liquid, viscosity, solvation, one molecule through the surface, film on water and two liquids.
+- Fixed: **a DOI with brackets was linked only in part** in the write-up of MD runs (`md write-up`, Simulate > Runs > Write up...). Halgren's
+  MMFF94s paper, `10.1002/(SICI)1096-987X(199905)20:7<720::AID-JCC7>3.0.CO;2-X`, showed as plain text with `720::AID-JCC7` as the only link. The
+  window and the Markdown file now show the DOI as printed and link it whole. The plain reference list gives such a DOI and the address that works.
+  A DOI with a semicolon in a folder's own reference line is no longer cut at the semicolon. Tools > Measured properties opens such a DOI rightly too.
+- Fixed: **a report called a number "measured" that somebody had typed in.** A value to compare with is "measured" only when QuantaBench looked it up,
+  and then its source stands beside it. One given at set-up (`--sigma-ref`, `--density-ref`, `--dhvap-ref`, `--viscosity-ref`, `--diffusion-ref`,
+  `--reference`, `--reference-tension`, or the fields in the window) is a "reference value given at set-up", with its note or the words "no source noted".
+  This holds for the reports of slabs, bulk liquids, viscosity, solvation, the surface of water and water against another liquid, for the write-up's table
+  and for the line under the live plot.
+### A dialog closed at the wrong moment, and how good binding energies are (FIX-13, BIND-1, 2026-12-24)
+- Fixed: a dialog that was closed in the moment its background thread ended could take the whole program down ("QThread: Destroyed while thread is still
+  running"). It now waits for the thread first. Seen as a rare crash of the tests on macOS.
+- docs/BINDING.md has the benchmark now: with GFN2-xTB and CPCM-X nine PFAS on a resin's site come out in the right order for the most part (rank correlation 0.72), and
+  quaternary ammoniums of different size do not (−0.55).
+
+### The force field that all the runs of a refit point to (FF-3, 2026-12-24)
+- **`quantabench-cli md ff-surrogate RUN RUN ...`** learns from every bulk-liquid run of a refit, the ones that missed included, how density and heat of
+  vaporization depend on the parameters, and finds the set that should fit all the measured values best. It checks itself first by predicting each run from the
+  others, and says so when it should not be used. On liquid argon four runs predict the density of four others within 0.002 g/cm³. `--next 3 -o FOLDER` writes the overrides of the runs to do next; `--at NAME=VALUE` says what to expect anywhere.
+  Runs with saved frames (`--frames-ps`) count for several, because their gradients go in as well.
+
+### Hydrofluoroethers in the force field (FF-1f, 2026-12-24)
+- **`oplsaa-pf`** types HFE-7000, -7100, -7200, -7300, -7500 and the other open-chain ethers with an alkyl group on one side of the O and a perfluoroalkyl group
+  on the other, and dialkyl ethers up to the glymes. Every charge is a published one: OPLS-AA's ethers and Black et al.'s perfluoroethers give the O the same,
+  so half of each makes a neutral molecule. The C-O-C angle and the torsions about the O's two bonds are fitted to quantum chemistry. Such a molecule is labelled
+  `transferred`; compare its density with a measured one before a slab (HFE-7000's agrees: 1.402 ± 0.005 against 1.404 g/cm³). Why, and what is refused: docs/FORCEFIELDS.md.
+
+### Perfluoroether bonds that can turn (FF-1g, 2026-12-25)
+- **`--ether-torsions refit2026`** (every `md` command that sets up a run) and Simulate > Set up > Force field > Perfluoroether torsions: a refit of five
+  torsions beside the O of a perfluoroether. With the published set (`black2017`, still the default) these bonds have barriers of 9 to 13 kcal/mol in the
+  whole force field, against 3 to 5 in quantum chemistry, so a simulated liquid keeps the conformers it was built with. The refit follows the quantum
+  chemistry scans within 0.05 to 0.33 kcal/mol (rms) and is the same for both directions of rotation. It also acts on the perfluoroalkyl side of
+  hydrofluoroethers. No liquid property has been compared yet.
+- A perfluoroether's notes say which set it has and what that means. ff.params, run.json and the methods paragraph name the refit. docs/FORCEFIELDS.md has
+  the scans, the fit, what the paper's own tables and figures show, and a figure. `scripts/ether_torsions.py` repeats all of it.
+
+### Adsorption to the surface of water from a simulation (MD-PMF-1, 2026-12-24)
+- **`quantabench-cli md water-surface`** and Simulate > Set up > One molecule through the surface of water hold a molecule at every depth in turn, from the
+  vapour down into the water, and **`md surface-energy`** gives the free energy at each, K_ia with its error, and for a neutral molecule log Kaw. A second copy goes
+  the opposite way through the other surface, and the report says whether the two agree. With `--per-side 4` eight copies share the work. Simulate > Runs
+  draws the free energy while the run goes on. Measured K_ia of 39 surfactants stand beside it (`--refs measured`).
+- The **Molecule sheet** has log K_ia now: estimated, measured, and from your own finished runs.
+
+### How strongly a molecule gathers at the surface of water (SURF-1, 2026-12-24)
+- **`quantabench-cli surface-activity SMILES`** estimates log K_ia, the air-water interfacial adsorption coefficient, and the concentration from which the
+  surface tension falls, from the molar volume and the charge: 0.4 log units off on average over 39 measured surfactants, each predicted from the others.
+- **Tools > Surface tension isotherm...** draws the estimated curve of a SMILES as a dashed line, alone or beside the measured points, and gives the log
+  K_ia of your own measurements. `columns --with surface` adds the estimate to a table.
+
+### Errors in the window (2026-12-24)
+- On Windows, started from the Start menu, an unexpected error was never shown: the app has no console there, and the attempt to write to it failed first.
+  Every such error now goes to `errors.log` in the app's log folder and opens a window that says it in a sentence, with the traceback behind Show Details
+  and a Copy button. The same error does not open a window again and again, and a table that cannot be saved because Excel has it open is told as that.
+
+### Menus in order (2026-12-24)
+- **View** and **Tools** list their entries in groups, in the order one looks for them, instead of the order the panels were built in: under Tools first Find a
+  property, the Molecule sheet and Measured properties, then the calculators for one molecule, then those for measurements, then the app's own.
+
+### Everything about a molecule on one page (SHEET-1, 2026-12-24)
+- **Tools > Molecule sheet...**, the molecule list's right-click menu and **`quantabench-cli sheet MOLECULE --out page.html`** put the computed pKa, the charge
+  at a pH, log Kow, log D, log Kaw, Henry's constant and, if asked, the bond strengths beside what was measured, and the density, the surface tension,
+  the boiling point and more, measured and from your own finished MD runs of the molecule. Saved as a web page in one file, a PDF, Markdown or JSON; the assistants' tool is `molecule_sheet`.
+
+### A new README (2026-12-24)
+- What QuantaBench does today, with pictures, a short list of commands and the way into the guides. What it said about every button is in the User guide.
+
+### More columns for a table (COL-1, 2026-12-24)
+- **Analyze > Columns > Compute more columns...** and **`quantabench-cli columns RUN --add pka,partition,bonds`** compute the pKa of the strongest acid and
+  base with the ionized share at a pH, log Kaw, log Kow and log Koa, or the weakest bond, for every molecule of a run or a list: descriptors for a
+  property model that a build does not make. Several molecules at a time; Stop keeps what is done, and the command goes on where it stopped.
+
+### Free energy of solvation: a second methane run, and what the check does and does not show (MD-FEP-1, 2026-12-25)
+- docs/SOLVATION_MD.md has both methane runs in TIP4P water now: 2.23 ± 0.14 and 2.40 ± 0.10 kcal/mol, which agree within their errors, against a measured 1.99.
+  The earlier text called Jorgensen's 2.60 a value "for the same force field". That is not established: that work used the latest OPLS-AA, whose methane parameters were changed in 2022, and
+  QuantaBench has those of 1996. The doc now lists what two short runs of one small molecule do not test: the charges, larger molecules, the default settings and the GPU.
+- No change to the program.
+
+### Free energy of solvation from a simulation (MD-FEP-1, 2026-12-24)
+- **`quantabench-cli md solvation`** and Simulate > Set up > One molecule in water or another liquid switch a molecule off step by step in water, another
+  liquid or its own, and **`md solvation-energy`** gives the free energy with its error (MBAR), log Kaw, the partition coefficient between two
+  liquids or the vapour pressure, with checks of the windows' overlap and of their two halves. On OpenMM, with pause and resume like every run.
+- TIP4P joins the water models.
+
+### pKa of acids and bases (PKA-1, 2026-12-24)
+- **Tools > pKa...** and **`quantabench-cli pka`** compute the pKa of every acidic hydrogen and every basic nitrogen of a molecule in seconds,
+  each with the mean error for its kind of group and the share that is charged at a pH: GFN2-xTB energies in water with and without the proton,
+  on straight lines fitted to IUPAC's values. For carboxylic acids the mean error is 0.42, and 0.33 for ten PFAS acids that the line
+  never saw. `--like SMILES=VALUE` goes by a measured relative, `--measured` shows the measured value beside it, `--list` does a table.
+
+### Measured pKa values from IUPAC's tables (DATA-4, 2026-12-24)
+- **`quantabench-cli measured COMPOUND --property pka`**, and `pkah` for how strong a base is (the pKa of its conjugate acid), read IUPAC's
+  digitized tables: 24,000 graded values in water for more than 9,000 compounds, at the temperature asked for. In Tools > Measured properties..., the Analyze
+  table's columns and the assistants' tool too. The tables are fetched the first time (7 MB) and are not for commercial use (CC BY-NC 4.0).
+
+### Measured log Kow, solubility in water and pKa (DATA-3, 2026-12-24)
+- **`quantabench-cli measured COMPOUND --property log_kow`** (also `water_solubility`, `pka`) and Tools > Measured properties... read them from
+  the experimental records PubChem gathers, each with its source. Estimates are left out and copies count once.
+- A vapour pressure, a boiling or a melting point that no article and no handbook has comes from there too, which covers many PFAS.
+- **`partition --measured`** also shows the measured log Kow, and `--of log_kow --like SMILES`, or **Look up**, finds a relative's.
+
+### How a simulated liquid and its surface are built (MD-STRUCT-1, 2026-12-24)
+- **Simulate > Runs > Structure...** and **`quantabench-cli md structure RUN...`** read the frames a finished surface-tension slab saved:
+  how many molecules each one touches and the g(r) curves, the gauche share of every backbone torsion, the groups the surface
+  shows the vapour against a cut through the liquid, and how the molecules lie there. No new simulation. Several runs give one table.
+
+### Binding energies (BIND-1, 2026-12-24)
+- **Tools > Binding energy...** and **`quantabench-cli binding`** rank a sorbent's functional groups for a PFAS, or PFAS for a group: the free
+  energy of holding the two together in water, another solvent or the gas phase, its parts, the closest contacts and the best pose,
+  which the window draws. Seventeen groups are built in (quaternary ammonium, amines, amide, urea, fluoroalkyl, ...) and any
+  SMILES works. Energies from g-xTB, a density functional (with a counterpoise correction) or GFN2-xTB.
+- α-, β- and γ-cyclodextrin are built in with an open ring, and half of the start poses thread the guest through it.
+- `scripts/binding_benchmark.py` tests the recipe against measured selectivities of ion-exchange resins, cyclodextrins and ion pairs.
+- An xtb program built without CPCM-X (conda-forge's) now says so in `partition` instead of ending in a page of output.
+
+### Measured Henry's law constants (HENRY-1, 2026-12-24)
+- **`quantabench-cli measured COMPOUND --property henry`** and Tools > Measured properties... find the measured air/water partition
+  coefficients (log Kaw) of a compound in Rolf Sander's compilation of Henry's law constants (10,173 species, PFAS among them), with
+  every source, its kind and its notes. Predictions in it never count as measured.
+- **`partition --measured`** and **Compare with measured log Kaw** in Tools > Partition coefficients... put them beside the computed
+  value. A relative no longer needs its value typed: `--like SMILES`, or **Look up**, finds it.
+
+### Surface tension against concentration (ISO-1, 2026-12-24)
+- **Tools > Surface tension isotherm...** and **`quantabench-cli isotherm FILE.csv`** turn surface tensions measured at several
+  concentrations into the maximum surface excess, the area per molecule and the critical micelle concentration, with errors, by
+  Langmuir's (Szyszkowski), Volmer's or Frumkin's equation, and say when another one fits as well and gives another area. `--films` puts films on water from MD on the measured curve: which concentration
+  makes each, and the pressure measured there. Find a property, the Methods guide and the assistants' tools know it.
+
+### Measured values as columns of the Analyze table (DATA-1c, 2026-12-24)
+- **Columns > Look up measured values...** finds the measured density, surface tension or any other property of Measured
+  properties for every molecule the table shows, and adds each as a column with its unit, its error and its source: a target for a
+  property model, or the measured axis of a plot. The values are written to a CSV file and stay with the project.
+
+### Water beside another liquid: the interfacial tension (SIM-6, 2026-12-24)
+- **`quantabench-cli md water-slab --oil SMILES`** and **Simulate > Set up > Water and another liquid** put an alkane, a
+  perfluoroalkane or another liquid that does not mix with water beside it, at 1 atm and a constant area, and give the
+  interfacial tension, the density of each liquid and the profiles. With `--smiles`, a film between the two.
+- **`quantabench-cli measured COMPOUND --property interfacial_tension_water`** finds the measured one in NIST's ThermoML Archive, and
+  `--refs measured` puts it in the run's report. Find a property knows both.
+
+### Measured values in an MD report by themselves (DATA-1b, 2026-12-24)
+- **`--refs measured`** on `md setup`, `md liquid-slab`, `md bulk-liquid` and `md transport`, and a box in the Simulate dock's
+  Protocol step, look up the measured density, surface tension, heat of vaporization, viscosity or self-diffusion coefficient at
+  the run's temperature, so its report and its live plot compare with them. The folder keeps the sources.
+
+### Bond strengths (BDE-1, 2026-12-24)
+- **Tools > Bond strengths...** and **`quantabench-cli bond-strengths`** compute the enthalpy at 25 °C of breaking each
+  single bond outside a ring, weakest first, as a table and on a drawing of the molecule (`--image`), for neutral molecules
+  and singly charged anions such as PFOA's. The energies come from ωB97M-V/def2-TZVPPD through Psi4 (mean absolute error
+  1.1 kcal/mol over 18 bonds with well-known values), another functional, or g-xTB in about a minute (3.6 kcal/mol).
+  `--list` does a list; Find a property and the assistants' tools know it. docs/BOND_STRENGTHS.md has the test.
+
+### Fixed: a crash of the window when docks are re-arranged (TEST-WIN-1, 2026-12-24)
+- When a group of docks was taken apart while Qt was still moving its tabs (a workspace switch, closing or dragging a dock),
+  Qt could crash the whole program. It is Qt's own fault: it destroys the group's tab bar before the animation that moves
+  it. QuantaBench now ends those animations first.
+- Selecting a job that waits on another computer, with nothing waiting on this one, no longer raises an error in the Jobs dock.
+
+### Find a property (FIND-1, 2026-12-24)
+- **Tools > Find a property...** (Ctrl+Shift+F) and **`quantabench-cli find`**: type what you want to know, such as "log P" or
+  "heat of vaporization", and see every way QuantaBench gets it: measured, estimated, from quantum chemistry or from
+  molecular dynamics, how good each is, how long it takes, the command for your molecule, and a button that opens the right
+  place. It also says what QuantaBench cannot do and what comes nearest. Help > Search finds the properties too.
+
+### QuantaBench as a tool for Claude and other assistants (MCP-1, 2026-12-24)
+- **`quantabench-cli mcp`** is a Model Context Protocol server: an assistant such as Claude Desktop or Claude Code can read
+  the guides, measured values, runs, reports and tables, and start builds and MD runs. `--config` prints its settings,
+  `--read-only` leaves out what starts or writes something. It stays in the output folder and deletes nothing.
+
+### Films on water: surface tension and surface pressure (MD-WATER-1, 2026-12-24)
+- **`quantabench-cli md water-slab`** puts a PFAS or another surfactant on both surfaces of a layer of water at a chosen area
+  per molecule, with Li⁺, Na⁺ or K⁺ for an anion, or writes clean water. **`md water-slab-properties`** gives the surface
+  tension, the surface pressure against the clean water, how many molecules stayed at the surface and how upright they stand,
+  and the density profiles; several films make the isotherm (`--csv`).
+- **Simulate > Set up > Film on water** does the same in the window, with the surface tension so far in the Runs step's plot;
+  the `water-slab` template for `md setup`; `md write-up` describes the runs.
+- Rigid water in the OpenMM engine: TIP4P/2005 (the default), OPC, SPC/E and TIP3P, with the X-H bonds of the film rigid too,
+  at 2 fs. The energies agree with LAMMPS' for the same coordinates.
+
+### Which force field parameter to change, from one run (FF-3, 2026-12-24)
+- **`quantabench-cli md bulk-liquid --frames-ps 5`** saves frames of the liquid and the gas (OpenMM), and three commands read
+  them: **`md ff-gradients`** lists how fast the density and the heat of vaporization change with every ε, σ, charge and
+  torsion, with errors; **`md ff-reweight --set epsilon:TYPE=+1%`** gives what the run would have shown with other values;
+  **`md ff-step`** fits a few parameters shared by several liquids to their measured values, holds them back by priors and
+  writes the overrides for the next runs.
+- The energies rebuilt from the frames are compared with the run's own first, and a mismatch stops the analysis. The gradients
+  of liquid argon from two runs agree with those of four more runs at other values of ε and σ.
+
+### Viscosity and self-diffusion of a liquid (SIM-5, 2026-12-24)
+- **`quantabench-cli md transport`** writes a run folder that keeps a bulk liquid flowing with a weak wave-shaped force, on
+  LAMMPS or OpenMM, and **`md transport-properties`** gives the shear viscosity and the self-diffusion coefficient with their
+  errors. Three strengths of the force show whether the flow was weak enough; if not, the report extrapolates to none. The
+  self-diffusion coefficient is corrected for the size of the box.
+- **Simulate > Set up > Bulk liquid (viscosity, self-diffusion)** does the same in the window, with the viscosity so far in
+  the Runs step's plot; the `liquid-transport` template for `md setup`.
+- Checked on the Lennard-Jones liquid at its triple point: 3.19 ± 0.04 (OpenMM) and 3.22 ± 0.03 (LAMMPS) in reduced units,
+  against 3.24 ± 0.04 from Green-Kubo.
+
+### Writing up MD runs (WRITE-UP-1, 2026-12-24)
+- **Simulate > Runs > Write up...** and **`quantabench-cli md write-up DIR...`** turn finished liquid runs
+  into a methods section: paragraphs with every recorded setting (a range where the runs differ), the references behind
+  them, a results table with the replicas pooled beside the measured values, and a checklist of what to fix or to say
+  before the numbers are published. Citations as numbers, as author and year, or as `\cite{...}` with BibTeX; the table
+  as CSV.
+
+### The User guide: recipes, molecular dynamics and pictures (USER-GUIDE-1, 2026-12-24)
+- **"How do I calculate ...?"** (chapter 25): one recipe per property, from conformers and spectra to partition
+  coefficients, densities, surface tensions and tables for thousands of molecules, each with the button, the command, the
+  column the number lands in and what to watch out for.
+- **"Molecular dynamics, from a molecule to a number"** (chapter 35): which run answers which question, testing a force
+  field on the bulk liquid first, setting a slab up, reading the report, and what to do before the number is published.
+- **Pictures** in chapters 20, 25, 35 and 40, taken by `scripts/user_guide_shots.py`; the guide's window fits them to its
+  width.
+- docs/VISION.md's comparison with other tools is up to date again.
+
+### What a run has measured so far (SIM-4, 2026-12-24)
+- **Simulate > Runs plots the result while the run goes on:** a slab's surface tension (blocks of 0.25 ns, the running mean
+  with its standard error from the end of the settling time on, and the measured value when the folder has one), the bulk
+  density the same way, and a steered pull's force against the distance. A line under the plot says where it stands ("σ so
+  far 12.4 ± 0.4 mN/m from 3.25 ns"). The plot starts with what the run is for; the temperature, energy, density and
+  pressure of the log are in the same list. Only new lines are read (a finished slab's 9 MB of samples: 0.1 s once, then
+  0.01 s). The number to report still comes from **Surface tension** or **Bulk properties**, which check it.
+- The plot follows the window's light or dark colours.
+
+### A bulk liquid with its gas phase (SIM-2, 2026-12-24)
+- **`quantabench-cli md bulk-liquid`** writes a run folder for a bulk liquid (NPT) and the same molecule in the gas
+  phase, on LAMMPS or OpenMM, with the force fields, overrides, pre-flight checks, pause and resume of the slabs.
+- **`md bulk-properties DIR...`** gives the density, the heat of vaporization, the cohesive energy density and the
+  solubility parameter, the thermal expansion and the isothermal compressibility, each with its standard error, against
+  measured values when the folder has them; several folders make a table.
+- **Simulate > Set up > Bulk liquid** (and the `bulk-liquid` template, until now listed as planned) does the same in the
+  window, with **Bulk properties** in the Runs step.
+
+### Charge and torsion overrides (FF-1c, 2026-12-23)
+- **`md liquid-slab --overrides FILE.json` now replaces charges and torsions too**, not only Lennard-Jones parameters:
+  `"charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"}` (the balance type keeps the molecule neutral) or
+  every atom's charge (`"atoms": [...]`), and `"dihedrals": {"F-CT-CT-F": [-2.5, 0, 0.25, 0]}` (V1 to V4, or
+  `[[K, n, phase], ...]` for the Fourier style of GAFF2, OpenFF and perfluoroethers). Every replaced value is recorded
+  with the old one and its source, in ff.params too, and the force field's label says it was overridden.
+- **Changed: an unknown section in the file is an error.** A misspelt section used to be ignored, so the run went on
+  with the force field's own parameters.
+
+### Partition coefficients between air, water and octanol (PART-1, 2026-12-24)
+- **Tools > Partition coefficients...** and **`quantabench-cli partition`**: log Kaw with Henry's law constant, log Kow and
+  log Koa of a neutral molecule at 25 °C, and the coefficients with 20 other solvents, from GFN2-xTB conformers and the
+  CPCM-X solvation model (the xtb program, 6.6 or later). From a measured relative with `--like`, at a pH with `--pka`,
+  for a list with `--list` (a second run continues it).
+- Two groups that CPCM-X solvates too weakly, aliphatic OH and iodine, get a constant fitted to the 642 measured hydration
+  free energies of FreeSolv. With it, log Kaw of 21 neutral PFAS that are not in FreeSolv has an RMSE of 0.42 log units
+  (1.19 without it; GFN2-xTB/ALPB 2.79). log Kow of PFAS is less good (1.0). docs/PARTITION.md has every number.
+- The Methods guide has an entry on CPCM-X.
+
+### Measured properties of a compound, from journal articles and handbooks (DATA-1, 2026-12-24)
+- **Tools > Measured properties...** (also in the molecule list's right-click menu) and **`quantabench-cli measured`**:
+  density, surface tension, heat of vaporization, vapour pressure, viscosity and 12 more properties of a pure compound
+  at a temperature, given as a SMILES, a name, a CAS RN or an InChIKey. The articles of NIST's ThermoML Archive (five
+  journals, 2003 to 2019, each value with its uncertainty, sample and DOI) and, with the new `data` extra
+  (`pip install "quantabench[data]"`), what REFPROP, the CRC Handbook, the VDI Heat Atlas, Perry's and others compiled,
+  side by side with the spread between the sources. A plot of every measured point against the temperature, CSV export,
+  and `--list` for a whole molecule list. docs/MEASURED_DATA.md says how an article becomes a number.
+- **PubChem's experimental strings (PUBCHEM-1):** "25 dynes/cm; 0.025 Newtons/meter" is one surface tension of 25, not
+  a second one of 0.025; "Relative density (water = 1): 1.2" is 1.2, not 1.0; a Density string's heat capacities,
+  vapour densities (air = 1) and conductivities are no longer read as densities; lb/cu ft, lb/gal and Newtons/meter are
+  understood. 411 of the 43,382 distinct strings of the November pull read differently now, 398 of them densities.
+
+### Small fixes (FIX-12, 2026-12-24)
+- Two conformers that are the same to rounding read ΔE 0.00, not 2.82e-08.
+- The playback bar's text and the Simulate dock's molecule end in "..." when they are too long for their place, with the
+  whole text in the tooltip, instead of being cut in the middle of a word.
+- The Machines dock's table keeps room for up to four computers in a low dock (it could shrink to one row).
+- `quantabench-cli ... | head` ends quietly instead of with a traceback.
+
+### A Campaigns dock, and pausing a campaign's machine (CAMPAIGN-2, 2026-12-19)
+- **View > Campaigns** (Simulate workspace): the MD campaigns in the output folder, each with its slot counts and
+  MAE, one row per machine (working, stopping, paused, stopped or idle; its run with ns done and the ETA; its stop
+  file), the liquids' summary table, the runs and the selected machine's log, read every 30 s while shown. **Pause
+  now**, **Stop after this run** and **Resume** act on the selected machine, this computer or another one.
+- **`quantabench-cli campaign pause|stop|resume DIR [--machine NAME]`**: the same from the command line. Pause writes
+  the machine's stop file and asks its running run to pause at its next checkpoint; resume removes the stop file and,
+  on this computer, starts the agent, which continues the paused run. Both reach another machine through SyncThing.
+- An agent now waits 60 s before resuming a run that paused on request, so a stop file that syncs a little after the
+  pause still holds it. A paused run's progress shows its real ns done (the `md status` count).
 
 ### GBSA as a choice; GIPF at 0.001 au too; A₊/A₋ cut at V = 0; a color bar in the 3D view (ENG-3, 2026-12-15)
 - **Refinement > Solvation model** (`build --solvation-model alpb|gbsa`, setting `build.solvation_model`): ALPB, the

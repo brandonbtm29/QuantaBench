@@ -14,6 +14,8 @@ A campaign is a folder that every machine syncs (SyncThing), holding:
     log/<machine>.log             what the machine's agent did
     status.md, summary.csv, runs.csv   the summary (``campaign status --write``, or the agent of the machine whose
                                   rule has ``writes_status``)
+    log/repeats_<machine>.json    what that machine read from the runs' structure files for the summary's Repeats
+                                  column (``repeat_flags``)
 
 A **slot** is one replica of one liquid at one box size: ``<liquid>_<size>_r<k>`` (``perfluorodecalin_1x_r2``). A
 slot is filled by its first run that finished with a usable sigma. A run that blows up or fails leaves the slot
@@ -56,12 +58,13 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
 SPEC_FILE = "campaign.json"
+ETHER_TORSIONS = ("auto", "black2017", "refit2026")        # Spec.ether_torsions: "auto" or one of md.oplsaa_pf.PFE_TORSION_SETS
 RUNS_DIR = "runs"
 CLAIMS_DIR = "claims"
 LOG_DIR = "log"
@@ -77,6 +80,8 @@ FAILED_STATES = ("blowup", "failed", "build-failed")
 WATCHDOG_K = (150.0, 600.0)           # a slab or bulk temperature outside this range stops the run (a blow-up)
 MAX_RERUNS = 2                        # frame reruns per run before its machine gives up on it
 MAX_STARTS = 6                        # md run / resume launches per run before its machine gives up on it
+PAUSE_GRACE_S = 60.0                  # wait before resuming a run that paused on request (its STOP file may follow)
+STOP_GLOBAL = ("STOP", "STOP.txt")    # in the campaign folder: every machine finishes its run and starts no new one
 
 
 class CampaignError(ValueError):
@@ -147,6 +152,17 @@ class Spec:
     claim_wait_s: float = 120.0
     stale_claim_h: float = 48.0
     production_ns: float | None = None
+    # MTS-2: the slab's multiple time stepping. "auto" = md setup's default (4/2 fs for a molecule without hydrogen
+    # at 2 fs), except that a liquid with a run built without it in this campaign keeps its runs alike (``mts_for``);
+    # "off" = every force every step in every run
+    mts: str = "auto"
+    # FF-1g: the torsions beside a perfluoroether O, as md setup --ether-torsions. "auto" = the molecule's default (the
+    # refit for a perfluoroether, the published set for any other), except that a campaign with runs from before that
+    # default keeps the set they have (``ether_for``); "black2017" or "refit2026" = that set in every run
+    ether_torsions: str = "auto"
+    # CONF-START-1: the conformers every run starts from, as md setup --conformers: "auto" (up to 8 for a molecule with
+    # a backbone torsion, else one) or a number; 1 = one conformer in every molecule, the start before 2026-12-24
+    conformers: int | str = "auto"
     note: str = ""
 
     # -------------------------------------------------------------------------------------- read and check
@@ -221,6 +237,12 @@ class Spec:
                 raise CampaignError(f"liquid {liq.key}: timestep {liq.timestep!r} (auto, 1 or 2)")
         if int(self.max_attempts) < 1:
             raise CampaignError("max_attempts: at least 1")
+        if str(self.mts) not in ("auto", "off"):
+            raise CampaignError(f"mts {self.mts!r} (auto or off)")
+        if str(self.ether_torsions) not in ETHER_TORSIONS:
+            raise CampaignError(f"ether_torsions {self.ether_torsions!r} ({', '.join(ETHER_TORSIONS)})")
+        if str(self.conformers) != "auto" and not (str(self.conformers).isdigit() and int(self.conformers) >= 1):
+            raise CampaignError(f"conformers {self.conformers!r} (auto, or 1 or more)")
         bc = self.box_correction
         if bc is not None and not {"b", "b_se"} <= set(bc):
             raise CampaignError("box_correction needs b and b_se")
@@ -653,9 +675,68 @@ def claim_lost(spec: Spec, claims: list[Claim], runs: list[RunObs], mine: str, n
 
 
 # ------------------------------------------------------------------------------------------------ building a run
-def choices_for(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int):
+def _other_setups(folder: str | Path) -> Iterator[tuple[str, Path, dict]]:
+    """The campaign's other runs (the folders beside ``folder``), by name: each one's liquid, folder and ``liquid_setup.json``."""
+    for other in sorted(Path(folder).parent.iterdir()):
+        info = parse_run_name(other.name)
+        if info is None or other.name == Path(folder).name:
+            continue
+        try:
+            meta = json.loads((other / "liquid_setup.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(meta, dict):
+            yield info["liquid"], other, meta
+
+
+def mts_for(spec: Spec, liq: Liquid, folder: str | Path | None = None) -> dict:
+    """The ``SlabChoices`` fields of a run's multiple time stepping (MTS-2). ``mts`` "off": off. "auto": nothing, so
+    ``md setup``'s default decides (4/2 fs for a molecule without hydrogen at 2 fs on OpenMM), unless another run of
+    this liquid in the campaign (a folder beside ``folder``) was built without it at the same time step: then this
+    one is too, so that the replicas of one liquid stay one method."""
+    if str(spec.mts) == "off":
+        return {"mts_every": 1, "mts_source": "set", "mts_why": "the campaign's mts is off"}
+    if folder is None or not Path(folder).parent.is_dir():
+        return {}
+    dt = timestep_for(liq)
+    for key, other, meta in _other_setups(folder):
+        if key != liq.key:
+            continue
+        cfg = meta.get("config") or {}
+        if (int(cfg.get("mts_every") or 1) == 1 and cfg.get("mts_source") != "default"
+                and abs(float(cfg.get("timestep") or 1.0) - dt) < 1e-9):
+            return {"mts_every": 1, "mts_source": "set",
+                    "mts_why": f"as {other.name}, a run of this liquid built without it in the same campaign"}
+    return {}
+
+
+def ether_for(spec: Spec, liq: Liquid, folder: str | Path | None = None) -> dict:
+    """The ``SlabChoices`` field of a run's perfluoroether torsions (FF-1g). A named set: that one. "auto": nothing, so
+    the molecule's default decides, except in a campaign that was under way when the default changed. There a liquid with
+    a run (a folder beside ``folder``) keeps that run's set, and once a perfluoroether has a run with the published set,
+    the campaign's other liquids get it too: one campaign, one force field."""
+    from ..md.forcefield import recorded_ether_torsions
+    from ..md.oplsaa_pf import PFE_TORSIONS_PUBLISHED, default_pfe_torsions
+
+    if str(spec.ether_torsions) != "auto":
+        return {"ether_torsions": str(spec.ether_torsions)}
+    if folder is None or not Path(folder).parent.is_dir():
+        return {}
+    out = {}
+    for key, _other, meta in _other_setups(folder):
+        mol = meta.get("molecule") or {}
+        got = recorded_ether_torsions(mol)
+        if got and key == liq.key:
+            return {"ether_torsions": got}
+        if got == PFE_TORSIONS_PUBLISHED != default_pfe_torsions(mol.get("atom_types") or ()):
+            out = {"ether_torsions": got}                       # a perfluoroether from before the change, or set by hand
+    return out
+
+
+def choices_for(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int, folder: str | Path | None = None):
     """The ``md setup`` choices of one run: the validated template at the liquid's time step (2 fs without hydrogen),
-    the size's box edge, the slot's seed, the liquid's references and vacuum."""
+    the size's box edge, the slot's seed, the liquid's references and vacuum, ``mts_for``'s multiple time stepping and
+    ``ether_for``'s perfluoroether torsions (``folder``: where the run will be written)."""
     from dataclasses import replace
 
     from ..md import simulate as SIM
@@ -672,6 +753,9 @@ def choices_for(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int):
         upd["vacuum"] = float(liq.vacuum)
     if spec.production_ns:
         upd["production_ns"] = float(spec.production_ns)
+    upd.update(mts_for(spec, liq, folder))
+    upd.update(ether_for(spec, liq, folder))
+    upd["conformers"] = "auto" if str(spec.conformers) == "auto" else int(spec.conformers)
     return replace(ch, **upd)
 
 
@@ -679,7 +763,7 @@ def build_run(spec: Spec, liq: Liquid, size: str, rep: int, attempt: int, folder
     """Type the molecule, check the setup (a pre-flight error stops it) and write the run folder."""
     from ..md import simulate as SIM
 
-    ch = choices_for(spec, liq, size, rep, attempt)
+    ch = choices_for(spec, liq, size, rep, attempt, folder)
     typed = SIM.type_choices(ch)
     rv = SIM.review(ch, typed, folder=folder, estimate=False)
     if rv.errors:
@@ -770,12 +854,13 @@ class Agent:
                  echo: Callable[[str], None] | None = print, builder: Callable | None = None,
                  runner: Callable | None = None, rerunner: Callable | None = None,
                  busy: Callable[[], bool] = gpu_busy, clock: Callable[[], float] = time.time,
-                 sleep: Callable[[float], None] = time.sleep):
+                 sleep: Callable[[float], None] = time.sleep, pause_grace_s: float = PAUSE_GRACE_S):
         from ..md import supervisor as SV
 
         self.folder = Path(folder).resolve()
         self.machine = machine or SV.machine_name()
         self.keep_going, self.once, self.poll_s = keep_going, once, float(poll_s)
+        self.pause_grace_s = float(pause_grace_s)
         self.claim_wait_s = claim_wait_s
         self.echo, self.clock, self.sleep, self.busy = echo, clock, sleep, busy
         self.builder = builder or build_run
@@ -800,10 +885,7 @@ class Agent:
                 self.echo(line)
 
     def stop_requested(self) -> str:
-        for n in ("STOP", f"STOP_{self.machine}", "STOP.txt", f"STOP_{self.machine}.txt"):
-            if (self.folder / n).exists():
-                return n
-        return ""
+        return stop_reason(self.folder, self.machine)
 
     def note(self, name: str, **upd) -> None:
         """Update the run folder's campaign_run.json (only this machine writes its runs' notes)."""
@@ -961,9 +1043,14 @@ class Agent:
                       seed=seed, timestep_fs=timestep_for(liq), code=code_version(),
                       event={"what": "built"})
             self.log(f"{name}: built")
+        if job.kind == "resume" and job.run is not None and job.run.state == "paused" and self.pause_grace_s > 0:
+            # A pause asked on another machine (the Campaigns panel, ``pause_machine``) writes this machine's STOP
+            # file with the run's pause request; SyncThing may bring the pause first. Wait before taking it up again.
+            self.sleep(self.pause_grace_s)
         self.wait_gpu()
         if self.stop_requested():
-            self.log(f"{name}: {self.stop_requested()} present: built but not started")
+            what = "not resumed" if job.kind == "resume" else "built but not started"
+            self.log(f"{name}: {self.stop_requested()} present: {what}")
             return
         d = _read_json(folder / RUN_NOTE)
         starts, quick = int(d.get("starts") or 0), int(d.get("quick_fails") or 0)
@@ -1159,11 +1246,49 @@ def _f(x, nd: int = 2) -> str:
     return "" if x is None else f"{x:.{nd}f}"
 
 
+def repeat_flags(spec: Spec, plans: list[SlotPlan], folder: str | Path | None = None, save: bool = False) -> dict[str, list[dict]]:
+    """{liquid: the flags between the runs its pooled values are made of} (``md.repeats``, MD-REPEATS-1): densities or
+    sigmas too far apart, another isomer built, a backbone torsion that ends in different states. A warning beside the
+    pooled numbers; it changes none of them. Only liquids with two or more filled slots whose folders are here have an
+    entry. What the structure files said is read from every machine's ``log/repeats_<machine>.json`` and, with
+    ``save`` (``write_status``), written to this machine's own, so the next status reads only new runs."""
+    try:
+        from ..md import repeats as R
+        from ..md import supervisor as SV
+
+        cache = None
+        if folder:
+            log = Path(folder) / LOG_DIR
+            mine = log / ("repeats_" + re.sub(r"[^A-Za-z0-9._-]", "_", SV.machine_name()) + ".json")
+            cache = R.Cache(mine if save else None)
+            for other in sorted(log.glob("repeats_*.json")) if log.is_dir() else []:
+                if other != mine:
+                    cache.data = {**R.Cache(other).data, **cache.data}
+            if not save:
+                cache.data = {**R.Cache(mine).data, **cache.data} if mine.is_file() else cache.data
+        pools = {liq.key: [p.filled_by.folder for p in plans if p.liquid == liq.key and p.state == "filled" and p.filled_by
+                           and p.filled_by.folder] for liq in spec.liquids}
+        return R.pooled_flags(pools, cache)
+    except Exception:  # noqa: BLE001 - a warning column must never stop the status from being written
+        return {}
+
+
+def repeat_cell(flags: list[dict] | None, sep: str = ", ") -> str:
+    """A liquid's entry in the status table and summary.csv: "" (fewer than two runs to compare), "ok", or the kinds of
+    its flags ("density, torsion")."""
+    if flags is None:
+        return ""
+    return sep.join(dict.fromkeys(f["kind"] for f in flags)) or "ok"
+
+
 def status_lines(spec: Spec, runs: list[RunObs], claims: list[Claim], plans: list[SlotPlan] | None = None,
-                 now: float | None = None, folder: str | Path | None = None) -> list[str]:
-    """status.md: where the campaign stands, per machine and per liquid, with the summary."""
+                 now: float | None = None, folder: str | Path | None = None,
+                 flags: Mapping[str, list[dict]] | None = None) -> list[str]:
+    """status.md: where the campaign stands, per machine and per liquid, with the summary. ``flags``:
+    ``repeat_flags``' result when the caller has it already."""
     now = time.time() if now is None else now
     plans = plan(spec, runs, claims, now) if plans is None else plans
+    flags = repeat_flags(spec, plans, folder) if flags is None else flags
     real = [p for p in plans if p.state != "stray"]
     sm = summarize(spec, plans)
     by = {s: sum(p.state == s for p in real) for s in ("filled", "active", "claimed", "open", "exhausted")}
@@ -1186,8 +1311,8 @@ def status_lines(spec: Spec, runs: list[RunObs], claims: list[Claim], plans: lis
                    + (", ".join(f"{r.name} ({r.state})" for r in now_on) or "nothing") + f"; last change {seen}")
     out += ["", "## Liquids", "",
             "| Liquid | Ref | " + " | ".join(f"{s} sigma (n)" for s in spec.sizes) + " | Box-corrected | Diff raw | "
-            "Diff corr. | Density rel. | Slots |",
-            "|---|---|" + "---|" * len(spec.sizes) + "---|---|---|---|---|"]
+            "Diff corr. | Density rel. | Slots | Repeats |",
+            "|---|---|" + "---|" * len(spec.sizes) + "---|---|---|---|---|---|"]
     for r in sm["liquids"]:
         cells = []
         for s in spec.sizes:
@@ -1200,7 +1325,7 @@ def status_lines(spec: Spec, runs: list[RunObs], claims: list[Claim], plans: lis
                 (f", {r['exhausted']} given up" if r["exhausted"] else "")
         out.append(f"| {r['name']} | {_f(r['sigma_ref'])} | " + " | ".join(cells) + f" | {corr} | "
                    f"{_f(r.get('diff_raw'))} | {_f(r.get('diff_corrected'))} | "
-                   f"{'' if rel is None else f'{100 * rel:+.1f} %'} | {slots} |")
+                   f"{'' if rel is None else f'{100 * rel:+.1f} %'} | {slots} | {repeat_cell(flags.get(r['key']))} |")
     out += ["", "## Summary", ""]
     if sm["raw"]:
         out.append(f"- Raw ({sm['first_size']} boxes): MAE {sm['raw']['mae']:.2f} mN/m over {sm['raw']['n']} liquids, "
@@ -1215,6 +1340,12 @@ def status_lines(spec: Spec, runs: list[RunObs], claims: list[Claim], plans: lis
         out.append(f"- Bulk density within 2 % of the reference: {k} of {n} liquids.")
     out.append("- Mac (single-precision) runs use the Mac rule: on-the-fly sigma minus the frame-check offset. "
                "Corrected sigma: ± statistical ± box error.")
+    warned = [(r["name"], f) for r in sm["liquids"] for f in flags.get(r["key"]) or []]
+    if warned:
+        out += ["", "## Repeats that disagree", "",
+                "The pooled values above include these runs as they are. Look before you use them "
+                "(`quantabench-cli md compare` on the campaign's runs folder gives the tables).", ""]
+        out += [f"- {name}: " + f["text"].replace("[", "\\[").replace("]", "\\]") for name, f in warned]   # a SMILES is no link
     notes = [p for p in plans if p.note]
     if notes:
         out += ["", "## Notes", ""] + [f"- {p.slot}: {p.note}" for p in notes]
@@ -1232,7 +1363,8 @@ def write_status(folder: str | Path, spec: Spec, runs: list[RunObs], claims: lis
     """status.md, summary.csv (one row per liquid) and runs.csv (one row per run folder)."""
     folder = Path(folder)
     plans = plan(spec, runs, claims)
-    lines = status_lines(spec, runs, claims, plans, folder=folder)
+    flags = repeat_flags(spec, plans, folder, save=True)
+    lines = status_lines(spec, runs, claims, plans, folder=folder, flags=flags)
     sm = summarize(spec, plans)
     written = []
 
@@ -1252,7 +1384,7 @@ def write_status(folder: str | Path, spec: Spec, runs: list[RunObs], claims: lis
     for s in spec.sizes:
         head += [f"sigma_{s}", f"se_{s}", f"n_{s}"]
     head += ["sigma_corrected", "se_stat", "se_box", "diff_raw", "diff_corrected", "density", "density_ref",
-             "density_rel", "slots", "filled", "exhausted"]
+             "density_rel", "slots", "filled", "exhausted", "repeat_flags"]
     rows = []
     for r in sm["liquids"]:
         row = [r["key"], r["name"], r["class"], r.get("timestep_fs"), r["sigma_ref"]]
@@ -1261,7 +1393,8 @@ def write_status(folder: str | Path, spec: Spec, runs: list[RunObs], claims: lis
             row += [v.get("mean"), v.get("se"), v.get("n")]
         c, d = r.get("corrected") or {}, r.get("density") or {}
         row += [c.get("mean"), c.get("se_stat"), c.get("se_box"), r.get("diff_raw"), r.get("diff_corrected"),
-                d.get("mean"), r["density_ref"], d.get("rel"), r["slots"], r["filled"], r["exhausted"]]
+                d.get("mean"), r["density_ref"], d.get("rel"), r["slots"], r["filled"], r["exhausted"],
+                repeat_cell(flags.get(r["key"]), "; ")]
         rows.append(row)
     put("summary.csv", _csv_text(rows, head))
     return written
@@ -1276,6 +1409,278 @@ def _csv_text(rows: list[list], head: Iterable[str]) -> str:
     for row in rows:
         w.writerow(["" if x is None else (f"{x:.6g}" if isinstance(x, float) else x) for x in row])
     return buf.getvalue()
+
+
+# ------------------------------------------------------------------------------------------------ control (CAMPAIGN-2)
+# What the Campaigns panel and ``campaign pause|stop|resume`` use. Everything here writes files only: a machine's
+# stop file in the campaign folder, a pause request in a run folder (the run's own ``md pause``), and both reach the
+# machine that runs it through SyncThing. Only Resume on this computer starts a process: this machine's agent.
+def stop_reason(folder: str | Path, machine: str) -> str:
+    """The stop file that keeps ``machine``'s agent from starting a run ("" when there is none)."""
+    folder = Path(folder)
+    for n in (*STOP_GLOBAL, f"STOP_{machine}", f"STOP_{machine}.txt"):
+        if (folder / n).exists():
+            return n
+    return ""
+
+
+def stop_files(folder: str | Path) -> list[str]:
+    """Every stop file in the campaign folder (``STOP``, ``STOP_<machine>``, with or without .txt)."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    return sorted(n for n in names if n in STOP_GLOBAL or n.startswith("STOP_"))
+
+
+def find_campaigns(root: str | Path, depth: int = 2, max_dirs: int = 3000) -> list[Path]:
+    """Campaign folders (with a ``campaign.json``) at ``root`` and up to ``depth`` levels under it, the most recently
+    changed first. A campaign's own folders, hidden ones and ``_`` ones are not searched."""
+    root = Path(root).expanduser()
+    found: list[Path] = []
+    todo = [(root, 0)]
+    seen = 0
+    while todo and seen < max_dirs:
+        folder, d = todo.pop()
+        seen += 1
+        try:
+            with os.scandir(folder) as it:
+                entries = [(e.name, e.path, e.is_dir(follow_symlinks=False)) for e in it]
+        except OSError:
+            continue
+        if any(n == SPEC_FILE and not is_dir for n, _p, is_dir in entries):
+            found.append(Path(folder))
+            continue
+        if d < depth:
+            todo += [(Path(p), d + 1) for n, p, is_dir in entries if is_dir and not n.startswith((".", "_"))]
+
+    def changed(p: Path) -> float:
+        times = [0.0]
+        for n in ("status.md", SPEC_FILE, LOG_DIR):
+            with contextlib.suppress(OSError):
+                times.append((p / n).stat().st_mtime)
+        return max(times)
+
+    return sorted(found, key=lambda p: (-changed(p), str(p)))
+
+
+def agent_record(folder: str | Path, machine: str) -> dict:
+    """``log/<machine>.agent.json`` (the agent's lock: pid, started, ended, code) and ``alive``: True or False when
+    the machine is this computer (its process is checked), None for another machine."""
+    from ..md import supervisor as SV
+
+    d = _read_json(Path(folder) / LOG_DIR / f"{machine}.agent.json")
+    alive = None
+    if machine == SV.machine_name():
+        alive = False
+        pid, ct = d.get("pid"), d.get("create_time")
+        if pid:
+            with contextlib.suppress(Exception):
+                import psutil
+
+                p = psutil.Process(int(pid))
+                alive = ct is None or abs(p.create_time() - float(ct)) < 1.0
+    return {**d, "alive": alive}
+
+
+def log_tail(folder: str | Path, machine: str, n: int = 30) -> list[str]:
+    """The last ``n`` lines of ``log/<machine>.log`` (read from its end)."""
+    path = Path(folder) / LOG_DIR / f"{machine}.log"
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - 64 * 1024))
+            text = fh.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    return text.splitlines()[-n:]
+
+
+def run_progress(r: RunObs) -> str:
+    """A run under way in a few words: its state, ns done of the total (``md status``'s count: a paused run's
+    ``progress.json`` counts only its finished parts) and, from ``progress.json``, the ETA."""
+    from ..md import supervisor as SV
+
+    d = _read_json(Path(r.folder) / "progress.json") if r.folder else {}
+    st: dict = {}
+    if r.folder and (Path(r.folder) / "run.json").is_file():
+        with contextlib.suppress(Exception):
+            st = SV.read_status(r.folder) or {}
+    done = st.get("ns_done") if st.get("ns_done") is not None else d.get("ns_done")
+    total = st.get("ns_total") or d.get("ns_total")
+    bits = [r.state]
+    if done is not None and total:
+        bits.append(f"{float(done):.1f} / {float(total):.1f} ns")
+    if r.state == "running" and d.get("eta_text"):
+        bits.append(f"ETA {d['eta_text']}")
+    return ", ".join(bits)
+
+
+@dataclass
+class MachineView:
+    """One machine of a campaign as the Campaigns panel shows it. ``state``: working (a run under way), stopping (a
+    stop file, its run still going), paused (a stop file and a paused run), stopped (a stop file, nothing under way),
+    idle (no stop file, nothing under way: its agent waits for a slot, or is not running; ``detail`` says which when
+    it can tell)."""
+
+    machine: str
+    rule: MachineRule
+    done: int = 0
+    failed: int = 0
+    active: list = field(default_factory=list)
+    now: str = ""
+    stop: str = ""
+    last_change: float = 0.0
+    last_log: float = 0.0
+    agent: dict = field(default_factory=dict)
+    state: str = "idle"
+    detail: str = ""
+
+    @property
+    def this_computer(self) -> bool:
+        return self.agent.get("alive") is not None
+
+
+def machine_views(folder: str | Path, spec: Spec, runs: list[RunObs]) -> list[MachineView]:
+    out = []
+    for m, rule in spec.machines.items():
+        mine = [r for r in runs if r.machine == m]
+        active = [r for r in mine if r.state in ("running", "pausing", "paused", "stopped", "building", "rerunning")]
+        going = [r for r in active if r.state in ("running", "pausing", "building")]
+        paused = [r for r in active if r.state in ("paused", "stopped")]
+        v = MachineView(m, rule, done=sum(r.state == "done" for r in mine),
+                        failed=sum(r.state in FAILED_STATES for r in mine), active=active,
+                        now="; ".join(f"{r.name} ({run_progress(r)})" for r in active),
+                        stop=stop_reason(folder, m), last_change=max((r.changed for r in mine), default=0.0),
+                        agent=agent_record(folder, m))
+        with contextlib.suppress(OSError):
+            v.last_log = (Path(folder) / LOG_DIR / f"{m}.log").stat().st_mtime
+        alive = v.agent.get("alive")
+        if v.stop:
+            v.state = "stopping" if going else "paused" if paused else "stopped"
+            v.detail = {"stopping": f"{v.stop}: its run finishes, then its agent stops",
+                        "paused": f"{v.stop}: paused; Resume continues it from its checkpoint",
+                        "stopped": f"{v.stop}: starts no new run"}[v.state]
+        elif going:
+            v.state = "working"
+        elif paused:
+            v.state = "paused"
+            v.detail = ("its agent is not running: Resume starts it, and it continues the run" if alive is False else
+                        "no stop file: its agent continues the run when it next looks")
+        else:
+            v.state = "idle"
+            v.detail = ("its agent is not running" if alive is False else "its agent is running and waits for a slot"
+                        if alive else "nothing under way")
+        out.append(v)
+    return out
+
+
+def overview(folder: str | Path, now: float | None = None) -> dict:
+    """Everything the Campaigns panel shows for one campaign, read from its files (no writes): the spec, runs, claims,
+    plan and summary, slot counts, the machines (``machine_views``), stop files and the plan's notes."""
+    folder = Path(folder)
+    spec = Spec.load(folder)
+    runs, claims = observe(folder), read_claims(folder)
+    plans = plan(spec, runs, claims, now)
+    real = [p for p in plans if p.state != "stray"]
+    counts = {s: sum(p.state == s for p in real) for s in ("filled", "active", "claimed", "open", "exhausted")}
+    return {"folder": str(folder), "name": spec.name, "spec": spec, "runs": runs, "claims": claims, "plans": plans,
+            "summary": summarize(spec, plans), "counts": counts, "slots": len(real),
+            "machines": machine_views(folder, spec, runs), "stops": stop_files(folder),
+            "notes": [(p.slot, p.note) for p in plans if p.note]}
+
+
+def _check_machine(spec: Spec, machine: str) -> None:
+    if machine not in spec.machines:
+        raise CampaignError(f"{machine} has no rule in campaign.json ({', '.join(spec.machines)})")
+
+
+def stop_after_run(folder: str | Path, machine: str, note: str = "") -> str:
+    """Write ``STOP_<machine>``: that machine's agent finishes its current run and starts no new one."""
+    folder = Path(folder)
+    _check_machine(Spec.load(folder), machine)
+    from ..md import supervisor as SV
+
+    (folder / f"STOP_{machine}").write_text(f"{now_iso()} from {SV.machine_name()}: {note or 'stop after this run'}\n",
+                                            encoding="utf-8")
+    return f"STOP_{machine} written: {machine} finishes its current run and starts no new one"
+
+
+def pause_machine(folder: str | Path, machine: str, note: str = "") -> list[str]:
+    """Pause ``machine`` now: its stop file, then a pause request for each of its running runs (``md pause``: the run
+    stops at its next pause point with a checkpoint). A frame rerun under way finishes."""
+    from ..md import sim
+    from ..md import supervisor as SV
+
+    msgs = [stop_after_run(folder, machine, note or "pause")]
+    going = [r for r in observe(folder) if r.machine == machine and r.state == "running"]
+    for r in going:
+        try:
+            msgs.append(f"{r.name}: {SV.request_pause(r.folder)}")
+        except sim.RunError as exc:
+            msgs.append(f"{r.name}: {exc}")
+    if not going:
+        msgs.append(f"no run of {machine} is running")
+    return msgs
+
+
+def agent_command(folder: str | Path, machine: str, python: str | None = None) -> tuple[list[str], dict]:
+    """The command that starts ``machine``'s agent for this campaign, and the environment it needs: the campaign's
+    frozen code (``code/``, when the campaign has one) on PYTHONPATH."""
+    folder = Path(folder).resolve()
+    env: dict = {}
+    if (folder / "code" / "quantabench" / "__init__.py").is_file():
+        env = {"PYTHONPATH": str(folder / "code"), "PYTHONDONTWRITEBYTECODE": "1"}
+    cmd = [python or sys.executable, "-m", "quantabench", "campaign", "work", str(folder), "--keep-going",
+           "--machine", machine]
+    return cmd, env
+
+
+def start_agent(folder: str | Path, machine: str) -> subprocess.Popen:
+    """Start this computer's agent in a process of its own (it outlives the window), its output in log/<machine>.out."""
+    folder = Path(folder)
+    cmd, env = agent_command(folder, machine)
+    out = folder / LOG_DIR / f"{machine}.out"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with open(out, "a", encoding="utf-8") as fh:
+        return subprocess.Popen(cmd, cwd=str(folder), stdout=fh, stderr=subprocess.STDOUT,  # noqa: S603
+                                stdin=subprocess.DEVNULL,
+                                env={**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", **env},
+                                start_new_session=sys.platform != "win32", **_popen_flags())
+
+
+def resume_machine(folder: str | Path, machine: str, start: bool = True) -> list[str]:
+    """Remove ``machine``'s stop file. On this computer, also start its agent unless one runs (``start``); it
+    continues a paused run first. For another machine, say the command that starts its agent there."""
+    from ..md import supervisor as SV
+
+    folder = Path(folder)
+    _check_machine(Spec.load(folder), machine)
+    gone = []
+    for n in (f"STOP_{machine}", f"STOP_{machine}.txt"):
+        p = folder / n
+        if p.exists():
+            p.unlink()
+            gone.append(n)
+    msgs = [f"removed {', '.join(gone)}" if gone else f"no stop file for {machine}"]
+    still = [n for n in STOP_GLOBAL if (folder / n).exists()]
+    if still:
+        msgs.append(f"{' and '.join(still)} still stops every machine: remove it to resume all")
+    if machine != SV.machine_name():
+        cmd, env = agent_command(folder, machine, python="python")
+        pre = " ".join(f"{k}={v}" for k, v in env.items())
+        msgs.append(f"{machine} is another computer: start its agent there if it is not running "
+                    f"({(pre + ' ') if pre else ''}{' '.join(cmd)}, or the campaign's own launcher)")
+        return msgs
+    if not start:
+        return msgs
+    if agent_record(folder, machine).get("alive"):
+        msgs.append("its agent is running: it goes on")
+    else:
+        p = start_agent(folder, machine)
+        msgs.append(f"agent started (pid {p.pid}): it continues a paused run first; log/{machine}.log")
+    return msgs
 
 
 # ------------------------------------------------------------------------------------------------ command line
@@ -1304,6 +1709,17 @@ def register_cli(subparsers) -> None:
     s.add_argument("--write", action="store_true", help="also write status.md, summary.csv and runs.csv")
     s.add_argument("--json", action="store_true", help="the summary as JSON")
     s.set_defaults(func=_cli_status)
+    for name, text, fn in (
+            ("pause", "pause a machine now: its stop file, and its running run paused at the next pause point (a "
+                      "checkpoint); resume continues it", _cli_pause),
+            ("stop", "let a machine finish its current run, then start no new one (its stop file)", _cli_stop),
+            ("resume", "remove a machine's stop file; on this computer also start its agent", _cli_resume)):
+        q = cs.add_parser(name, help=text)
+        q.add_argument("folder")
+        q.add_argument("--machine", help="the machine in campaign.json (default: this computer)")
+        if name == "resume":
+            q.add_argument("--no-start", action="store_true", help="only remove the stop file")
+        q.set_defaults(func=fn)
 
 
 def _load(folder: str) -> Spec | None:
@@ -1387,7 +1803,33 @@ def _cli_status(args) -> int:
         for p in write_status(args.folder, spec, runs, claims):
             print(f"wrote {p}")
     if args.json:
-        print(json.dumps(summarize(spec, plan(spec, runs, claims)), indent=1, default=str))
+        plans = plan(spec, runs, claims)
+        print(json.dumps({**summarize(spec, plans), "repeat_flags": repeat_flags(spec, plans, args.folder)}, indent=1, default=str))
     elif not args.write:
         print("\n".join(status_lines(spec, runs, claims, folder=args.folder)))
     return 0
+
+def _control(args, fn) -> int:
+    from ..md import supervisor as SV
+
+    machine = args.machine or SV.machine_name()
+    try:
+        out = fn(machine)
+    except CampaignError as exc:
+        print(f"campaign: {exc}", file=sys.stderr)
+        return 2
+    for line in [out] if isinstance(out, str) else out:
+        print(line)
+    return 0
+
+
+def _cli_pause(args) -> int:
+    return _control(args, lambda m: pause_machine(args.folder, m))
+
+
+def _cli_stop(args) -> int:
+    return _control(args, lambda m: stop_after_run(args.folder, m))
+
+
+def _cli_resume(args) -> int:
+    return _control(args, lambda m: resume_machine(args.folder, m, start=not args.no_start))

@@ -380,6 +380,13 @@ number of molecules (docs/ENGINES.md, "The start" and "Isotropy checks"). The or
 C8F18's centre S 0.055-0.087 per block against an isotropic liquid's 0.060 (99th percentile 0.117), C6F6's
 0.034-0.041 against 0.037; reruns with the new starts compare σ directly (`Runs/slab-start-2026-11-29/`).
 
+**Conformers and isomers at the start (2026-12-24).** A liquid whose molecule has a backbone torsion now starts
+from up to 8 conformers instead of one (`--conformers auto`, the default; `--conformers 1` is the old start), a SMILES
+that leaves a stereocentre or a ring's cis/trans open gives a warning and the same isomer for every seed, and the
+report checks whether the backbone torsions moved between the start and the end of the slab. Two finished builds of
+perfluorodibutyl ether had kept the C-C-C-O conformers they started from for 13 ns, and builds of
+perfluoro-4-isopropyl-1-methylcyclohexane had been cis or trans by chance. Details: docs/ENGINES.md, "The start".
+
 **Which σ the report gives for an OpenMM run** (Brandon, 2026-11-29: no constant added to σ unless asked for). The run's
 own σ samples (every 20-40 fs): their mean with its statistical error. Beside it, as a separate systematic term, the
 frame check: on the fly − the double-precision rerun of the saved frames (every 1 ps), with its error and what it means

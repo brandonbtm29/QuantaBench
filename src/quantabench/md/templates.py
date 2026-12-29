@@ -46,7 +46,9 @@ TIMESTEP_HELP = (
     "the errors (C8F18 −0.12 ± 0.44, C6F14 +0.32 ± 0.60 mN/m), and a run was 1.19x faster on the workstation (its σ "
     "samples in double precision and the test area cost the same per ns at either time step) and 1.62x faster on the "
     "MacBook. Every interval counted in steps is halved, so samples, frames and profile "
-    "blocks fall at the same fs as at 1 fs. The default time step stays 1 fs; this template is an option.")
+    "blocks fall at the same fs as at 1 fs. The default time step stays 1 fs; this template is an option. On OpenMM "
+    "its slab runs with multiple time stepping by default (the nonbonded forces every 4 fs, the rest every 2 fs; "
+    "md setup --mts off or Simulate's Multiple time stepping row turns it off).")
 
 #: the validated recipe in words
 VALIDATED_HELP = (
@@ -57,8 +59,9 @@ VALIDATED_HELP = (
     "fs. On a GPU without FP64 (Apple) the samples are single precision: run md surface-tension's frame check (the "
     "double-precision rerun of the saved frames), since one MacBook run read 0.50 ± 0.09 mN/m low in single precision. "
     "The setup changes tried on C8F18 (an 8-conformer Boltzmann start, melt-and-cool, random against aligned "
-    "orientations) did not change σ and cost 8-15 % more per run, so the recipe starts from one conformer without "
-    "an anneal.")
+    "orientations) did not change σ and cost 8-15 % more per run, so the recipe has no anneal. Since 2026-12-24 a "
+    "molecule with a backbone torsion starts from up to 8 conformers (--conformers auto), because a torsion that "
+    "cannot cross its barrier keeps the conformer it started in; a rigid molecule still starts from one.")
 
 
 @dataclass(frozen=True)
@@ -130,21 +133,89 @@ TEMPLATES: tuple[SetupTemplate, ...] = (
         "pause runs the short pull again from its start. Repeated pulls for a PMF (Jarzynski) and pulls in water come "
         "later (v2)."),
     SetupTemplate(
-        "bulk-liquid", "Bulk liquid: density and heat of vaporization (planned)", "bulk",
+        "bulk-liquid", "Bulk liquid: density and heat of vaporization", "bulk",
         "One liquid in a periodic cube, and the same molecule alone in the gas phase",
-        "the density ± error and ΔHvap = ⟨U⟩gas − ⟨U⟩liquid/N + RT; optionally the thermal expansion and the "
-        "compressibility",
-        "At least 500 molecules in a box over 2 x the cutoff + 2 Å; a 12 Å cutoff with LAMMPS' homogeneous tail "
-        "(valid in a uniform liquid); NPT 1 ns + 5 ns of production at 298.15 K and 1 atm; the gas-phase molecule with "
-        "Langevin dynamics and no cutoff. The bulk stages exist (a liquid slab's in.bulk); the bulk-only folder, the "
-        "gas phase and the ΔHvap analysis are still to build.", status="planned"),
+        "the density, ΔHvap = ⟨U⟩gas − ⟨U⟩liquid/N + RT, the cohesive energy density and the solubility parameter, the "
+        "thermal expansion and the compressibility, each ± its standard error",
+        "The first check of a force field on a new liquid: minutes to an hour where a slab takes hours. At least 300 "
+        "molecules, in a cube that clears twice the 12 Å cutoff; NPT at 298.15 K and 1 atm, 0.5 ns to equilibrate and "
+        "5 ns of production; then 64 copies of the molecule that do not see each other, Langevin, 1 ns each. OpenMM "
+        "uses LJ-PME, as the slabs do, so the density is the one a slab of the same model has; LAMMPS an LJ cutoff "
+        "with the homogeneous tail correction, which is sound in a uniform liquid. The report is md bulk-properties. "
+        "ΔHvap leaves out the corrections for polarization, quantum vibrations and the vapour's non-ideality.",
+        {"kind": "bulk-liquid", "bulk_ns": 0.5, "production_ns": 5.0, "gas": True, "gas_ns": 1.0, "molecules": None,
+         "long_range": "auto", "cutoff": None, "timestep": 1.0, "engine": ""}),
+    SetupTemplate(
+        "liquid-transport", "Bulk liquid: viscosity and self-diffusion", "bulk",
+        "One liquid in a long periodic box, kept flowing by a weak wave-shaped force",
+        "the shear viscosity and the self-diffusion coefficient, each ± its standard error, and the density",
+        "NPT at 298.15 K and 1 atm, 0.5 ns to equilibrate and 1 ns for the mean volume; then NVT at that volume with "
+        "the acceleration A cos(2πz/Lz) along x, 0.1 ns to settle and 2 ns at each of three strengths. The amplitude of "
+        "the flow gives the viscosity (Hess 2002), and the molecules' paths across the flow the self-diffusion "
+        "coefficient, corrected for the size of the box. The three strengths check that the flow is weak enough: if the "
+        "viscosity changes with them, the report extrapolates to none. The box is 30 x 30 x 84 Å for a 12 Å cutoff, 5,000 "
+        "to 7,000 atoms, so the run costs about as much as a bulk liquid. For a liquid as viscous as water or more, take "
+        "5 ns per strength. LAMMPS runs it with its MISC package (in conda-forge's build). The report is md "
+        "transport-properties.",
+        {"kind": "liquid-transport", "bulk_ns": 0.5, "settle_ns": 1.0, "production_ns": 2.0,
+         "accelerations": "0.01, 0.015, 0.02", "molecules": None, "long_range": "auto", "cutoff": None, "timestep": 1.0,
+         "engine": ""}),
+    SetupTemplate(
+        "water-slab", "Film on water: surface tension and surface pressure", "water",
+        "A layer of water with the same number of molecules standing on each of its two surfaces, or clean water",
+        "the surface tension at a chosen area per molecule, and with a clean slab of the same water the surface pressure; the "
+        "profiles of water, heads, tails and ions; how many molecules left the surface, and how upright they stand",
+        "For a PFAS or another surfactant at the surface of water. Rigid TIP4P/2005 water by default, because its surface tension "
+        "is close to the measured one; a model with too low a surface tension opens holes in a film (Tempra 2022). Anions get "
+        "Li⁺, Na⁺ or K⁺. A 40 x 40 Å surface and 50 Å of water, about 10,000 atoms, 2 ns to settle and 8 ns of production at 2 "
+        "fs. The number of molecules on the surface is your choice, not a result: run several areas, and one clean slab, and "
+        "md water-slab-properties makes the isotherm. A fluorocarbon chain standing upright covers about 28 Å². The surface "
+        "tension comes from the test area, so a GPU with FP64 is the place to run it. OpenMM only.",
+        {"kind": "water-slab", "settle_ns": 2.0, "production_ns": 8.0, "vacuum": 40.0, "thickness": 50.0, "timestep": 2.0,
+         "cutoff": None, "film": True, "film_area": 60.0, "water": "tip4p2005", "cation": "Na", "size": "pilot",
+         "lateral": None, "molecules": None}),
+    SetupTemplate(
+        "water-liquid", "Water and another liquid: interfacial tension", "water",
+        "A layer of water and a layer of a liquid that does not mix with it, in one periodic box: two flat interfaces and no vapour",
+        "the interfacial tension, the density of each liquid away from the interface, and the profiles across it",
+        "For an oil, a perfluoroalkane or another liquid next to water. The box keeps its width and breathes along z at 1 atm, so "
+        "each liquid finds its own density. 40 x 40 Å, 50 Å of water and 40 Å of the other liquid, about 13,000 atoms, 2 ns to "
+        "settle and 8 ns of production at 2 fs, rigid TIP4P/2005 water. The interfacial tension comes from the test area, so a GPU "
+        "with FP64 is the place to run it. A liquid with O-H or N-H groups is refused, because it mixes with water or takes much of "
+        "it up. A film between the two liquids: md water-slab with --smiles and --oil. OpenMM only.",
+        {"kind": "water-liquid", "settle_ns": 2.0, "production_ns": 8.0, "vacuum": 40.0, "thickness": 50.0, "timestep": 2.0,
+         "cutoff": None, "water": "tip4p2005", "size": "pilot", "lateral": None, "molecules": None}),
+    SetupTemplate(
+        "solvation", "One molecule in a liquid: free energy of solvation", "solvation",
+        "One molecule in a box of water or another liquid, switched off step by step: first its charges, then its Lennard-Jones energy",
+        "the free energy of solvation with its error; in water log Kaw and Henry's constant, in the molecule's own liquid the vapour "
+        "pressure, and from two runs the partition coefficient between two liquids",
+        "The quantity that says whether a force field gets a molecule in water right, and a route to log Kaw that does not rest on "
+        "quantum chemistry. A box 30 to 40 Å wide with about 1,000 water molecules, 14 to 25 windows of 1 ns at 2 fs: an hour or "
+        "two on a GPU. TIP4P/2005 water by default; the force field's own water model (TIP4P for OPLS-AA) compares with published "
+        "values. All windows are joined with MBAR, and the report shows whether they overlap and have settled. Neutral molecules "
+        "only. The report is md solvation-energy. OpenMM only.",
+        {"kind": "solvation", "bulk_ns": 0.5, "production_ns": 1.0, "timestep": 2.0, "cutoff": None, "water": "tip4p2005", "solvent": "",
+         "size": "pilot", "lateral": None, "molecules": None, "density": None}),
+    SetupTemplate(
+        "water-surface", "One molecule through the surface of water: K_ia", "water",
+        "One molecule held at every depth in turn, from the vapour over a layer of water down into it, and a second copy going the other way",
+        "the free energy at every depth, how deep the well at the surface is, and from it K_ia, the air-water adsorption coefficient; for a "
+        "neutral molecule log Kaw as well",
+        "For the question how strongly a PFAS gathers at the surface of water when there is little of it: foam fractionation, bubbles, thin "
+        "water films in soil. A box about 30 Å wide with 40 Å of water, some 5,000 atoms, 14 to 20 windows of 2 ns at 2 fs: a few hours "
+        "on a GPU. A spring along z holds each copy; the windows are joined with MBAR. The two copies cross in opposite directions, and the "
+        "report says whether they agree. An anion brings its counter-ion (Li⁺, Na⁺ or K⁺). The report, md surface-energy, sets the result "
+        "beside the value estimated from the molecule's size. For a surface covered with the molecule: Film on water. OpenMM only.",
+        {"kind": "water-surface", "bulk_ns": 0.3, "production_ns": 2.0, "timestep": 2.0, "cutoff": None, "water": "tip4p2005", "cation": "Na",
+         "thickness": 40.0, "size": "pilot", "lateral": None, "molecules": None, "density": None}),
     SetupTemplate(
         "solvation-box", "Solvation box: a solute in water (planned)", "solvation",
         "A solute (any charge) in a box of water or another solvent, with counter-ions",
         "solute-solvent RDFs and coordination numbers, the first-shell water count, the solute's conformers",
         "12 Å of solvent around the solute; TIP3P water with Joung-Cheatham ions, counter-ions to neutralize, "
-        "optional salt; minimize with the solute restrained, NVT, NPT 1 ns, 10 ns of production. It waits for a "
-        "water model and ions in the MD code (MD-WATER-1).", status="planned"),
+        "optional salt; minimize with the solute restrained, NVT, NPT 1 ns, 10 ns of production. The water models and "
+        "ions are there (md water-slab); the box around a solute is not.", status="planned"),
     SetupTemplate(
         "polymer-melt", "Polymer melt (planned)", "polymer",
         "Chains of a repeat unit packed at a low density, compressed and annealed",
@@ -152,11 +223,11 @@ TEMPLATES: tuple[SetupTemplate, ...] = (
         "About 20 chains of 40 repeat units (at least ~5,000 atoms), annealed from well above Tg; it waits for a "
         "polymer builder and a typing route for polymers.", status="planned"),
     SetupTemplate(
-        "liquid-liquid", "Liquid-liquid interface (planned)", "interface",
+        "liquid-liquid", "Interface between two liquids, neither of them water (planned)", "interface",
         "Two immiscible liquids stacked along z, periodic, no vacuum",
         "the interfacial tension (Kirkwood-Buff, two interfaces), each liquid's density profile, the interface width",
         "40 x 40 Å, 50 Å of each liquid; NPT with the barostat on z only (a fixed area); one combining rule for both "
-        "liquids or explicit cross terms. It waits for mixtures in the MD code.", status="planned"),
+        "liquids or explicit cross terms. Water and another liquid is ready (water-liquid).", status="planned"),
 )
 BY_KEY = {t.key: t for t in TEMPLATES}
 DEFAULT = "liquid-slab"
@@ -197,9 +268,14 @@ def apply(template: SetupTemplate | str, choices: SlabChoices | None = None) -> 
     t = get(template) if isinstance(template, str) else template
     if not t.ready:
         raise ValueError(f"{t.title}: not built yet")
-    if t.kind != "liquid-slab":
+    if t.kind not in ("liquid-slab", "bulk", "water", "solvation"):
         raise ValueError(f"{t.title}: set up with the Surface builder, not as a liquid slab")
     ch = choices or SlabChoices()
+    kind = t.values.get("kind", "liquid-slab")
+    if ch.kind != kind:                      # a slab's stage lengths mean nothing for a bulk liquid, and the reverse
+        d = SlabChoices()
+        ch = replace(ch, kind=kind, bulk_ns=d.bulk_ns, settle_ns=d.settle_ns, production_ns=d.production_ns,
+                     molecules=None, thickness=None, vacuum=d.vacuum, timestep=d.timestep)
     return replace(ch, template=t.key, **dict(t.values))
 
 

@@ -4,6 +4,8 @@ Status key: done, next, later. Version numbers are targets, not promises.
 
 ## Next (2026-11-28)
 
+**0.4.0 was tagged on 2026-12-27.** What it holds is in the [changelog](../CHANGELOG.md); the list below is from 2026-11-28 and was not gone through again for the release.
+
 Since 0.3.0 (tagged 2026-11-18) most of the work went into molecular dynamics, ahead of the 0.4 plan: liquid-slab MD
 and surface tension (MD-2), long-range settings with recommendations (MD-LR, MD-LR-2), MD runs as jobs (SIM-1 PR 1),
 OpenMM as a second engine (OPENMM-1) and an MD benchmark per machine (MD-BENCH-1, -2, -3). Next to it: the Update
@@ -15,8 +17,7 @@ drag-and-drop (UI-4) and the model kit's build mode (UI-7). What comes next, in 
 2. **The Simulate panel** (SIM-1 PR 2), then setup templates (SIM-2: bulk liquid, solvation box, polymer melt,
    liquid-liquid interface) and pre-flight checks for MD setups (SIM-3).
 3. **Force fields for PFAS in MD:** OPLS-AA/PF (FF-1, done 2026-11-28: 29 of the 93 fluorinated σ liquids) and its
-   follow-ups (FF-1b, done 2026-11-28), a charge route for the groups no paper covers (FF-2: LigParGen's
-   1.14·CM1A-LBCC, `--ff ligpargen-cm1a-lbcc`, PR 1 2026-12-06, types all 64 the others refuse; its gate next), then our own fluorine force field tuned
+   follow-ups (FF-1b, done 2026-11-28), a charge route for the groups no paper covers (`oplsaa-any`, 2026-12-25; LigParGen's values are there for comparison, FF-2), then our own fluorine force field tuned
    to measured density, ΔHvap and σ (FF-3), and force-field development as a pipeline in the app, in its own Force Fields workspace (FF-PIPE); σ from a third
    estimator, the test-area method, beside the pressure tensor and its frame rerun (SIGMA-TA).
 4. **Clean up** for a molecule's 2D layout and 3D structure (BUILD-CLEAN, done 2026-11-28).
@@ -144,7 +145,7 @@ Still open for 0.2:
       descriptors, frequencies).
 - [x] GUI: resume a run folder from the app: File > Open run folder... and Build > Resume run folder
       (SCALE-1, 2026-11-05; the list also holds 14,000 molecules now).
-- [ ] GUI: live pull-force plots. (The IR spectrum plot and normal-mode animation landed with 0.3's
+- [x] GUI: live pull-force plots (SIM-4, 2026-12-24: Simulate > Runs). (The IR spectrum plot and normal-mode animation landed with 0.3's
       Spectra panel.)
 
 Known science limits to keep in mind: GFN1/GFN2-xTB place C=O and carboxylate stretches far too high
@@ -207,7 +208,7 @@ external-engine layer (`chem/external.py`, engine plugins). See [ENGINES.md](ENG
 - [ ] GPU DFT: gpu4pyscf on NVIDIA, a HIP port when one exists.
 - [ ] More ML potentials: UMA/OMol25 (fairchem), AceFF, MACE-OFF, Egret-1; user choice per run.
 
-## 0.4: Molecular dynamics bridge (in progress, ahead of plan)
+## 0.4: Molecular dynamics bridge (0.4.0 tagged 2026-12-27; the open items below carry over)
 
 Started early for the PFAS surface-tension work. The Simulate workspace's design is in
 [SIMULATE_DESIGN.md](SIMULATE_DESIGN.md) (RES-1, approved 2026-11-23); the methods are in [ENGINES.md](ENGINES.md).
@@ -262,7 +263,7 @@ work best: they build on the MD engines, the job system and the force fields.
    PFAS) in a gel. The builder goes in Build and the property protocols in Simulate; SIM-2's polymer-melt template is the
    start.
 2. **Free energies.** Alchemical solvation and partition free energies (hydration, water-octanol, air-water) with MBAR
-   analysis, and potentials of mean force (umbrella sampling or metadynamics) for a PFAS molecule across the air-water
+   analysis (there since 2026-12-24: MD-FEP-1, `quantabench-cli md solvation`), and potentials of mean force (umbrella sampling or metadynamics) for a PFAS molecule (through the surface of water since 2026-12-24: MD-PMF-1, `md water-surface`) across the air-water
    interface or off a sorbent surface. A family of Simulate protocols with its own analysis view; today's steered pull (a
    gas-phase lower bound) becomes one of its inputs. Brandon's idea (2026-11-29): pull several molecules at once from both
    surfaces of a slab, spaced farther apart than the interaction range (one per face in a 4 nm box, about four in an 8 nm
@@ -270,7 +271,7 @@ work best: they build on the MD engines, the job system and the force fields.
    molecule from water to the air-water interface.
 3. **Sorbent binding screens.** PFAS x functional-group binding energies: xTB for every pair, dispersion-corrected DFT
    with counterpoise for the best, then MD uptake in a hydrated gel model. A Calculate task on the batch machinery the
-   PFAS QSAR set uses.
+   PFAS QSAR set uses. The pair calculation is there since 2026-12-24 (BIND-1, `quantabench-cli binding`); the uptake is not.
 4. **Liquid-phase thermodynamics from quantum chemistry (COSMO-RS type).** Activity coefficients, partition
    coefficients, solubility and Henry's law constants from one QM calculation per molecule, for thousands of molecules,
    and new features for the σ models. An open implementation (openCOSMO-RS) to evaluate first: license, inputs, and which

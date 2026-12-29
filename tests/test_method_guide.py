@@ -81,7 +81,7 @@ def test_entries_are_complete_and_links_resolve():
             assert getattr(e, field).strip(), (e.key, field)
         summary = guide.plain(e.summary)
         assert len(summary) <= 120 and "\n" not in summary, (e.key, len(summary))    # one line in the GUI
-        assert len(e.references) <= 3, e.key
+        assert len(e.references) <= (4 if e.key == "ligpargen" else 3), e.key    # LigParGen's authors ask for four
         for r in e.references:
             assert r.doi.startswith("10.") and r.year > 1900 and r.journal and r.authors, (e.key, r)
             assert r.url.startswith("https://doi.org/10.")
@@ -277,7 +277,9 @@ def test_surface_tension_chapter_matches_the_defaults():
     assert cfg.ta_steps == 200 and OE.TA_DEFAULT_FS == 200.0
     assert "by default every 200 fs" in " ".join(guide.text_entry(guide.get("st-other-routes")).split())
     # the start and the guard (SLAB-START-1), and the frame check's rule (md.surface_tension)
-    assert (cfg.orientation, cfg.conformers, cfg.conformer_window) == ("random", 1, 3.0)
+    assert (cfg.orientation, cfg.conformers, cfg.conformer_window) == ("random", "auto", 3.0)
+    assert L.CONFORMERS_AUTO == 8 and "starts from up to 8 distinct conformers" in " ".join(
+        guide.text_entry(guide.get("st-slab-build")).split())                  # CONF-START-1
     assert (cfg.anneal_temperature, cfg.anneal_ps, cfg.cool_ps) == (None, 200.0, 200.0)
     assert (cfg.guard, cfg.guard_t_band, cfg.guard_pe_kt, cfg.guard_bulk_t_band, cfg.guard_bulk_rho_band) == \
         (True, (0.5, 2.0), 100.0, (0.8, 1.2), (0.75, 1.25))
@@ -306,9 +308,10 @@ def test_entry_figures_render_everywhere():
 
 
 # ------------------------------------------------------------------ MD force fields and MD basics (DOCS-MD-1)
-MDFF_KEYS = ("mdff-overview", "oplsaa", "oplsaa-pf", "ligpargen", "openff-sage", "gaff2", "md-rigid-uff",
+MDFF_KEYS = ("mdff-overview", "oplsaa", "oplsaa-pf", "oplsaa-any", "ligpargen", "openff-sage", "gaff2", "md-ff-fit", "md-ff-surrogate", "md-rigid-uff",
              "md-water-ions")
-MDB_KEYS = ("md-ensembles", "md-thermostats", "md-timestep", "md-equilibration", "md-long-range", "md-precision",
+MDB_KEYS = ("md-ensembles", "md-thermostats", "md-timestep", "md-equilibration", "md-long-range", "md-transport", "md-solvation", "md-water-surface", "md-water-film",
+            "md-water-oil", "md-structure", "md-precision",
             "md-block-averaging")
 
 
@@ -323,7 +326,7 @@ def test_md_chapters():
     for key in MDFF_KEYS[1:]:
         assert f"[[{key}" in overview.what, key
     assert set(MDB_KEYS) <= {e.key for e in guide.search("MD basics")}
-    for name, key in (("OPLS-AA", "oplsaa"), ("OPLS-AA/PF", "oplsaa-pf"), ("--fccf-torsion", "oplsaa-pf"),
+    for name, key in (("OPLS-AA", "oplsaa"), ("OPLS-AA/PF", "oplsaa-pf"), ("ff build", "oplsaa-any"), ("--fccf-torsion", "oplsaa-pf"),
                       ("LigParGen", "ligpargen"), ("ligpargen-cm1a-lbcc", "ligpargen"), ("FF-2", "ligpargen"),
                       ("OpenFF", "openff-sage"), ("Sage", "openff-sage"), ("AM1-BCC", "openff-sage"),
                       ("NAGL", "openff-sage"), ("GAFF", "gaff2"), ("rigid UFF", "md-rigid-uff"),
@@ -343,7 +346,7 @@ def test_md_chapters():
     for key in (*MDFF_KEYS, *MDB_KEYS):                    # the CLI's text fits 100 columns (a long DOI may not)
         lines = [x for x in guide.text_entry(guide.get(key)).splitlines() if not x.strip().startswith("https://")]
         assert max(len(line) for line in lines) <= 100, key
-    for key in ("oplsaa", "oplsaa-pf", "ligpargen", "openff-sage", "gaff2", "md-rigid-uff"):
+    for key in ("oplsaa", "oplsaa-pf", "oplsaa-any", "ligpargen", "openff-sage", "gaff2", "md-rigid-uff"):
         assert guide.get(key).use_for and guide.get(key).avoid_for, key
 
 
@@ -359,6 +362,9 @@ def test_md_chapters_match_the_code():
 
     assert (F.DEFAULT_FF, F.FALLBACK_FF, F.DEFAULT_OPENFF) == ("oplsaa", "oplsaa-pf", "openff-2.3.0.offxml")
     assert F.LIGPARGEN_FF == "ligpargen-cm1a-lbcc" and F.LIGPARGEN_FF in guide.get("ligpargen").what
+    from quantabench.md import ff_charges
+
+    assert f"{ff_charges.CM5_XTB_SCALE:g} times the CM5 charges" in " ".join(guide.get("oplsaa-any").what.split())
     assert set(F.FCCF_TORSIONS) == {"gromacs", "wj2001"}
     assert (O.MIXING, O.SPECIAL_LJ, O.SPECIAL_COUL) == ("geometric", (0.0, 0.0, 0.5), (0.0, 0.0, 0.5))
     cfg = L.LiquidSlabConfig()

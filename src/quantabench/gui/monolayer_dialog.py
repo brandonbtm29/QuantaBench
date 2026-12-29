@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..chem import monolayer as ML
+from .forms import grow
 
 ORIENTATION_LABELS = [("upright", "Upright (minimum projected area)"), ("flat", "Flat (maximum)"),
                       ("random", "Random (mean over orientations)"), ("typed", "Typed area")]
@@ -91,7 +92,7 @@ class MonolayerDialog(QDialog):
         self.result.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.result.setWordWrap(True)
 
-        form = QFormLayout()
+        form = grow(QFormLayout())
         form.addRow(self.follow)
         form.addRow("Molecule", self.molecule)
         form.addRow("Or a SMILES", _wrap(smiles_row))

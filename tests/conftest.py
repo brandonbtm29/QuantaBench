@@ -197,3 +197,30 @@ def _memory_guard_sees_a_fixed_machine(monkeypatch):
 PFOA = "OC(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F"
 K_PFOS = "[K+].[O-]S(=O)(=O)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)F"
 FBSA = "FC(F)(F)C(F)(F)C(F)(F)C(F)(F)S(=O)(=O)N"
+
+
+@pytest.fixture(autouse=True)
+def pubchem_is_out_of_reach(monkeypatch):
+    """No test asks PubChem or fetches IUPAC's pKa table by itself: the client that code makes on its own (``pubchem.default_client``)
+    finds no network. A test that wants answers gives a client with its own transport."""
+    from quantabench.chem import iupac_pka, pubchem
+
+    def closed(*_args):
+        raise OSError("the tests have no network")
+
+    monkeypatch.setattr(pubchem, "_DEFAULT", pubchem.PubChemClient(cache=False, max_retries=0, transport=closed, sleep=lambda _s: None))
+    monkeypatch.setattr(iupac_pka, "urllib_transport", closed)
+    monkeypatch.setattr(iupac_pka, "_TABLE", None)
+
+
+@pytest.fixture(scope="session")
+def opls_table():
+    """foyer's OPLS-AA table for ``oplsaa-any``, which QuantaBench fetches on first use (``md.ff_table``). Read once for the whole session; without
+    internet the tests that need it are skipped."""
+    from quantabench.md import ff_any, ff_table
+
+    try:
+        ff_any.general()
+    except ff_table.TableError as exc:
+        pytest.skip(str(exc))
+    return ff_any.general()
