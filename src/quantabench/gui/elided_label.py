@@ -15,11 +15,13 @@ class ElidedLabel(QLabel):
         self._mode = mode
         self._own_tip = False
         self.shorter: tuple[str, ...] = ()
+        self.least = ""
         self.setTextFormat(Qt.TextFormat.PlainText)
 
-    def set_text(self, text: str, *shorter: str) -> None:
-        """The text, and shorter ones for where it does not fit."""
-        self.shorter = shorter
+    def set_text(self, text: str, *shorter: str, least: str = "") -> None:
+        """The text, and shorter ones for where it does not fit. ``least``: shown instead where the last of them would be cut to little
+        more than this."""
+        self.shorter, self.least = shorter, least
         self.setText(text)
         self.update()                              # the same text with other short ones
 
@@ -27,7 +29,11 @@ class ElidedLabel(QLabel):
         """The text as it is drawn at this width."""
         width, fm = self.contentsRect().width(), self.fontMetrics()
         texts = (self.text(), *self.shorter)
-        return next((t for t in texts if fm.horizontalAdvance(t) <= width), fm.elidedText(texts[-1], self._mode, width))
+        whole = next((t for t in texts if fm.horizontalAdvance(t) <= width), None)
+        if whole is not None:
+            return whole
+        cut = fm.elidedText(texts[-1], self._mode, width)
+        return cut if not self.least or len(cut) > len(self.least) + 5 else fm.elidedText(self.least, self._mode, width)
 
     def minimumSizeHint(self) -> QSize:
         hint = super().minimumSizeHint()

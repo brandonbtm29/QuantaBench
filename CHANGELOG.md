@@ -4,15 +4,18 @@
 
 ### The window fits a 13-inch screen (UI-14, 2026-12-30)
 - **Every workspace fits a 13-inch screen now.** In use, Calculate needed a window at least 1476 points wide on Linux and more on a Mac, where a 13-inch screen
-  has 1440. The widest workspace now needs about 1000 points, and the tallest about 620.
+  has 1440. The widest workspace now needs about 1000 points, and the tallest about 660.
 - **The bars get smaller first.** Rows of buttons go on in a second row where a dock is narrow (Pipeline, Jobs, Run queue, Simulate, Molecules). A field that does not fit
   beside its label goes under it. The playback bar moves the speed, then First and Last, then the choice between conformers and molecules into a **⋯** menu.
 - **Only what can't get smaller scrolls:** the details of the molecule and of a job, the machine monitor with several computers, Run queue and Campaigns.
 - **The first window is no larger than the screen,** and on a small one the docks start narrower so that the view keeps its room. View > Reset layout gives a
   workspace that you arranged before the new sizes.
 - **View > Names under the workspace icons** turns the names off, for 40 more points of view. They are on unless you turn them off.
-- The status bar shortens its texts instead of making the window wider; the whole text is in the tooltip. The Surfaces panel is no longer cut off at its right edge. Another tab
-  in front of a folded Results dock (Jobs, the Log) gets the full height back.
+- **Going back to a large window** gives the docks at its sides their widths back, and a small window keeps its size when you go through the workspaces.
+- The status bar shortens its texts only where it has no room for them, and the GPU memory in use goes last. The whole text is in the tooltip. The Surfaces panel is no longer cut
+  off at its right edge.
+- Another tab in front of a folded Results dock (Jobs, the Log) gets the full height back, and so does Results in another workspace or after the next start.
+- Jobs: while nothing runs outside the window, that list is one line, and the jobs have its room.
 - In a narrow Library dock the run folders keep their names (the table scrolls sideways instead), and the one-line summaries of the Pipeline and Simulate stages end in "..."
   instead of being cut in the middle of a word.
 - The user guide's pictures of the window are taken again, at 1280 points wide.

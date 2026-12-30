@@ -45,7 +45,7 @@ class ResultsFolder(QObject):
         self.win = win
         self.dock = win.results_dock
         self.table = win.conf_table
-        self.folded_from: int | None = None     # the dock's height before it was folded
+        self.folded_from: int | None = None     # the height of its tab group, with the tabs, before it was folded
         self.folded_to: int | None = None       # the height it was folded to
         self.timer = QTimer(self)               # setRowCount(0) then setRowCount(n): look once both are done
         self.timer.setSingleShot(True)
@@ -87,12 +87,19 @@ class ResultsFolder(QObject):
         return next((d.height() for d in (self.dock, *self.win.tabifiedDockWidgets(self.dock)) if not d.visibleRegion().isEmpty()),
                     self.dock.height())
 
-    def _resize(self, height: int) -> None:
-        """The dock this high. ``resizeDocks`` counts the tab bar under a group with the docks."""
-        bars = self.win.findChildren(QTabBar, options=Qt.FindChildOption.FindDirectChildrenOnly)
+    def _tabs(self) -> int:
+        """The height of the tab bar under the dock (0: it is alone). ``resizeDocks`` counts it with the docks. A group that was just
+        arranged has the space for its bar before the bar shows, so the bar need not be visible."""
+        if not any(not d.isHidden() for d in self.win.tabifiedDockWidgets(self.dock)):
+            return 0
         title = self.dock.windowTitle()
-        tabs = max((b.height() for b in bars if b.isVisible() and title in [b.tabText(i) for i in range(b.count())]), default=0)
-        self.win.resizeDocks([self.dock], [height + tabs], Qt.Orientation.Vertical)
+        bars = self.win.findChildren(QTabBar, options=Qt.FindChildOption.FindDirectChildrenOnly)
+        own = [b for b in bars if title in [b.tabText(i) for i in range(b.count())]]
+        return max((b.height() if b.isVisible() else b.sizeHint().height() for b in own or bars), default=0)
+
+    def _resize(self, height: int) -> None:
+        """The dock's tab group this high, with its tabs."""
+        self.win.resizeDocks([self.dock], [height], Qt.Orientation.Vertical)
 
     def folded_height(self) -> int:
         """The dock's height with the table showing its header and rows (at most one) and nothing below."""
@@ -112,13 +119,18 @@ class ResultsFolder(QObject):
             target = self.folded_height()
             if target < h - MIN_GAIN_PX:
                 if self.folded_from is None:
-                    self.folded_from = h
-                self._resize(target)
+                    self.folded_from = h + self._tabs()
+                self._resize(target + self._tabs())
                 # the layout applies the height later, and no lower than the dock's minimum
                 self.folded_to = max(target, self.dock.minimumHeight(), self.dock.minimumSizeHint().height())
                 QTimer.singleShot(0, self._record)
         else:
             self.unfold()
+
+    def _least(self) -> int:
+        """The height the dock's tab group can't go below: what its highest dock needs."""
+        group = (self.dock, *self.win.tabifiedDockWidgets(self.dock))
+        return max(max(d.minimumHeight(), d.minimumSizeHint().height()) for d in group)
 
     def _record(self) -> None:
         """The height the layout gave the fold (it applies it later, and no lower than the dock's minimum). A height
@@ -131,9 +143,22 @@ class ResultsFolder(QObject):
         """Back to the height before folding, unless the dock was resized by hand since."""
         if self.folded_from is None:
             return
-        if self.folded_to is not None and abs(self._height() - self.folded_to) <= 2 and not self.dock.isFloating():
+        now = self._height()
+        as_folded = self.folded_to is not None and (abs(now - self.folded_to) <= 2 or self.folded_to <= now <= self._least() + 2)
+        still_to_come = now + self._tabs() == self.folded_from      # the layout has not applied the fold yet
+        if (as_folded or still_to_come) and not self.dock.isFloating():
             self._resize(self.folded_from)
+        self.forget()
+
+    def forget(self) -> None:
+        """The dock has the height it is to keep: another arrangement was applied."""
         self.folded_from = self.folded_to = None
+
+    def before_storing(self) -> None:
+        """The arrangement is about to be stored: with the height before the fold, which another workspace or the next start could not know
+        of. The fold comes back by itself."""
+        self.unfold()
+        self._later()
 
     def _on_toggled(self, on: bool) -> None:
         _set_setting(SETTING, on)

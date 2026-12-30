@@ -109,6 +109,7 @@ STAGES = [
 ]
 QM_FUNCTIONALS = ("wb97x-d", "b3lyp-d3bj", "pbe0-d3bj", "r2scan", "m06-2x", "hf")
 QM_BASES = ("def2-svp", "def2-svpd", "def2-tzvp", "6-31g*", "6-31+g*", "6-311+g**", "aug-cc-pvdz")
+MEASURE_TIP = "Click 2 atoms for a distance, 3 for an angle, 4 for a dihedral (Ctrl+click adds atoms)"
 VIEW_WIDTH = 520          # points the 2D/3D view gets first (default_dock_sizes); the docks' own least width goes before it
 LOG_LINES = 5000          # Log view's line cap (see _build_bottom_dock)
 CREST_METHODS = (("gfn2", "GFN2-xTB"), ("gfnff", "GFN-FF (fast, large molecules)"),
@@ -331,7 +332,7 @@ class MainWindow(QMainWindow):
         return res if _built(res) else None
 
     def _build_molecule_dock(self) -> None:
-        w = QWidget()
+        w = fit.Body()
         w.setMinimumWidth(200)                 # an ID and its status still show
         lay = QVBoxLayout(w)
         row = QHBoxLayout()
@@ -1202,25 +1203,33 @@ class MainWindow(QMainWindow):
 
     def _refresh_hw_label(self) -> None:
         base = getattr(self, "_hw_text", "")
-        if base:
-            self.hw_label.setText(base + self._gpu_memory_text())
+        if not base:
+            return
+        cpu, _, gpu = base.partition(" | ")
+        name, on_gpu, _ = gpu.partition(" for ")          # "GPU: AMD Radeon RX 9060 XT for ML potentials and MD"
+        used = self._gpu_memory_text()
+        shortest = used.removeprefix(" | ") or (name if on_gpu else cpu)     # the figure that changes is the last to go
+        self.hw_label.set_text(base + used, gpu + used, name + used, shortest)
+        tip = "\n\n".join(t for t in (base + used, getattr(self, "_hw_tip", "")) if t)
+        if tip != self.hw_label.toolTip():
+            self.hw_label.setToolTip(tip)
 
     def _build_statusbar(self) -> None:
-        self.mol_status = fit.StatusText(self.statusBar(), 0.35)
+        self.mol_status = fit.StatusText(self.statusBar())
         self.mol_status.setObjectName("mol_status")
         self.statusBar().addPermanentWidget(self.mol_status)
         self.progress = QProgressBar()
-        self.progress.setMaximumWidth(260)
+        self.progress.setMaximumWidth(150)
         self.progress.setVisible(False)
-        self.measure_label = fit.StatusText(self.statusBar(), 0.3)
-        self.measure_label.setToolTip("Click 2 atoms for a distance, 3 for an angle, 4 for a dihedral "
-                                      "(Ctrl+click adds atoms)")
+        self.measure_label = fit.StatusText(self.statusBar())
+        self.measure_label.setToolTip(MEASURE_TIP)
         self.measure_label.setStyleSheet("font-weight: bold;")
         self.statusBar().addPermanentWidget(self.measure_label)
         self.viewer.measurementChanged.connect(self._on_measurement)
-        self.hw_label = fit.StatusText(self.statusBar(), 0.3, "Detecting hardware...")
+        self.hw_label = fit.StatusText(self.statusBar(), "Detecting hardware...")
         self.statusBar().addPermanentWidget(self.hw_label)
         self.statusBar().addPermanentWidget(self.progress)
+        fit.StatusTexts(self.statusBar(), self.hw_label, self.mol_status, self.measure_label)      # the hardware gives way first
         self._hw_timer = QTimer(self)              # GPU memory in use, at most once a second, only once torch is in
         self._hw_timer.setInterval(1000)
         self._hw_timer.timeout.connect(self._refresh_hw_label)
@@ -1518,7 +1527,7 @@ class MainWindow(QMainWindow):
             return
         w = workers.FunctionWorker(resources.detect_isolated, cancel=self._probe_cancel)
         w.done.connect(self._on_probe)
-        workers.start(w, self, on_failed=lambda msg: self.hw_label.setText(f"Hardware detection failed: {msg}"))
+        workers.start(w, self, on_failed=lambda msg: self.hw_label.set_text(f"Hardware detection failed: {msg}"))
 
     def _on_probe(self, result) -> None:
         if result is None or self._closing:
@@ -1549,9 +1558,8 @@ class MainWindow(QMainWindow):
         uses = self.gpu_uses(rep)
         gpu_text = gpu_use.status_text(uses, gpu_use.display_gpu())
         self._hw_text = f"CPU {threads}/{rep.logical_cores} threads | GPU: {gpu_text}"
-        self.hw_label.setText(self._hw_text + self._gpu_memory_text())
-        self.hw_label.setToolTip(gpu_use.tooltip(uses) + "\n\n" + rep.summary()
-                                 + ("\n" + "\n".join(rep.notes) if rep.notes else ""))
+        self._hw_tip = gpu_use.tooltip(uses) + "\n\n" + rep.summary() + ("\n" + "\n".join(rep.notes) if rep.notes else "")
+        self._refresh_hw_label()
         self.log(f"Hardware: {rep.summary()}")
         for n in rep.notes:
             self.log(f"note: {n}")
@@ -2547,6 +2555,7 @@ class MainWindow(QMainWindow):
 
     def _on_measurement(self, text: str) -> None:
         self.measure_label.setText(text)
+        self.measure_label.setToolTip(f"{text}\n\n{MEASURE_TIP}" if text else MEASURE_TIP)
 
     def _set_2d_visible(self, on: bool) -> None:
         self.viewer2d.setVisible(bool(on))

@@ -300,8 +300,11 @@ class PlaybackBar(QWidget):
                 extra = self._detail(self._index)
             except Exception:       # a stale callback (the molecule changed): the plain label
                 extra = ""
-        if extra:
-            self.label.set_text(f"{self.kind} {short}, {extra}", f"{short}, {extra}", f"{self.kind} {short}", short)
+        if extra and self.kind == "Molecule":                  # a name is cut where it does not fit
+            self.label.set_text(f"{self.kind} {short}, {extra}", f"{short}, {extra}", least=short)
+        elif extra:                                            # a number is not: the weight goes first, then the ΔE
+            self.label.set_text(f"{self.kind} {short}, {extra}", f"{short}, {extra}", f"{short}, {extra.split(', ')[0]}",
+                                f"{self.kind} {short}", short)
         else:
             self.label.set_text(f"{self.kind} {short}", short)
         self._fit()

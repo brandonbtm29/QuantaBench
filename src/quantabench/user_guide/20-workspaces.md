@@ -101,8 +101,8 @@ default) shrinks the dock to one row for a molecule with a single conformer, so 
 - **View**, in groups: what the views show (Workspace, Show 2D, Hydrogens in 2D, Mouse mode, Open in OVITO viewport);
   a toggle per dock, in the order of the workspaces (Molecules, Model Kit, Sketch and Appearance; Pipeline, Simulate,
   Jobs, Run queue, Machines and Campaigns; Results, Spectra, Table, Plot, Surfaces panel and Library); then the arrangement (Fold
-  Results for one conformer, Pop out panel, Dock all panels, Reset layout and Reset all workspace layouts:
-  [Arranging the docks](#arranging-the-docks)).
+  Results for one conformer, Pop out panel, Dock all panels, Reset layout, Reset all workspace layouts and Names under the
+  workspace icons: [Arranging the docks](#arranging-the-docks)).
 - **Tools**, in four groups:
   - where to begin: Find a property... (Ctrl+Shift+F), Molecule sheet... and Measured properties...;
   - one molecule: pKa..., Partition coefficients..., Bond strengths... and Binding energy...;
@@ -437,12 +437,17 @@ shared settings.json.
 The window fits a 13-inch screen in every workspace. Where a dock is narrow, its buttons go on in a second row and a field goes
 under its label, and a part that needs more height than there is scrolls. Three things give the structure more room:
 
-- Drag the line between a dock and the views. The docks can be made narrower than they start.
+- Drag the line between a dock and the views, at the sides or above the bottom dock. The docks can be made smaller than they
+  start.
 - Turn off **View > Names under the workspace icons**. The activity bar then shows icons only; hold the pointer over one to read
   its name.
-- Click **Machine monitor** in the Pipeline dock or **Details** in the Molecules dock to fold them.
+- Turn off **View > Show 2D** (Ctrl+D). The 3D view then has the width of both.
 
-After you move to a smaller screen, **View > Reset layout** gives a workspace sizes that suit it.
+To give the Pipeline's stages or the list of molecules more height, click **Machine monitor** in the Pipeline dock or
+**Details** in the Molecules dock to fold them.
+
+A narrow window makes the docks at its sides narrower. They get their widths back when it is wide again. After you move to a
+smaller screen, **View > Reset layout** gives a workspace sizes that suit it.
 
 ## A typical task, from list to results
 

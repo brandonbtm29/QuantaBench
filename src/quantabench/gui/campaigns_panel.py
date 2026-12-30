@@ -178,6 +178,8 @@ class CampaignsPanel(QWidget):
         self.log.setObjectName("campaign_log")
         self.log.setReadOnly(True)
         self.log.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        for w in (self.liquids, self.runs, self.log):      # a header and a row, where the dock is low
+            w.setMinimumHeight(48)
         self.tabs.addTab(self.liquids, "Liquids")
         self.tabs.addTab(self.runs, "Runs")
         self.tabs.addTab(self.log, "Log")

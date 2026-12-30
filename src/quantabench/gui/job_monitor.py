@@ -116,6 +116,20 @@ def _duration(s: float) -> str:
     return f"{s / 3600:.1f} h"
 
 
+def _least_list(tree: QTreeWidget, rows: int = 1) -> int:
+    """The height of a list with its header and one row (``rows`` 0: the header alone)."""
+    row = tree.visualItemRect(tree.topLevelItem(0)).height() if tree.topLevelItemCount() else 0
+    return tree.header().sizeHint().height() + rows * max(row, tree.fontMetrics().height() + 6) + 2 * tree.frameWidth()
+
+
+def _rows_shown(tree: QTreeWidget) -> int:
+    """How many rows ``tree`` has open."""
+    n, it = 0, tree.topLevelItem(0)
+    while it is not None:
+        n, it = n + 1, tree.itemBelow(it)
+    return n
+
+
 class RunList(QTreeWidget):
     """A list with a Progress column (``progress``): 360 points wide for the bars and their text, two fifths of the list where that is
     less, or what the user drags it to. The whole text is in the tooltip."""
@@ -132,6 +146,40 @@ class RunList(QTreeWidget):
             head.setSectionResizeMode(self.progress, QHeaderView.ResizeMode.Interactive)
             head.resizeSection(self.progress, max(160, min(360, int(0.4 * self.viewport().width()))))
             self._given = head.sectionSize(self.progress)
+
+
+class Lists(QSplitter):
+    """The jobs above the runs started outside this window. The lower box gets what its rows need, at most 45 % of the height, or more where
+    that is less than its first row; the jobs have the rest, until the user drags the line between the two."""
+
+    def __init__(self, jobs: QWidget, outside: ShortScroll):
+        super().__init__(Qt.Orientation.Vertical)
+        self.outside = outside
+        self.dragged = False
+        self.wanted = (0, 0)                # the lower box's height to its first row, and with all its rows
+        self.addWidget(jobs)
+        self.addWidget(outside)
+        self.splitterMoved.connect(self._drag)
+
+    def _drag(self, *_args) -> None:
+        self.dragged = True
+
+    def want(self, first: int, full: int) -> None:
+        self.wanted = (first, max(first, full))
+        self.share()
+
+    def share(self) -> None:
+        total = sum(self.sizes())
+        if self.dragged or self.outside.isHidden() or not total:
+            return
+        first, full = self.wanted
+        below = min(full, max(first, int(0.45 * total)))
+        above = max(total - below, self.widget(0).minimumSizeHint().height())      # less than that would fold the jobs away
+        self.setSizes([above, max(0, total - above)])
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().resizeEvent(event)
+        self.share()
 
 
 class JobMonitor(QWidget):
@@ -197,12 +245,12 @@ class JobMonitor(QWidget):
         ll.setContentsMargins(0, 0, 0, 0)
         ll.addWidget(self.tree, 1)
         ll.addWidget(self.empty)
-        left = QSplitter(Qt.Orientation.Vertical)
-        left.addWidget(jobs)
-        left.addWidget(ShortScroll(self._outside_box(), least=24, grows=True))
-        for w in (self.tree, self.outside_tree, self.log):      # less than Qt's own least: a header and a row or two
-            w.setMinimumHeight(48)
-        left.setSizes([300, 160])
+        self.found: list = []                  # job_progress.Found of the last scan (workers' jobs merged in)
+        self.lists = left = Lists(jobs, ShortScroll(self._outside_box(), least=24, grows=True))
+        self.outside_tree.setMinimumHeight(_least_list(self.outside_tree))
+        self.log.setMinimumHeight(48)              # less than Qt's own least
+        self._jobs_room()
+        self._outside_room()
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(left)
         split.addWidget(right)
@@ -227,7 +275,6 @@ class JobMonitor(QWidget):
         self.timer.timeout.connect(self.tick)
         # JOBS-PROGRESS-1: job states seen (a notification when one ends), the runs found outside, the status bar
         self._states: dict[int, str] = {}
-        self.found: list = []                  # job_progress.Found of the last scan (workers' jobs merged in)
         self._worker_found: list = []          # the workers' jobs of the last poll (kept between polls)
         self._worker_errors: dict[str, str] = {}
         self._outside_states: dict[str, str] = {}
@@ -258,8 +305,14 @@ class JobMonitor(QWidget):
         self._reorder()
         if self.tree.currentItem() is None or job.status == "running":
             self.tree.setCurrentItem(it)
-        self.empty.setVisible(False)
+        self._jobs_room()
         self.show_dock()
+
+    def _jobs_room(self) -> None:
+        """The jobs' list with room for one of them, or its header and the line that says there are none."""
+        self.empty.setVisible(not self.items)
+        self.tree.setMinimumHeight(_least_list(self.tree, 1 if self.items else 0))
+        self.lists.share()
 
     def show_dock(self) -> None:
         """Bring the Jobs dock into view, in front of the docks that share its area, in any workspace: every job added
@@ -294,7 +347,7 @@ class JobMonitor(QWidget):
         it = self.items.pop(number, None)
         if it is not None:
             self.tree.takeTopLevelItem(self.tree.indexOfTopLevelItem(it))
-        self.empty.setVisible(not self.items)
+        self._jobs_room()
         self._show_selected()
         self._update_buttons()
 
@@ -590,9 +643,9 @@ class JobMonitor(QWidget):
         box.setObjectName("outside_runs")
         lay = QVBoxLayout(box)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
         head = QHBoxLayout()
-        title = ElidedLabel()
-        title.set_text("Runs started outside this window (read-only)", "Runs started outside")
+        self.outside_title = title = ElidedLabel()  # it says how many are running, also where the list has no room (_outside_room)
         title.setStyleSheet("font-weight: bold;")
         title.setToolTip("Command chains, MD runs, reruns, test-area runs and benchmarks started from a terminal or "
                          "a script, and the jobs of the other machines' workers: found in the output folder and "
@@ -625,8 +678,27 @@ class JobMonitor(QWidget):
         self.outside_note.setStyleSheet("color: gray;")
         self.outside_note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.outside_note)
+        lay.addStretch(0)                          # below the note while the list is hidden (_outside_room)
         self.outside_box = box
         return box
+
+    def _outside_room(self) -> None:
+        """No runs outside: only the line that says so, and the jobs get the room. Else the list, its first row before the rest."""
+        tree, lay = self.outside_tree, self.outside_box.layout()
+        live = sum(1 for f in self.found if f.live)
+        now = f"{live} running" if live else "nothing running"
+        self.outside_title.set_text(f"Runs started outside this window (read-only): {now}", f"Runs started outside: {now}", f"Outside: {now}")
+        n = _rows_shown(tree)
+        tree.setVisible(n > 0)
+        lay.setStretch(lay.count() - 1, 0 if n else 1)
+        top = lay.itemAt(0).sizeHint().height() + lay.spacing()
+        note = self.outside_note.heightForWidth(max(300, self.outside_box.width()))
+        if n:
+            tree.setMinimumHeight(_least_list(tree))
+            first = top + _least_list(tree)
+            self.lists.want(first, first + (n - 1) * tree.visualItemRect(tree.topLevelItem(0)).height() + lay.spacing() + note)
+        else:
+            self.lists.want(top + note, top + note)
 
     def _roots(self) -> list[Path]:
         s = getattr(self.win, "s", None)
@@ -677,6 +749,8 @@ class JobMonitor(QWidget):
         from . import workers as workers_mod
 
         self._scanning = True
+        if self.outside_refresh_btn.hasFocus():     # else the next field gets it, and the box scrolls to that one
+            self.outside_note.setFocus()
         self.outside_refresh_btn.setEnabled(False)
 
         def failed(msg: str) -> None:
@@ -767,6 +841,7 @@ class JobMonitor(QWidget):
             bits.append("no answer from " + ", ".join(sorted(self._worker_errors)))
         self.outside_note.setText(" · ".join(b for b in bits if b))
         self._outside_selected()
+        self._outside_room()
 
     def selected_outside(self):
         it = self.outside_tree.currentItem()
@@ -1448,7 +1523,7 @@ class JobsStatus(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         self.bar = QProgressBar()
         self.bar.setObjectName("jobs_overall")
-        self.bar.setMaximumWidth(280)
+        self.bar.setMaximumWidth(200)
         self.bar.setMinimumWidth(150)
         self.bar.setMaximumHeight(18)
         self.bar.setTextVisible(True)

@@ -768,8 +768,9 @@ Done in the branch:
 
 Brandon on whether the Pipeline, the Jobs dock and the playback bar should shrink or scroll: shrink them, and scroll only what can't get
 smaller. `gui.fit` has the pieces: `WrapRow` (buttons that go on in a second row), `ShortScroll` (a part that scrolls where there is no
-room for it), `Column` (a scrolling dock never narrower than its widest section), `StatusText`, `first_size`. The smallest window went
-from 1476 x 781 points to 1005 x 617 on Linux, over all six workspaces with molecules, two more computers and a job in it.
+room for it), `Column` (a scrolling dock never narrower than its widest section), `Body`, `StatusTexts`, `first_size`. The smallest
+window went from 1476 x 781 points to 1005 x 617 on Linux, over all six workspaces with molecules, two more computers and a job in it
+(up to 660 high where a dock's buttons stand on two rows).
 `tests/test_gui_small_screen.py` keeps it so: a new bar or dock that makes the window need more than 1200 x 720 fails there (1200 x 780 on
 macOS, whose widgets are larger). **A new row of buttons goes into a `WrapRow`; a new panel in the bottom area must not need more than
 150 points of height.**

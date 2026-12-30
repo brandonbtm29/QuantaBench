@@ -1,6 +1,7 @@
 """UI-14: the window fits a small screen. The bars wrap, shorten and scroll (``gui.fit``, ``gui.playback``), so that the window can be made
 small enough for a 13-inch screen in every workspace, also with molecules, several computers and a running job in it."""
 
+import json
 import sys
 import time
 
@@ -85,6 +86,8 @@ def test_a_row_of_buttons_goes_on_in_a_second_row():
     lay.setContentsMargins(0, 0, 0, 0)
     lay.addWidget(row)
     lay.addStretch(1)
+    below = _buttons("Below")[0]
+    lay.addWidget(below)
     box.resize(row.sizeHint().width() + 60, 200)
     box.show()
     _pause(0.1)
@@ -100,11 +103,16 @@ def test_a_row_of_buttons_goes_on_in_a_second_row():
     review.hide()
     run.hide()
     assert _wait(app, lambda: new.y() == stop.y())
-    assert new.nextInFocusChain() in (review, run, stop)      # Tab goes through them as they stand
+    chain, x = [], new                                         # Tab goes through them as they stand, and then on to what is below
+    for _ in range(4):
+        x = x.nextInFocusChain()
+        chain.append(x)
+    assert chain == [review, run, stop, below]
     box.close()
 
 
 def test_a_part_scrolls_only_where_it_does_not_fit():
+    from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QLabel, QListWidget, QVBoxLayout, QWidget
 
     from quantabench.gui.fit import ShortScroll
@@ -125,10 +133,75 @@ def test_a_part_scrolls_only_where_it_does_not_fit():
     box.resize(300, box.minimumSizeHint().height())
     assert _wait(app, lambda: part.verticalScrollBar().isVisible())
     assert 40 <= part.height() < full
+    assert part.focusPolicy() == Qt.FocusPolicy.TabFocus       # it can be read with the keyboard
     box.resize(300, full + 400)
-    text.setText("one line")                                  # it follows its text
+    assert _wait(app, lambda: not part.verticalScrollBar().isVisible())
+    assert part.focusPolicy() == Qt.FocusPolicy.NoFocus
+    text.setText("one line")                                  # it follows its text, also without another resize
     assert _wait(app, lambda: part.height() == text.sizeHint().height())
+    text.hide()                                                # nothing to show: no room for it
+    assert _wait(app, lambda: not part.isVisible() and items.height() >= box.height() - 30)
+    text.show()
+    assert _wait(app, lambda: part.isVisible() and part.height() == text.sizeHint().height())
     box.close()
+
+
+def test_a_panel_scrolls_only_below_the_least_height_of_its_lists():
+    """A panel with a list and a text of several lines: the list gets smaller first (Qt alone would keep the height it likes best)."""
+    from PySide6.QtWidgets import QLabel, QListWidget, QVBoxLayout, QWidget
+
+    from quantabench.gui.fit import ShortScroll, least_height
+
+    app = _app()
+    panel = QWidget()
+    lay = QVBoxLayout(panel)
+    note = QLabel("a text that goes on in a second and a third line where the panel is narrow " * 2)
+    note.setWordWrap(True)
+    items = QListWidget()
+    items.setMinimumHeight(48)
+    lay.addWidget(note)
+    lay.addWidget(items)
+    part = ShortScroll(panel, least=60, grows=True)
+    part.resize(260, 600)
+    part.show()
+    _pause(0.1)
+    least = least_height(panel, 260)
+    assert panel.height() == 600 and items.height() > 300 and part.verticalScrollBar().maximum() == 0
+    assert least >= note.heightForWidth(items.width()) + 48 and least < panel.heightForWidth(260)
+    part.resize(260, least + 2)                                # lower than Qt's preferred height, and nothing scrolls yet
+    assert _wait(app, lambda: panel.height() == least + 2 and items.height() <= 60)
+    assert part.verticalScrollBar().maximum() == 0
+    part.resize(260, least - 30)
+    assert _wait(app, lambda: part.verticalScrollBar().maximum() > 0) and items.height() >= 48
+    part.close()
+
+
+def test_the_status_bar_keeps_room_for_messages():
+    """The permanent texts are whole where there is room; where there is not, the first one gets shorter, and a message still has its part."""
+    from PySide6.QtWidgets import QStatusBar
+
+    from quantabench.gui.fit import StatusText, StatusTexts
+
+    app = _app()
+    bar = QStatusBar()
+    hw, mol = StatusText(bar), StatusText(bar)
+    bar.addPermanentWidget(mol)
+    bar.addPermanentWidget(hw)
+    StatusTexts(bar, hw, mol)
+    whole = "CPU 22/24 threads | GPU: AMD Radeon for ML potentials and MD | VRAM 3.1 / 16 GB"
+    hw.set_text(whole, "GPU: AMD Radeon | VRAM 3.1 / 16 GB", "VRAM 3.1 / 16 GB")
+    mol.set_text("6 molecules | hexanol, conformer 1 of 6")
+    bar.resize(2000, 24)
+    bar.show()
+    assert _wait(app, lambda: hw.shown() == whole and mol.shown() == mol.text())
+    need = hw.whole() + mol.whole()
+    for width in (int(need * 1.5), need, int(need * 0.8)):
+        bar.resize(width, 24)
+        _pause(0.1)
+        assert hw.shown().endswith("VRAM 3.1 / 16 GB"), (width, hw.shown())      # the figure that changes is the last to go
+        assert min(hw.x(), mol.x()) >= 0.28 * width, (width, hw.x(), mol.x())
+    assert hw.shown() != whole
+    bar.close()
 
 
 def test_run_folder_names_and_stage_summaries_stay_readable():
@@ -216,6 +289,22 @@ def test_the_playback_bar_shrinks_into_a_menu():
     assert modes == ["Molecule"] and entries()["Molecules"].isChecked()
     bar.resize(900, bar.height())
     assert all(x.isVisible() for x in movable) and not bar.more_btn.isVisible()
+    fm = bar.label.fontMetrics()
+
+    def shown(text):
+        """What the label shows where it is just wide enough for ``text``."""
+        bar.label.setFixedWidth(fm.horizontalAdvance(text) + 1)
+        return bar.label.shown()
+
+    bar.set_mode("Conformer")
+    bar.set_count(20, lambda i: f"ΔE {i:.2f} kJ/mol, weight 5.0 %")
+    bar.set_index(2)
+    for text in ("3 of 20, ΔE 2.00 kJ/mol, weight 5.0 %", "3 of 20, ΔE 2.00 kJ/mol", "Conformer 3 of 20", "3 of 20"):      # the weight goes before the ΔE
+        assert shown(text) == text
+    bar.set_mode("Molecule")
+    bar.set_count(20, lambda i: "perfluorooctanesulfonic_acid")
+    assert shown("3 of 20, perfluorooctane").startswith("1 of 20, perfluoroo") and bar.label.shown().endswith("…")          # a name is cut
+    assert shown("1 of 20") == "1 of 20"
     bar.close()
 
 
@@ -266,8 +355,9 @@ def test_the_window_fits_a_13_inch_screen_in_every_workspace(tmp_path):
         long = _built("perfluorooctanesulfonamidoethanol_isomer_with_a_long_name_and_no_space", "CCCCCCO")
         w.add_inputs([long.input], built=[long])
         w.mol_list.setCurrentRow(0)
-        w._hw_text = "CPU 22/24 threads | GPU: ML potentials on a graphics card with a long name (16 GB) · xTB on the CPU"
-        w.hw_label.setText(w._hw_text + " | VRAM 3.1 / 16 GB")
+        w._hw_text = "CPU 22/24 threads | GPU: a graphics card with quite a long name for ML potentials, MD and docking"
+        w._gpu_memory_text = lambda: " | VRAM 3.1 / 16 GB"
+        w._refresh_hw_label()
         w.jobs_status.show_jobs([("1 Run all: 6 molecules", 0.42, "3 of 6 · ETA 12 min")])
         w.measure_label.setText("C1-C2-C3-C4  dihedral 178.32°")
         for key in w.stage_items:
@@ -360,5 +450,117 @@ def test_another_tab_gets_the_height_that_results_folded(tmp_path):
         assert _wait(app, lambda: abs(dock.height() - folded) <= 2), (dock.height(), folded, tall)
         w.bottom_tabs.setCurrentWidget(w.log_view)
         assert _wait(app, lambda: abs(dock.height() - tall) <= 2), (dock.height(), folded, tall)
+    finally:
+        _close(app, w)
+
+
+def test_the_fold_of_results_is_not_stored(tmp_path):
+    """Another workspace, a reset or the next start: a molecule with several conformers finds Results as high as before the fold."""
+    app = _app()
+    w = _window(tmp_path, size=(1500, 1000))
+    one, six = _built("water", "O"), _built("hexanol", "CCCCCCO")
+    assert len(six.conformers) > 1
+
+    def select(row, w):
+        w.mol_list.setCurrentRow(row)
+        _pause(0.4)
+        return w.results_dock.height()
+
+    try:
+        w.add_inputs([one.input, six.input], built=[one, six])
+        w.workspaces.reset()
+        tall = select(1, w)
+        folded = select(0, w)
+        assert folded < tall - 20
+        w.set_workspace("analyze")
+        w.set_workspace("calculate")
+        _pause()
+        assert abs(w.results_dock.height() - folded) <= 2                         # it folds again by itself
+        assert abs(select(1, w) - tall) <= 4
+        select(0, w)
+        w.workspaces.reset()
+        _pause()
+        assert abs(select(1, w) - tall) <= 4
+        select(0, w)
+    finally:
+        _close(app, w)
+    w = _window(tmp_path, size=(1500, 1000))
+    try:
+        w.add_inputs([one.input, six.input], built=[one, six])
+        assert abs(select(1, w) - tall) <= 4
+    finally:
+        _close(app, w)
+
+
+def test_a_small_window_keeps_its_size_and_the_docks_get_their_widths_back(tmp_path):
+    from PySide6.QtCore import Qt
+
+    from quantabench.gui.workspaces import WORKSPACES
+
+    app = _app()
+    size = (1180, 780)
+    w = _window(tmp_path, size=size)
+    try:
+        for _ in range(2):
+            for ws in WORKSPACES:
+                w.set_workspace(ws.key)
+                _pause(0.05)
+                assert (w.width(), w.height()) == size, ws.key
+
+        def widths():
+            return w.mol_dock.width(), w.pipeline_dock.width()
+
+        w.resize(1500, 900)
+        w.set_workspace("calculate")
+        w.workspaces.reset()
+        _pause(0.6)
+        wide = widths()
+        w.resize(w.minimumSizeHint().width(), 900)                                # beside another window, and back
+        _pause(0.6)
+        assert widths()[0] < wide[0] and widths()[1] < wide[1]
+        w.resize(1500, 900)
+        assert _wait(app, lambda: all(abs(a - b) <= 2 for a, b in zip(widths(), wide, strict=True))), (widths(), wide)
+        _pause(1.1)
+        w.resizeDocks([w.mol_dock], [320], Qt.Orientation.Horizontal)             # dragged: that is the width it comes back to
+        _pause(0.6)
+        assert abs(w.mol_dock.width() - 320) <= 2
+        w.resize(w.minimumSizeHint().width(), 900)
+        _pause(0.6)
+        w.resize(1500, 900)
+        assert _wait(app, lambda: abs(w.mol_dock.width() - 320) <= 2), w.mol_dock.width()
+    finally:
+        _close(app, w)
+
+
+def test_the_jobs_have_the_room_of_an_empty_list_of_runs(tmp_path):
+    """Runs started outside the window: no list while there are none, its header and first row in sight when there is one, and no empty box
+    where they are switched off."""
+    app = _app()
+    w = _window(tmp_path, size=(1440, 800))
+    try:
+        jm = w.job_monitor
+        w.workspaces.reset()
+        w.jobs_dock.raise_()
+        assert _wait(app, lambda: not jm._scanning, 30)
+        jm.scan_outside(wait=True)
+        _pause()
+        assert not jm.outside_tree.isVisible() and jm.outside_title.text().endswith("nothing running")
+        jobs = jm.tree.height()
+        folder = tmp_path / "runs" / "2026-12-30_120000_slab"
+        folder.mkdir(parents=True)
+        (folder / "progress.json").write_text(json.dumps({
+            "schema": 1, "kind": "md", "name": "slab", "state": "running", "done": 3.0, "total": 13.0, "unit": "ns", "heartbeat": time.time(),
+            "host": "bench-pc", "pid": 99}), encoding="utf-8")
+        jm.scan_outside(wait=True)
+        _pause()
+        tree = jm.outside_tree
+        assert tree.topLevelItemCount() == 1 and tree.isVisible() and jm.outside_title.text().endswith("1 running")
+        row = tree.visualItemRect(tree.topLevelItem(0))
+        seen = tree.viewport().visibleRegion().boundingRect().intersected(row)
+        assert row.height() > 0 and seen.height() >= 0.8 * row.height(), (seen, row)
+        assert jm.tree.isVisible() and jm.tree.height() >= jm.tree.minimumHeight()
+        jm.set_option("outside_runs", False)
+        _pause()
+        assert not jm.lists.outside.isVisible() and jm.tree.height() > jobs
     finally:
         _close(app, w)
