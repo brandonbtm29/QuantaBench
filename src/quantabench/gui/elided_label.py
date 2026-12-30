@@ -15,7 +15,7 @@ class ElidedLabel(QLabel):
     def __init__(self, text: str = "", parent=None, mode=Qt.TextElideMode.ElideRight):
         super().__init__(text, parent)
         self._mode = mode
-        self._own_tip = False
+        self._tip = ""                             # the tooltip it set itself
         self.shorter: tuple[str, ...] = ()
         self.least = ""
         self.setTextFormat(Qt.TextFormat.PlainText)
@@ -45,12 +45,10 @@ class ElidedLabel(QLabel):
         text, tip = self.shown(), self.text()
         if "<" in tip:                             # a tooltip would take a name such as "<b>x</b>" for markup
             tip = f"<qt>{html.escape(tip)}</qt>"
-        if text != self.text() and not self.toolTip():
-            self._own_tip = True
-            self.setToolTip(tip)
-        elif self._own_tip and (text == self.text() or self.toolTip() != tip):
-            self._own_tip = False
-            self.setToolTip("" if text == self.text() else tip)
+        if self.toolTip() in ("", self._tip):      # another one is the caller's
+            self._tip = tip if text != self.text() else ""
+            if self.toolTip() != self._tip:
+                self.setToolTip(self._tip)
         p = QPainter(self)
         self.style().drawItemText(p, self.contentsRect(), int(self.alignment()), self.palette(), self.isEnabled(), text,
                                   self.foregroundRole())

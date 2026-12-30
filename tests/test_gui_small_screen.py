@@ -247,8 +247,13 @@ def test_an_empty_list_of_jobs_gives_way_to_a_run_outside():
     lists.none = False                                                     # a job: its list has room for it
     lists.share()
     assert _wait(app, lambda: tree.isVisible() and tree.height() >= 24) and not empty.isVisible()
-    lists.none, lists.dragged = True, True
+    lists.none = True
     lists.share()
+    assert _wait(app, lambda: not tree.isVisible() and not empty.isVisible())
+    lists.moveSplitter(40, 1)                                              # what the mouse does with the line between the two
+    assert _wait(app, lambda: tree.isVisible() and empty.isVisible())
+    lists.resize(400, 80 + handle + 1)                                     # and it stays the user's
+    _pause(0.1)
     assert tree.isVisible() and empty.isVisible()
     lists.close()
 
@@ -592,6 +597,9 @@ def test_a_small_window_keeps_its_size_and_the_docks_get_their_widths_back(tmp_p
 def test_the_jobs_have_the_room_of_an_empty_list_of_runs(tmp_path, size):
     """Runs started outside the window: no list while there are none, its header and first row in sight when there is one, and no empty box
     where they are switched off."""
+    from quantabench.gui.job_monitor import O_PROGRESS, _least_list
+    from quantabench.job_progress import Found
+
     app = _app()
     w = _window(tmp_path, size=size)
     try:
@@ -619,9 +627,27 @@ def test_the_jobs_have_the_room_of_an_empty_list_of_runs(tmp_path, size):
         _pause()
         tree = jm.outside_tree
         assert tree.topLevelItemCount() == 1 and tree.isVisible() and jm.outside_title.text().endswith("1 running")
-        row = tree.visualItemRect(tree.topLevelItem(0))
-        seen = tree.viewport().visibleRegion().boundingRect().intersected(row)
-        assert row.height() > 0 and seen.height() >= 0.8 * row.height(), (seen, row, state())
+
+        def row_in_sight():
+            row = tree.visualItemRect(tree.topLevelItem(0))
+            seen = tree.viewport().visibleRegion().boundingRect().intersected(row)
+            assert row.height() > 0 and seen.height() >= 0.8 * row.height(), (seen, row, state(), [tree.columnWidth(c) for c in range(6)])
+
+        row_in_sight()
+        for kind, machine in (("test-area", "bench-mac"), ("md-bench", "bench-pc-2"), ("chain", "bench-pc-2")):     # wider columns: no scroll bar over it
+            jm._on_scanned(([Found(key="k", folder=str(folder), kind=kind, name="slab", state="running", machine=machine, done=3.0, total=13.0,
+                                   unit="ns", text="3.0 / 13.0 ns", updated=time.time() - 400)], None, {}))
+            _pause()
+            row_in_sight()
+        assert _least_list(tree) == tree.minimumHeight()
+        at_first = tree.minimumHeight()
+        tree.setColumnWidth(O_PROGRESS, 2 * tree.width())                          # the user made one wider: its scroll bar gets room below the row
+        _pause()
+        bar = tree.horizontalScrollBar()
+        assert bar.maximum() > 0 and tree.viewport().height() >= at_first - tree.header().height() - 2 * tree.frameWidth(), (tree.size(), at_first)
+        tree.setColumnWidth(O_PROGRESS, 160)
+        _pause()
+        assert bar.maximum() == 0 and tree.minimumHeight() == at_first
         assert jm.tree.isHidden() or (jm.empty.isVisible() and jm.tree.height() >= jm.tree.minimumHeight()), state()
         items, jm.items = jm.items, {"a job": None}
         jm._jobs_room()

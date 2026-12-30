@@ -117,9 +117,13 @@ def _duration(s: float) -> str:
 
 
 def _least_list(tree: QTreeWidget, rows: int = 1) -> int:
-    """The height of a list with its header and one row (``rows`` 0: the header alone)."""
+    """The height of a list with its header and one row (``rows`` 0: the header alone), and with its scroll bar where its columns are wider
+    than it is: that would cover the row."""
     row = tree.visualItemRect(tree.topLevelItem(0)).height() if tree.topLevelItemCount() else 0
-    return tree.header().sizeHint().height() + rows * max(row, tree.fontMetrics().height() + 6) + 2 * tree.frameWidth()
+    bar = tree.horizontalScrollBar()
+    covered = rows and bar.maximum() > 0 and not bar.style().styleHint(QStyle.StyleHint.SH_ScrollBar_Transient, None, bar)
+    return (tree.header().sizeHint().height() + rows * max(row, tree.fontMetrics().height() + 6) + 2 * tree.frameWidth()
+            + (bar.sizeHint().height() if covered else 0))
 
 
 def _rows_shown(tree: QTreeWidget) -> int:
@@ -138,6 +142,7 @@ class RunList(QTreeWidget):
         super().__init__()
         self.progress = progress
         self._given = 0                 # the width it got here; another one is the user's
+        self.header().setStretchLastSection(False)      # it keeps the last column at 100 points or more, which can cost the row a scroll bar
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
         super().resizeEvent(event)
@@ -166,6 +171,7 @@ class Lists(QSplitter):
 
     def _drag(self, *_args) -> None:
         self.dragged = True
+        self.share()                        # all of the empty list is there again
 
     def want(self, first: int, full: int, rows: bool) -> None:
         self.wanted, self.rows = (first, max(first, full)), rows
@@ -178,7 +184,7 @@ class Lists(QSplitter):
         if self.none and self.rows and not self.dragged and not self.outside.isHidden():
             if not total:
                 return
-            text = max(self.empty.sizeHint().height(), self.empty.heightForWidth(max(200, self.width())))
+            text = self.empty.heightForWidth(max(200, self.width()))
             line = text + first <= total
             names = self.tree.minimumHeight() + self.widget(0).layout().spacing() + text + first <= total
         self.tree.setVisible(names)
@@ -263,6 +269,13 @@ class JobMonitor(QWidget):
         self.log.setMinimumHeight(48)              # less than Qt's own least
         self._jobs_room()
         self._outside_room()
+        self.room_timer = QTimer(self)             # a list's scroll bar came or went: its row needs another height
+        self.room_timer.setSingleShot(True)
+        self.room_timer.setInterval(0)
+        self.room_timer.timeout.connect(self._jobs_room)
+        self.room_timer.timeout.connect(self._outside_room)
+        for tree in (self.tree, self.outside_tree):
+            tree.horizontalScrollBar().rangeChanged.connect(lambda *_a: self.room_timer.start())
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(left)
         split.addWidget(right)

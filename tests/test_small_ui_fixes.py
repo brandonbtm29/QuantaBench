@@ -45,7 +45,16 @@ def test_elided_label():
     lab.resize(1200, 20)
     lab.repaint()
     assert lab.shown() == text and lab.toolTip() == ""
+    lab.resize(60, 20)
+    for name in ("perfluorobutanesulfonic acid", "perfluorooctanoic acid", "perfluorohexanoic acid"):     # it follows its text
+        lab.setText(name)
+        lab.repaint()
+        assert lab.shown() != name and lab.toolTip() == name
+    lab.setText("PFOA")
+    lab.repaint()
+    assert lab.shown() == "PFOA" and lab.toolTip() == ""
     lab.setToolTip("mine")
+    lab.setText(text)
     lab.resize(60, 20)
     lab.repaint()
     assert lab.toolTip() == "mine" and lab.minimumSizeHint().width() < 60
