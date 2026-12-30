@@ -261,6 +261,7 @@ class JobMonitor(QWidget):
         jobs = QWidget()
         ll = QVBoxLayout(jobs)
         ll.setContentsMargins(0, 0, 0, 0)
+        ll.setSpacing(4)                       # Lists counts it: macOS has no number of its own for it (spacing() is -1 there)
         ll.addWidget(self.tree, 1)
         ll.addWidget(self.empty)
         self.found: list = []                  # job_progress.Found of the last scan (workers' jobs merged in)

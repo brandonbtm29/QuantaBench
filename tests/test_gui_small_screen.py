@@ -224,6 +224,7 @@ def test_an_empty_list_of_jobs_gives_way_to_a_run_outside():
     jobs, tree, empty, outside = QWidget(), QTreeWidget(), QLabel("No jobs yet."), QWidget()
     lay = QVBoxLayout(jobs)
     lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(4)
     lay.addWidget(tree, 1)
     lay.addWidget(empty)
     tree.setMinimumHeight(24)
