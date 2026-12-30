@@ -66,4 +66,39 @@ jobs:
         run: pytest -q --timeout=300
       - name: Test (macOS)
         if: runner.os == 'macOS'
-        run: pytest -q --timeout=300
+        # 30 files at a time, each batch in its own process. The windows that the GUI tests close stay in memory (about 195 of them,
+        # several GB, by the end of those files), which this runner's 7 GB don't hold: one process for all files got slower from
+        # there on, passed its last test after 44 minutes and was cancelled at the limit (2026-12-30). xargs runs every batch and
+        # fails when one of them did
+        run: ls tests/test_*.py | xargs -n 30 pytest -q --timeout=300 --durations=10
+
+  # temporary: does the window open slower on macOS than main's? Goes away before the merge
+  window-time:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          git worktree add ../main origin/main
+          sysctl hw.memsize hw.ncpu
+      - run: |
+          for i in 1 2 3; do
+            (cd ../main && PYTHONPATH=src python "$GITHUB_WORKSPACE/.github/window_time.py" main)
+            PYTHONPATH=src python .github/window_time.py new
+          done
+      - run: |
+          (cd ../main && PYTHONPATH=src python "$GITHUB_WORKSPACE/.github/window_time.py" main profile)
+          PYTHONPATH=src python .github/window_time.py new profile
+      - run: |
+          F="tests/test_gui_clipboard.py tests/test_gui_computer_pause.py tests/test_gui_controls.py"
+          for i in 1 2; do
+            (cd ../main && pytest -q --timeout=300 --durations=12 $F)
+            pytest -q --timeout=300 --durations=12 $F
+          done
