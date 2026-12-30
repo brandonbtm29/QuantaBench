@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QStatusBar,
     QStyle,
+    QStyleOptionButton,
     QWidget,
     QWidgetItem,
 )
@@ -56,6 +57,7 @@ class WrapRow(QWidget):
         """Put ``w`` before the widget ``before``, or at the end of a group."""
         shown = not w.isHidden() or not w.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide)
         w.setParent(self)
+        w.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)       # macOS: else a button reaches past the row, and is cut there
         if shown:
             w.show()
         at = next(((g, i) for g in self.groups for i, it in enumerate(g) if before is not None and it.widget() is before), None)
@@ -77,10 +79,15 @@ class WrapRow(QWidget):
     def _gap(self) -> int:
         st = self.style()
         gap = st.pixelMetric(QStyle.PixelMetric.PM_LayoutHorizontalSpacing, None, self)
-        if gap < 0:                                            # macOS: it depends on what stands side by side
-            button = QSizePolicy.ControlType.PushButton
-            gap = st.layoutSpacing(button, button, Qt.Orientation.Horizontal, None, self)
-        return max(4, gap)
+        if gap >= 0:
+            return max(4, gap)
+        # macOS: it depends on what stands side by side, and is counted from the button that is seen, which is smaller than its widget
+        kind = QSizePolicy.ControlType.PushButton
+        opt = QStyleOptionButton()
+        opt.rect = QRect(0, 0, 100, 40)
+        seen = st.subElementRect(QStyle.SubElement.SE_PushButtonLayoutItem, opt, self)
+        around = 100 - seen.width() if seen.isValid() else 0
+        return max(0, st.layoutSpacing(kind, kind, Qt.Orientation.Horizontal, None, self) - around)
 
     def _shown(self) -> list[list[QWidgetItem]]:
         """The groups without their hidden widgets."""
@@ -332,6 +339,7 @@ class StatusTexts(QObject):
     where the rest is enough for them. Where it is not, they get shorter one after the other, the first one first."""
 
     MESSAGE = 0.3
+    bar: QStatusBar | None = None                              # None again while Python takes it apart: Qt still sends events then
 
     def __init__(self, bar: QStatusBar, *texts: StatusText):
         super().__init__(bar)
@@ -351,9 +359,9 @@ class StatusTexts(QObject):
                 over -= less
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt's name
-        if obj is self.bar and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
+        if self.bar is not None and obj is self.bar and event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest):
             self.share()
-        return super().eventFilter(obj, event)
+        return False
 
 
 def narrow(label: QLabel) -> QLabel:

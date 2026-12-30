@@ -4,6 +4,8 @@ is always the whole text, and the tooltip shows it while it is cut (a tooltip se
 
 from __future__ import annotations
 
+import html
+
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QLabel
@@ -40,13 +42,15 @@ class ElidedLabel(QLabel):
         return QSize(min(hint.width(), 4 * self.fontMetrics().averageCharWidth()), hint.height())
 
     def paintEvent(self, _event) -> None:
-        text = self.shown()
+        text, tip = self.shown(), self.text()
+        if "<" in tip:                             # a tooltip would take a name such as "<b>x</b>" for markup
+            tip = f"<qt>{html.escape(tip)}</qt>"
         if text != self.text() and not self.toolTip():
             self._own_tip = True
-            self.setToolTip(self.text())
-        elif self._own_tip and (text == self.text() or self.toolTip() != self.text()):
+            self.setToolTip(tip)
+        elif self._own_tip and (text == self.text() or self.toolTip() != tip):
             self._own_tip = False
-            self.setToolTip("" if text == self.text() else self.text())
+            self.setToolTip("" if text == self.text() else tip)
         p = QPainter(self)
         self.style().drawItemText(p, self.contentsRect(), int(self.alignment()), self.palette(), self.isEnabled(), text,
                                   self.foregroundRole())

@@ -49,4 +49,11 @@ def test_elided_label():
     lab.resize(60, 20)
     lab.repaint()
     assert lab.toolTip() == "mine" and lab.minimumSizeHint().width() < 60
+    lab.setToolTip("")
+    lab.setText("<img src=x> is the name of another computer")     # plain text, in the tooltip too
+    lab.repaint()
+    assert lab.shown().endswith("…") and lab.toolTip() == "<qt>&lt;img src=x&gt; is the name of another computer</qt>"
+    lab.resize(1200, 20)
+    lab.repaint()
+    assert lab.toolTip() == ""
     lab.close()

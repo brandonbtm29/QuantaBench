@@ -186,6 +186,7 @@ class SideWidths(QObject):
     arrangement sets the widths to come back to."""
 
     AREAS = (Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea)
+    timer: QTimer | None = None                             # None again while Python takes it apart: Qt still sends events then
 
     def __init__(self, manager: WorkspaceManager):
         super().__init__(manager)
@@ -231,7 +232,7 @@ class SideWidths(QObject):
         self.wish.pop(key, None)
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt's name
-        if event.type() == QEvent.Type.Resize:
+        if event.type() == QEvent.Type.Resize and self.timer is not None:
             self.timer.start(250)
         return False
 

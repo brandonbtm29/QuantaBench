@@ -150,13 +150,15 @@ class RunList(QTreeWidget):
 
 class Lists(QSplitter):
     """The jobs above the runs started outside this window. The lower box gets what its rows need, at most 45 % of the height, or more where
-    that is less than its first row; the jobs have the rest, until the user drags the line between the two."""
+    that is less than its first row; the jobs have the rest, until the user drags the line between the two. Where that first row has no room,
+    an empty list of jobs is only its line ``empty``, without the column names above it."""
 
-    def __init__(self, jobs: QWidget, outside: ShortScroll):
+    def __init__(self, jobs: QWidget, outside: ShortScroll, tree: QTreeWidget, empty: QLabel):
         super().__init__(Qt.Orientation.Vertical)
-        self.outside = outside
+        self.outside, self.tree, self.empty = outside, tree, empty
         self.dragged = False
         self.wanted = (0, 0)                # the lower box's height to its first row, and with all its rows
+        self.rows = False                   # there are runs outside
         self.addWidget(jobs)
         self.addWidget(outside)
         self.splitterMoved.connect(self._drag)
@@ -164,15 +166,20 @@ class Lists(QSplitter):
     def _drag(self, *_args) -> None:
         self.dragged = True
 
-    def want(self, first: int, full: int) -> None:
-        self.wanted = (first, max(first, full))
+    def want(self, first: int, full: int, rows: bool) -> None:
+        self.wanted, self.rows = (first, max(first, full)), rows
         self.share()
 
     def share(self) -> None:
         total = sum(self.sizes())
+        first, full = self.wanted
+        if self.empty.isHidden() or self.outside.isHidden() or not self.rows:
+            self.tree.setVisible(True)
+        elif total:
+            names = self.tree.minimumHeight() + self.widget(0).layout().spacing()
+            self.tree.setVisible(names + self.empty.sizeHint().height() + first <= total)
         if self.dragged or self.outside.isHidden() or not total:
             return
-        first, full = self.wanted
         below = min(full, max(first, int(0.45 * total)))
         above = max(total - below, self.widget(0).minimumSizeHint().height())      # less than that would fold the jobs away
         self.setSizes([above, max(0, total - above)])
@@ -246,7 +253,7 @@ class JobMonitor(QWidget):
         ll.addWidget(self.tree, 1)
         ll.addWidget(self.empty)
         self.found: list = []                  # job_progress.Found of the last scan (workers' jobs merged in)
-        self.lists = left = Lists(jobs, ShortScroll(self._outside_box(), least=24, grows=True))
+        self.lists = left = Lists(jobs, ShortScroll(self._outside_box(), least=24, grows=True), self.tree, self.empty)
         self.outside_tree.setMinimumHeight(_least_list(self.outside_tree))
         self.log.setMinimumHeight(48)              # less than Qt's own least
         self._jobs_room()
@@ -696,9 +703,9 @@ class JobMonitor(QWidget):
         if n:
             tree.setMinimumHeight(_least_list(tree))
             first = top + _least_list(tree)
-            self.lists.want(first, first + (n - 1) * tree.visualItemRect(tree.topLevelItem(0)).height() + lay.spacing() + note)
+            self.lists.want(first, first + (n - 1) * tree.visualItemRect(tree.topLevelItem(0)).height() + lay.spacing() + note, True)
         else:
-            self.lists.want(top + note, top + note)
+            self.lists.want(top + note, top + note, False)
 
     def _roots(self) -> list[Path]:
         s = getattr(self.win, "s", None)

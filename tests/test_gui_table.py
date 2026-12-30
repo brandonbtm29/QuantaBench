@@ -11,7 +11,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from conftest import HAS_DISPLAY
+from conftest import HAS_DISPLAY, window_size
 
 from quantabench.analysis import formula as fm
 from quantabench.analysis import sheet
@@ -48,7 +48,7 @@ def _window(tmp_path, show=True, workspace="analyze"):
     pytest.importorskip("pyqtgraph")
     w = MainWindow(sm.Settings(output_dir=str(tmp_path / "runs")))
     if show:
-        w.resize(1500, 920)
+        window_size(w, 1500, 920)
         w.show()
         if workspace:
             w.set_workspace(workspace)

@@ -6,7 +6,7 @@ import sys
 import time
 
 import pytest
-from conftest import HAS_DISPLAY
+from conftest import HAS_DISPLAY, window_size
 
 pytestmark = pytest.mark.skipif(not HAS_DISPLAY, reason="needs a display (run under xvfb-run on Linux)")
 
@@ -40,7 +40,7 @@ def _window(tmp_path, workspace="calculate", size=(1440, 860)):
     from quantabench.gui.main_window import MainWindow
 
     w = MainWindow(sm.Settings(output_dir=str(tmp_path / "runs")))
-    w.resize(*size)
+    window_size(w, *size)
     w.show()
     w.set_workspace(workspace)
     _pause()
@@ -97,7 +97,7 @@ def test_a_row_of_buttons_goes_on_in_a_second_row():
     box.resize(row.minimumSizeHint().width() * 2 + 30, 200)  # room for two
     assert _wait(app, lambda: row.height() > one)
     assert new.y() == review.y() < run.y() == stop.y() and new.x() == run.x()
-    assert all(row.rect().contains(b.geometry()) for b in row.widgets())
+    assert all(row.rect().contains(b.geometry()) for b in row.widgets()), (row.rect(), [b.geometry() for b in row.widgets()])
     run.setText("Run all, with a much longer text")           # and it follows its widgets
     assert _wait(app, lambda: stop.y() > run.y() > new.y() and row.rect().contains(stop.geometry()))
     review.hide()
@@ -140,7 +140,7 @@ def test_a_part_scrolls_only_where_it_does_not_fit():
     text.setText("one line")                                  # it follows its text, also without another resize
     assert _wait(app, lambda: part.height() == text.sizeHint().height())
     text.hide()                                                # nothing to show: no room for it
-    assert _wait(app, lambda: not part.isVisible() and items.height() >= box.height() - 30)
+    assert _wait(app, lambda: not part.isVisible() and items.height() >= lay.contentsRect().height() - 2), (items.geometry(), lay.contentsRect())
     text.show()
     assert _wait(app, lambda: part.isVisible() and part.height() == text.sizeHint().height())
     box.close()
@@ -199,7 +199,7 @@ def test_the_status_bar_keeps_room_for_messages():
         bar.resize(width, 24)
         _pause(0.1)
         assert hw.shown().endswith("VRAM 3.1 / 16 GB"), (width, hw.shown())      # the figure that changes is the last to go
-        assert min(hw.x(), mol.x()) >= 0.28 * width, (width, hw.x(), mol.x())
+        assert min(hw.x(), mol.x()) >= 0.26 * width, (width, hw.x(), mol.x())     # 30 % less the bar's margins, which are wider on macOS
     assert hw.shown() != whole
     bar.close()
 
@@ -335,18 +335,24 @@ class _TwoComputers:
 
 def test_the_window_fits_a_13_inch_screen_in_every_workspace(tmp_path):
     """The window's smallest size, empty and in use: long names, conformers, two more computers, a job, a long status line."""
+    from PySide6.QtWidgets import QDockWidget
+
     from quantabench.gui.workspaces import WORKSPACES
 
     app = _app()
     w = _window(tmp_path)
+    docks = {}
     try:
         def smallest():
             out = {}
+            docks.clear()
             for ws in WORKSPACES:
                 w.set_workspace(ws.key)
                 _pause(0.1)
                 m = w.minimumSizeHint()
                 out[ws.key] = (m.width(), m.height())
+                docks[ws.key] = {d.objectName(): (d.minimumSizeHint().width(), d.minimumSizeHint().height())
+                                 for d in w.findChildren(QDockWidget) if d.isVisible()}
             return out
 
         empty = smallest()
@@ -368,9 +374,9 @@ def test_the_window_fits_a_13_inch_screen_in_every_workspace(tmp_path):
         print("smallest window, empty:", empty, "in use:", used)
         for state in (empty, used):
             for key, (wide, high) in state.items():
-                assert wide <= WIDTH - 80 and high <= HEIGHT, f"{key}: {wide} x {high}; empty {empty}; in use {used}"
+                assert wide <= WIDTH - 80 and high <= HEIGHT, f"{key}: {wide} x {high}; empty {empty}; in use {used}; docks {docks[key]}"
         # and the default arrangement at that size: every button of the bars is there to click
-        w.resize(WIDTH, HEIGHT)
+        window_size(w, WIDTH, HEIGHT)
         w.set_workspace("calculate")
         w.workspaces.reset()
         _pause()
@@ -392,13 +398,13 @@ def test_the_docks_give_way_before_the_view(tmp_path):
     try:
         w.workspaces.reset()
         _pause()
-        assert abs(w.mol_dock.width() - 270) <= 2 and abs(w.pipeline_dock.width() - 440) <= 2
-        w.resize(1150, 760)
+        assert abs(w.mol_dock.width() - 270) <= 2 and abs(w.pipeline_dock.width() - 440) <= 2, (w.size(), w.mol_dock.width(), w.pipeline_dock.width())
+        window_size(w, 1150, 760)
         w.workspaces.reset()
         _pause()
-        assert w.mol_dock.width() <= 232 and w.pipeline_dock.width() < 440
+        assert w.mol_dock.width() <= 232 and w.pipeline_dock.width() < 440, (w.size(), w.mol_dock.width(), w.pipeline_dock.width())
         assert w.splitter.width() >= 400
-        w.resize(w.minimumSizeHint())
+        window_size(w, w.minimumSizeHint().width(), w.minimumSizeHint().height())
         _pause()
         assert w.splitter.width() >= 320
     finally:
@@ -416,8 +422,9 @@ def test_names_under_the_workspace_icons_is_a_choice(tmp_path):
         assert ws.names_action in view.actions() and ws.names_action.isChecked()
         named = ws.bar.sizeHint().width()
         ws.names_action.trigger()
-        _pause(0.1)
-        assert ws.bar.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly and ws.bar.width() <= named - 25
+        assert ws.bar.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+        assert _wait(app, lambda: ws.bar.width() <= named - 25), (
+            ws.bar.width(), ws.bar.sizeHint(), named, [ws.bar.widgetForAction(a).geometry() for a in ws.actions.values()])
         assert "Calculate" in ws.actions["calculate"].toolTip()                   # the icon still says what it is
     finally:
         _close(app, w)
@@ -442,7 +449,7 @@ def test_another_tab_gets_the_height_that_results_folded(tmp_path):
         _pause()
         tall = dock.height()
         f.action.setChecked(True)
-        assert _wait(app, lambda: dock.height() < tall - 20)
+        assert _wait(app, lambda: dock.height() < tall - 20), (w.size(), dock.height(), tall)
         folded = dock.height()
         w.jobs_dock.raise_()
         assert _wait(app, lambda: abs(w.jobs_dock.height() - tall) <= 2), (w.jobs_dock.height(), folded, tall)
@@ -471,7 +478,7 @@ def test_the_fold_of_results_is_not_stored(tmp_path):
         w.workspaces.reset()
         tall = select(1, w)
         folded = select(0, w)
-        assert folded < tall - 20
+        assert folded < tall - 20, (w.size(), folded, tall)
         w.set_workspace("analyze")
         w.set_workspace("calculate")
         _pause()
@@ -510,33 +517,34 @@ def test_a_small_window_keeps_its_size_and_the_docks_get_their_widths_back(tmp_p
         def widths():
             return w.mol_dock.width(), w.pipeline_dock.width()
 
-        w.resize(1500, 900)
+        window_size(w, 1500, 900)
         w.set_workspace("calculate")
         w.workspaces.reset()
         _pause(0.6)
         wide = widths()
-        w.resize(w.minimumSizeHint().width(), 900)                                # beside another window, and back
+        window_size(w, w.minimumSizeHint().width(), 900)                         # beside another window, and back
         _pause(0.6)
         assert widths()[0] < wide[0] and widths()[1] < wide[1]
-        w.resize(1500, 900)
+        window_size(w, 1500, 900)
         assert _wait(app, lambda: all(abs(a - b) <= 2 for a, b in zip(widths(), wide, strict=True))), (widths(), wide)
         _pause(1.1)
         w.resizeDocks([w.mol_dock], [320], Qt.Orientation.Horizontal)             # dragged: that is the width it comes back to
         _pause(0.6)
         assert abs(w.mol_dock.width() - 320) <= 2
-        w.resize(w.minimumSizeHint().width(), 900)
+        window_size(w, w.minimumSizeHint().width(), 900)
         _pause(0.6)
-        w.resize(1500, 900)
+        window_size(w, 1500, 900)
         assert _wait(app, lambda: abs(w.mol_dock.width() - 320) <= 2), w.mol_dock.width()
     finally:
         _close(app, w)
 
 
-def test_the_jobs_have_the_room_of_an_empty_list_of_runs(tmp_path):
+@pytest.mark.parametrize("size", [(1440, 800), (WIDTH, HEIGHT)])
+def test_the_jobs_have_the_room_of_an_empty_list_of_runs(tmp_path, size):
     """Runs started outside the window: no list while there are none, its header and first row in sight when there is one, and no empty box
     where they are switched off."""
     app = _app()
-    w = _window(tmp_path, size=(1440, 800))
+    w = _window(tmp_path, size=size)
     try:
         jm = w.job_monitor
         w.workspaces.reset()
@@ -545,6 +553,7 @@ def test_the_jobs_have_the_room_of_an_empty_list_of_runs(tmp_path):
         jm.scan_outside(wait=True)
         _pause()
         assert not jm.outside_tree.isVisible() and jm.outside_title.text().endswith("nothing running")
+        assert jm.tree.isVisible() and jm.empty.isVisible()
         jobs = jm.tree.height()
         folder = tmp_path / "runs" / "2026-12-30_120000_slab"
         folder.mkdir(parents=True)
@@ -557,10 +566,17 @@ def test_the_jobs_have_the_room_of_an_empty_list_of_runs(tmp_path):
         assert tree.topLevelItemCount() == 1 and tree.isVisible() and jm.outside_title.text().endswith("1 running")
         row = tree.visualItemRect(tree.topLevelItem(0))
         seen = tree.viewport().visibleRegion().boundingRect().intersected(row)
-        assert row.height() > 0 and seen.height() >= 0.8 * row.height(), (seen, row)
-        assert jm.tree.isVisible() and jm.tree.height() >= jm.tree.minimumHeight()
+        assert row.height() > 0 and seen.height() >= 0.8 * row.height(), (seen, row, w.size(), w.jobs_dock.size(), jm.tree.height(), tree.geometry())
+        # an empty list of jobs gives up its column names for that, never the line that says it is empty
+        assert not jm.empty.visibleRegion().isEmpty() and (jm.tree.isHidden() or jm.tree.height() >= jm.tree.minimumHeight())
+        items, jm.items = jm.items, {"a job": None}
+        jm._jobs_room()
+        _pause()
+        assert jm.tree.isVisible() and jm.tree.height() >= jm.tree.minimumHeight() > 24 and not jm.empty.isVisible()
+        jm.items = items
+        jm._jobs_room()
         jm.set_option("outside_runs", False)
         _pause()
-        assert not jm.lists.outside.isVisible() and jm.tree.height() > jobs
+        assert not jm.lists.outside.isVisible() and jm.tree.isVisible() and jm.tree.height() > jobs
     finally:
         _close(app, w)

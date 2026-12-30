@@ -15,7 +15,10 @@
 - The status bar shortens its texts only where it has no room for them, and the GPU memory in use goes last. The whole text is in the tooltip. The Surfaces panel is no longer cut
   off at its right edge.
 - Another tab in front of a folded Results dock (Jobs, the Log) gets the full height back, and so does Results in another workspace or after the next start.
-- Jobs: while nothing runs outside the window, that list is one line, and the jobs have its room.
+- Jobs: while nothing runs outside the window, that list is one line, and the jobs have its room. A run started outside has its first row in sight on a small screen too: an
+  empty list of jobs gives up its column names for it.
+- The machine monitor's line with a computer's name and its note ("temperatures and clocks: brew install macmon") ends in "..." in a narrow dock. On a Mac, that line alone made
+  Calculate 1375 points wide.
 - In a narrow Library dock the run folders keep their names (the table scrolls sideways instead), and the one-line summaries of the Pipeline and Simulate stages end in "..."
   instead of being cut in the middle of a word.
 - The user guide's pictures of the window are taken again, at 1280 points wide.

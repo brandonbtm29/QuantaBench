@@ -5,7 +5,7 @@ out into windows of their own."""
 import time
 
 import pytest
-from conftest import HAS_DISPLAY
+from conftest import HAS_DISPLAY, window_size
 
 pytestmark = pytest.mark.skipif(not HAS_DISPLAY, reason="needs a display (run under xvfb-run on Linux)")
 
@@ -32,7 +32,7 @@ def _window(tmp_path, workspace="calculate"):
     from quantabench.gui.main_window import MainWindow
 
     w = MainWindow(sm.Settings(output_dir=str(tmp_path / "runs")))
-    w.resize(1500, 920)
+    window_size(w, 1500, 920)
     w.show()
     w.set_workspace(workspace)
     _wait(_app(), lambda: False, 0.3)
