@@ -364,7 +364,11 @@ def test_window_navigates_searches_follows_links_and_finds():
         w.resize(2400, 900)
         _app().processEvents()
         w.fit_pictures()
-        assert 1500 < _widest_picture(w) < 1650
+        from PySide6.QtGui import QImage
+
+        own = max(QImage(str(ug.FOLDER / ln.target)).width() for ln in ug.links(ug.get("20-workspaces"))
+                  if ln.target.endswith(".png"))
+        assert own > 1000 and abs(_widest_picture(w) - own) <= 1
         w.hide()
         w.resize(1040, 740)
         # links

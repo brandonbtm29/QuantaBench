@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .elided_label import ElidedLabel
+
 #: words in an info text that turn its ⓘ into a ⚠
 WARN_WORDS = ("Not available", "not found", "not installed", "needs ")
 INFO_STYLE = "QToolButton { border: none; color: palette(link); font-weight: bold; padding: 0 3px; }"
@@ -185,10 +187,9 @@ class Section(QWidget):
         self.toggle.setCheckable(True)
         self.toggle.setStyleSheet("QToolButton { font-weight: bold; }")
         self.toggle.toggled.connect(self.set_open)
-        self.summary = QLabel(summary)
+        self.summary = ElidedLabel(summary)        # ends in "..." in a narrow dock
         self.summary.setStyleSheet("color: gray;")
         self.summary.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.summary.setTextFormat(Qt.TextFormat.PlainText)
         self.status = QLabel()
         self.status.setStyleSheet("color: gray;")
         hl.addWidget(self.toggle)

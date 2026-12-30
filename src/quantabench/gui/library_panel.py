@@ -131,6 +131,23 @@ class _Item(QTableWidgetItem):
             return str(self.key) < str(other.key)
 
 
+class _Table(QTableWidget):
+    """The run folders. Their names take the room that the other columns leave, and at least what the names need up to
+    ``NAME`` points (then the table scrolls sideways): Qt's own stretched column shrinks to two letters in a narrow dock."""
+
+    NAME = 260
+
+    def fit_names(self) -> None:
+        head = self.horizontalHeader()
+        others = sum(head.sectionSize(c) for c in range(1, self.columnCount()))
+        need = min(self.NAME, max(self.sizeHintForColumn(0), head.sectionSizeHint(0)) + 8)
+        head.resizeSection(0, max(need, self.viewport().width() - others))
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt's name
+        super().resizeEvent(event)
+        self.fit_names()
+
+
 class LibraryPanel(QWidget):
     def __init__(self, win):
         super().__init__(win)
@@ -154,14 +171,13 @@ class LibraryPanel(QWidget):
         self.refresh_btn.clicked.connect(self.refresh)
         row.addWidget(self.refresh_btn)
         lay.addLayout(row)
-        self.table = QTableWidget(0, len(COLUMNS))
+        self.table = _Table(0, len(COLUMNS))
         self.table.setObjectName("library_table")
         self.table.setHorizontalHeaderLabels(COLUMNS)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for c in range(1, len(COLUMNS)):
             self.table.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setSortingEnabled(True)
@@ -242,6 +258,7 @@ class LibraryPanel(QWidget):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 t.setItem(r, c, item)
         t.setSortingEnabled(True)
+        t.fit_names()
         self._apply_filter(self.filter.text())
         self._update_buttons()
 

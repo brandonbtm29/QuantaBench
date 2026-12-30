@@ -131,6 +131,37 @@ def test_a_part_scrolls_only_where_it_does_not_fit():
     box.close()
 
 
+def test_run_folder_names_and_stage_summaries_stay_readable():
+    """In a narrow dock: a folder's name keeps its width and the table scrolls, a stage's summary ends in "..."."""
+    app = _app()
+    from PySide6.QtWidgets import QTableWidgetItem, QWidget
+
+    from quantabench.gui.collapsible import Section
+    from quantabench.gui.library_panel import _Table
+
+    t = _Table(1, 4)
+    for c, text in enumerate(("2026-12-30_183813_batch_6", "2026-12-30 18:39", "6 molecules", "tblite-gfn2")):
+        t.setItem(0, c, QTableWidgetItem(text))
+    need = t.sizeHintForColumn(0)
+    t.resize(300, 200)
+    t.show()
+    _pause(0.1)
+    assert t.columnWidth(0) >= need and t.horizontalScrollBar().maximum() > 0
+    t.resize(900, 200)
+    _pause(0.1)
+    assert sum(t.columnWidth(c) for c in range(4)) == t.viewport().width()      # wide: the name takes what is left
+    t.close()
+
+    sec = Section("Standardize & protonate", QWidget())
+    sec.set_summary("pH 7, Built-in rules (PFAS-aware) · largest fragment")
+    sec.resize(300, 40)
+    sec.show()
+    _pause(0.1)
+    assert sec.summary.shown().endswith("…") and "largest fragment" in sec.summary.toolTip()
+    sec.close()
+    app.processEvents()
+
+
 def test_the_first_size_fits_the_screen():
     from PySide6.QtCore import QRect, QSize
 

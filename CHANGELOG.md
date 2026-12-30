@@ -13,6 +13,9 @@
 - **View > Names under the workspace icons** turns the names off, for 40 more points of view. They are on unless you turn them off.
 - The status bar shortens its texts instead of making the window wider; the whole text is in the tooltip. The Surfaces panel is no longer cut off at its right edge. Another tab
   in front of a folded Results dock (Jobs, the Log) gets the full height back.
+- In a narrow Library dock the run folders keep their names (the table scrolls sideways instead), and the one-line summaries of the Pipeline and Simulate stages end in "..."
+  instead of being cut in the middle of a word.
+- The user guide's pictures of the window are taken again, at 1280 points wide.
 
 ### A Force fields workspace (FF-PIPE, 2026-12-29)
 - **The window has a sixth workspace, Force fields** (Alt+6), after Simulate. Select a molecule and its parameters are there: atom types, charges, Lennard-Jones,

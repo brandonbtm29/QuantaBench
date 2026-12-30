@@ -251,7 +251,7 @@ class Shots:
         self.wait(lambda: p.run_box.count() > 0, 20)
         dock = self.win.simulate_dock
         dock.setFloating(True)                            # tall enough for the whole step
-        dock.resize(520, 930)
+        dock.resize(520, 1010)
         self.settle(1.5)
         self.save(p.grab(), "simulate-runs")
         dock.setFloating(False)
