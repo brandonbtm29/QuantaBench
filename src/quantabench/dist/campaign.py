@@ -29,7 +29,7 @@ from the synced files on each machine rather than stored. The agent:
 
 1. continues its own runs that stopped (a reboot, a closed laptop) and starts its own folders that were built but
    never started;
-2. takes the next open slot it may run (``MachineRule.max_area``: NOVA runs only 1x boxes), preferring slots that no
+2. takes the next open slot it may run (``MachineRule.max_area``: a machine can be kept to 1x boxes), preferring slots that no
    other machine may run, then in the spec's order (``order: reverse`` takes them from the end, so two machines
    rarely reach for the same slot);
 3. writes a claim, waits ``claim_wait_s`` for the other machines' claims to sync, and backs off if another machine

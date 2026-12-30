@@ -26,6 +26,8 @@ Start with `docs/VISION.md` (why), `docs/ARCHITECTURE.md` (how), `docs/ROADMAP.m
 - Commits are SSH-signed (configured globally). Don't disable signing.
 - Don't start the GUI or long batch runs in the background without saying so.
 - Keep scratch scripts in `scratch/` (gitignored).
+- The repository is public: never write a computer's real name. In prose it is "the workstation" or "the MacBook"; in examples
+  and tests `bench-pc`, `bench-mac` or `tower`.
 
 ## Hardware notes (the main Windows workstation)
 - Ryzen 9 7900X (12C/24T), Radeon RX 9060 XT 16 GB (gfx1200), Windows 11.

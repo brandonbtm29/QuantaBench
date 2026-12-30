@@ -18,12 +18,12 @@ stop_after_run / resume_machine / start_agent / find_campaigns`, `quantabench-cl
   a Pause all / Resume all for the global `STOP`; the job board filled from the dock.
 
 ## CAMPAIGN-1: MD campaigns over several machines: code done 2026-12-13 (branch `feat/campaign-runner`); set 2a is its first campaign
-Brandon (2026-12-13): "create the campaign runner" (plan doc item D1: molecules x replicas queued over NOVA and the
+Brandon (2026-12-13): "create the campaign runner" (plan doc item D1: molecules x replicas queued over the workstation and the
 Mac, a third run when two disagree, one summary row per molecule). `quantabench.dist.campaign`, `quantabench-cli
 campaign check|work|status`, `docs/CAMPAIGNS.md`, `tests/test_campaign.py`.
 - One spec (`campaign.json`) in a synced folder; one agent per machine claims, builds (the validated templates, 2 fs
   without hydrogen), runs and frame-reruns slots; every file has one writer; the plan is worked out from the files.
-- Machine rules: NOVA 1x only (`max_area` 1.5; its 2x runs blew up, 2026-12-13), the Mac takes slots in reverse.
+- Machine rules: the workstation 1x only (`max_area` 1.5; its 2x runs blew up, 2026-12-13), the Mac takes slots in reverse.
 - Retries with new seeds after blow-ups (and a 150-600 K watchdog), a third replica at k = 1.645, abandoned runs of
   another machine reopen after 48 h.
 - Summary: pooled sigma per size, box-corrected sigma (Gate 0's b = 0.95 +- 0.33, box error apart), MAE raw and
@@ -1766,7 +1766,7 @@ docs/ENGINES.md, "Liquid-slab MD and surface tension"; code: `md/oplsaa_pf.py`, 
     (published / composed / transferred) and its recipe.
   - The same model as `oplsaa` for every molecule `oplsaa` types except C6F6 (tests compare them term by term and
     C6F14's ff.params line by line). `oplsaa` stays the default.
-  - Coverage (NOVA, `Runs\ff-1-2026-11-27\coverage_summary.md`): fluorinated σ liquids 29 of 93 (`oplsaa` 19);
+  - Coverage (the workstation, `Runs\ff-1-2026-11-27\coverage_summary.md`): fluorinated σ liquids 29 of 93 (`oplsaa` 19);
     PFAS QSAR set 384 of 3,857 (`oplsaa` 75): 298 published, 66 composed, 20 transferred.
   - Validation (cloud container; bulk NPT 0.2-0.25 ns, ~2,000 atoms, 12 Å + tail; ΔHvap from Langevin gas copies;
     `Runs\ff-1-2026-11-27\validation\`), density / ΔHvap against measured: C6F14 -0.5 % / +0.3 kJ/mol, C6F6
@@ -1911,7 +1911,7 @@ Brandon (2026-11-28) liked the plan to tune a force field for fluorine and asked
   and validation split by size) with a Gaussian-process surrogate for the slabs; full long-range dispersion in every
   run. LJ of the fluorinated types first, testing whether F needs more than one type; perfluoroalkyl torsions second,
   only if the chain-length σ trend remains (C8F18 with LJ-PME: +10 %). The cost on the machines estimated first.
-- Review: `Literature Reviews/2026-11-28 Fluorinated force fields for MD/` in Brandon's files (not in the repository).
+- Review: "Fluorinated force fields for MD", 2026-11-28 (not in the repository).
 - Output: a new, versioned force field with its training data, objective history and validation table, next to
   `oplsaa-pf` (never replacing it silently).
 - Depends on FF-1b; `oplsaa-any` (FF-PIPE) for the classes beyond the 29; SCHED-3 PR 2 for many runs across machines.
@@ -1979,7 +1979,7 @@ The Dec 10-11 error checks (no correlations past ~100 ps; 20 blocks of 0.5 ns gi
   `sigma_error` record the choice, no key renamed. A finished run is re-analysed without MD by `md surface-tension DIR
   --rerun none --keep-frames`. Tests `tests/test_md_sigma_errors.py`; docs/SURFACE_TENSION.md, "Which error bar goes
   with σ", with 17 set 2a runs.
-- Open (needs-Brandon): which error leads. Five set 2a perfluoroalkylcyclohexanes on NOVA have no plateau within ~300
+- Open (needs-Brandon): which error leads. Five set 2a perfluoroalkylcyclohexanes on the workstation have no plateau within ~300
   ps blocks and the largest errors; worth a look before the plateau leads.
 - Seen, not changed: the statistical inefficiency g is clipped to 1 on these runs (the σ samples' first zero crossing
   comes within a few samples), so its SEM line reads the per-sample scatter only.
@@ -3358,7 +3358,7 @@ Kaw, the good one (COSMOtherm, 0.4) is commercial.
 - BIND-1b: explicit water: the pair with its first few waters (as CENSO users do for ions), or a water molecule that may bridge.
 - BIND-1c: CREST's NCI mode or `xtb dock` for large hosts, where 60 rigid starts are few. α-, β- and γ-cyclodextrin have their open
   ring and starts through it since 2026-12-24.
-- BIND-1e: `scripts/binding_benchmark.py` with g-xTB and CPCM-X on NOVA: nine PFAS on a benzyltributylammonium site (Wahman et al. 2023), six quaternary
+- BIND-1e: `scripts/binding_benchmark.py` with g-xTB and CPCM-X on the workstation: nine PFAS on a benzyltributylammonium site (Wahman et al. 2023), six quaternary
   ammoniums (Jiang et al. 2025), PFBA to PFOA in β-cyclodextrin, two ion pairs. A site with one or two styrene units beside it is the next model. With GFN2-xTB
   all four sets have run (docs/BINDING.md).
 - **BIND-1f, a molecule alone searched as hard as the pair · code in-PR 2026-12-25, the full test is open:** the β-cyclodextrin set came out in the reverse order (rank
@@ -3942,7 +3942,7 @@ the run: `c6f14_oplsaa_openmm_ljpme_fp64\`.
   FP64 (Apple) 16 Å + tail stays the OpenMM screen; LAMMPS' GPU package keeps 16 Å + tail. Pilot-table row
   `openmm-ljpme-fp64` (engine "openmm"); `--md-variants openmm` times `openmm-gpu-ewald` too, and OpenMM's slab
   benchmark includes its σ samples' cost.
-- **Validation** (2 + 10 ns, NOVA's GPU, the supervisor, WMI below normal, one CPU thread; 2026-11-27 20:12 to 2026-11-28 01:16; analysed 2026-11-28 by the QuantaBench chat after the worker stopped at a
+- **Validation** (2 + 10 ns, the workstation's GPU, the supervisor, WMI below normal, one CPU thread; 2026-11-27 20:12 to 2026-11-28 01:16; analysed 2026-11-28 by the QuantaBench chat after the worker stopped at a
   server restart): **σ 12.52 ± 0.39 mN/m** (10 x 1 ns blocks; halves 12.51 / 12.53) against A-fine's 12.62 ± 0.40 (−0.8 %) and the four
   LAMMPS runs pooled 12.46 ± 0.23 (+0.5 %); Freire's fit +1.6 %. **The frame-rerun check passes:** on the fly − a double-precision LAMMPS
   rerun with A-fine's settings = +0.006 ± 0.001 mN/m over 10,001 frames (rms 0.08; GPU-SCREEN-1's mixed samples: +0.30 ± 0.08; the

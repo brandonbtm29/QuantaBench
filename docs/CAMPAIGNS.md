@@ -46,9 +46,9 @@ machine works it out from the spec and the synced files, and two machines with t
     {"key": "fpentane", "name": "1-fluoropentane", "smiles": "CCCCCF", "sigma_ref": 19.58, "vacuum": 75}
   ],
   "machines": {
-    "btm-nova": {"max_area": 1.5, "variant": "opencl-mixed", "priority": "normal", "rerun_threads": 6,
+    "bench-pc": {"max_area": 1.5, "variant": "opencl-mixed", "priority": "normal", "rerun_threads": 6,
                  "writes_status": true},
-    "brandons-macbook-pro": {"variant": "opencl-single", "priority": "background", "order": "reverse"}
+    "bench-mac": {"variant": "opencl-single", "priority": "background", "order": "reverse"}
   }
 }
 ```
@@ -77,7 +77,7 @@ machine works it out from the spec and the synced files, and two machines with t
 - **Seeds.** `seed + 1000 x the liquid's place + 100 x the size's place + 10 x (replica - 1) + (attempt - 1)`: every
   run of the campaign has its own.
 - **Machines** are named as `quantabench-cli machines` names them (`supervisor.machine_name()`). `max_area` (in
-  40 x 40 A boxes) keeps a machine to small boxes: NOVA runs only 1x since its 2x runs blew up (2026-12-13).
+  40 x 40 A boxes) keeps a machine to small boxes: the workstation runs only 1x since its 2x runs blew up (2026-12-13).
   `order: reverse` takes slots from the end, so two machines rarely reach for the same one. A machine without a
   rule does not work on the campaign.
 
@@ -86,7 +86,7 @@ machine works it out from the spec and the synced files, and two machines with t
 A **slot** is one replica of one liquid at one size, `<liquid>_<size>_r<k>`. Slots go in replica order: every
 liquid's first replica, then every liquid's second, so a first pass over all the liquids comes early. A slot is:
 
-- **filled** by its first run that finished with a sigma (NOVA: the double-precision on-the-fly sigma; the Mac: the
+- **filled** by its first run that finished with a sigma (the workstation: the double-precision on-the-fly sigma; the Mac: the
   Mac rule, the on-the-fly sigma minus the frame-check offset, so a Mac run fills its slot only after its frame
   rerun). A second run that finishes later is listed as a duplicate.
 - **active** while a run is under way, stopped (its machine continues it), or waiting for its frame rerun. A run of
@@ -148,7 +148,7 @@ quantabench-cli campaign resume DIR [--machine NAME] [--no-start]
 
 `--machine` defaults to this computer. These write files only: `STOP_<machine>` in the campaign folder and, for
 pause, the run's own pause request in its folder. SyncThing carries both to the machine that runs it (seconds to a
-minute), so the Mac can be paused from NOVA and the other way round. `resume` removes the stop file; on this
+minute), so the Mac can be paused from the workstation and the other way round. `resume` removes the stop file; on this
 computer it also starts the machine's agent (with the campaign's frozen `code/` on PYTHONPATH when there is one),
 which continues the paused run from its checkpoint first. For another computer it removes the stop file and prints
 the command that starts the agent there (or use the campaign's own launcher).

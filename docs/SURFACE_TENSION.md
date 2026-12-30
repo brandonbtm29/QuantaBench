@@ -424,14 +424,14 @@ from its files without MD. On 17 finished set 2a runs (on-the-fly σ, copies of 
 
 | run | 1-ns blocks | 0.5-ns blocks | plateau (block length) |
 |---|---|---|---|
-| pf-pentane (NOVA) | 0.37 | 0.41 | 0.43 ± 0.02 (41 ps) |
+| pf-pentane (workstation) | 0.37 | 0.41 | 0.43 ± 0.02 (41 ps) |
 | f-octane (Mac) | 0.74 | 0.74 | 0.66 ± 0.06 (164 ps) |
-| pf-dbe (NOVA) | 0.52 | 0.73 | 0.76 ± 0.05 (82 ps) |
-| pf-decalin (NOVA) | 0.63 | 1.45 | 1.26 ± 0.12 (164 ps) |
-| pf-pmenthane (NOVA) | 1.70 | 1.48 | none |
+| pf-dbe (workstation) | 0.52 | 0.73 | 0.76 ± 0.05 (82 ps) |
+| pf-decalin (workstation) | 0.63 | 1.45 | 1.26 ± 0.12 (164 ps) |
+| pf-pmenthane (workstation) | 1.70 | 1.48 | none |
 
 Over the 17 runs the 0.5-ns errors are the same size as the 1-ns ones on average (rms ratio 1.01). Twelve curves reach
-a plateau at 20-164 ps; five NOVA perfluoroalkylcyclohexanes do not, and those have the largest block errors (1.2-1.7 mN/m),
+a plateau at 20-164 ps; five perfluoroalkylcyclohexanes from the workstation do not, and those have the largest block errors (1.2-1.7 mN/m),
 so something slower than ~300 ps may be in them. pf-decalin's 1-ns error (0.63) is a low draw against its 0.5-ns
 error and plateau. Which error should lead is Brandon's call (open question below).
 

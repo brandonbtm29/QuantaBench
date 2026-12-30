@@ -163,14 +163,14 @@ def test_md_setup_and_the_review(tmp_path, capsys):
 
 def test_campaign_follows_the_default_and_keeps_a_liquid_alike(pf, tmp_path):
     spec = C.Spec.from_dict({"name": "t", "liquids": [{"key": "pfa", "smiles": C5F12}],
-                             "machines": {"nova": {}}})
+                             "machines": {"tower": {}}})
     liq = spec.liquid("pfa")
     runs = tmp_path / "runs"
-    new = runs / C.run_name("pfa_1x_r2", 1, "nova")
+    new = runs / C.run_name("pfa_1x_r2", 1, "tower")
     assert spec.mts == "auto" and C.mts_for(spec, liq, new) == {}
     assert C.choices_for(spec, liq, "1x", 2, 1, new).mts_source == ""
     # the liquid's first run was built before MTS-2: the second follows it
-    old = runs / C.run_name("pfa_1x_r1", 1, "nova")
+    old = runs / C.run_name("pfa_1x_r1", 1, "tower")
     old.mkdir(parents=True)
     (old / "liquid_setup.json").write_text(json.dumps({"config": {"timestep": 2.0, "mts_every": 1}}), encoding="utf-8")
     got = C.mts_for(spec, liq, new)

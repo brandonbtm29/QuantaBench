@@ -19,10 +19,10 @@ from quantabench.gpu_use import TorchEnv
 RADEON = "AMD Radeon RX 9060 XT"
 CPU_ENV = TorchEnv(".venv", "QuantaBench", "2.15.0+cpu", "cpu", current=True)
 ROCM_ENV = TorchEnv(".venv-rocm", "QuantaBench (AMD GPU)", "2.9.1+rocm7.2.1", "rocm")
-NOVA_OPENMM = {"version": "8.6.1", "source": "conda env qb-openmm", "platforms": [
+TOWER_OPENMM = {"version": "8.6.1", "source": "conda env qb-openmm", "platforms": [
     {"name": "CPU", "precisions": ["mixed"], "devices": []},
     {"name": "OpenCL", "precisions": ["single", "mixed", "double"], "devices": ["gfx1200"], "fp64": True}]}
-NOVA_LAMMPS = {"lammps": "4 Jul 2026", "lammps_source": "PATH", "date": "2026-11-28T08:43:55+00:00",
+TOWER_LAMMPS = {"lammps": "4 Jul 2026", "lammps_source": "PATH", "date": "2026-11-28T08:43:55+00:00",
                "packages": ["GPU", "KOKKOS", "KSPACE", "MOLECULE", "OPENMP"], "gpu_present": True,
                "accelerators": {"GPU": {"api": "OpenCL", "precision": "mixed"},
                                 "KOKKOS": {"api": "OpenMP Serial", "precision": "double"},
@@ -60,7 +60,7 @@ def texts(uses):
 
 # ------------------------------------------------------------------------------------------ the five computers
 def test_workstation_cpu_environment_says_md_uses_the_radeon_and_ml_the_cpu():
-    uses = gpu_use.local_uses(report(), prof=prof(NOVA_OPENMM, NOVA_LAMMPS), envs=[CPU_ENV, ROCM_ENV], adapter=RADEON)
+    uses = gpu_use.local_uses(report(), prof=prof(TOWER_OPENMM, TOWER_LAMMPS), envs=[CPU_ENV, ROCM_ENV], adapter=RADEON)
     t = texts(uses)
     # ENV-1 PR 2b: the GPU environment has no launcher; the setting that uses it is named instead
     assert t["ml"] == (f"CPU in this environment (PyTorch 2.15.0+cpu, a CPU build); the GPU environment (.venv-rocm) "
@@ -80,10 +80,10 @@ def test_workstation_rocm_environment():
     rep = report("rocm", "2.9.1+rocm7.2.1", [RADEON_GPU])
     envs = [TorchEnv(".venv", "QuantaBench", "2.15.0+cpu", "cpu"),
             TorchEnv(".venv-rocm", "QuantaBench (AMD GPU)", "2.9.1+rocm7.2.1", "rocm", current=True)]
-    uses = gpu_use.local_uses(rep, prof=prof(NOVA_OPENMM, NOVA_LAMMPS), envs=envs, adapter=RADEON)
+    uses = gpu_use.local_uses(rep, prof=prof(TOWER_OPENMM, TOWER_LAMMPS), envs=envs, adapter=RADEON)
     assert texts(uses)["ml"] == f"{RADEON} (ROCm, 16 GB)"
     assert gpu_use.status_text(uses, RADEON) == f"{RADEON} for ML potentials and MD"
-    off = gpu_use.local_uses(rep, prof=prof(NOVA_OPENMM, NOVA_LAMMPS), envs=envs, adapter=RADEON, gpu_setting="off")
+    off = gpu_use.local_uses(rep, prof=prof(TOWER_OPENMM, TOWER_LAMMPS), envs=envs, adapter=RADEON, gpu_setting="off")
     assert off[0].state == "off" and off[0].text == f"CPU: the GPU is off in Settings (PyTorch sees the {RADEON})"
     assert gpu_use.status_text(off, RADEON) == f"{RADEON} for MD · ML potentials on the CPU (GPU off in Settings)"
 
@@ -146,13 +146,13 @@ def test_unknown_and_missing_states():
     assert rocm.text.startswith("CPU: PyTorch 2.9.1+rocm7.2.1 (AMD's ROCm build) found no GPU in this environment")
     assert gpu_use.placeholder(report("cpu", "2.9.1+rocm7.2.1")) == "None: PyTorch found no GPU"
     # LAMMPS's GPU package without a GPU, and an OpenMM record from before the FP64 check
-    lmp = gpu_use.lammps_use({**NOVA_LAMMPS, "gpu_present": False})
+    lmp = gpu_use.lammps_use({**TOWER_LAMMPS, "gpu_present": False})
     assert lmp.state == "cpu" and "found no compatible GPU" in lmp.text
     old = {"version": "8.6.1", "platforms": [{"name": "OpenCL", "precisions": ["single", "mixed", "double"],
                                               "devices": ["gfx1200"]}]}
     assert gpu_use.openmm_use(old, adapter=RADEON).text == f"{RADEON} (gfx1200) via OpenCL, FP64 yes (not verified yet)"
     assert gpu_use.openmm_use(old, adapter="NVIDIA GeForce RTX 4090").gpu == "AMD GPU (gfx1200)"   # must fit
-    assert gpu_use.status_text(gpu_use.md_uses(prof(old, NOVA_LAMMPS))) == "AMD GPU (gfx1200) for MD"
+    assert gpu_use.status_text(gpu_use.md_uses(prof(old, TOWER_LAMMPS))) == "AMD GPU (gfx1200) for MD"
 
 
 # ------------------------------------------------------------------------------------------ environments
@@ -229,7 +229,7 @@ def test_the_cpu_build_note_names_the_gpu_environment(monkeypatch):
 
 # ------------------------------------------------------------------------------------------ profiles
 def test_profile_records_environments_and_the_adapter():
-    p = prof(NOVA_OPENMM, NOVA_LAMMPS, name="tower-test", torch="2.15.0+cpu", torch_backend="cpu",
+    p = prof(TOWER_OPENMM, TOWER_LAMMPS, name="tower-test", torch="2.15.0+cpu", torch_backend="cpu",
              torch_environments=[CPU_ENV.to_dict(), ROCM_ENV.to_dict(), "junk"], gpu_adapter=RADEON)
     q = profile.MachineProfile.from_dict(p.to_dict())
     assert q.gpu_adapter == RADEON and len(q.torch_environments) == 2       # a non-dict entry is dropped
@@ -249,7 +249,7 @@ def test_local_profile_records_them(monkeypatch):
     from quantabench.chem import engines
     from quantabench.md import openmm_engine as OE
 
-    monkeypatch.setattr(OE, "probe_platforms", lambda *a, **k: dict(NOVA_OPENMM))
+    monkeypatch.setattr(OE, "probe_platforms", lambda *a, **k: dict(TOWER_OPENMM))
     monkeypatch.setattr(resources, "detect", lambda: report())
     monkeypatch.setattr(engines, "available", lambda *a, **k: (True, ""))
     monkeypatch.setattr(gpu_use, "torch_environments", lambda *a, **k: [CPU_ENV, ROCM_ENV])
@@ -263,10 +263,10 @@ def test_doctor_gpu_uses(monkeypatch):
     from quantabench import cli
     from quantabench.md import openmm_engine as OE
 
-    monkeypatch.setattr(OE, "probe_platforms", lambda *a, **k: dict(NOVA_OPENMM))
+    monkeypatch.setattr(OE, "probe_platforms", lambda *a, **k: dict(TOWER_OPENMM))
     monkeypatch.setattr(gpu_use, "torch_environments", lambda *a, **k: [CPU_ENV, ROCM_ENV])
     monkeypatch.setattr(gpu_use, "display_gpu", lambda *a, **k: RADEON)
-    monkeypatch.setattr(gpu_use, "this_profile", lambda: prof(md=NOVA_LAMMPS))
+    monkeypatch.setattr(gpu_use, "this_profile", lambda: prof(md=TOWER_LAMMPS))
     uses = cli.doctor_gpu_uses(report())
     assert [u.key for u in uses] == ["ml", "openmm", "lammps"]
     assert gpu_use.status_text(uses, RADEON) == f"{RADEON} for ML potentials and MD"     # ENV-1: Auto
@@ -287,7 +287,7 @@ def workstation(monkeypatch):
     """This computer is the workstation in its CPU environment (stand-ins: no registry, no GPU)."""
     monkeypatch.setattr(gpu_use, "torch_environments", lambda *a, **k: [CPU_ENV, ROCM_ENV])
     monkeypatch.setattr(gpu_use, "display_gpu", lambda *a, **k: RADEON)
-    monkeypatch.setattr(gpu_use, "this_profile", lambda: prof(NOVA_OPENMM, NOVA_LAMMPS))
+    monkeypatch.setattr(gpu_use, "this_profile", lambda: prof(TOWER_OPENMM, TOWER_LAMMPS))
 
 
 def _app():
@@ -384,7 +384,7 @@ def test_job_dialog_note_and_machines_dock_cell(workstation):
     assert text.startswith("ML potentials (PyTorch) here: CPU in this environment") and "ENV-1" in stub._gpu_note_tip
     stub.win.report = None
     assert JobDialog._gpu_note_text(stub).startswith("ML potentials (PyTorch) here: not detected yet")
-    tower = prof(NOVA_OPENMM, NOVA_LAMMPS, name="tower-test", os="Windows 11", cpu="Ryzen 9 7900X",
+    tower = prof(TOWER_OPENMM, TOWER_LAMMPS, name="tower-test", os="Windows 11", cpu="Ryzen 9 7900X",
                  physical_cores=12, logical_cores=24, ram_gb=64, torch="2.15.0+cpu", torch_backend="cpu",
                  gpu_adapter=RADEON)
     cell, tip = machines_panel._hardware(tower)

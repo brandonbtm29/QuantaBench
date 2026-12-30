@@ -187,7 +187,7 @@ def test_a_job_queued_on_another_computer_can_be_selected(tmp_path):
     w = _window(tmp_path)
     try:
         mon = w.job_monitor
-        job = Job("there", ["ethanol"], None, run_on="nova", number=7)
+        job = Job("there", ["ethanol"], None, run_on="tower", number=7)
         assert job.is_remote and w.job_queue.queued() == []
         w.job_queue.jobs.append(job)
         w.job_queue.added.emit(7)

@@ -45,10 +45,10 @@ def _panel(tmp_path, monkeypatch):
 
     _app()
     monkeypatch.setattr(C, "inspect_folder", fake_inspect)
-    monkeypatch.setattr(SV, "machine_name", lambda: "nova")
+    monkeypatch.setattr(SV, "machine_name", lambda: "tower")
     root = tmp_path / "Runs"
     folder = make_campaign(root / "camp")
-    agent(folder, "nova", Fake({}), once=True).work()          # one slot filled by nova
+    agent(folder, "tower", Fake({}), once=True).work()          # one slot filled by tower
     rdir = folder / "runs" / "pfb_1x_r2__mac"                   # a run the Mac has going
     rdir.mkdir(parents=True)
     (rdir / "fake.json").write_text(json.dumps({"state": "running"}))
@@ -71,8 +71,8 @@ def test_panel_finds_and_shows_a_campaign(tmp_path, monkeypatch):
     P, panel, _win, folder = _panel(tmp_path, monkeypatch)
     assert panel.box.count() == 1 and panel.current() == str(folder)
     assert "1 of 4 slots filled, 1 under way" in panel.summary.text()
-    nova, mac = _row(panel.machines, "nova"), _row(panel.machines, "mac")
-    assert "(this computer)" in nova.text(0) and nova.text(1) == "idle" and nova.text(3) == "1"
+    tower, mac = _row(panel.machines, "tower"), _row(panel.machines, "mac")
+    assert "(this computer)" in tower.text(0) and tower.text(1) == "idle" and tower.text(3) == "1"
     assert mac.text(1) == "working" and "5.0 / 13.1 ns" in mac.text(2) and "ETA 3 h" in mac.text(2)
     assert panel.liquids.topLevelItemCount() == 2 and panel.runs.topLevelItemCount() == 2
     assert panel.liquids.headerItem().text(2) == "1x sigma (n)"
@@ -101,13 +101,13 @@ def test_buttons_pause_stop_and_resume(tmp_path, monkeypatch):
     assert not (folder / "STOP_mac").exists() and "another computer" in panel.result.text()
     started = []
     monkeypatch.setattr(C, "start_agent", lambda f, m: started.append(m) or type("P", (), {"pid": 7})())
-    panel.machines.setCurrentItem(_row(panel.machines, "nova"))
+    panel.machines.setCurrentItem(_row(panel.machines, "tower"))
     assert panel.resume_btn.isEnabled()                          # this computer's agent is not running
     panel.act("stop", wait=True)
-    assert (folder / "STOP_nova").is_file() and _row(panel.machines, "nova").text(1) == "stopped"
-    panel.machines.setCurrentItem(_row(panel.machines, "nova"))
+    assert (folder / "STOP_tower").is_file() and _row(panel.machines, "tower").text(1) == "stopped"
+    panel.machines.setCurrentItem(_row(panel.machines, "tower"))
     panel.act("resume", wait=True)
-    assert started == ["nova"] and not (folder / "STOP_nova").exists()
+    assert started == ["tower"] and not (folder / "STOP_tower").exists()
 
 
 def test_open_folder_adds_a_campaign_from_elsewhere(tmp_path, monkeypatch):
@@ -122,7 +122,7 @@ def test_open_folder_adds_a_campaign_from_elsewhere(tmp_path, monkeypatch):
 
 def test_the_log_tab_shows_the_selected_machines_log(tmp_path, monkeypatch):
     P, panel, _win, folder = _panel(tmp_path, monkeypatch)
-    panel.machines.setCurrentItem(_row(panel.machines, "nova"))
+    panel.machines.setCurrentItem(_row(panel.machines, "tower"))
     assert "agent started" in panel.log.toPlainText()
     panel.machines.setCurrentItem(_row(panel.machines, "mac"))
     assert "No log/mac.log yet" in panel.log.toPlainText()

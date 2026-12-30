@@ -288,7 +288,7 @@ def test_machine_names_are_folder_safe_and_short():
     assert name != profile.safe_machine_name(long[:-1] + "b")                 # still unique
     assert worker.check_label(name + "-wsl") and worker.check_label(name)
     assert profile.safe_machine_name("Bench PC") == "bench-pc"
-    assert profile.safe_machine_name("Brandon's MacBook Pro") == "brandon-s-macbook-pro"
+    assert profile.safe_machine_name("Alex's MacBook Pro") == "alex-s-macbook-pro"
     assert profile.safe_machine_name("---") == "localhost"
 
 

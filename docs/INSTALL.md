@@ -403,7 +403,7 @@ conda env create -f envs/tools.yml    # xtb, MOPAC (and conda-forge's CREST, whi
 conda env create -f envs/psi4.yml
 ```
 
-What to expect on a Mac (first run on Brandon's MacBook Pro, Apple Silicon, macOS 27, 2026-11-05):
+What to expect on a Mac (first run on a MacBook Pro, Apple Silicon, macOS 27, 2026-11-05):
 - The Apple GPU (`mps`) has no float64. AIMNet2 runs there in float32 through QuantaBench's Warp-free path
   (energies match the CPU to ~1e-5 eV), but for PFAS-sized molecules the M-series CPU is faster
   (benchmark: 8,230 vs 5,305 molecules/h), so `lanes auto` gives CPU lanes when the benchmark says so.

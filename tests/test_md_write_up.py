@@ -31,7 +31,7 @@ def _finish(folder, engine):
     run = sim.Run.load(folder)
     build = ({"engine": "openmm", "version": "8.6.1", "platform": "OpenCL", "precision": "mixed", "device": "gfx1200"}
              if engine == "openmm" else {"version": "22 Jul 2025"})
-    run.segments = [sim.Segment(i, p.name, machine="nova", build=build, status="done", returncode=0,
+    run.segments = [sim.Segment(i, p.name, machine="tower", build=build, status="done", returncode=0,
                                 first_step=p.stages[0].start, last_step=p.stages[-1].end)
                     for i, p in enumerate(run.protocol.parts, 1)]
     run.state = "done"
