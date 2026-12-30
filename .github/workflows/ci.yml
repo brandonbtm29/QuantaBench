@@ -66,4 +66,7 @@ jobs:
         run: pytest -q --timeout=300
       - name: Test (macOS)
         if: runner.os == 'macOS'
-        run: pytest -q --timeout=300
+        # 30 files at a time, each batch in its own process. The windows that the GUI tests close stay in memory (about 195 of them,
+        # several GB, by the end of those files), and this runner has 7 GB. In one process the suite passed its last test after
+        # 44 minutes and was cancelled at the limit (2026-12-30). xargs runs every batch and fails when one of them did
+        run: ls tests/test_*.py | xargs -n 30 pytest -q --timeout=300 --durations=10

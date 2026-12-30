@@ -5,7 +5,7 @@ keywords: install, installer, launcher, start menu, shortcut, python environment
 ---
 
 This chapter takes you from installing QuantaBench to a first result: what the app is, how to install and start it,
-a first molecule from SMILES to files on disk, the five workspaces, updating, and where QuantaBench keeps its files.
+a first molecule from SMILES to files on disk, the six workspaces, updating, and where QuantaBench keeps its files.
 
 ## What QuantaBench is
 
@@ -151,7 +151,7 @@ quantabench-cli build "CCO ethanol" --method mmff --rank refine
 
 ## The workspaces
 
-The bar on the left switches between five workspaces (Alt+1 to Alt+5; ⌥⌘1 to ⌥⌘5 on macOS; also View > Workspace).
+The bar on the left switches between six workspaces (Alt+1 to Alt+6; ⌥⌘1 to ⌥⌘6 on macOS; also View > Workspace).
 A workspace only arranges the docks around the shared 2D/3D view: the molecules, the selection and every panel stay
 as they are, and each workspace remembers how you arranged it (View > Reset layout restores its default).
 
@@ -173,6 +173,10 @@ the Run buttons shows this computer's and the workers' CPU, GPU and memory while
 vaporization, or a molecule pulled off graphite, set up step by step (system, force field, protocol, engine), checked,
 run as a job and read. The run shows its result as it converges, can pause and resume, and goes on when the window is
 closed. [Molecular dynamics, from a molecule to a number](35-molecular-dynamics.md) takes one liquid all the way.
+
+**Force fields** shows the parameters such a run gets: every charge, Lennard-Jones value and torsion with its source and a
+grade, a whole list at once, molecules and force fields side by side, and torsions against quantum chemistry
+([Looking at force fields](37-force-fields.md)).
 
 **Analyze** is the molecules x properties table: one row per molecule of the list and a column for each property,
 with formula columns, ready-made features, columns joined from a CSV file, property models (QSAR) and export, plus a

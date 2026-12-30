@@ -38,7 +38,8 @@ molecule/system navigator, the playback bar and the job monitor.
    experimental overlay; clicking a peak animates the mode); surfaces (ESP-colored SAS first, orbitals
    later); trajectory analysis (RDF, MSD, density profiles, work/PMF); overlay/align.
 5. **Library:** project database of results, substructure search, previous runs and resumable batches.
-6. **Force Fields** (planned, BACKLOG FF-PIPE; Brandon, 2026-11-28): develop and tune force fields as a pipeline:
+6. **Force Fields** (the reading side is built, see [FORCE_FIELD_WORKSPACE.md](FORCE_FIELD_WORKSPACE.md); fitting and validation are
+   planned, BACKLOG FF-PIPE; Brandon, 2026-11-28): develop and tune force fields as a pipeline:
    training set with target data, starting parameters and charges, QM targets, the MD runs of each iteration,
    objective and optimizer, held-out validation, then a versioned force field that Simulate offers like the shipped
    ones. Simulate keeps the per-molecule step (typing and charges for one molecule).
@@ -58,7 +59,8 @@ Library workspace and the project document (UI-2) build on this.
 (the first of a tab group in front) and keeps the user's arrangement per workspace (`saveState`, in the
 window settings). The panels are the same objects in every workspace, so a new workspace or a new panel is a
 line in `WORKSPACES` plus a dock with an object name. Today's mapping: Build = molecules + Appearance;
-Calculate = pipeline, Machines, Appearance; Simulate = the Simulate panel's stepper (SIM-1 PR 2), the Surface builder and Run MD folder (the Jobs dock below); Analyze =
+Calculate = pipeline, Machines, Appearance; Simulate = the Simulate panel's stepper (SIM-1 PR 2), the Surface builder and Run MD folder (the Jobs dock below);
+Force fields (2026-12-29) = the Force field dock and, below, the Parameters tables; Analyze =
 the Table and Plot (UI-3) in front, surfaces, Appearance, the conformer table and spectra behind their tabs;
 Library = run folders under the output folder.
 

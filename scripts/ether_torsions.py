@@ -6,7 +6,7 @@
     python scripts/ether_torsions.py fit              # refit PFE_REFIT from the stored scans (prints V1..V3, kJ/mol)
     python scripts/ether_torsions.py decompose A      # the published profile of scan A, term by term
 
-The reference data is tests/data/ether_torsions_qm.json: relaxed torsion scans of small perfluoroethers, energies at
+The reference data is src/quantabench/md/data/ether_torsions_qm.json: relaxed torsion scans of small perfluoroethers, energies at
 wB97X-D3(BJ)/def2-TZVPP (PySCF, density fitting) on GFN2-xTB geometries (xtb 6.7.1, the scanned torsion held, every
 point relaxed again from its neighbours until none got lower). The molecules have no handed centre, so E(-phi) = E(phi)
 and only 0 to 180 degrees is stored. ``xtb_scan`` and ``single_points`` below are the two steps that made it.
@@ -25,10 +25,14 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "tests" / "data" / "ether_torsions_qm.json"
+sys.path.insert(0, str(ROOT / "src"))
+
+from quantabench.md.torsion_profile import SHIPPED as DATA  # noqa: E402
+from quantabench.md.torsion_profile import dihedral, shape_error, torsion_series  # noqa: E402
+
 KJ = 4.184
 COULOMB = 138.93545764438198          # kJ mol-1 nm e-2
-WEIGHT_KCAL = 3.0                     # the fit weights a point by exp(-E_QM / WEIGHT_KCAL)
+WEIGHT_KCAL = 3.0                     # the fit weights a point by exp(-E_QM / WEIGHT_KCAL), as shape_error does
 #: what each step of the fit determines, in this order: the C-O bond first, because its terms act while the C-C bond is scanned;
 #: then the C-C bond of a chain; then the C-C bond between two O, which needs both
 FITS = (
@@ -39,27 +43,7 @@ FITS = (
 
 
 def load(path: Path = DATA) -> dict:
-    return json.loads(Path(path).read_text())
-
-
-def dihedral(x: np.ndarray, q) -> float:
-    i, j, k, m = q
-    b0, b1, b2 = x[i] - x[j], x[k] - x[j], x[m] - x[k]
-    n = b1 / np.linalg.norm(b1)
-    v, w = b0 - (b0 @ n) * n, b2 - (b2 @ n) * n
-    return float(np.degrees(np.arctan2(np.cross(n, v) @ w, v @ w)))
-
-
-def _terms(tt) -> list[tuple[int, float, float]]:
-    """(n, phase in degrees, K in kcal/mol) of a dihedral type: E = sum K [1 + cos(n phi - phase)]."""
-    c = tt.coeffs
-    if tt.style == "opls":
-        return [(m, 0.0 if m % 2 else 180.0, 0.5 * v) for m, v in enumerate(c[:4], 1) if v]
-    return [(int(c[q + 1]), float(c[q + 2]), float(c[q])) for q in range(0, len(c), 3) if c[q]]
-
-
-def opls_terms(v) -> list[tuple[int, float, float]]:
-    return [(n, 0.0 if n % 2 else 180.0, 0.5 * x) for n, x in enumerate(v, 1)]
+    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 class Model:
@@ -73,7 +57,7 @@ class Model:
         self.mm = mm
         self.tm = tm = type_molecule(smiles, ff="oplsaa-pf", ether_torsions=ether_torsions)
         self.torsion = [int(i) for i in torsion]
-        replace = dict(replace or {})
+        series = {**{k: torsion_series(t.style, t.coeffs) for k, t in tm.dihedral_types.items()}, **(replace or {})}
         n = tm.n_atoms
         system = mm.System()
         for t in tm.atom_types:
@@ -98,7 +82,7 @@ class Model:
             f = mm.PeriodicTorsionForce()
             for i, j, k_, m, t in tm.dihedrals:
                 if t == label:
-                    for nn, phase, kk in replace.get(label, _terms(tm.dihedral_types[label])):
+                    for nn, phase, kk in series[label]:
                         f.addTorsion(i, j, k_, m, int(nn), math.radians(phase), kk * KJ)
             add(f, "torsion " + label)
         if tm.impropers or tm.mixing != "geometric":
@@ -202,14 +186,6 @@ def same_conformer(scan: dict, ether_torsions: str | None = "black2017", replace
     return [v - min(e) for v in e]
 
 
-def shape_error(qm, mm_) -> tuple[float, float]:
-    """(rms, largest) difference of two profiles after the weighted mean difference is taken out, kcal/mol."""
-    qm, mm_ = np.asarray(qm), np.asarray(mm_)
-    w = np.exp(-qm / WEIGHT_KCAL)
-    d = (mm_ - qm) - np.sum(w * (mm_ - qm)) / w.sum()
-    return float(np.sqrt(np.mean(d ** 2))), float(np.abs(d).max())
-
-
 def fit(data: dict, verbose: bool = True) -> dict[str, list[float]]:
     """V1..V3 in kcal/mol of the five refitted torsions, by label. Least squares on E_QM - E_MM(without the fitted terms)
     at geometries the force field relaxes from the QM ones (the points marked ``in_fit``; the others are a check), weights
@@ -220,7 +196,7 @@ def fit(data: dict, verbose: bool = True) -> dict[str, list[float]]:
         cols = [(lab, n) for lab, ns in spec.items() for n in ns]
         cur = {lab: [0.0, 0.0, 0.0] for lab in spec}
         for it in range(15):
-            replace = {k: opls_terms(v) for k, v in {**done, **cur}.items()}
+            replace = {k: torsion_series("opls", v) for k, v in {**done, **cur}.items()}
             rows, rhs, wts = [], [], []
             for si, s in enumerate(scans):
                 sc = data["scans"][s]
@@ -398,5 +374,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(ROOT / "src"))
     raise SystemExit(main(sys.argv[1:]))

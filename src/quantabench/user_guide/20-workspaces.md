@@ -1,11 +1,11 @@
 ---
 title: A tour of the workspaces
 order: 20
-keywords: workspaces, activity bar, build, calculate, simulate, analyze, library, docks, panels, layout, reset layout, pop out, dock all panels, molecules dock, pipeline, results, jobs, machines, appearance, model kit, sketch, table, plot, spectra, surfaces, 2D view, 3D view, playback bar, mouse mode, status bar, menus, toolbar, Alt+1, monolayer, projected area, surface excess
+keywords: workspaces, activity bar, build, calculate, simulate, force fields, analyze, library, docks, panels, layout, reset layout, pop out, dock all panels, molecules dock, pipeline, results, jobs, machines, appearance, model kit, sketch, table, plot, spectra, surfaces, 2D view, 3D view, playback bar, mouse mode, status bar, menus, toolbar, Alt+1, monolayer, projected area, surface excess
 ---
 
-QuantaBench's window is one pair of structure views with panels (docks) around it. Five **workspaces** arrange the
-docks for a task: Build, Calculate, Simulate, Analyze and Library. This chapter shows what every workspace shares,
+QuantaBench's window is one pair of structure views with panels (docks) around it. Six **workspaces** arrange the
+docks for a task: Build, Calculate, Simulate, Force fields, Analyze and Library. This chapter shows what every workspace shares,
 what each one is for, with its docks and main commands, how to arrange the docks, and how a typical task moves from
 one workspace to the next.
 
@@ -15,8 +15,8 @@ where they come up. Settings > Controls lists every key and lets you change it (
 
 ## Switching workspaces
 
-The **activity bar** down the left edge has a button per workspace. Click one, press **Alt+1** to **Alt+5** (⌥⌘1 to
-⌥⌘5 on macOS) in the order Build, Calculate, Simulate, Analyze, Library, or use **View > Workspace**. The window
+The **activity bar** down the left edge has a button per workspace. Click one, press **Alt+1** to **Alt+6** (⌥⌘1 to
+⌥⌘6 on macOS) for Build, Calculate, Simulate, Analyze, Library and Force fields, or use **View > Workspace**. The window
 opens in the workspace you left; the first time, in Calculate.
 
 A switch only moves the docks. The molecules, the selection, the views and every panel stay as they are, so nothing
@@ -266,6 +266,21 @@ panel, the Surface builder or `quantabench-cli md liquid-slab` / `md bulk-liquid
 Every MD run is a job in the Jobs dock, with its ns, ns/day and time left, pause and resume. Closing the window leaves
 it running, and the next window follows it again.
 
+## Force fields: parameters and their sources
+
+**Force fields** (Alt+6) shows the parameters a run would get. Its docks: Molecules on the left; Force field and
+Appearance on the right; Parameters at the bottom.
+
+- **Force field:** the force field with its options, buttons that give the selected molecules or the whole list their
+  parameters, and what the current molecule got: its grade, how much of it is published, and the torsions that still need a fit.
+  **Save** writes a report, **Use in Simulate** takes the choice to a run.
+- **Parameters** has five tables. **Molecules** is what each molecule of the list got and which groups are missing.
+  **One molecule** has every value with its source, and a line you select marks its atoms in the views. **Compare** puts
+  molecules, force fields or finished runs side by side. **Fits** draws a torsion against quantum chemistry and reads fits
+  to liquids. **Published values** are the tables themselves.
+
+It has [a chapter of its own](37-force-fields.md).
+
 ## Analyze: tables, plots, spectra and surfaces
 
 ![The Analyze workspace: the table, a plot of two columns and the selected molecule](img/analyze.png)
@@ -411,7 +426,7 @@ workspace only, also after a restart.
   puts it back. **View > Dock all panels** (Ctrl+Shift+D) brings every popped-out dock back. A popped-out dock is part
   of the workspace's arrangement, so Analyze can keep its Plot in a window of its own while Calculate does not.
 - **View > Reset layout** puts the current workspace back to its default arrangement; **View > Reset all workspace
-  layouts** does it for all five.
+  layouts** does it for all six.
 
 The arrangements are kept on this computer with the window's other settings (the registry on Windows), not in the
 shared settings.json.

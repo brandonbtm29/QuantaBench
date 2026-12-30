@@ -132,6 +132,7 @@ SPECS: tuple[ActionSpec, ...] = (
     ActionSpec("workspace.build", "Build workspace", "Workspace", (_ws(1),)),
     ActionSpec("workspace.calculate", "Calculate workspace", "Workspace", (_ws(2),)),
     ActionSpec("workspace.simulate", "Simulate workspace", "Workspace", (_ws(3),)),
+    ActionSpec("workspace.forcefields", "Force fields workspace", "Workspace", (_ws(6),)),      # came last: the others keep their keys
     ActionSpec("workspace.analyze", "Analyze workspace", "Workspace", (_ws(4),)),
     ActionSpec("workspace.library", "Library workspace", "Workspace", (_ws(5),)),
     # ---------------------------------------------------------------- Playback bar and the molecule list
@@ -230,7 +231,7 @@ PRESETS: dict[str, Preset] = {
     "quantabench": Preset(
         "quantabench", "QuantaBench (default)",
         "QuantaBench's own keymap: the platform's standard keys (Open, Save, Undo, Paste, Find...), Ctrl+1-4 for "
-        "the mouse modes, workspaces on " + ("Command+Option+1-5" if MAC else "Alt+1-5") + ", and plain keys only "
+        "the mouse modes, workspaces on " + ("Command+Option+1-6" if MAC else "Alt+1-6") + ", and plain keys only "
         "in the structure views (arrows step conformers and molecules, X/Y/Z look down an axis)."),
     "avogadro": Preset(
         "avogadro", "Avogadro 2",
@@ -535,6 +536,16 @@ def dispatch_key(event, widget: QWidget) -> bool:
             break
         w = w.parentWidget()
     return False
+
+
+def pressed(event, widget: QWidget, names: Iterable[str]) -> str:
+    """The one of ``names`` that a key press in ``widget`` stands for ("" for none), by the window's keymap or else the default keys. For
+    further widgets with the commands of an action that exists already: a named action is made once (tests/test_gui_controls.py)."""
+    w = widget
+    while w is not None and not isinstance(getattr(w, "keymap", None), Keymap):
+        w = w.parentWidget()
+    typed = _candidates(event)
+    return next((n for n in names if any(k == t for k in (w.keymap.keys(n) if w is not None else default_keys(n)) for t in typed)), "")
 
 
 class KeyDispatcher(QObject):

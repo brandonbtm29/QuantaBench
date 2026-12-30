@@ -8,7 +8,6 @@ skipped."""
 
 import functools
 import hashlib
-import importlib.util
 import json
 import math
 from pathlib import Path
@@ -441,6 +440,19 @@ def test_cli_build_and_report(tmp_path, capsys):
     assert main(["ff", "report", str(tmp_path)]) == 2
 
 
+@pytest.mark.parametrize("ff", ["oplsaa-pf", A.KEY])
+def test_overridden_charges_are_called_that_everywhere(tmp_path, capsys, ff):
+    over = tmp_path / "q.json"
+    over.write_text(json.dumps({"charges": {"types": {"opls_956": -0.264}, "balance": "opls_957"}, "source": "made up"}), encoding="utf-8")
+    tm = F.type_molecule("CCCF", "1-fluoropropane", ff, overrides=json.loads(over.read_text(encoding="utf-8")))
+    assert "- Charges: the user's overrides (overridden)." in A.report(tm) and "the charges are the user's overrides" in A.grade(tm)[1]
+    assert {r["status"] for r in A.provenance(tm) if r["kind"] == "charge"} == {A.OVERRIDDEN}
+    assert "- Charges: the" in (plain := A.report(F.type_molecule("CCCF", "", ff))) and "(published). They sum to" in plain
+    if ff == A.KEY:
+        assert cli.main(["ff", "build", "CCCF", "--overrides", str(over)]) == 0
+        assert "Charges: the user's overrides (overridden)" in capsys.readouterr().out
+
+
 def test_cli_resolves_a_file(tmp_path):
     from quantabench import cli_ff
 
@@ -506,10 +518,9 @@ def test_gas_phase_openmm_minimization(refused, tmp_path, name):
 
 
 # ----------------------------------------------------------------------------------------------- the census
-def test_census_script_groups_and_greedy_order():
-    spec = importlib.util.spec_from_file_location("ff_census", ROOT / "scripts" / "ff_census.py")
-    C = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(C)
+def test_census_groups_and_greedy_order():
+    from quantabench.md import ff_census as C
+
     typed, refused = C.census(["CCCCCC", REFUSED["butyl heptafluorobutyrate"], REFUSED["1,2-dichlorotetrafluoroethane"], SDS, "C[Si](C)(C)C(F)(F)F"])
     assert typed == 1 and [i for i, _g, _w in refused] == [1, 2, 3, 4]
     groups = {i: g for i, g, _w in refused}

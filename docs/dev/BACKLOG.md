@@ -1950,7 +1950,21 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
   Any organic molecule gets parameters with their sources and a grade. It types the 61 fluorinated σ liquids `oplsaa-pf` refuses: 40 with some fallbacks, 21 with mostly fallbacks.
 - **Left:** (1) the validation plan of docs/FORCEFIELDS.md on a GPU, the charge scheme first; (2) a command for the relaxed torsion scan and the fit, which is done by hand now;
   (3) charges that keep the published values of the atoms that have them and compute only the rest, because one scale for all of a molecule makes perfluoroalkyl charges too large;
-  (4) CM5 from a real Hirshfeld analysis, for which no installed program has the numbers; (5) silicon, 103 molecules of the PFAS list; (6) the workspace itself: docs/FORCE_FIELD_WORKSPACE.md.
+  (4) CM5 from a real Hirshfeld analysis, for which no installed program has the numbers; (5) silicon, 103 molecules of the PFAS list.
+- **The workspace, reading side · in-PR 2026-12-29 (branch `claude/project-thread-5jejg4`):** Force fields on the activity bar: coverage, one molecule's parameters with sources,
+  comparison, torsion curves over a scan, fits to liquids, published values; `ff list`, `ff coverage`, `ff compare`, `ff torsion`, `ff fits`; `md.ff_compare`, `md.ff_census` (from the script),
+  `md.ff_catalog`, `md.torsion_profile`, `md.ff_fits`; a chapter in the user guide. **Left:** the relaxed scan as a Calculate task with the torsion fit behind it, and the Validate view
+  (docs/FORCE_FIELD_WORKSPACE.md).
+- **Found on the way, not changed (2026-12-29):** (a) `oplsaa-any` can take a C=C torsion for a single bond beside it: methyl acrylate's HC-CM-C_2-OS gets X-CM-CM-X and
+  turns over 62 kJ/mol, so it needs a rule against double-bond terms on single bonds; (b) `oplsaa-any` with `--ff-charges mmff`, `cm5` or `gfn2` also takes stand-ins for
+  Lennard-Jones and bonded terms of molecules `oplsaa-pf` types, so runs that differ in the charge scheme differ in more than charges; (c) `type_oplsaa_pf` does not mark the
+  fitted C-O-C angle of a hydrofluoroether as a transfer in `ff.params` (the grade counts it since this change); (d) `md ff-surrogate` slows down badly when other programs
+  keep the cores busy, because numpy's threaded linear algebra waits for them; `md.torsion_profile` avoids it and says how; (e) `ff_surrogate.json` lacks what the
+  surrogate expects of the unchanged force field, which `md.ff_fits` reads from the report instead; (f) `ff report` on the folder of a mixture prints its main
+  molecule twice; (g) docs/FORCEFIELDS.md gives the barriers from the search of `scripts/ether_torsions.py`, and the fuller one behind `ff torsion` finds lower ones where the chain has
+  more than one conformer; (h) the tests of the window keep every window they closed in memory: about 195 of them and 7.6 GB after the GUI test files
+  (Linux, with torch), which GitHub's macOS runner with its 7 GB does not hold. Its job runs 30 test files per process now. Deleting each closed window after its test
+  (`deleteLater()` from conftest) halves the memory, but crashes in `~QObject` of a posted deletion, about 30 tests after test_gui_job_progress.py starts; find that first.
 - **Open questions (in the PR):** the default charge scheme, and which group is validated first.
 
 ## SIGMA-ERR-1: σ's error bar from 0.5-ns blocks and the blocking plateau · in-PR 2026-12-15 (branch `feat/sigma-block-errors`); the headline is needs-Brandon

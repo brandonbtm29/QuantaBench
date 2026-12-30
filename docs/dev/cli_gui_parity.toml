@@ -325,11 +325,11 @@ why = "force-field fitting has no window yet (design note below)"
 
 ["md ff-step"]
 state = "none"
-why = "force-field fitting has no window yet (design note below)"
+why = "the fit has no window yet (design note below); its result opens in Force fields > Parameters > Fits"
 
 ["md ff-surrogate"]
 state = "none"
-why = "force-field fitting has no window yet (design note below)"
+why = "the fit has no window yet (design note below); its result opens in Force fields > Parameters > Fits"
 
 ["md water-slab"]
 state = "partial"
@@ -1171,17 +1171,88 @@ gui = "Tools > Settings..."
 "--show-token" = "control: Machines > Shared token"
 
 ["ff"]
-state = "none"
-why = "the group of the two below"
+state = "gui"
+gui = "Force fields workspace"
 
 ["ff build"]
-state = "none"
-why = "planned for the Force Fields workspace (docs/FORCE_FIELD_WORKSPACE.md); Simulate types a molecule with the same parameters"
+state = "gui"
+gui = "Force fields > Force field dock, Parameters > One molecule"
+["ff build".options]
+"molecule" = "control: the Molecules dock; the current molecule"
+"--out" = "control: Force field dock > Save > Report folder..."
+"--name" = "fixed: the molecule's name in the Molecules dock"
+"--charges" = "control: Force field dock > More options > Charges, with oplsaa-any chosen"
+"--fccf-torsion" = "control: Force field dock > More options > F-C-C-F torsion"
+"--ether-torsions" = "control: Force field dock > More options > Perfluoroether torsions"
+"--overrides" = "control: Force field dock > More options > Parameter overrides"
+"--seed" = "control: Force field dock > More options > Geometry seed"
+"--all" = "control: Parameters > One molecule, Only what is not published unticked"
 
 ["ff table"]
 state = "cli"
 why = "only for a computer without internet: the window fetches the table by itself the first time"
 
 ["ff report"]
-state = "none"
-why = "planned for the Force Fields workspace; an MD run folder has ff_report.md"
+state = "gui"
+gui = "Force fields > Force field dock > Add folder..., Parameters > One molecule"
+["ff report".options]
+"path" = "control: Force field dock > Add folder..."
+
+["ff list"]
+state = "gui"
+gui = "Force fields > Force field dock > Force field and its info button, Parameters > Published values"
+["ff list".options]
+"forcefield" = "control: Published values > the list of force fields"
+"--find" = "control: Published values > the search field"
+"--kind" = "control: Published values > the list of kinds, one at a time"
+"--units" = "control: Tools > Settings... > Display"
+
+["ff coverage"]
+state = "gui"
+gui = "Force fields > Force field dock > All molecules, Parameters > Molecules"
+["ff coverage".options]
+"molecules" = "control: the Molecules dock; Add folder... for typed ones"
+"--file" = "control: File > Open..."
+"--smiles-col" = "control: Pipeline dock > Input > Table SMILES column"
+"--id-col" = "control: Pipeline dock > Input > Table ID column"
+"--ff" = "control: Force field dock > Force field"
+"--charges" = "control: Force field dock > More options > Charges, with oplsaa-any chosen"
+"--groups" = "control: the list beside the Molecules table"
+"--out" = "control: Molecules > Save table..."
+
+["ff compare"]
+state = "gui"
+gui = "Force fields > Parameters > Compare"
+["ff compare".options]
+"items" = "control: the rows selected in Parameters > Molecules; Add folder... for runs"
+"--ff" = "control: Force field dock > Force field, then Selected molecules for each"
+"--ether-torsions" = "control: Force field dock > More options > Perfluoroether torsions, then Selected molecules for each"
+"--charges" = "control: Force field dock > More options > Charges, then Selected molecules for each"
+"--overrides" = "control: Force field dock > More options > Parameter overrides, then Selected molecules for each"
+"--by" = "control: Compare > Line up"
+"--show" = "control: Compare > Show"
+"--kind" = "control: Compare > the list of kinds, one at a time"
+"--find" = "control: Compare > the search field"
+"--units" = "control: Tools > Settings... > Display"
+"--out" = "control: Compare > Save table..."
+
+["ff torsion"]
+state = "gui"
+gui = "Force fields > Parameters > Fits"
+["ff torsion".options]
+"scans" = "control: Fits > Open > Torsion scan..."
+"--scan" = "control: the list of scans in Fits"
+"--ff" = "control: Force field dock > Force field, then Fits > Add chosen force field"
+"--ether-torsions" = "control: Force field dock > More options > Perfluoroether torsions, then Fits > Add chosen force field"
+"--overrides" = "control: Force field dock > More options > Parameter overrides, then Fits > Add chosen force field"
+"--no-full" = "fixed: the whole circle is drawn"
+"--step" = "fixed: a point every 10 degrees"
+"--units" = "control: Tools > Settings... > Display"
+"--figure" = "control: Fits > Save figure..."
+
+["ff fits"]
+state = "gui"
+gui = "Force fields > Parameters > Fits > Open > Fit to liquids..."
+["ff fits".options]
+"folders" = "control: Fits > Open > Fit to liquids..., one after another"
+"--out" = "control: Fits > Save table..."

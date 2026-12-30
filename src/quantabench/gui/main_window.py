@@ -212,6 +212,8 @@ class MainWindow(QMainWindow):
         self.surface_dialog = None
         self._shown_key = None            # (molecule id, built result or None) in the views; see _views_key
         self._surface_preview = False     # the 3D view shows the Surface Builder's system, not the molecule
+        self.shown_mol = None             # the RDKit molecule in the views, whose atom numbers the selection holds
+        self._structure: tuple = ("", None)     # (name, charges) of a molecule ``show_structure`` brought into the views
         self.selection = SelectionModel(self)
         # Every action's keys (UI-9): the keymap kept per computer in the window settings (Settings > Controls)
         self.keymap = keymap_mod.Keymap(self, _window_settings())
@@ -266,6 +268,7 @@ class MainWindow(QMainWindow):
             clipboard,
             computer_pause,
             finder_dialog,
+            forcefield_panel,
             help_search,
             import_action,
             job_monitor,
@@ -288,7 +291,8 @@ class MainWindow(QMainWindow):
         )
 
         for panel in (spectra_panel, surface_panel, table_panel, plot_panel, project_actions, import_action,
-                      computer_pause, machines_panel, machine_monitor, job_monitor, simulate_panel, run_queue_panel, campaigns_panel, update_action,
+                      computer_pause, machines_panel, machine_monitor, job_monitor, simulate_panel, run_queue_panel, campaigns_panel, forcefield_panel,
+                      update_action,
                       help_search, finder_dialog, user_guide_window, clipboard, sketcher_dock, model_kit, clean_up, review_panel,
                       results_fold, popout):
             try:
@@ -1062,7 +1066,7 @@ class MainWindow(QMainWindow):
         self.library_dock = dock
 
     def _build_workspace_menu(self) -> None:
-        """View > Workspace (Alt+1 ... Alt+5), Reset layout, and toggles for the docks UI-1 added."""
+        """View > Workspace (Alt+1 ... Alt+6), Reset layout, and toggles for the docks UI-1 added."""
         view = next((a.menu() for a in self.menuBar().actions()
                      if a.menu() is not None and a.text().replace("&", "") == "View"), None)
         if view is None:
@@ -1085,7 +1089,7 @@ class MainWindow(QMainWindow):
             view.addAction(d.toggleViewAction())
 
     def set_workspace(self, key: str) -> None:
-        """Switch to workspace ``key`` ("build", "calculate", "simulate", "analyze", "library")."""
+        """Switch to workspace ``key`` ("build", "calculate", "simulate", "forcefields", "analyze", "library")."""
         self.workspaces.switch(key)
 
     def default_dock_sizes(self, key: str) -> None:
@@ -1100,6 +1104,9 @@ class MainWindow(QMainWindow):
             self.resizeDocks(right[:1], [width], Qt.Orientation.Horizontal)
         if not self.bottom_dock.isHidden():    # Analyze's table: room for a dozen rows; elsewhere the conformers
             self.resizeDocks([self.bottom_dock], [300 if key == "analyze" else 190], Qt.Orientation.Vertical)
+        params = getattr(self, "parameters_dock", None)
+        if params is not None and not params.isHidden():       # Force fields: its tables and plots are what the page is for
+            self.resizeDocks([params], [max(310, int(0.36 * self.height()))], Qt.Orientation.Vertical)
 
     # ------------------------------------------------------------------ playback bar and status bar
     def _on_playback_index(self, i: int) -> None:
@@ -1160,7 +1167,9 @@ class MainWindow(QMainWindow):
         n = self.model.rowCount()
         parts = [f"{n:,} molecule{'s' if n != 1 else ''}"]
         row = self._current_row()
-        if row is not None:
+        if self.structure_shown():                 # not the list's molecule
+            parts.append(self._structure[0] or "another molecule")
+        elif row is not None:
             parts.append(row.id)
             res = self._shown_res
             if res is not None and res.conformers:
@@ -1784,10 +1793,11 @@ class MainWindow(QMainWindow):
             self.viewer.clear()
             self.viewer2d.clear()
         self._shown_key = None
-        self._shown_res = None
+        self._shown_res = self.shown_mol = None
         self.mol_info.setText("")
         self._clear_notes()
         self.props_view.setText("")
+        self._update_molecule_status()
         self.setWindowTitle(f"QuantaBench {__version__}")
 
     def selected_input(self) -> inputs_mod.MoleculeInput | None:
@@ -1892,6 +1902,7 @@ class MainWindow(QMainWindow):
         c = res.conformers[row]
         self.viewer.show_rdkit(res.mol, c.conf_id, reset_camera=reset_camera, charges=c.charges)
         self.viewer2d.show_rdkit(res.mol, c.conf_id, reset_camera=reset_camera)
+        self.shown_mol = res.mol
         self._apply_2d_options(c.charges)
 
     def _preview_input(self, inp) -> None:
@@ -1910,9 +1921,45 @@ class MainWindow(QMainWindow):
                 AllChem.MMFFOptimizeMolecule(mol)
             self.viewer.show_rdkit(mol, -1)
             self.viewer2d.show_rdkit(mol, -1)
+            self.shown_mol = mol
             self._apply_2d_options(None)
         except Exception as exc:
             self.log(f"preview failed for {inp.id}: {exc}")
+
+    def show_structure(self, mol, charges=None, name: str = "") -> bool:
+        """Show ``mol`` (explicit hydrogens, one conformer) in both views in place of the selected molecule: a molecule of an MD
+        run folder, or the form a force field typed when it is not the one in the list (``gui.forcefield_panel``). The status bar
+        gives its ``name``, and the conformer table and the playback bar are empty meanwhile: they are the list's molecule's. False
+        while the Surface Builder or a Model Kit edit owns the view. ``show_selected`` goes back."""
+        if self._surface_preview or self.kit_owns_view():
+            return False
+        self.selection.clear()                     # the numbers of another structure
+        self._shown_key = self._shown_res = None
+        self._fill_conformers(None)
+        self._structure = (name, charges)
+        self.viewer.show_rdkit(mol, -1, charges=charges)
+        self.viewer2d.show_rdkit(mol, -1)
+        self.shown_mol = mol
+        self._apply_2d_options(charges)
+        self._update_molecule_status()
+        return True
+
+    def structure_shown(self) -> bool:
+        """The views show a molecule of ``show_structure``, not the list's."""
+        return self._shown_key is None and self.shown_mol is not None and not self._surface_preview and not self.kit_owns_view()
+
+    def show_selected(self) -> None:
+        """The molecule selected in the list back in the views, after ``show_structure``; empty views when none is selected."""
+        if self._shown_key is not None or self._surface_preview:
+            return
+        if self._current_row() is not None:
+            self._on_molecule_selected()
+        elif self.structure_shown():
+            self.selection.clear()
+            self.viewer.clear()
+            self.viewer2d.clear()
+            self.shown_mol = None
+            self._update_molecule_status()
 
     def _show_info(self, res: MoleculeResult) -> None:
         d = res.descriptors
@@ -2434,7 +2481,7 @@ class MainWindow(QMainWindow):
 
     def _preview_surface(self, system, reset_camera: bool = True) -> None:
         self.selection.clear()           # molecule indices mean other atoms in the slab system
-        self._shown_key = None
+        self._shown_key = self.shown_mol = None
         self._surface_preview = True
         self.viewer2d.clear()            # the 2D depiction is for molecules, not slabs: hide it meanwhile
         self.viewer2d.setVisible(False)
@@ -2484,7 +2531,7 @@ class MainWindow(QMainWindow):
         res = self._shown_res
         row = max(0, self.conf_table.currentRow())
         charges = res.conformers[row].charges if res is not None and row < len(res.conformers) else None
-        self._apply_2d_options(charges)
+        self._apply_2d_options(self._structure[1] if self.structure_shown() else charges)
 
     def _apply_2d_options(self, charges) -> None:
         mode = self.label_box.currentData()

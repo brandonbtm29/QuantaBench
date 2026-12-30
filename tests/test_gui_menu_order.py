@@ -27,7 +27,7 @@ def test_the_groups_of_the_two_menus(tmp_path):
         view, tools = _texts(win, "View"), _texts(win, "Tools")
         assert all(view) and all(tools)                                                    # no two lines in a row, none at an end
         assert view[0][:4] == ["Workspace", "Show 2D", "Hydrogens in 2D", "Mouse mode"]
-        assert view[1][0] == "Molecules" and view[2][:3] == ["Pipeline", "Simulate", "Jobs"] and view[3][:4] == ["Results", "Spectra", "Table", "Plot"]
+        assert view[1][0] == "Molecules" and view[2][:5] == ["Pipeline", "Simulate", "Force field", "Parameters", "Jobs"] and view[3][:4] == ["Results", "Spectra", "Table", "Plot"]
         flat = [t for g in view for t in g]
         assert len(flat) == len(set(flat)) and {"Reset layout", "Pop out panel", "Dock all panels"} <= set(view[-1])
         assert {d.toggleViewAction().text() for d in win.findChildren(QDockWidget)} <= set(flat)

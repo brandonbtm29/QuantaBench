@@ -1,13 +1,14 @@
 # Architecture
 
 ```
-            +----------------------- GUI (PySide6) -------------------------+
-            | Build     |  Molecules dock | 2D view | 3D view | workspace's  |
-            | Calculate |                 | playback bar      | docks        |
-            | Simulate  |  Conformers, Log; Analyze: Table, Plot, Spectra    |
-            | Analyze   |  Settings | Surface builder | Library | Machines   |
-            | Library   |  (activity bar: gui.workspaces)                    |
-            +-----------------------------+---------------------------------+
+            +------------------------- GUI (PySide6) --------------------------+
+            | Build        |  Molecules dock | 2D view | 3D view | workspace's  |
+            | Calculate    |                 | playback bar      | docks        |
+            | Simulate     |  Conformers, Log; Analyze: Table, Plot, Spectra    |
+            | Force fields |  Force field | Parameters (tables, torsion fits)   |
+            | Analyze      |  Settings | Surface builder | Library | Machines   |
+            | Library      |  (activity bar: gui.workspaces)                    |
+            +-----------------------------+------------------------------------+
                                           | QThread workers (never block the UI)
             +--------------- CLI (argparse) --------------+
                                           |
@@ -111,6 +112,8 @@
 | `md.transport`, `md.transport_analysis` | SIM-5: a bulk liquid under a cosine-shaped acceleration, for its viscosity and self-diffusion: the folder (parts `bulk` and `flow`, both engines), the step between the parts (`write_flow_start`, called by the supervisor), the box correction; the analysis and its report. `cli_md_transport`. |
 | `md.basis_sums`, `md.reweight` | FF-3: the energy of a bulk liquid's saved frames as sums that the parameters multiply (r⁻¹², r⁻⁶, Ewald sums per pair of charge classes, the torsions' cosines; `compute`, `check` against the engine's energies); from them the gradients of the density and ΔHvap, reweighting, and a least-squares step shared by several liquids (`gradients`, `reweight`, `fit_step`, `next_overrides`). `cli_md_ff`. |
 | `md.ff_surrogate` | FF-3: what all bulk-liquid runs of a refit say together: the parameters in which they differ (`differences`), a Gaussian process per liquid and property from values and gradients (`build`), each run predicted from the others (`left_out`), the best shared set (`best`) and the runs to do next (`proposals`); `md ff-surrogate` |
+| `md.ff_compare`, `md.ff_census`, `md.ff_catalog` | FF-PIPE, the Force fields page: a molecule typed or read from a folder with its grade (`Entry`, `type_one`, `type_many`, `read_entries`), the parameters of several lined up by name or atom by atom (`compare`, `parameters`, `select`); the groups a list lacks in the published tables and the best order to add them (`coverage`, `missing`, `groups_table`); the force fields on offer and their published values (`force_fields`, `table`, `find`). `cli_ff` (`ff list`, `ff coverage`, `ff compare`), `gui.forcefield_panel`, `gui.forcefield_tables`. |
+| `md.torsion_profile`, `md.ff_fits` | FF-PIPE: a force field's gas-phase energy around one bond against a relaxed scan, in NumPy (`read_scans`, `shipped`, `profile`, `figure`), and the files of `md ff-step` and `md ff-surrogate` read for viewing (`read_fit`, `side_by_side`). `cli_ff_fit` (`ff torsion`, `ff fits`), `gui.forcefield_fits`. |
 | `md.water`, `md.water_slab`, `md.water_slab_analysis` | MD-WATER-1: the rigid water models and counter-ions; a layer of water with a film on both surfaces, or clean, and a vacuum or another liquid beyond it (`write_water_slab`, `Oil`; one part, `slab`, OpenMM only; `rigid_record` lists the constraints and virtual sites for `openmm_engine.rigid_model`); σ from the test area, the surface pressure, the film's coverage, tilt and profiles. `cli_md_water`. |
 | `md.liquid_structure` | MD-STRUCT-1: a slab's saved frames → g(r), touching molecules, torsions, the groups the vapour sees, how the molecules lie (`analyze(folder)` → dict, `write_report`, `saved`, `format_table`); no new MD. `cli_md_structure`, `gui.liquid_structure_dialog`. |
 | `md.run_queue` | RUN-QUEUE-1: run folders worked through one after another on one computer by a process of its own (`Worker.work`, `start`); `queue.json` is what is wanted (`add`, `move`, `remove`, `pause`, `resume`, `retry`), `state.json` what happened, each with one writer; `overview` is what the dock and `md queue` show. `cli_md_queue`, `gui.run_queue_panel`. |
@@ -119,7 +122,8 @@
 | `md.telemetry` | SIM-1: `LogTail` (a growing LAMMPS log read incrementally: thermo rows, `Performance:`, errors, `QB_*` tags), `SpeedMeter` (ns/day over the last minutes), ETA, alerts (errors, temperature off target, a log that stopped growing). |
 | `md.bench` | MD-BENCH-1/2: this machine's LAMMPS ns/day on a cached liquid C6F14 box (by default a 3,800-atom slab with vacuum, as surface-tension runs have; bulk boxes on request) per accelerator (OpenMP, GPU package, KOKKOS) and long-range variant, `lmp -h`, `Performance:`, k-space grid and timing-breakdown parsing, the CPU/GPU `run 0` pressure check, the registry record (`MachineProfile.md_throughput`, keys `<variant>[@slab]`), its display, the scaling rule (`scaled_rate`) and run-time estimates (`md estimate`); `md.long_range`'s recommendation takes its speeds from it. MD-BENCH-3: `outdated` / `rerun_note` / `notice_due` / `status`, the question asked when a release changed the benchmark (`MD_BENCH_VERSION`, `VERSION_CHANGES`; Not now remembered per machine and version; a worker reports it in `/v1/info` and runs it on `POST /v1/bench`). |
 | `gui.main_window` | Window, docks, toolbars, the Appearance dock, the status line, the 2D/3D splitter and the shared selection; File > Open run folder, Build > Resume run folder. |
-| `gui.workspaces` | UI-1's task workspaces: `WORKSPACES` (Build, Calculate, Simulate, Analyze, Library: the docks each shows, by object name and area) and `WorkspaceManager` (the activity bar, switching, each workspace's own `saveState` kept in the window settings, Reset layout). |
+| `gui.workspaces` | UI-1's task workspaces: `WORKSPACES` (Build, Calculate, Simulate, Force fields, Analyze, Library: the docks each shows, by object name and area) and `WorkspaceManager` (the activity bar, switching, each workspace's own `saveState` kept in the window settings, Reset layout). |
+| `gui.forcefield_panel`, `gui.forcefield_tables`, `gui.forcefield_fits` | The Force fields workspace (FF-PIPE; docs/FORCE_FIELD_WORKSPACE.md): `ForceFieldPanel` holds the choice, the typed molecules and the current one, and maps its atoms to the conformer in the view; `ParametersPanel` has the five tables, whose rows mark atoms through `win.selection`. Typing and torsion curves run on worker threads. |
 | `gui.playback` | `PlaybackBar` under the view: first / previous / play / next / last, a slider, a label and a rate; it holds only an index and a count, so conformers now and frames or molecules later. |
 | `gui.library_panel` | The Library dock: `find_run_folders` (run folders under the output folder, read-only, off the GUI thread) and `LibraryPanel` (filter, sort, Open, Resume). |
 | `gui.molecule_list` | The Molecules dock for any number of molecules: `MoleculeTableModel` (light rows), `MoleculeFilter` (search, status), `MoleculeListView`, and `ResultStore` (`win.results`: full results read back from run folders on selection, LRU of 12; imports pinned). |

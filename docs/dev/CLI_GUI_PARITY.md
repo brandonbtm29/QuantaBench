@@ -97,6 +97,9 @@ What the four commands do in a row: `md ff-gradients` says which parameters a li
 liquids at once, and `md ff-surrogate` learns from all runs of a refit. Each reads bulk-liquid folders and the last two write
 overrides files.
 
+Since 2026-12-29 the results of the last two open in the Force fields workspace, under Parameters > Fits: the parameters before and after, the
+liquids, several fits side by side, and the overrides file handed to the set-up. The fit itself still runs on the command line.
+
 A window for it, opened from Simulate > Runs as **Refit...**:
 
 1. **Runs.** The bulk-liquid folders under the output folder, ticked like the Write up window's list. A run without saved frames
@@ -127,7 +130,7 @@ Table when both are done. The pairing is `pair`'s code. Size: one to two days, m
 
 <!-- parity tables: begin (scripts/write_parity_doc.py) -->
 
-quantabench-cli has 114 commands and groups with 1117 options. 42 are in the window in full, 35 in part, 9 not at all, and 28 stay on the command line by choice. Of the 841 options of the commands in the window, 563 have a control, 52 are fixed there, 146 cannot be reached and 80 stay on the command line by choice.
+quantabench-cli has 119 commands and groups with 1156 options. 50 are in the window in full, 35 in part, 6 not at all, and 28 stay on the command line by choice. Of the 892 options of the commands in the window, 604 have a control, 55 are fixed there, 146 cannot be reached and 87 stay on the command line by choice.
 
 ## Every command
 
@@ -155,8 +158,8 @@ quantabench-cli has 114 commands and groups with 1117 options. 42 are in the win
 | `md transport-properties` | in the window, options missing | Simulate dock > Runs > Viscosity |
 | `md ff-gradients` | not in the window | force-field fitting has no window yet (design note below) |
 | `md ff-reweight` | not in the window | force-field fitting has no window yet (design note below) |
-| `md ff-step` | not in the window | force-field fitting has no window yet (design note below) |
-| `md ff-surrogate` | not in the window | force-field fitting has no window yet (design note below) |
+| `md ff-step` | not in the window | the fit has no window yet (design note below); its result opens in Force fields > Parameters > Fits |
+| `md ff-surrogate` | not in the window | the fit has no window yet (design note below); its result opens in Force fields > Parameters > Fits |
 | `md water-slab` | in the window, options missing | Simulate dock > Set up: Film on water; Water and another liquid |
 | `md water-slab-properties` | in the window, options missing | Simulate dock > Runs > Surface tension; Tools > Surface tension isotherm... > Add films from MD... |
 | `md water-surface` | in the window, options missing | Simulate dock > Set up: Surface energy (one molecule through the surface) |
@@ -221,10 +224,15 @@ quantabench-cli has 114 commands and groups with 1117 options. 42 are in the win
 | `pubchem enrich` | command line by choice | batch plumbing for QSAR tables; Table > Look up measured values and Tools > Measured properties cover single look-ups |
 | `pubchem targets` | command line by choice | batch plumbing for QSAR tables; its output joins the Table with Join columns from a CSV file |
 | `pubchem lookup` | in the window, options missing | Molecules dock > Add (a name or CAS number); Tools > Measured properties... |
-| `ff` | not in the window | the group of the two below |
-| `ff build` | not in the window | planned for the Force Fields workspace (docs/FORCE_FIELD_WORKSPACE.md); Simulate types a molecule with the same parameters |
-| `ff report` | not in the window | planned for the Force Fields workspace; an MD run folder has ff_report.md |
+| `ff` | in the window | Force fields workspace |
+| `ff build` | in the window | Force fields > Force field dock, Parameters > One molecule |
+| `ff report` | in the window | Force fields > Force field dock > Add folder..., Parameters > One molecule |
 | `ff table` | command line by choice | only for a computer without internet: the window fetches the table by itself the first time |
+| `ff list` | in the window | Force fields > Force field dock > Force field and its info button, Parameters > Published values |
+| `ff coverage` | in the window | Force fields > Force field dock > All molecules, Parameters > Molecules |
+| `ff compare` | in the window | Force fields > Parameters > Compare |
+| `ff torsion` | in the window | Force fields > Parameters > Fits |
+| `ff fits` | in the window | Force fields > Parameters > Fits > Open > Fit to liquids... |
 | `measured` | in the window, options missing | Tools > Measured properties...; for a list: Table > Look up measured values |
 | `conformers` | command line by choice | the group's own entry: it only lists its commands |
 | `conformers compare` | command line by choice | developer tool: compares two programs' conformer sets for validation |
@@ -1426,6 +1434,106 @@ Molecules dock > Add (a name or CAS number); Tools > Measured properties....
 | `--experimental` | control | Tools > Measured properties... |
 | `--cache` | fixed in the window | this computer's |
 | `--offline` | not reachable | only on the command line |
+
+### `ff build`
+
+Force fields > Force field dock, Parameters > One molecule.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `molecule` | control | the Molecules dock; the current molecule |
+| `--out` | control | Force field dock > Save > Report folder... |
+| `--name` | fixed in the window | the molecule's name in the Molecules dock |
+| `--charges` | control | Force field dock > More options > Charges, with oplsaa-any chosen |
+| `--fccf-torsion` | control | Force field dock > More options > F-C-C-F torsion |
+| `--ether-torsions` | control | Force field dock > More options > Perfluoroether torsions |
+| `--overrides` | control | Force field dock > More options > Parameter overrides |
+| `--seed` | control | Force field dock > More options > Geometry seed |
+| `--all` | control | Parameters > One molecule, Only what is not published unticked |
+| `--json` | command line by choice | output for scripts |
+
+### `ff report`
+
+Force fields > Force field dock > Add folder..., Parameters > One molecule.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `path` | control | Force field dock > Add folder... |
+| `--json` | command line by choice | output for scripts |
+
+### `ff list`
+
+Force fields > Force field dock > Force field and its info button, Parameters > Published values.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `forcefield` | control | Published values > the list of force fields |
+| `--find` | control | Published values > the search field |
+| `--kind` | control | Published values > the list of kinds, one at a time |
+| `--units` | control | Tools > Settings... > Display |
+| `--json` | command line by choice | output for scripts |
+
+### `ff coverage`
+
+Force fields > Force field dock > All molecules, Parameters > Molecules.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `molecules` | control | the Molecules dock; Add folder... for typed ones |
+| `--file` | control | File > Open... |
+| `--smiles-col` | control | Pipeline dock > Input > Table SMILES column |
+| `--id-col` | control | Pipeline dock > Input > Table ID column |
+| `--ff` | control | Force field dock > Force field |
+| `--charges` | control | Force field dock > More options > Charges, with oplsaa-any chosen |
+| `--groups` | control | the list beside the Molecules table |
+| `--out` | control | Molecules > Save table... |
+| `--json` | command line by choice | output for scripts |
+
+### `ff compare`
+
+Force fields > Parameters > Compare.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `items` | control | the rows selected in Parameters > Molecules; Add folder... for runs |
+| `--ff` | control | Force field dock > Force field, then Selected molecules for each |
+| `--ether-torsions` | control | Force field dock > More options > Perfluoroether torsions, then Selected molecules for each |
+| `--charges` | control | Force field dock > More options > Charges, then Selected molecules for each |
+| `--overrides` | control | Force field dock > More options > Parameter overrides, then Selected molecules for each |
+| `--by` | control | Compare > Line up |
+| `--show` | control | Compare > Show |
+| `--kind` | control | Compare > the list of kinds, one at a time |
+| `--find` | control | Compare > the search field |
+| `--units` | control | Tools > Settings... > Display |
+| `--out` | control | Compare > Save table... |
+| `--json` | command line by choice | output for scripts |
+
+### `ff torsion`
+
+Force fields > Parameters > Fits.
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `scans` | control | Fits > Open > Torsion scan... |
+| `--scan` | control | the list of scans in Fits |
+| `--ff` | control | Force field dock > Force field, then Fits > Add chosen force field |
+| `--ether-torsions` | control | Force field dock > More options > Perfluoroether torsions, then Fits > Add chosen force field |
+| `--overrides` | control | Force field dock > More options > Parameter overrides, then Fits > Add chosen force field |
+| `--no-full` | fixed in the window | the whole circle is drawn |
+| `--step` | fixed in the window | a point every 10 degrees |
+| `--units` | control | Tools > Settings... > Display |
+| `--figure` | control | Fits > Save figure... |
+| `--json` | command line by choice | output for scripts |
+
+### `ff fits`
+
+Force fields > Parameters > Fits > Open > Fit to liquids....
+
+| Option | In the window | Where, or what instead |
+|---|---|---|
+| `folders` | control | Fits > Open > Fit to liquids..., one after another |
+| `--out` | control | Fits > Save table... |
+| `--json` | command line by choice | output for scripts |
 
 ### `measured`
 

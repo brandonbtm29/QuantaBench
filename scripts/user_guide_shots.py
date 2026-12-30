@@ -257,6 +257,62 @@ class Shots:
         dock.setFloating(False)
         self.settle(0.5)
 
+    def do_force_fields(self) -> None:
+        """One molecule's parameters, a torsion of it marked in the views."""
+        self._workspace("forcefields", "2-2-FTOH")
+        p, t = self.win.forcefield_panel, self.win.parameters_panel
+        t.setCurrentWidget(t.parameters)
+        self.wait(lambda: p.current is not None and p.current.ident == "2-2-FTOH", 20)
+        self.settle(0.5)
+        tree = t.parameters.tree
+        heads = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+        torsions = next(h for h in heads if h.text(0) == "Torsion")
+        several = next(torsions.child(i) for i in range(torsions.childCount()) if torsions.child(i).childCount() > 1)
+        several.setExpanded(True)
+        tree.setCurrentItem(several.child(0))
+        tree.scrollToItem(torsions, tree.ScrollHint.PositionAtTop)
+        self.save(self.grab(), "force-fields")
+
+    def do_force_fields_compare(self) -> None:
+        """A perfluoroether with its published and its refitted torsions, the differing values only."""
+        import dataclasses
+
+        from quantabench.chem.inputs import from_smiles
+
+        p, t = self.win.forcefield_panel, self.win.parameters_panel
+        self.win.add_inputs([from_smiles("FC(F)(F)C(F)(F)C(F)(F)OC(F)(F)F", id="C3F7OCF3")])
+        self._workspace("forcefields", "C3F7OCF3")
+        before = p.choice()
+        for ether in ("black2017", "refit2026"):
+            p.set_choice(dataclasses.replace(before, ff="oplsaa-pf", ether_torsions=ether))
+            self.settle(0.3)                              # the look at the selected molecule comes first
+            self.wait(lambda: p.worker is None, 30)
+            p.type_ids(["C3F7OCF3"])
+            self.wait(lambda: p.worker is None, 30)
+        t.molecules.table.select_lines(lambda e: e.ident == "C3F7OCF3")
+        t.setCurrentWidget(t.compare)
+        t.compare.show_box.setCurrentIndex(t.compare.show_box.findData("differ"))
+        self.settle(0.5)
+        self.save(t.grab(), "force-fields-compare")
+        p.clear()
+        p.set_choice(before)
+        self.win.model.remove_ids(["C3F7OCF3"])
+        self.settle(0.5)
+
+    def do_force_fields_fits(self) -> None:
+        """The first perfluoroether scan with the published and the refitted torsions."""
+        self._workspace("forcefields", "2-2-FTOH")
+        t = self.win.parameters_panel
+        t.setCurrentWidget(t.fits)
+        dock = self.win.parameters_dock
+        dock.setFloating(True)                            # high enough for the plot
+        dock.resize(1180, 430)
+        self.wait(lambda: t.fits._running is None and len(t.fits.shown()) == 2, 120)
+        self.settle(0.8)
+        self.save(t.grab(), "force-fields-fits")
+        dock.setFloating(False)
+        self.settle(0.5)
+
     def do_machines(self) -> None:
         self._workspace("calculate")
         self.win.resize(1570, 960)                        # high enough for the budget box under the table
