@@ -2,6 +2,18 @@
 
 ## Unreleased (after 0.4.0)
 
+### The window fits a 13-inch screen (UI-14, 2026-12-30)
+- **Every workspace fits a 13-inch screen now.** In use, Calculate needed a window at least 1476 points wide on Linux and more on a Mac, where a 13-inch screen
+  has 1440. The widest workspace now needs about 1000 points, and the tallest about 620.
+- **The bars get smaller first.** Rows of buttons go on in a second row where a dock is narrow (Pipeline, Jobs, Run queue, Simulate, Molecules). A field that does not fit
+  beside its label goes under it. The playback bar moves the speed, then First and Last, then the choice between conformers and molecules into a **⋯** menu.
+- **Only what can't get smaller scrolls:** the details of the molecule and of a job, the machine monitor with several computers, Run queue and Campaigns.
+- **The first window is no larger than the screen,** and on a small one the docks start narrower so that the view keeps its room. View > Reset layout gives a
+  workspace that you arranged before the new sizes.
+- **View > Names under the workspace icons** turns the names off, for 40 more points of view. They are on unless you turn them off.
+- The status bar shortens its texts instead of making the window wider; the whole text is in the tooltip. The Surfaces panel is no longer cut off at its right edge. Another tab
+  in front of a folded Results dock (Jobs, the Log) gets the full height back.
+
 ### A Force fields workspace (FF-PIPE, 2026-12-29)
 - **The window has a sixth workspace, Force fields** (Alt+6), after Simulate. Select a molecule and its parameters are there: atom types, charges, Lennard-Jones,
   bonds, angles, torsions and impropers, each with its source and with a word for how sure it is. A line marks its atoms in the 2D and 3D views, and atoms

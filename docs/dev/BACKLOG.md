@@ -764,14 +764,23 @@ Done in the branch:
   registered by `user_guide_window.install` with the window's panels.
 - Tests: `tests/test_gui_help_search.py`. Screenshots: `docs/dev/screenshots/UI-10/`.
 
+## UI-14: The window fits a 13-inch screen · in-PR 2026-12-30
+
+Brandon on whether the Pipeline, the Jobs dock and the playback bar should shrink or scroll: shrink them, and scroll only what can't get
+smaller. `gui.fit` has the pieces: `WrapRow` (buttons that go on in a second row), `ShortScroll` (a part that scrolls where there is no
+room for it), `Column` (a scrolling dock never narrower than its widest section), `StatusText`, `first_size`. The smallest window went
+from 1476 x 781 points to 1005 x 617 on Linux, over all six workspaces with molecules, two more computers and a job in it.
+`tests/test_gui_small_screen.py` keeps it so: a new bar or dock that makes the window need more than 1200 x 720 fails there (1200 x 780 on
+macOS, whose widgets are larger). **A new row of buttons goes into a `WrapRow`; a new panel in the bottom area must not need more than
+150 points of height.**
+
 ## UI-13: The windows of 2026-12-24 looked at on macOS · in-PR 2026-12-24
 
 A script opened every window and dock merged on 2026-12-24 on the MacBook and under xvfb, saved each as a picture and listed text that
 does not fit, fields without a tooltip, the tab order and the menus with their keys. Fixed in the PR: the workspace icons at 2x, form
 fields that stay small on macOS (`gui.forms.grow`), the Machines dock as the widest thing in the window, the doubled text in its Split
 list, the black plots of the Structure window. Tests: `tests/test_gui_walk_fixes.py`.
-**Left** (needs-Brandon, in the PR text): the window is still wider than a 13-inch screen (1440 points) in Calculate and Simulate, set by
-the Pipeline dock, the playback bar and the Jobs dock; `gui.forms.grow` is not yet on Settings, the job dialog and the older table
+**Left** (needs-Brandon, in the PR text): `gui.forms.grow` is not yet on Settings, the job dialog and the older table
 windows; where the main button goes (Compute beside the fields, Look up left of Close); whether the tick boxes of a list are drawn in the
 dark mode of macOS (in the pictures only the first row's is, in a bare Qt list too).
 

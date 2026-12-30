@@ -51,13 +51,13 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
 from .. import units
 from .energy_widgets import EnergySpinBox
+from .fit import Column
 
 ACTOR = "qb_surface"
 BAR_ACTOR = "qb_surface_bar"           # the ESP colour bar in the 3D view (ENG-3)
@@ -215,6 +215,14 @@ def _digest(*arrays) -> str:
 
 
 # ====================================================================== panel
+def _combo() -> QComboBox:
+    """A box whose long item texts do not widen the dock (set before Qt asks for its size: it keeps the first answer)."""
+    box = QComboBox()
+    box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    box.setMinimumContentsLength(12)
+    return box
+
+
 class SurfacePanel(QWidget):
     def __init__(self, win, parent=None):
         super().__init__(parent)
@@ -266,7 +274,7 @@ class SurfacePanel(QWidget):
         self.show_box = QCheckBox("Show surface")
         self.show_box.setToolTip("Draw the molecular surface in the 3D view (atoms can still be clicked through it)")
         form.addRow(self.show_box)
-        self.source_box = QComboBox()
+        self.source_box = _combo()
         for key, label in SOURCES:
             self.source_box.addItem(label, key)
         self.source_box.setToolTip("QM: electron-density isosurface from the QM stage's cube files.\n"
@@ -290,13 +298,13 @@ class SurfacePanel(QWidget):
         cbody = QWidget()
         form = QFormLayout(cbody)
         form.setContentsMargins(18, 2, 4, 6)
-        self.color_box = QComboBox()
+        self.color_box = _combo()
         self.color_box.addItem("Electrostatic potential", "esp")
         self.color_box.addItem("None", "none")
         self.legend_text = InfoLabel()           # the legend's sentence (which colour is negative), behind ⓘ
         form.addRow("Color", with_info(self.color_box, self.legend_text))
         row = QHBoxLayout()
-        self.cmap_box = QComboBox()
+        self.cmap_box = _combo()
         for name in COLORMAPS:
             self.cmap_box.addItem(name, name)
         self.reverse_box = QCheckBox("Reverse")
@@ -307,7 +315,7 @@ class SurfacePanel(QWidget):
         row.addWidget(self.reverse_box)
         form.addRow("Colormap", row)
         row = QHBoxLayout()
-        self.range_box = QComboBox()
+        self.range_box = _combo()
         self.range_box.addItem("Auto (symmetric)", "auto")
         self.range_box.addItem("Fixed ±", "fixed")
         self.range_value = EnergySpinBox(0.5, 500.0, units.KCAL, self.energy.relative)   # kcal/mol inside
@@ -759,11 +767,7 @@ def _find_menu(win, title: str):
 def install(win) -> None:
     """Add the Surfaces dock (tabified with Pipeline) and its toggle in the View menu."""
     panel = SurfacePanel(win)
-    scroll = QScrollArea()
-    scroll.setWidgetResizable(True)
-    scroll.setFrameShape(QFrame.Shape.NoFrame)
-    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-    scroll.setWidget(panel)
+    scroll = Column(panel, lambda: [sec.body for sec in (panel.surface_section, panel.color_section, panel.descriptors_section)])
     dock = QDockWidget("Surfaces", win)
     dock.setObjectName("surfaces")
     dock.setWidget(scroll)

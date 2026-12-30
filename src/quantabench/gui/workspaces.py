@@ -14,6 +14,7 @@ in every workspace; only the arrangement changes, so nothing is rebuilt or reloa
   registry on Windows; an INI file under the tests), with the current workspace. View > Reset layout drops the
   current workspace's arrangement and applies its default again. A dock layout saved before workspaces existed is
   not carried over: the first start shows the defaults.
+- **The bar's names** go away with View > Names under the workspace icons (UI-14; kept with the arrangements).
 - Docks are found by object name, so a panel that failed to install (``MainWindow._install_panels``) is simply
   missing from the layout. Docks the window creates later (an OVITO viewport) are left alone.
 """
@@ -195,7 +196,6 @@ class WorkspaceManager(QObject):
         self.bar.setOrientation(Qt.Orientation.Vertical)
         self.bar.setMovable(False)
         self.bar.setFloatable(False)
-        self.bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         self.bar.setIconSize(QSize(28, 28))
         self.bar.toggleViewAction().setEnabled(False)       # the bar is how one gets around: always there
         win.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.bar)
@@ -212,11 +212,22 @@ class WorkspaceManager(QObject):
             self.group.addAction(a)
             self.bar.addAction(a)
             self.actions[ws.key] = a
-        for ws in WORKSPACES:     # a button per workspace, all as wide as the widest label
-            btn = self.bar.widgetForAction(self.actions[ws.key])
-            if btn is not None:
-                btn.setObjectName(f"workspace_{ws.key}")
-                btn.setMinimumWidth(76)
+            self.bar.widgetForAction(a).setObjectName(f"workspace_{ws.key}")
+        self.names_action = QAction("Names under the workspace icons", win)
+        self.names_action.setObjectName("workspace_names")
+        self.names_action.setCheckable(True)
+        self.names_action.setChecked(True)
+        self.names_action.setToolTip("Off: icons only, and the view gets the width. Hovering an icon still says which workspace it is")
+        self.names_action.toggled.connect(self.show_names)
+        self.show_names(True)
+
+    def show_names(self, on: bool) -> None:
+        """The bar's buttons with their names (all as wide as the widest) or as icons only."""
+        style = Qt.ToolButtonStyle
+        icons = not any(a.icon().isNull() for a in self.actions.values())
+        self.bar.setToolButtonStyle(style.ToolButtonIconOnly if icons and not on else style.ToolButtonTextUnderIcon)
+        for a in self.actions.values():
+            self.bar.widgetForAction(a).setMinimumWidth(76 if on or not icons else 0)
 
     # ------------------------------------------------------------------ docks
     def dock(self, name: str) -> QDockWidget | None:
@@ -314,6 +325,7 @@ class WorkspaceManager(QObject):
         if self.current:
             self.states[self.current] = self.win.saveState(STATE_VERSION)
             qs.setValue("workspace/current", self.current)
+        qs.setValue("workspace/names", self.names_action.isChecked())
         qs.setValue("workspace/version", STATE_VERSION)
         for ws in WORKSPACES:
             if ws.key in self.states:
@@ -333,6 +345,7 @@ class WorkspaceManager(QObject):
                 value = qs.value(f"workspace/{ws.key}")
                 if isinstance(value, (QByteArray, bytes)) and len(value):
                     self.states[ws.key] = QByteArray(value)
+        self.names_action.setChecked(str(qs.value("workspace/names")).lower() not in ("false", "0"))
         key = str(qs.value("workspace/current") or DEFAULT)
         self.switch(key if key in BY_KEY else DEFAULT)
         return self.current

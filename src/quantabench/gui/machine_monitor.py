@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import sensors
+from .fit import ShortScroll
 
 WARN_COLOR = "#c77800"
 HOT_COLOR = "#d03a3a"
@@ -429,7 +430,8 @@ class MachineMonitorStrip(QWidget):
         self.body_lay = QVBoxLayout(self.body)
         self.body_lay.setContentsMargins(4, 0, 0, 0)
         self.body_lay.setSpacing(2)
-        lay.addWidget(self.body)
+        self.scroll = ShortScroll(self.body, least=72)         # one computer always shows; more of them scroll on a small screen
+        lay.addWidget(self.scroll)
         self.here: MachineBlock | None = None
         self.remote: dict[str, MachineBlock] = {}
         self.timer = QTimer(self)
@@ -450,6 +452,7 @@ class MachineMonitorStrip(QWidget):
 
     def _set_open(self, on: bool) -> None:
         self.body.setVisible(on)
+        self.scroll.setVisible(on)
         self.toggle.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
         try:
             from .main_window import _window_settings

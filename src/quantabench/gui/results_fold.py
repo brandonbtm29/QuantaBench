@@ -5,14 +5,16 @@ one conformer is on (the default, remembered per machine), the dock shrinks to t
 the 3D view gets the height. A molecule with more conformers brings the height back, unless the dock was resized by
 hand in between (then the hand-made height stays).
 
-Only the Conformers tab of a docked, visible Results dock in front of its tab group is folded: a dock in a window of
-its own, behind another tab (Spectra, Jobs, Table) or showing the Log is left as it is.
+Only the Conformers tab of a docked, visible Results dock in front of its tab group is folded. A dock in a window of
+its own is left as it is. Another tab of the group in front (Jobs, Run queue) or the Log gets the height back: the docks
+of a group have one height, and a job's log in one row's height shows nothing (UI-14).
 """
 
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, Qt, QTimer
 from PySide6.QtGui import QAction
+from PySide6.QtWidgets import QTabBar
 
 SETTING = "results/fold_single"
 MIN_GAIN_PX = 12             # fold only when it frees at least this much
@@ -53,6 +55,7 @@ class ResultsFolder(QObject):
         for sig in (model.rowsInserted, model.rowsRemoved, model.modelReset):
             sig.connect(self._later)               # a method: disconnected when the folder goes
         win.bottom_tabs.currentChanged.connect(self._later)
+        self.dock.visibilityChanged.connect(self._later)       # another dock of its tab group comes to the front, or it does
         self.action = QAction("Fold Results for one conformer", win)
         self.action.setObjectName("fold_results")
         self.action.setCheckable(True)
@@ -72,6 +75,25 @@ class ResultsFolder(QObject):
         return (d.isVisible() and not d.isFloating() and not d.visibleRegion().isEmpty()
                 and self.win.bottom_tabs.currentWidget() is self.table)
 
+    def behind(self) -> bool:
+        """The Log, or another dock of the tab group, is in front of the table."""
+        d = self.dock
+        return d.isVisible() and not d.isFloating() and (
+            self.win.bottom_tabs.currentWidget() is not self.table
+            or (d.visibleRegion().isEmpty() and bool(self.win.tabifiedDockWidgets(d))))
+
+    def _height(self) -> int:
+        """The height of the dock's tab group: of the dock in front, because one behind it keeps an old height."""
+        return next((d.height() for d in (self.dock, *self.win.tabifiedDockWidgets(self.dock)) if not d.visibleRegion().isEmpty()),
+                    self.dock.height())
+
+    def _resize(self, height: int) -> None:
+        """The dock this high. ``resizeDocks`` counts the tab bar under a group with the docks."""
+        bars = self.win.findChildren(QTabBar, options=Qt.FindChildOption.FindDirectChildrenOnly)
+        title = self.dock.windowTitle()
+        tabs = max((b.height() for b in bars if b.isVisible() and title in [b.tabText(i) for i in range(b.count())]), default=0)
+        self.win.resizeDocks([self.dock], [height + tabs], Qt.Orientation.Vertical)
+
     def folded_height(self) -> int:
         """The dock's height with the table showing its header and rows (at most one) and nothing below."""
         t = self.table
@@ -80,6 +102,9 @@ class ResultsFolder(QObject):
         return chrome + rows + 2
 
     def check(self) -> None:
+        if self.folded_from is not None and self.behind():
+            self.unfold()
+            return
         if not self.enabled() or not self.can_resize():
             return
         if self.table.rowCount() <= 1:
@@ -88,7 +113,7 @@ class ResultsFolder(QObject):
             if target < h - MIN_GAIN_PX:
                 if self.folded_from is None:
                     self.folded_from = h
-                self.win.resizeDocks([self.dock], [target], Qt.Orientation.Vertical)
+                self._resize(target)
                 # the layout applies the height later, and no lower than the dock's minimum
                 self.folded_to = max(target, self.dock.minimumHeight(), self.dock.minimumSizeHint().height())
                 QTimer.singleShot(0, self._record)
@@ -106,8 +131,8 @@ class ResultsFolder(QObject):
         """Back to the height before folding, unless the dock was resized by hand since."""
         if self.folded_from is None:
             return
-        if self.folded_to is not None and abs(self.dock.height() - self.folded_to) <= 2 and not self.dock.isFloating():
-            self.win.resizeDocks([self.dock], [self.folded_from], Qt.Orientation.Vertical)
+        if self.folded_to is not None and abs(self._height() - self.folded_to) <= 2 and not self.dock.isFloating():
+            self._resize(self.folded_from)
         self.folded_from = self.folded_to = None
 
     def _on_toggled(self, on: bool) -> None:

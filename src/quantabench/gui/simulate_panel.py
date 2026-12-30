@@ -47,7 +47,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QSpinBox,
     QTreeWidget,
     QTreeWidgetItem,
@@ -63,6 +62,7 @@ from ..md import water as W
 from . import workers
 from .collapsible import Accordion, InfoButton, InfoLabel, Section, more_options, tab_chain, with_info
 from .elided_label import ElidedLabel
+from .fit import Column, WrapRow
 from .forms import grow
 
 SEVERITY_COLORS = {"error": "#c0392b", "warning": "#d35400", "note": "#2471a3", "ok": "#1e8449"}
@@ -199,13 +199,11 @@ class SimulatePanel(QWidget):
         il.addWidget(self.surface_box)
         il.addWidget(self.steps)
         il.addStretch(1)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
-        scroll.setWidget(inner)
+        for form in inner.findChildren(QFormLayout):     # a narrow dock: a field goes under its label
+            form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        scroll = Column(inner, lambda: [self.surface_box, *(sec.body for sec in self.steps.sections.values())])
         outer.addWidget(scroll, 1)
 
-        tools = QHBoxLayout()
         self.surface_btn = QPushButton("Surface builder...")
         self.surface_btn.setObjectName("surface_builder_btn")
         self.surface_btn.clicked.connect(lambda _c=False: self.win.open_surface_builder())
@@ -214,17 +212,15 @@ class SimulatePanel(QWidget):
         self.run_md_btn.setToolTip("Run, resume or follow an MD run folder as a job (pause and resume, live ns/day "
                                    "and ETA)")
         self.run_md_btn.clicked.connect(lambda _c=False: self.win.run_md_folder())
-        tools.addWidget(self.surface_btn)
-        tools.addWidget(self.run_md_btn)
+        tools = [self.surface_btn, self.run_md_btn]
         a_ovito = getattr(win, "a_ovito", None)
         if a_ovito is not None:
             self.ovito_btn = QPushButton("OVITO viewport")     # the menu's long text made the dock 480 points wide at least
             self.ovito_btn.setToolTip(a_ovito.text() + ": the selected structure or run in OVITO's own view")
             self.ovito_btn.setEnabled(a_ovito.isEnabled())
             self.ovito_btn.clicked.connect(lambda _c=False: self.win.open_in_ovito())
-            tools.addWidget(self.ovito_btn)
-        tools.addStretch(1)
-        outer.addLayout(tools)
+            tools.append(self.ovito_btn)
+        outer.addWidget(WrapRow(tools))
 
         self.timer = QTimer(self)
         self.timer.setInterval(REFRESH_MS)
@@ -498,7 +494,7 @@ class SimulatePanel(QWidget):
             self.template_box.addItem(t.title, t.key)
             if not t.ready:
                 model.item(self.template_box.count() - 1).setEnabled(False)
-        self.template_box.setMinimumContentsLength(24)
+        self.template_box.setMinimumContentsLength(16)
         self.template_info = InfoLabel()
         self.template_info.setObjectName("simulate_template_info")
         form.addRow("Template", with_info(self.template_box, self.template_info))
@@ -729,7 +725,6 @@ class SimulatePanel(QWidget):
             lay.addWidget(_label(f"No plots here ({type(exc).__name__}: {exc})", gray=True))
         self.live_label = _label("", "simulate_live", gray=True)
         lay.addWidget(self.live_label)
-        buttons = QHBoxLayout()
         self.run_btn = QPushButton("Run")
         self.run_btn.setObjectName("simulate_run_btn")
         self.run_btn.setToolTip("Run the folder as a job on this computer, or resume it from its newest checkpoint")
@@ -748,11 +743,7 @@ class SimulatePanel(QWidget):
         self.queue_btn.setToolTip("Put the run into the run queue: it runs after the ones before it, also with this window closed "
                                   "(View > Run queue; quantabench-cli md queue add)")
         self.queue_btn.clicked.connect(lambda _c=False: self.queue_selected())
-        for b in (self.run_btn, self.queue_btn, self.pause_btn, self.stop_btn):
-            buttons.addWidget(b)
-        buttons.addStretch(1)
-        lay.addLayout(buttons)
-        srow = QHBoxLayout()
+        lay.addWidget(WrapRow([self.run_btn, self.queue_btn, self.pause_btn, self.stop_btn]))
         self.sigma_btn = QPushButton("Surface tension")
         self.sigma_btn.setObjectName("simulate_sigma_btn")
         self.sigma_btn.setToolTip(SIM.ANALYSES["liquid-slab"].tip)
@@ -764,25 +755,20 @@ class SimulatePanel(QWidget):
                                      "publication, from this run and its replicas or any others "
                                      "(quantabench-cli md write-up)")
         self.write_up_btn.clicked.connect(lambda _c=False: self.write_up())
-        srow.addWidget(self.sigma_btn)
         self.structure_btn = QPushButton("Structure...")
         self.structure_btn.setObjectName("simulate_structure_btn")
         self.structure_btn.setToolTip("How this liquid and its surface are built: neighbours, bent and straight chains, and "
                                       "the groups its surface shows, from the frames the run saved "
                                       "(quantabench-cli md structure)")
         self.structure_btn.clicked.connect(lambda _c=False: self.structure())
-        srow.addWidget(self.structure_btn)
         self.repeats_btn = QPushButton("Compare repeats...")
         self.repeats_btn.setObjectName("simulate_repeats_btn")
         self.repeats_btn.setToolTip("Do the repeats of this liquid agree? This run beside the other runs of the same liquid: "
                                     "σ, density, the isomer that was built and where the chains ended up, with a flag where two "
                                     "runs differ too much (quantabench-cli md compare)")
         self.repeats_btn.clicked.connect(lambda _c=False: self.compare_repeats())
-        srow.addWidget(self.repeats_btn)
-        srow.addWidget(self.write_up_btn)
-        srow.addStretch(1)
-        lay.addLayout(srow)
-        lay.addWidget(self.sigma_label)              # a line of its own: four buttons leave it no room beside them
+        lay.addWidget(WrapRow([self.sigma_btn, self.structure_btn, self.repeats_btn, self.write_up_btn]))
+        lay.addWidget(self.sigma_label)              # a line of its own: the buttons leave it no room beside them
         return w
 
     # ------------------------------------------------------------------ the choices

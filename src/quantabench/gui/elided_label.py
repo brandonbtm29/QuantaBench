@@ -1,5 +1,6 @@
 """A one-line label that ends in "..." where it is too narrow for its text, instead of cutting a word or wrapping. ``text()``
-is always the whole text, and the tooltip shows it while it is cut (a tooltip set by the caller is kept)."""
+is always the whole text, and the tooltip shows it while it is cut (a tooltip set by the caller is kept). ``set_text(text,
+*shorter)`` gives it shorter ways to say the same, tried in this order before the last of them is cut."""
 
 from __future__ import annotations
 
@@ -13,11 +14,20 @@ class ElidedLabel(QLabel):
         super().__init__(text, parent)
         self._mode = mode
         self._own_tip = False
+        self.shorter: tuple[str, ...] = ()
         self.setTextFormat(Qt.TextFormat.PlainText)
+
+    def set_text(self, text: str, *shorter: str) -> None:
+        """The text, and shorter ones for where it does not fit."""
+        self.shorter = shorter
+        self.setText(text)
+        self.update()                              # the same text with other short ones
 
     def shown(self) -> str:
         """The text as it is drawn at this width."""
-        return self.fontMetrics().elidedText(self.text(), self._mode, self.contentsRect().width())
+        width, fm = self.contentsRect().width(), self.fontMetrics()
+        texts = (self.text(), *self.shorter)
+        return next((t for t in texts if fm.horizontalAdvance(t) <= width), fm.elidedText(texts[-1], self._mode, width))
 
     def minimumSizeHint(self) -> QSize:
         hint = super().minimumSizeHint()

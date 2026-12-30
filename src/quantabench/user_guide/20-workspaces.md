@@ -1,7 +1,7 @@
 ---
 title: A tour of the workspaces
 order: 20
-keywords: workspaces, activity bar, build, calculate, simulate, force fields, analyze, library, docks, panels, layout, reset layout, pop out, dock all panels, molecules dock, pipeline, results, jobs, machines, appearance, model kit, sketch, table, plot, spectra, surfaces, 2D view, 3D view, playback bar, mouse mode, status bar, menus, toolbar, Alt+1, monolayer, projected area, surface excess
+keywords: workspaces, activity bar, small screen, laptop, 13-inch, narrow window, icons only, build, calculate, simulate, force fields, analyze, library, docks, panels, layout, reset layout, pop out, dock all panels, molecules dock, pipeline, results, jobs, machines, appearance, model kit, sketch, table, plot, spectra, surfaces, 2D view, 3D view, playback bar, mouse mode, status bar, menus, toolbar, Alt+1, monolayer, projected area, surface excess
 ---
 
 QuantaBench's window is one pair of structure views with panels (docks) around it. Six **workspaces** arrange the
@@ -30,7 +30,8 @@ The middle of the window is the selected molecule in two views: the **2D view** 
 the right. View > Show 2D (Ctrl+D) hides or shows the 2D view, and the Appearance dock sets how both look. Under the
 views, the **playback bar** steps through the selected molecule's conformers, or, with its box set to Molecules,
 through the molecules of the list in the list's order and filter: first, previous, play or pause, next and last, a
-slider, a line that says which one is shown (with its ΔE for a conformer), and the speed of play.
+slider, a line that says which one is shown (with its ΔE for a conformer), and the speed of play. Where the bar is narrow,
+the parts it has no room for are in the **⋯** menu at its right end.
 
 The **mouse mode** decides what a drag in the 3D view does. The View toolbar and View > Mouse mode switch it:
 
@@ -430,6 +431,18 @@ workspace only, also after a restart.
 
 The arrangements are kept on this computer with the window's other settings (the registry on Windows), not in the
 shared settings.json.
+
+### On a small screen
+
+The window fits a 13-inch screen in every workspace. Where a dock is narrow, its buttons go on in a second row and a field goes
+under its label, and a part that needs more height than there is scrolls. Three things give the structure more room:
+
+- Drag the line between a dock and the views. The docks can be made narrower than they start.
+- Turn off **View > Names under the workspace icons**. The activity bar then shows icons only; hold the pointer over one to read
+  its name.
+- Click **Machine monitor** in the Pipeline dock or **Details** in the Molecules dock to fold them.
+
+After you move to a smaller screen, **View > Reset layout** gives a workspace sizes that suit it.
 
 ## A typical task, from list to results
 

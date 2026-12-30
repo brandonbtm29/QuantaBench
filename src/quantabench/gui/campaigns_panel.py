@@ -50,6 +50,7 @@ from PySide6.QtWidgets import (
 from ..dist import campaign as C
 from . import workers
 from .computer_pause import PauseNotice
+from .fit import DOCK_LEAST, ShortScroll
 
 REFRESH_MS = 30_000
 MACHINE_COLUMNS = ("Machine", "State", "Now", "Done", "Failed", "Last change", "Stop file")
@@ -136,6 +137,7 @@ class CampaignsPanel(QWidget):
         self.machines.setRootIsDecorated(False)
         self.machines.header().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.machines.setMaximumHeight(110)
+        self.machines.setMinimumHeight(48)
         self.machines.currentItemChanged.connect(lambda *_a: self._selected())
         lay.addWidget(self.machines)
         row = QHBoxLayout()
@@ -473,7 +475,7 @@ def install(win) -> None:
     panel = CampaignsPanel(win)
     dock = QDockWidget("Campaigns", win)
     dock.setObjectName("campaigns")
-    dock.setWidget(panel)
+    dock.setWidget(ShortScroll(panel, least=DOCK_LEAST, grows=True))
     win.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, dock)
     dock.hide()                               # the workspaces show it (Simulate: next to Results and Jobs)
     toggle = dock.toggleViewAction()

@@ -572,13 +572,7 @@ def install(win) -> None:
     win.review_before_run = before_run
     btn = QPushButton("Review...")
     btn.clicked.connect(lambda _c=False: show_review(win, selected_only=False))
-    run_row = win.run_btn.parentWidget().layout() if win.run_btn.parentWidget() is not None else None
-    # the Run buttons' row: insert the button before "Run all"
-    for lay in _layouts(run_row):
-        idx = lay.indexOf(win.run_btn)
-        if idx >= 0:
-            lay.insertWidget(idx, btn)
-            break
+    win.run_row.insert(btn)                # before "Run all" (a fit.WrapRow)
     win.review_btn = btn
     act = QAction("Review molecules...", win)
     keymap.bind(win, act, "build.review", "The model advisor's review of the list with the pipeline's settings")
@@ -603,18 +597,3 @@ def install(win) -> None:
             menu.insertAction(first, before)
             menu.insertSeparator(first)
             break
-
-
-def _layouts(root):
-    """``root`` and every layout nested in it (the Run row is a QHBoxLayout inside the dock's QVBoxLayout)."""
-    if root is None:
-        return []
-    out, stack = [], [root]
-    while stack:
-        lay = stack.pop()
-        out.append(lay)
-        for i in range(lay.count()):
-            child = lay.itemAt(i).layout()
-            if child is not None:
-                stack.append(child)
-    return out

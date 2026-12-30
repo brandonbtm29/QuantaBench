@@ -54,6 +54,7 @@ from ..md import run_queue as Q
 from . import workers
 from .collapsible import more_options
 from .computer_pause import PauseNotice
+from .fit import DOCK_LEAST, ShortScroll, WrapRow
 
 REFRESH_MS = 10_000
 COLUMNS = ("#", "Run", "State", "Progress", "Start", "End", "Result")
@@ -367,16 +368,9 @@ class RunQueuePanel(QWidget):
             self.failure.addItem(text, key)
         self.failure.setToolTip("What the queue does when a run fails or blows up. The failed run is never started again by itself")
         self.failure.activated.connect(lambda _i: self.on_failure(self.failure.currentData()))
-        row = QHBoxLayout()
-        for b in (self.add_btn, self.remove_btn, self.up_btn, self.down_btn):
-            row.addWidget(b)
-        row.addSpacing(16)
-        for b in (self.start_btn, self.pause_btn, self.now_btn, self.times_btn):
-            row.addWidget(b)
-        row.addStretch(1)
-        row.addWidget(QLabel("After a failed run"))
-        row.addWidget(self.failure)
-        lay.addLayout(row)
+        lay.addWidget(WrapRow([self.add_btn, self.remove_btn, self.up_btn, self.down_btn],
+                              [self.start_btn, self.pause_btn, self.now_btn, self.times_btn],
+                              [QLabel("After a failed run"), self.failure]))
 
         self.tabs = QTabWidget()
         self.table = QTreeWidget()
@@ -394,6 +388,8 @@ class RunQueuePanel(QWidget):
         self.log.setObjectName("queue_log")
         self.log.setReadOnly(True)
         self.log.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        for w in (self.table, self.log):
+            w.setMinimumHeight(48)
         self.tabs.addTab(self.table, "Runs")
         self.tabs.addTab(self.log, "Log")
         lay.addWidget(self.tabs, 1)
@@ -658,7 +654,7 @@ def install(win) -> None:
     panel = RunQueuePanel(win)
     dock = QDockWidget("Run queue", win)
     dock.setObjectName("run_queue")
-    dock.setWidget(panel)
+    dock.setWidget(ShortScroll(panel, least=DOCK_LEAST, grows=True))
     win.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, dock)
     dock.hide()                               # the Simulate workspace shows it, a tab beside Jobs
     toggle = dock.toggleViewAction()
