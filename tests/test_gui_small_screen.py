@@ -32,7 +32,16 @@ def _wait(app, cond, timeout=10.0):
 
 
 def _pause(seconds=0.3):
-    _wait(_app(), lambda: False, seconds)
+    """That long in turns of the event loop, and not by the clock: on GitHub's Mac a single redraw of the 3D view can use up all of it, and the
+    layouts and timers behind it have had no turn yet."""
+    app, turns = _app(), max(2, round(seconds / 0.02))
+
+    def turn():
+        nonlocal turns
+        turns -= 1
+        return turns < 0
+
+    assert _wait(app, turn, 60)
 
 
 def _window(tmp_path, workspace="calculate", size=(1440, 860)):
@@ -202,6 +211,46 @@ def test_the_status_bar_keeps_room_for_messages():
         assert min(hw.x(), mol.x()) >= 0.26 * width, (width, hw.x(), mol.x())     # 30 % less the bar's margins, which are wider on macOS
     assert hw.shown() != whole
     bar.close()
+
+
+def test_an_empty_list_of_jobs_gives_way_to_a_run_outside():
+    """Its column names first, then its line, and all of it comes back with more room, with a job, and where the user drags the line."""
+    from PySide6.QtWidgets import QLabel, QTreeWidget, QVBoxLayout, QWidget
+
+    from quantabench.gui.fit import ShortScroll
+    from quantabench.gui.job_monitor import Lists
+
+    app = _app()
+    jobs, tree, empty, outside = QWidget(), QTreeWidget(), QLabel("No jobs yet."), QWidget()
+    lay = QVBoxLayout(jobs)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.addWidget(tree, 1)
+    lay.addWidget(empty)
+    tree.setMinimumHeight(24)
+    lists = Lists(jobs, ShortScroll(outside, least=24, grows=True), tree, empty)
+    line, handle = empty.sizeHint().height(), lists.handleWidth()
+    names = 24 + lay.spacing() + line
+
+    def look(first, height, rows=True):
+        lists.want(first, first + 40, rows)
+        lists.resize(400, height)
+        _pause(0.1)
+        return tree.isVisible(), empty.isVisible(), lists.outside.height() >= first
+
+    lists.show()
+    assert look(80, 80 + names + handle + 2) == (True, True, True)
+    assert look(80, 80 + line + handle + 2) == (False, True, True)
+    assert look(80, 80 + handle + 2) == (False, False, True)
+    assert look(80, 80 + names + handle + 2) == (True, True, True)
+    assert look(80, 80 + handle + 2, rows=False)[:2] == (True, True)      # nothing runs outside
+    assert look(80, 80 + handle + 2) == (False, False, True)
+    lists.none = False                                                     # a job: its list has room for it
+    lists.share()
+    assert _wait(app, lambda: tree.isVisible() and tree.height() >= 24) and not empty.isVisible()
+    lists.none, lists.dragged = True, True
+    lists.share()
+    assert tree.isVisible() and empty.isVisible()
+    lists.close()
 
 
 def test_run_folder_names_and_stage_summaries_stay_readable():
@@ -482,7 +531,7 @@ def test_the_fold_of_results_is_not_stored(tmp_path):
         w.set_workspace("analyze")
         w.set_workspace("calculate")
         _pause()
-        assert abs(w.results_dock.height() - folded) <= 2                         # it folds again by itself
+        assert _wait(app, lambda: abs(w.results_dock.height() - folded) <= 2), (w.results_dock.height(), folded, tall)    # it folds again by itself
         assert abs(select(1, w) - tall) <= 4
         select(0, w)
         w.workspaces.reset()
@@ -547,6 +596,12 @@ def test_the_jobs_have_the_room_of_an_empty_list_of_runs(tmp_path, size):
     w = _window(tmp_path, size=size)
     try:
         jm = w.job_monitor
+
+        def state():
+            return {"window": w.size().toTuple(), "dock": w.jobs_dock.height(), "least": w.jobs_dock.minimumSizeHint().height(),
+                    "lists": jm.lists.sizes(), "wanted": jm.lists.wanted, "jobs": (jm.tree.isVisible(), jm.tree.height(), jm.tree.minimumHeight()),
+                    "empty": (jm.empty.isVisible(), jm.empty.height()), "outside": (jm.lists.outside.isVisible(), jm.outside_tree.isVisible())}
+
         w.workspaces.reset()
         w.jobs_dock.raise_()
         assert _wait(app, lambda: not jm._scanning, 30)
@@ -554,7 +609,7 @@ def test_the_jobs_have_the_room_of_an_empty_list_of_runs(tmp_path, size):
         _pause()
         assert not jm.outside_tree.isVisible() and jm.outside_title.text().endswith("nothing running")
         assert jm.tree.isVisible() and jm.empty.isVisible()
-        jobs = jm.tree.height()
+        jobs, before = jm.tree.height(), state()
         folder = tmp_path / "runs" / "2026-12-30_120000_slab"
         folder.mkdir(parents=True)
         (folder / "progress.json").write_text(json.dumps({
@@ -566,17 +621,16 @@ def test_the_jobs_have_the_room_of_an_empty_list_of_runs(tmp_path, size):
         assert tree.topLevelItemCount() == 1 and tree.isVisible() and jm.outside_title.text().endswith("1 running")
         row = tree.visualItemRect(tree.topLevelItem(0))
         seen = tree.viewport().visibleRegion().boundingRect().intersected(row)
-        assert row.height() > 0 and seen.height() >= 0.8 * row.height(), (seen, row, w.size(), w.jobs_dock.size(), jm.tree.height(), tree.geometry())
-        # an empty list of jobs gives up its column names for that, never the line that says it is empty
-        assert not jm.empty.visibleRegion().isEmpty() and (jm.tree.isHidden() or jm.tree.height() >= jm.tree.minimumHeight())
+        assert row.height() > 0 and seen.height() >= 0.8 * row.height(), (seen, row, state())
+        assert jm.tree.isHidden() or (jm.empty.isVisible() and jm.tree.height() >= jm.tree.minimumHeight()), state()
         items, jm.items = jm.items, {"a job": None}
         jm._jobs_room()
         _pause()
-        assert jm.tree.isVisible() and jm.tree.height() >= jm.tree.minimumHeight() > 24 and not jm.empty.isVisible()
+        assert jm.tree.isVisible() and jm.tree.height() >= jm.tree.minimumHeight() > 24 and not jm.empty.isVisible(), state()
         jm.items = items
         jm._jobs_room()
         jm.set_option("outside_runs", False)
         _pause()
-        assert not jm.lists.outside.isVisible() and jm.tree.isVisible() and jm.tree.height() > jobs
+        assert not jm.lists.outside.isVisible() and jm.tree.isVisible() and jm.tree.height() > jobs, (before, state())
     finally:
         _close(app, w)

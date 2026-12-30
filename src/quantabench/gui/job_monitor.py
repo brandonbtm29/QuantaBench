@@ -151,13 +151,14 @@ class RunList(QTreeWidget):
 class Lists(QSplitter):
     """The jobs above the runs started outside this window. The lower box gets what its rows need, at most 45 % of the height, or more where
     that is less than its first row; the jobs have the rest, until the user drags the line between the two. Where that first row has no room,
-    an empty list of jobs is only its line ``empty``, without the column names above it."""
+    an empty list of jobs (``none``) gives up its column names, and then its line ``empty`` too."""
 
     def __init__(self, jobs: QWidget, outside: ShortScroll, tree: QTreeWidget, empty: QLabel):
         super().__init__(Qt.Orientation.Vertical)
         self.outside, self.tree, self.empty = outside, tree, empty
         self.dragged = False
         self.wanted = (0, 0)                # the lower box's height to its first row, and with all its rows
+        self.none = True                    # no jobs
         self.rows = False                   # there are runs outside
         self.addWidget(jobs)
         self.addWidget(outside)
@@ -173,11 +174,15 @@ class Lists(QSplitter):
     def share(self) -> None:
         total = sum(self.sizes())
         first, full = self.wanted
-        if self.empty.isHidden() or self.outside.isHidden() or not self.rows:
-            self.tree.setVisible(True)
-        elif total:
-            names = self.tree.minimumHeight() + self.widget(0).layout().spacing()
-            self.tree.setVisible(names + self.empty.sizeHint().height() + first <= total)
+        names = line = True
+        if self.none and self.rows and not self.dragged and not self.outside.isHidden():
+            if not total:
+                return
+            text = max(self.empty.sizeHint().height(), self.empty.heightForWidth(max(200, self.width())))
+            line = text + first <= total
+            names = self.tree.minimumHeight() + self.widget(0).layout().spacing() + text + first <= total
+        self.tree.setVisible(names)
+        self.empty.setVisible(self.none and line)
         if self.dragged or self.outside.isHidden() or not total:
             return
         below = min(full, max(first, int(0.45 * total)))
@@ -317,7 +322,7 @@ class JobMonitor(QWidget):
 
     def _jobs_room(self) -> None:
         """The jobs' list with room for one of them, or its header and the line that says there are none."""
-        self.empty.setVisible(not self.items)
+        self.lists.none = not self.items
         self.tree.setMinimumHeight(_least_list(self.tree, 1 if self.items else 0))
         self.lists.share()
 
