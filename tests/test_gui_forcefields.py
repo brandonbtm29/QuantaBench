@@ -54,6 +54,11 @@ def win(tmp_path, monkeypatch):
     yield w
     w.close()
     assert _wait(lambda: w.closed)
+    # a closed window stays in memory with its 2,500 widgets, and on macOS each one slows the windows of the tests after it: free it here
+    gone = []
+    w.destroyed.connect(lambda: gone.append(True))
+    w.deleteLater()
+    assert _wait(lambda: gone)
     assert not wrong
 
 

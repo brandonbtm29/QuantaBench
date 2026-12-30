@@ -1962,7 +1962,9 @@ should be a feature that has pipeline. Do you think that should go on the MD/Sim
   keep the cores busy, because numpy's threaded linear algebra waits for them; `md.torsion_profile` avoids it and says how; (e) `ff_surrogate.json` lacks what the
   surrogate expects of the unchanged force field, which `md.ff_fits` reads from the report instead; (f) `ff report` on the folder of a mixture prints its main
   molecule twice; (g) docs/FORCEFIELDS.md gives the barriers from the search of `scripts/ether_torsions.py`, and the fuller one behind `ff torsion` finds lower ones where the chain has
-  more than one conformer.
+  more than one conformer; (h) the tests of the window keep every window they closed in memory, 36 of them after four of the GUI test files, with 2,300 widgets each, and macOS gets
+  slower with each one: with 31 more from test_gui_forcefields.py its job ran into the 45-minute limit twice. That file frees its windows now (`deleteLater()` in its fixture);
+  the same for the other GUI tests should shorten all three checks and the 4 GB that one test process takes.
 - **Open questions (in the PR):** the default charge scheme, and which group is validated first.
 
 ## SIGMA-ERR-1: σ's error bar from 0.5-ns blocks and the blocking plateau · in-PR 2026-12-15 (branch `feat/sigma-block-errors`); the headline is needs-Brandon
