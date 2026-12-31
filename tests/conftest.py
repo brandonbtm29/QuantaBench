@@ -24,6 +24,18 @@ _SESSION_ROOT: list[str] = []
 _WATCHDOG: list = []
 
 
+def window_size(w, width: int, height: int) -> None:
+    """Give the main window this size, also where the screen is smaller. The screens of GitHub's Mac and Windows have 1024 x 768 points, and both
+    systems cut a window down to that, but never below its least size (which was larger than those screens itself until UI-14)."""
+    free = w.screen().availableGeometry()
+    if w.property("least_size_for_the_test"):
+        w.setMinimumSize(0, 0)
+    if sys.platform != "linux" and (width > free.width() or height > free.height() - 40):        # 40: its title bar
+        w.setProperty("least_size_for_the_test", True)
+        w.setMinimumSize(width, height)
+    w.resize(width, height)
+
+
 def _start_watchdog() -> None:
     """Start tests/hang_watchdog.py for this pytest process (CI only: QB_HANG_WATCHDOG=1). It dumps the native stacks
     of a test that runs longer than QB_HANG_DUMP_S (default 200 s) and kills the process after QB_HANG_KILL_S (420 s):

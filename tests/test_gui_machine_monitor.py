@@ -122,9 +122,14 @@ def test_strip_shows_this_computer_and_workers(isolated_settings):
     assert set(strip.remote) == {"mac-test", "old-box", "gone-box"}
     m = strip.remote["mac-test"]
     assert "64 %" in m.lines["cpu"].text() and "21.3 / 36.0 GB" in m.lines["ram"].text()
-    assert "brew install macmon" in m.title.text() and not m.lines["gpu"].isVisible()
-    assert "older worker without sensors" in strip.remote["old-box"].title.text()
-    assert "unreachable" in strip.remote["gone-box"].title.text()
+    assert "brew install macmon" in m.note.text() and not m.lines["gpu"].isVisible()
+    assert "older worker without sensors" in strip.remote["old-box"].note.text()
+    assert "unreachable" in strip.remote["gone-box"].note.text()
+    # a long name or note never widens the dock: they end in "..."
+    m.show_sample(mac, [], "an error that a worker explains in a rather long sentence, with the address it was asked at " * 2)
+    app.processEvents()
+    assert m.minimumSizeHint().width() < 250 and strip.minimumSizeHint().width() < 300
+    assert m.title.shown() == "mac-test" and m.note.shown().endswith("…")
     # folding: the body hides and the header keeps one line per machine
     strip.toggle.setChecked(False)
     assert strip.body.isHidden() and "tower-test: CPU 94 % 95 °C, GPU 9 %" in strip.summary.text()
@@ -149,6 +154,8 @@ def test_the_clock_turns_amber_below_the_base_clock_under_load():
 
 
 def test_strip_without_a_sample_yet_and_with_html_in_names(isolated_settings):
+    from PySide6.QtCore import Qt
+
     from quantabench import sensors
     from quantabench.gui import machine_monitor as mm
 
@@ -160,10 +167,11 @@ def test_strip_without_a_sample_yet_and_with_html_in_names(isolated_settings):
     poller.poll_once()
     strip = mm.MachineMonitorStrip(None, monitor=mon, poller=poller, interval_s=1.0)
     strip.refresh()
-    assert "starting" in strip.here.title.text() and strip.here.lines["cpu"].isHidden()
+    assert "starting" in strip.here.note.text() and strip.here.lines["cpu"].isHidden()
     block = strip.remote["<img src=x>"]
-    assert "&lt;img src=x&gt;" in block.title.text() and "<img" not in block.title.text()
-    assert "<script>" not in block.toolTip() and "&lt;b&gt;why" in block.title.text()
+    assert block.title.text() == "<img src=x>" and "<b>why</b>" in block.note.text()       # as they are: plain text, never markup
+    assert block.title.textFormat() == block.note.textFormat() == Qt.TextFormat.PlainText
+    assert "<script>" not in block.toolTip()
     mon.samples = tower_samples(3)
     strip.refresh()
     assert not strip.here.lines["cpu"].isHidden() and "4.62 GHz" in strip.here.lines["cpu"].text()

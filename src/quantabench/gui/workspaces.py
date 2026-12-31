@@ -14,20 +14,23 @@ in every workspace; only the arrangement changes, so nothing is rebuilt or reloa
   registry on Windows; an INI file under the tests), with the current workspace. View > Reset layout drops the
   current workspace's arrangement and applies its default again. A dock layout saved before workspaces existed is
   not carried over: the first start shows the defaults.
+- **The bar's names** go away with View > Names under the workspace icons (UI-14; kept with the arrangements).
 - Docks are found by object name, so a panel that failed to install (``MainWindow._install_panels``) is simply
   missing from the layout. Docks the window creates later (an OVITO viewport) are left alone.
 """
 
 from __future__ import annotations
 
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from PySide6.QtCore import QByteArray, QEvent, QObject, QPropertyAnimation, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QByteArray, QEvent, QObject, QPropertyAnimation, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QDockWidget, QMainWindow, QTabBar, QToolBar, QWidget
 
 from . import keymap
+from .fit import on_screen
 
 #: bump when the default layouts change incompatibly: saved arrangements of an older version are dropped
 #: (2: Analyze gained the Table and Plot docks, UI-3; 3: Calculate gained the Jobs dock, UI-5; 4: Build gained the
@@ -177,6 +180,63 @@ class TabBarGuard(QObject):
         return False
 
 
+class SideWidths(QObject):
+    """The widths of the docks beside the view, per workspace. A narrow window squeezes them, and Qt leaves them squeezed when the window is
+    wide again (half the screen and back, UI-14). Here they get back the widths they had. A dock that is dragged, a reset or another
+    arrangement sets the widths to come back to."""
+
+    AREAS = (Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea)
+    timer: QTimer | None = None                             # None again while Python takes it apart: Qt still sends events then
+
+    def __init__(self, manager: WorkspaceManager):
+        super().__init__(manager)
+        self.manager, self.win = manager, manager.win
+        self.wish: dict[str, dict] = {}                     # workspace -> area -> width
+        self.at: dict[str, int] = {}                        # workspace -> the window's width when it was last looked at
+        self._gave: dict[str, float] = {}                   # workspace -> when this object last set widths there itself
+        self.timer = QTimer(self)                           # once the window or the docks have stopped changing
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.settled)
+        self.win.installEventFilter(self)
+        manager.changed.connect(lambda _key: self.timer.start(50))
+
+    def docks(self) -> dict:
+        """The dock in front, in each area beside the view."""
+        out: dict = {}
+        for name in MANAGED:
+            d = self.manager.dock(name)
+            if d is None:
+                continue
+            d.installEventFilter(self)                      # a second time only moves the filter to the front
+            if on_screen(d) and not d.isFloating() and self.win.dockWidgetArea(d) in self.AREAS:
+                out.setdefault(self.win.dockWidgetArea(d), d)
+        return out
+
+    def settled(self) -> None:
+        key, width, docks = self.manager.current, self.win.width(), self.docks()
+        before = self.at.get(key, width)
+        self.at[key] = width
+        wish = self.wish.get(key, {})
+        if before == width:                                 # the docks changed, not the window
+            if time.monotonic() - self._gave.get(key, 0.0) > 1.0:
+                self.wish[key] = {area: d.width() for area, d in docks.items()}
+        elif width > before:
+            back = {d: wish[area] for area, d in docks.items() if wish.get(area, 0) > d.width() + 2}
+            self.wish[key] = {**wish, **{area: d.width() for area, d in docks.items() if d not in back}}
+            if back:
+                self._gave[key] = time.monotonic()
+                self.win.resizeDocks(list(back), list(back.values()), Qt.Orientation.Horizontal)
+
+    def forget(self, key: str) -> None:
+        """The workspace's docks were given other widths."""
+        self.wish.pop(key, None)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt's name
+        if event.type() == QEvent.Type.Resize and self.timer is not None:
+            self.timer.start(250)
+        return False
+
+
 class WorkspaceManager(QObject):
     """Switches ``win`` between the workspaces and keeps each one's arrangement (module docstring)."""
 
@@ -195,7 +255,6 @@ class WorkspaceManager(QObject):
         self.bar.setOrientation(Qt.Orientation.Vertical)
         self.bar.setMovable(False)
         self.bar.setFloatable(False)
-        self.bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         self.bar.setIconSize(QSize(28, 28))
         self.bar.toggleViewAction().setEnabled(False)       # the bar is how one gets around: always there
         win.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.bar)
@@ -212,11 +271,23 @@ class WorkspaceManager(QObject):
             self.group.addAction(a)
             self.bar.addAction(a)
             self.actions[ws.key] = a
-        for ws in WORKSPACES:     # a button per workspace, all as wide as the widest label
-            btn = self.bar.widgetForAction(self.actions[ws.key])
-            if btn is not None:
-                btn.setObjectName(f"workspace_{ws.key}")
-                btn.setMinimumWidth(76)
+            self.bar.widgetForAction(a).setObjectName(f"workspace_{ws.key}")
+        self.names_action = QAction("Names under the workspace icons", win)
+        self.names_action.setObjectName("workspace_names")
+        self.names_action.setCheckable(True)
+        self.names_action.setChecked(True)
+        self.names_action.setToolTip("Off: icons only, and the view gets the width. Hovering an icon still says which workspace it is")
+        self.names_action.toggled.connect(self.show_names)
+        self.show_names(True)
+        self.widths = SideWidths(self)
+
+    def show_names(self, on: bool) -> None:
+        """The bar's buttons with their names (all as wide as the widest) or as icons only."""
+        style = Qt.ToolButtonStyle
+        icons = not any(a.icon().isNull() for a in self.actions.values())
+        self.bar.setToolButtonStyle(style.ToolButtonIconOnly if icons and not on else style.ToolButtonTextUnderIcon)
+        for a in self.actions.values():
+            self.bar.widgetForAction(a).setMinimumWidth(76 if on or not icons else 0)
 
     # ------------------------------------------------------------------ docks
     def dock(self, name: str) -> QDockWidget | None:
@@ -229,14 +300,17 @@ class WorkspaceManager(QObject):
 
     @contextmanager
     def _still(self):
-        """Re-arrange the docks at once, without Qt's dock animations (they would run over the next arrangement)."""
+        """Re-arrange the docks at once, without Qt's dock animations (they would run over the next arrangement), and in a window that
+        keeps its size: on the way two docks can stand side by side for a moment, and Qt makes the window wide enough for both."""
         self.tab_bars.watch()
-        was = self.win.isAnimated()
+        was, size = self.win.isAnimated(), self.win.size()
         self.win.setAnimated(False)
         try:
             yield
         finally:
             self.win.setAnimated(was)
+            if self.win.size() != size:
+                self.win.resize(size)                       # no smaller than the docks need now
 
     def apply_default(self, key: str) -> None:
         """Arrange the docks as workspace ``key``'s default: its docks in their areas, a tab group per area with the
@@ -246,6 +320,10 @@ class WorkspaceManager(QObject):
 
     def _apply_default(self, key: str) -> None:
         ws = BY_KEY[key]
+        self.widths.forget(key)
+        folder = getattr(self.win, "results_folder", None)
+        if folder is not None:                              # the height before the fold was the old arrangement's
+            folder.forget()
         # Take every managed dock out of the layout first: re-tabifying docks that are still in other tab groups
         # leaves those groups' tab bars behind (empty strips over the view)
         for name in MANAGED:
@@ -283,8 +361,7 @@ class WorkspaceManager(QObject):
         if key == self.current:
             self.actions[key].setChecked(True)
             return
-        if self.current:
-            self.states[self.current] = self.win.saveState(STATE_VERSION)
+        self._store()
         self.current = key
         state = self.states.get(key)
         with self._still():
@@ -293,6 +370,16 @@ class WorkspaceManager(QObject):
                 self._apply_default(key)
         self.actions[key].setChecked(True)
         self.changed.emit(key)
+
+    def _store(self) -> None:
+        """Keep the current workspace's arrangement, with the Results dock as high as it is unfolded (``gui.results_fold``)."""
+        if not self.current:
+            return
+        folder = getattr(self.win, "results_folder", None)
+        if folder is not None:
+            with self._still():
+                folder.before_storing()
+        self.states[self.current] = self.win.saveState(STATE_VERSION)
 
     def reset(self) -> None:
         """View > Reset layout: the current workspace's default arrangement (its saved one is dropped)."""
@@ -312,8 +399,9 @@ class WorkspaceManager(QObject):
     def save(self, qs) -> None:
         """Store every workspace's arrangement (the current one as it is now) and the current workspace."""
         if self.current:
-            self.states[self.current] = self.win.saveState(STATE_VERSION)
+            self._store()
             qs.setValue("workspace/current", self.current)
+        qs.setValue("workspace/names", self.names_action.isChecked())
         qs.setValue("workspace/version", STATE_VERSION)
         for ws in WORKSPACES:
             if ws.key in self.states:
@@ -333,6 +421,7 @@ class WorkspaceManager(QObject):
                 value = qs.value(f"workspace/{ws.key}")
                 if isinstance(value, (QByteArray, bytes)) and len(value):
                     self.states[ws.key] = QByteArray(value)
+        self.names_action.setChecked(str(qs.value("workspace/names")).lower() not in ("false", "0"))
         key = str(qs.value("workspace/current") or DEFAULT)
         self.switch(key if key in BY_KEY else DEFAULT)
         return self.current

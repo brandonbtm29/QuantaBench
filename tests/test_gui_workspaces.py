@@ -7,7 +7,7 @@ import time
 from dataclasses import replace
 
 import pytest
-from conftest import HAS_DISPLAY
+from conftest import HAS_DISPLAY, window_size
 
 pytest.importorskip("PySide6")
 needs_display = pytest.mark.skipif(not HAS_DISPLAY, reason="needs a display (run under xvfb-run on Linux)")
@@ -41,7 +41,7 @@ def _window(tmp_path, show=True):
 
     w = MainWindow(sm.Settings(output_dir=str(tmp_path / "runs")))
     if show:
-        w.resize(1400, 900)
+        window_size(w, 1400, 900)
         w.show()
         _wait(_app(), lambda: False, 0.3)
     return w

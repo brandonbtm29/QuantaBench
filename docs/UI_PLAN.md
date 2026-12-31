@@ -104,6 +104,11 @@ the key bindings (Enter opens Settings > Controls at the action) and the Methods
 is read from the dialog itself, so a new setting is found without a list to keep; a test fails on a field with no
 label. macOS keeps its native Help search above the item. `gui/help_search.py`.
 
+**A 13-inch screen (UI-14, 2026-12-30):** Brandon agreed that the bars shrink, and that only what can't get smaller scrolls. Rows of
+buttons wrap, the playback bar moves its rarer controls into a ⋯ menu, long parts scroll inside their dock, and the default
+arrangement gives the view its width first. View > Names under the workspace icons is on; off, the activity bar shows icons only.
+`gui/fit.py`; a test holds the smallest window of every workspace.
+
 **Shared chrome:**
 - A playback bar for conformers, molecules and trajectory frames.
 - A status bar with counts, point group, CPU threads, GPU and VRAM.

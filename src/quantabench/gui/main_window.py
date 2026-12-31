@@ -32,7 +32,6 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
-    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -42,7 +41,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
-    QScrollArea,
     QSpinBox,
     QSplitter,
     QTableWidget,
@@ -66,8 +64,8 @@ from ..chem.pipeline import (
     MoleculeResult,
     fallback_count,
 )
+from . import fit, molecule_list, workers
 from . import keymap as keymap_mod
-from . import molecule_list, workers
 from . import workspaces as workspaces_mod
 from .energy_widgets import EnergySpinBox
 from .molecule_list import (
@@ -111,6 +109,8 @@ STAGES = [
 ]
 QM_FUNCTIONALS = ("wb97x-d", "b3lyp-d3bj", "pbe0-d3bj", "r2scan", "m06-2x", "hf")
 QM_BASES = ("def2-svp", "def2-svpd", "def2-tzvp", "6-31g*", "6-31+g*", "6-311+g**", "aug-cc-pvdz")
+MEASURE_TIP = "Click 2 atoms for a distance, 3 for an angle, 4 for a dihedral (Ctrl+click adds atoms)"
+VIEW_WIDTH = 520          # points the 2D/3D view gets first (default_dock_sizes); the docks' own least width goes before it
 LOG_LINES = 5000          # Log view's line cap (see _build_bottom_dock)
 CREST_METHODS = (("gfn2", "GFN2-xTB"), ("gfnff", "GFN-FF (fast, large molecules)"),
                  ("gfn2//gfnff", "GFN2-xTB // GFN-FF (needs xtb)"), ("gfn1", "GFN1-xTB"))
@@ -207,7 +207,8 @@ class MainWindow(QMainWindow):
         self._quit_pending = False         # close() asked while workers run: closes when they finish
         self.closed = False
         self.setWindowTitle(f"QuantaBench {__version__}")
-        self.resize(1500, 920)
+        screen = self.screen()
+        self.resize(fit.first_size(screen.availableGeometry() if screen is not None else None))
 
         self.surface_dialog = None
         self._shown_key = None            # (molecule id, built result or None) in the views; see _views_key
@@ -232,6 +233,7 @@ class MainWindow(QMainWindow):
         self.playback.modeChanged.connect(self._on_playback_mode)
         center = QWidget()
         center.setObjectName("center")
+        center.setMinimumWidth(320)            # where the window gets narrow, the docks give way before the view is a strip
         center_lay = QVBoxLayout(center)
         center_lay.setContentsMargins(0, 0, 0, 0)
         center_lay.setSpacing(0)
@@ -330,7 +332,8 @@ class MainWindow(QMainWindow):
         return res if _built(res) else None
 
     def _build_molecule_dock(self) -> None:
-        w = QWidget()
+        w = fit.Body()
+        w.setMinimumWidth(200)                 # an ID and its status still show
         lay = QVBoxLayout(w)
         row = QHBoxLayout()
         self.entry = QLineEdit()
@@ -379,26 +382,26 @@ class MainWindow(QMainWindow):
         for sig in (self.model.rowsInserted, self.model.rowsRemoved, self.model.modelReset, self.model.dataChanged,
                     self.mol_list.proxy.layoutChanged):
             sig.connect(self._counts_later)
-        btns = QHBoxLayout()
+        btns = []
         for text, fn in (("Open file...", self.open_files), ("Remove", self.remove_selected), ("Clear", self.clear_all)):
             b = QPushButton(text)
             b.clicked.connect(fn)
-            btns.addWidget(b)
-        lay.addLayout(btns)
+            btns.append(b)
+        lay.addWidget(fit.WrapRow(btns, fill=True))
         from .collapsible import Notes, Section
 
         details = QWidget()
         dl = QVBoxLayout(details)
         dl.setContentsMargins(4, 0, 0, 0)
         dl.setSpacing(2)
-        self.mol_info = QLabel()
+        self.mol_info = fit.narrow(QLabel())
         self.mol_info.setWordWrap(True)
         self.mol_info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.mol_notes = Notes()               # engine and fallback notes, folded to one line (UI-8)
         dl.addWidget(self.mol_info)
         dl.addWidget(self.mol_notes)
         self.mol_details = Section("Details", details, key="details", open_=True, settings_key="molecules/details")
-        lay.addWidget(self.mol_details)
+        lay.addWidget(fit.ShortScroll(self.mol_details, least=72))     # the list keeps its height; long details scroll
         dock = QDockWidget("Molecules", self)
         dock.setObjectName("molecules")
         dock.setWidget(w)
@@ -454,16 +457,12 @@ class MainWindow(QMainWindow):
             self.stage_items[key] = sec
             for sig in self._change_signals(page):
                 sig.connect(lambda *_a, k=key: self._update_stage_summary(k))
-        scroll = QScrollArea()             # the Properties page can list dozens of descriptors
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setWidget(self.stage_accordion)
-        lay.addWidget(scroll, 1)
+        # the Properties page can list dozens of descriptors
+        scroll = fit.Column(self.stage_accordion, lambda: [sec.body for sec in self.stage_items.values()])
+        lay.addWidget(scroll)              # no stretch: where it is tight, the stages and the machine monitor both give way
         self.stage_accordion.restore("refine")
         for key in self.stage_items:
             self._update_stage_summary(key)
-        run_row = QHBoxLayout()
         self.run_btn = QPushButton("Run all")
         self.run_btn.clicked.connect(lambda: self.request_run(selected_only=False))
         self.run_sel_btn = QPushButton("Run selected")
@@ -471,9 +470,9 @@ class MainWindow(QMainWindow):
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.clicked.connect(self.cancel_build)
-        for b in (self.run_btn, self.run_sel_btn, self.cancel_btn):
-            run_row.addWidget(b)
-        lay.addLayout(run_row)
+        # New job... and Review... come first (job_monitor, review_panel): a row of their own where the dock is narrow
+        self.run_row = fit.WrapRow([], [self.run_btn, self.run_sel_btn, self.cancel_btn], fill=True)
+        lay.addWidget(self.run_row)
         dock = QDockWidget("Pipeline", self)
         dock.setObjectName("pipeline")
         self.pipeline_dock = dock
@@ -486,8 +485,9 @@ class MainWindow(QMainWindow):
         page = QWidget()
         form = QFormLayout(page)
         form.setContentsMargins(18, 2, 4, 6)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)   # a narrow dock: a field goes under its label
         if key == "input":
-            self.input_detail = QLabel("Select a molecule.")
+            self.input_detail = fit.narrow(QLabel("Select a molecule."))
             self.input_detail.setWordWrap(True)
             self.input_detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             form.addRow(self.input_detail)
@@ -652,10 +652,11 @@ class MainWindow(QMainWindow):
             form.addRow("Rank level", with_info(self.w_rank_method, self.rank_info))
             form.addRow("Rank window", self.w_rank_window)
         elif key == "properties":
-            self.w_xtbprops = QCheckBox("GFN1-xTB charges, dipole, polarizability (best conformer)")
+            self.w_xtbprops = QCheckBox("GFN1-xTB charges, dipole, polarizability")
+            self.w_xtbprops.setToolTip("Of the best conformer")
             self.w_xtbprops.setEnabled(resources.has_package("dxtb"))
-            self.w_freq = QCheckBox("Frequencies + thermochemistry (best conformer)")
-            self.w_freq.setToolTip("Hessian, normal modes, IR intensities, ZPE/H/S/G (ideal gas, qRRHO). "
+            self.w_freq = QCheckBox("Frequencies + thermochemistry")
+            self.w_freq.setToolTip("Best conformer: Hessian, normal modes, IR intensities, ZPE/H/S/G (ideal gas, qRRHO). "
                                    "Adds the IR spectrum to the exported files. Minutes per molecule on a CPU.")
             self.w_symmetry = QSpinBox()
             self.w_symmetry.setRange(0, 24)
@@ -671,7 +672,7 @@ class MainWindow(QMainWindow):
             form.addRow(self.w_freq)
             form.addRow("Symmetry number", self.w_symmetry)
             form.addRow("Temperature", self.w_temp)
-            self.props_view = QLabel()
+            self.props_view = fit.narrow(QLabel())
             self.props_view.setWordWrap(True)
             self.props_view.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             form.addRow(self.props_view)
@@ -743,7 +744,7 @@ class MainWindow(QMainWindow):
                 cb.setToolTip(desc)
                 self.w_formats[fmt] = cb
                 form.addRow(cb)
-            self.out_label = QLabel()
+            self.out_label = fit.narrow(QLabel())
             self.out_label.setWordWrap(True)
             form.addRow(self.out_label)
             open_btn = QPushButton("Open output folder")
@@ -1081,6 +1082,7 @@ class MainWindow(QMainWindow):
         reset_all = self.keymap.action("view.reset_all_layouts", "Reset all workspace layouts",
                                        lambda _checked=False: self.workspaces.reset_all())
         view.addAction(reset_all)
+        view.addAction(self.workspaces.names_action)
         if first is not None:
             view.insertMenu(first, sub)
             view.insertSeparator(first)
@@ -1093,20 +1095,24 @@ class MainWindow(QMainWindow):
         self.workspaces.switch(key)
 
     def default_dock_sizes(self, key: str) -> None:
-        """Dock sizes of a workspace's default arrangement (``WorkspaceManager.apply_default`` calls this)."""
+        """Dock sizes of a workspace's default arrangement (``WorkspaceManager.apply_default`` calls this). On a small screen the docks
+        beside the view give way first: it keeps ``VIEW_WIDTH`` points, down to what the docks need at least."""
+        wide, high = self.width(), self.height()
         left = [d for d in (self.mol_dock,) if not d.isHidden()]
         right = [d for d in self.findChildren(QDockWidget) if d.parent() is self and not d.isHidden()
                  and self.dockWidgetArea(d) == Qt.DockWidgetArea.RightDockWidgetArea]
+        beside = 270 if wide >= 1200 else 230
         if left:
-            self.resizeDocks(left, [270], Qt.Orientation.Horizontal)
+            self.resizeDocks(left, [beside], Qt.Orientation.Horizontal)
         if right:      # the Library's table wants room; the pipeline's forms and Analyze's plot a little more
             width = {"calculate": 440, "library": 640, "analyze": 420, "simulate": 460}.get(key, 380)
-            self.resizeDocks(right[:1], [width], Qt.Orientation.Horizontal)
+            free = wide - self.workspaces.bar.sizeHint().width() - (beside if left else 0) - VIEW_WIDTH
+            self.resizeDocks(right[:1], [max(300, min(width, free))], Qt.Orientation.Horizontal)
         if not self.bottom_dock.isHidden():    # Analyze's table: room for a dozen rows; elsewhere the conformers
-            self.resizeDocks([self.bottom_dock], [300 if key == "analyze" else 190], Qt.Orientation.Vertical)
+            self.resizeDocks([self.bottom_dock], [min(300, int(0.38 * high)) if key == "analyze" else min(300, max(190, int(0.27 * high)))], Qt.Orientation.Vertical)
         params = getattr(self, "parameters_dock", None)
         if params is not None and not params.isHidden():       # Force fields: its tables and plots are what the page is for
-            self.resizeDocks([params], [max(310, int(0.36 * self.height()))], Qt.Orientation.Vertical)
+            self.resizeDocks([params], [min(max(310, int(0.36 * high)), int(0.45 * high))], Qt.Orientation.Vertical)
 
     # ------------------------------------------------------------------ playback bar and status bar
     def _on_playback_index(self, i: int) -> None:
@@ -1197,26 +1203,33 @@ class MainWindow(QMainWindow):
 
     def _refresh_hw_label(self) -> None:
         base = getattr(self, "_hw_text", "")
-        if base:
-            self.hw_label.setText(base + self._gpu_memory_text())
+        if not base:
+            return
+        cpu, _, gpu = base.partition(" | ")
+        name, on_gpu, _ = gpu.partition(" for ")          # "GPU: AMD Radeon RX 9060 XT for ML potentials and MD"
+        used = self._gpu_memory_text()
+        shortest = used.removeprefix(" | ") or (name if on_gpu else cpu)     # the figure that changes is the last to go
+        self.hw_label.set_text(base + used, gpu + used, name + used, shortest)
+        tip = "\n\n".join(t for t in (base + used, getattr(self, "_hw_tip", "")) if t)
+        if tip != self.hw_label.toolTip():
+            self.hw_label.setToolTip(tip)
 
     def _build_statusbar(self) -> None:
-        self.mol_status = QLabel("")
+        self.mol_status = fit.StatusText(self.statusBar())
         self.mol_status.setObjectName("mol_status")
-        self.mol_status.setStyleSheet("padding: 0 8px;")
         self.statusBar().addPermanentWidget(self.mol_status)
         self.progress = QProgressBar()
-        self.progress.setMaximumWidth(260)
+        self.progress.setMaximumWidth(150)
         self.progress.setVisible(False)
-        self.measure_label = QLabel("")
-        self.measure_label.setToolTip("Click 2 atoms for a distance, 3 for an angle, 4 for a dihedral "
-                                      "(Ctrl+click adds atoms)")
-        self.measure_label.setStyleSheet("font-weight: bold; padding: 0 8px;")
+        self.measure_label = fit.StatusText(self.statusBar())
+        self.measure_label.setToolTip(MEASURE_TIP)
+        self.measure_label.setStyleSheet("font-weight: bold;")
         self.statusBar().addPermanentWidget(self.measure_label)
         self.viewer.measurementChanged.connect(self._on_measurement)
-        self.hw_label = QLabel("Detecting hardware...")
+        self.hw_label = fit.StatusText(self.statusBar(), "Detecting hardware...")
         self.statusBar().addPermanentWidget(self.hw_label)
         self.statusBar().addPermanentWidget(self.progress)
+        fit.StatusTexts(self.statusBar(), self.hw_label, self.mol_status, self.measure_label)      # the hardware gives way first
         self._hw_timer = QTimer(self)              # GPU memory in use, at most once a second, only once torch is in
         self._hw_timer.setInterval(1000)
         self._hw_timer.timeout.connect(self._refresh_hw_label)
@@ -1514,7 +1527,7 @@ class MainWindow(QMainWindow):
             return
         w = workers.FunctionWorker(resources.detect_isolated, cancel=self._probe_cancel)
         w.done.connect(self._on_probe)
-        workers.start(w, self, on_failed=lambda msg: self.hw_label.setText(f"Hardware detection failed: {msg}"))
+        workers.start(w, self, on_failed=lambda msg: self.hw_label.set_text(f"Hardware detection failed: {msg}"))
 
     def _on_probe(self, result) -> None:
         if result is None or self._closing:
@@ -1545,9 +1558,8 @@ class MainWindow(QMainWindow):
         uses = self.gpu_uses(rep)
         gpu_text = gpu_use.status_text(uses, gpu_use.display_gpu())
         self._hw_text = f"CPU {threads}/{rep.logical_cores} threads | GPU: {gpu_text}"
-        self.hw_label.setText(self._hw_text + self._gpu_memory_text())
-        self.hw_label.setToolTip(gpu_use.tooltip(uses) + "\n\n" + rep.summary()
-                                 + ("\n" + "\n".join(rep.notes) if rep.notes else ""))
+        self._hw_tip = gpu_use.tooltip(uses) + "\n\n" + rep.summary() + ("\n" + "\n".join(rep.notes) if rep.notes else "")
+        self._refresh_hw_label()
         self.log(f"Hardware: {rep.summary()}")
         for n in rep.notes:
             self.log(f"note: {n}")
@@ -2543,6 +2555,7 @@ class MainWindow(QMainWindow):
 
     def _on_measurement(self, text: str) -> None:
         self.measure_label.setText(text)
+        self.measure_label.setToolTip(f"{text}\n\n{MEASURE_TIP}" if text else MEASURE_TIP)
 
     def _set_2d_visible(self, on: bool) -> None:
         self.viewer2d.setVisible(bool(on))

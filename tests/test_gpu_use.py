@@ -349,24 +349,30 @@ def test_settings_compute_gpu_section(workstation):
 def test_status_bar_text(workstation):
     """``MainWindow._on_hardware`` on a stand-in window: the status bar's GPU part and its tooltip."""
     pytest.importorskip("PySide6")
-    from PySide6.QtWidgets import QLabel
-
     from quantabench import settings as sm
+    from quantabench.gui.elided_label import ElidedLabel
     from quantabench.gui.main_window import MainWindow
 
     _app()
-    win = SimpleNamespace(s=sm.Settings(), hw_label=QLabel(), report=None, log=lambda _m: None,
+    win = SimpleNamespace(s=sm.Settings(), hw_label=ElidedLabel(), report=None, log=lambda _m: None,
                           _gpu_memory_text=lambda: "")
     win.gpu_uses = lambda rep=None: MainWindow.gpu_uses(win, rep)
+    win._refresh_hw_label = lambda: MainWindow._refresh_hw_label(win)
     MainWindow._on_hardware(win, report())                      # ENV-1: the GPU environment on Auto (the default)
     threads = win.s.thread_budget_for()
     assert win.hw_label.text() == f"CPU {threads}/24 threads | GPU: {RADEON} for ML potentials and MD"
     win.s.resources.gpu_env = "off"
     MainWindow._on_hardware(win, report())
     assert win.hw_label.text() == f"CPU {threads}/24 threads | GPU: {RADEON} for MD · ML potentials on the CPU"
-    tip = win.hw_label.toolTip()
+    whole, _, tip = win.hw_label.toolTip().partition("\n\n")         # first the whole text, which a narrow window cuts
+    assert whole == win.hw_label.text()
     assert tip.startswith("ML potentials (PyTorch): CPU in this environment") and "MD (LAMMPS): " in tip
     assert "| PyTorch GPU: none" in tip
+    # the figure that changes stays longest where the window is narrow
+    win._gpu_memory_text = lambda: " | VRAM 3.1 / 16 GB"
+    MainWindow._refresh_hw_label(win)
+    assert win.hw_label.text().endswith("on the CPU | VRAM 3.1 / 16 GB") and win.hw_label.toolTip().startswith(win.hw_label.text())
+    assert win.hw_label.shorter[-2:] == (f"GPU: {RADEON} | VRAM 3.1 / 16 GB", "VRAM 3.1 / 16 GB")
 
 
 @pytest.mark.skipif(not HAS_DISPLAY, reason="needs a display (run under xvfb-run on Linux)")

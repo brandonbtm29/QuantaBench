@@ -40,6 +40,8 @@ from PySide6.QtWidgets import (
 )
 
 from .. import sensors
+from .elided_label import ElidedLabel
+from .fit import ShortScroll
 
 WARN_COLOR = "#c77800"
 HOT_COLOR = "#d03a3a"
@@ -200,9 +202,15 @@ class MachineBlock(QFrame):
         grid.setContentsMargins(2, 2, 2, 2)
         grid.setHorizontalSpacing(6)
         grid.setVerticalSpacing(1)
-        self.title = QLabel()
-        self.title.setTextFormat(Qt.TextFormat.RichText)
-        grid.addWidget(self.title, 0, 0, 1, 3)
+        # the name and a note, on one line that never widens the dock: the note (how to get temperatures, a worker's error) gives way first
+        self.title, self.note = ElidedLabel(), ElidedLabel()
+        self.title.setStyleSheet("font-weight: bold;")
+        self.note.setStyleSheet("color: gray;")
+        head = QHBoxLayout()
+        head.setSpacing(4)
+        head.addWidget(self.title)
+        head.addWidget(self.note, 1)
+        grid.addLayout(head, 0, 0, 1, 3)
         self.lines: dict[str, QLabel] = {}
         self.sparks: dict[str, Sparkline] = {}
         for row, key in enumerate(("cpu", "gpu", "ram"), start=1):
@@ -223,9 +231,9 @@ class MachineBlock(QFrame):
 
     def show_sample(self, s: sensors.Sample | None, history: list[tuple[float, sensors.Sample]], status: str = "",
                     ) -> None:
-        label = html.escape(self.name) + (" (this computer)" if self.here else "")
+        self.title.setText(self.name + (" (this computer)" if self.here else ""))
         if s is None:
-            self.title.setText(f"<b>{label}</b> <span style='color:gray'>{html.escape(status or 'waiting...')}</span>")
+            self.note.setText(status or "waiting...")
             for lab in self.lines.values():
                 lab.setText("")
             for sp in self.sparks.values():
@@ -237,9 +245,7 @@ class MachineBlock(QFrame):
         for w in (self.lines["cpu"], self.lines["ram"], self.sparks["cpu_load"], self.sparks["cpu_temp"],
                   self.sparks["ram_load"]):
             w.setVisible(True)
-        note = status or hint(s)
-        extra = f" <span style='color:gray'>{html.escape(note)}</span>" if note else ""
-        self.title.setText(f"<b>{label}</b>{extra}")
+        self.note.setText(status or hint(s))
         has_gpu = any(s.has(k) for k in sensors.GPU_KEYS) or any(
             any(h.has(k) for k in sensors.GPU_KEYS) for _t, h in history[-30:])
         self.lines["cpu"].setText(cpu_html(s))
@@ -429,7 +435,8 @@ class MachineMonitorStrip(QWidget):
         self.body_lay = QVBoxLayout(self.body)
         self.body_lay.setContentsMargins(4, 0, 0, 0)
         self.body_lay.setSpacing(2)
-        lay.addWidget(self.body)
+        self.scroll = ShortScroll(self.body, least=72)         # one computer always shows; more of them scroll on a small screen
+        lay.addWidget(self.scroll)
         self.here: MachineBlock | None = None
         self.remote: dict[str, MachineBlock] = {}
         self.timer = QTimer(self)
@@ -450,6 +457,7 @@ class MachineMonitorStrip(QWidget):
 
     def _set_open(self, on: bool) -> None:
         self.body.setVisible(on)
+        self.scroll.setVisible(on)
         self.toggle.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
         try:
             from .main_window import _window_settings
