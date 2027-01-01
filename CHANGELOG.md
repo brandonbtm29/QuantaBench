@@ -1,6 +1,31 @@
 # Changelog
 
-## Unreleased (after 0.4.0)
+## Unreleased (after 0.5.0)
+
+## 0.5.0 (2027-01-01)
+
+The third tagged release (`v0.5.0`): the work since 0.4.0. In short:
+
+- **A Force fields workspace.** See a molecule's parameters with their sources, compare force fields and fits side by side, and check torsions against quantum
+  chemistry, in the window or with `quantabench-cli ff`.
+- **More force fields to compare with.** LigParGen's parameters and charges from your own LigParGen 3, also with Watkins and Jorgensen's fluorine, and types of
+  their own for perfluorinated rings in an overrides file.
+- **One pause for a computer, or for all of them**, which holds the worker, the MD run queue and campaigns.
+- **The window fits a 13-inch screen** in every workspace.
+- **Bulk liquids can start from shapes you give**, and binding runs warn when a pose search missed a lower pose.
+- **A fix for `build --ring-conformers thorough`**, which could return another stereoisomer than the one asked for. Check older thorough builds of molecules
+  with a stereocentre on a saturated six-membered ring.
+
+**The same command can give another answer than in 0.4.0:**
+
+- Perfluoroethers get the refitted torsions by default (`--ether-torsions black2017` gives the published set).
+- A thorough ring search leaves out the conformers of another stereoisomer, and so does a liquid that starts from a run folder.
+
+**Not validated yet:** `--ff oplsaa-any` has been run on no liquid, the LigParGen sets are not validated for fluorinated liquids, and binding energies in
+cyclodextrins missed the measured ones.
+
+Computers that share work need the same version, so update them together, and restart their workers and MD queues: programs that were started before the
+update do not follow the new pause.
 
 ### Perfluorinated rings can have parameters of their own (FF-1h, 2026-12-31)
 - **An overrides file can change a perfluorinated ring without touching the chains.** `ring6_C` and `ring6_F` name the carbons of a ring of six and the F on them,
