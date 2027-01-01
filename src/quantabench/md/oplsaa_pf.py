@@ -64,6 +64,7 @@ except ModuleNotFoundError:             # OpenMM's own Python: see forcefield.py
     Chem = None
 
 from . import oplsaa as O
+from . import ring_types as RT
 
 KJ_PER_KCAL = O.KJ_PER_KCAL
 
@@ -551,7 +552,7 @@ def default_pfe_torsions(types: Iterable[str]) -> str:
     perfluoroether gets the refit: carbon, fluorine and ether O and nothing else. One C-H bond is enough for the published set, so
     a hydrofluoroether (HFE-7000) and a -CF2CH2OH end keep it, and so do a perfluoroether chain on an ionic head and a molecule
     with types from elsewhere."""
-    have = {t: TYPES.get(t) for t in types}
+    have = {t: TYPES.get(t) for t in map(RT.plain, types)}
     ok = all(pt is not None and pt.element != "H" and (pt.family in PFE_FAMILIES or t == BARE_CARBON) for t, pt in have.items())
     return PFE_TORSIONS_DEFAULT if ok and any(pt.family == "pfpe" for pt in have.values()) else PFE_TORSIONS_PUBLISHED
 

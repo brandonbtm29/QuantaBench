@@ -174,7 +174,9 @@ Lennard-Jones parameters, charges or torsions for one run, without touching the 
 - **`dihedrals`:** by the four atom classes, the four OPLS coefficients V1 to V4 in kcal/mol. For the Fourier style of
   GAFF2, OpenFF, the hydrofluoroethers and the perfluoroethers with the published torsions, a list of `[K, n, phase]`.
   `ff.params` names the style.
-- **`lj`:** by atom type, ε in kcal/mol and σ in Å.
+- **`lj`:** by atom type, ε in kcal/mol and σ in Å. A perfluorinated ring shares its types with the chains. To change the ring alone, use
+  `ring6_C` for the carbons of a ring of six and `ring6_F` for the F on them (`ring5_C` and `ring5_F` for a ring of five). These names work
+  with the force fields `oplsaa`, `oplsaa-pf` and `oplsaa-any`.
 
 Every replaced value is recorded with the old one, in `ff.params` too, and the report's force field line says that it
 was overridden, so a trial never passes for the real thing. A section the file misspells is an error, not ignored.
@@ -207,6 +209,9 @@ line beside it is only a direction. To let several liquids decide together:
 ```
 quantabench-cli md ff-step etf butf pentf --params 'epsilon:opls_956' 'sigma:opls_956' -o step1
 ```
+
+A perfluorinated ring has names of its own here too, such as `epsilon:ring6_C`, even in a run that was made without them. Only a run that gave the
+CF2 and the CF of a ring different values cannot be read that way.
 
 `step1` gets a report and one overrides file per liquid for the next runs. Those runs are the test, and so is a liquid that
 you left out of the fit. How it works: [the Methods guide](methods:md-ff-fit).

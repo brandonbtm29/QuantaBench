@@ -69,6 +69,7 @@ fluorocarbon refit (J. Mol. Model. 2019, 25, 39) changes torsions; its numbers a
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import os
@@ -88,6 +89,7 @@ except ModuleNotFoundError:             # OpenMM's own Python (envs/openmm.yml):
 
 from . import oplsaa as O
 from . import oplsaa_pf as PF
+from . import ring_types as RT
 
 AVOGADRO = 6.02214076e23
 DRIVER = Path(__file__).with_name("ff_driver.py")
@@ -264,8 +266,18 @@ class TypedMolecule:
         the torsion (as ff.params lists them, read either way round; GAFF2's ``c3-c3-f-f:K:n:phase`` terms by the four
         types) and replaces every term of that label: V1..V4 (``opls``) or ``[[K, n, phase], ...]`` (``fourier``).
         Anything unknown is an error, never ignored: a section, a type, a label. Nothing is changed when one part
-        is wrong."""
+        is wrong. ``ring6_C`` and ``ring6_F`` name the atoms of a perfluorinated ring of six (``md.ring_types``): a file with
+        such a name gives them types of their own, and ``opls_962`` and the others then mean the atoms outside the ring."""
         check_override_sections(overrides)
+        if RT.named(overrides) and RT.ring_sizes(self.atom_types, self.bonds):
+            own = copy.deepcopy(self)
+            try:
+                RT.split(own)
+            except ValueError as exc:
+                raise ForceFieldError(f"overrides: {exc}") from exc
+            own.apply_overrides(overrides)
+            vars(self).update(vars(own))
+            return
         if (want := overrides.get("ether_torsions")) and want != (has := recorded_ether_torsions(self)):
             raise ForceFieldError(f"overrides: they belong to the perfluoroether torsions {want}, and this molecule has "
                                   + (f"{has} (--ether-torsions {want})" if has else
@@ -299,14 +311,19 @@ class TypedMolecule:
         out = {}
         for name, p in lj.items():
             if name not in self.lj_types:
-                raise ForceFieldError(f"override for unknown atom type {name!r} (types: {', '.join(self.lj_types)})")
+                raise ForceFieldError(f"override for unknown atom type {name!r} (types: {', '.join(self.lj_types)})" + (
+                    f". {name} is for a ring of {name[4:-2]} carbons that all have one of Watkins and Jorgensen's perfluoroalkyl types (opls_961 to "
+                    "opls_964), and this molecule has none" if RT.is_ring_type(name) else ""))
             bad = sorted(set(p) - {"epsilon", "sigma"})
             if bad:
                 raise ForceFieldError(f"override of {name!r}: unknown key(s) {', '.join(map(repr, bad))} (epsilon, sigma)")
             old = self.lj_types[name]
-            out[name] = LJType(name, old.element, old.mass, float(p.get("epsilon", old.epsilon)),
-                               float(p.get("sigma", old.sigma)), f"{src} (was ε {old.epsilon:.5g}, "
-                               f"σ {old.sigma:.5g}: {old.source})")
+            new = LJType(name, old.element, old.mass, float(p.get("epsilon", old.epsilon)),
+                         float(p.get("sigma", old.sigma)), f"{src} (was ε {old.epsilon:.5g}, "
+                         f"σ {old.sigma:.5g}: {old.source})")
+            if RT.is_ring_type(name) and abs(new.epsilon - old.epsilon) < 1e-6 and abs(new.sigma - old.sigma) < 1e-6:
+                continue                 # named for the type's sake (reweight.next_overrides): nothing is overridden
+            out[name] = new
         return out
 
     def _charge_overrides(self, spec: dict, src: str) -> tuple[np.ndarray | None, dict[str, dict], list[str]]:
@@ -349,8 +366,10 @@ class TypedMolecule:
                 q[hit] += (self.formal_charge - q.sum()) / hit.sum()
             for name in [*wanted, *([balance] if balance else [])]:
                 hit = types == name
-                rec[f"charge {name}"] = {"charge": round(float(q[hit][0]), 6), "was": round(float(old[hit][0]), 6),
-                                         "source": src + ("; balances the others" if name == balance else "")}
+                both = list(dict.fromkeys(zip((round(float(x), 6) for x in q[hit]), (round(float(x), 6) for x in old[hit]))))
+                # the first atom's, but lists for a ring's carbons, where a CF and a CF2 share the type
+                new, was = map(list, zip(*both)) if len(both) > 1 and RT.is_ring_type(name) else both[0]
+                rec[f"charge {name}"] = {"charge": new, "was": was, "source": src + ("; balances the others" if name == balance else "")}
         if abs(q.sum() - self.formal_charge) > 1e-6:
             raise ForceFieldError(f"the overridden charges sum to {q.sum():+.4f} e, not the formal charge "
                                   f"{self.formal_charge:+d}: name a 'balance' type, or change a neutral group")
@@ -1092,7 +1111,7 @@ def choice_lines(tm: TypedMolecule) -> list[str]:
     if f and (n or f != O.FCCF_DEFAULT):          # said where it matters; always recorded in options and ff.params
         out.append(f"F-C-C-F torsion: {f}, {FCCF_TORSIONS.get(f, '')}; {n} F-C-C-F dihedrals per molecule "
                    "(--fccf-torsion gromacs|wj2001).")
-    out += ether_lines(tm)
+    out += ether_lines(tm) + RT.lines(tm)
     if tm.forcefield == "oplsaa-any":            # FF-PIPE: the grade goes wherever the force field is named
         from . import ff_any
 

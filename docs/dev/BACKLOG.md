@@ -364,6 +364,13 @@ whole profile of the rotation (Supporting Information, Figures S1 to S4), so the
   0.2 kcal/mol higher); the C-C-C-O barrier beside a gauche C-C-C-C (5.7 kcal/mol in the refit, no DFT value); a sourced
   density of perfluorodibutyl ether.
 
+## FF-1h: Perfluorinated rings · atom types in-PR 2026-12-31 (branch `claude/ring-atom-types`); the fit is left
+Rings and chains share Watkins and Jorgensen's types, which were fitted to linear chains.
+- **Done:** `md.ring_types`: `ring6_C`, `ring6_F` and the same for other ring sizes, given by an overrides file that names one and by the `md ff-*` commands for
+  finished runs. They start from the chain's numbers, and no default changes.
+- **Left:** the fit itself to measured liquids of six-membered rings, with other rings held back; whether rings of five need values of their own; then, on
+  Brandon's word, the fitted values as a named option or the default for rings.
+
 ## FF-1d: FF-1's perfluorodiglyme reads 5 % dense and 18 % over-bound · explained 2026-12-24; a test run and a decision are left
 **The cause: a protocol, not a typing error (2026-12-24, from the paper's methods).** Black et al. fitted the ether O's Lennard-Jones parameters with
 "a truncated/shifted form of the Lennard-Jones potential" at 12 Å (their eq 4) and name no tail correction. Our runs add the long-range part, as

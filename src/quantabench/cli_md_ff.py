@@ -11,6 +11,8 @@ from pathlib import Path
 
 NAMES = ("epsilon:TYPE, sigma:TYPE, charge:A/B (moved from every B to every A bonded to it), V1:LABEL to V4:LABEL; "
          "patterns with * and ? work: 'epsilon:*'")
+RINGS = ("treat the atoms of a perfluorinated ring as types of their own (ring6_C and ring6_F for a ring of six), in runs made without them "
+         "too; happens by itself when a parameter names one, and where runs are fitted together also when one of them has them")
 
 
 def register(msub) -> None:
@@ -24,6 +26,7 @@ def register(msub) -> None:
         p.add_argument("--jobs", type=int, help="processes for the frames' sums (default: the cores less two); they are "
                                                 "kept in the folder, so this is needed once")
         p.add_argument("--stride", type=int, default=1, help="use every Nth frame (default 1)")
+        p.add_argument("--ring-types", action="store_true", help=RINGS)
         p.add_argument("--force", action="store_true", help="go on when the frames' energies do not match the run's own")
         p.add_argument("--json", action="store_true")
 
@@ -67,6 +70,7 @@ def register(msub) -> None:
                                                                              "parameters as in the force field)")
     m.add_argument("--jobs", type=int, help="processes for the frames' sums (default: the cores less two)")
     m.add_argument("--stride", type=int, default=1, help="use every Nth frame (default 1)")
+    m.add_argument("--ring-types", action="store_true", help=RINGS)
     m.add_argument("--force", action="store_true", help="go on when a run's frames do not match its own energies")
     m.add_argument("--json", action="store_true")
     m.add_argument("-o", "--out", metavar="FOLDER", help="write the report and an overrides file per set and liquid here, for "
@@ -74,11 +78,16 @@ def register(msub) -> None:
     m.set_defaults(func=_surrogate)
 
 
-def _load(dirs, args, read=None) -> list:
+def _load(dirs, args, read=None, names=(), together=True) -> list:
+    """The runs in ``dirs``; ``names``: the parameters that the command names, which may ask for the types of a ring. ``together``: the
+    runs are fitted together, so that one with ring types means all of them."""
+    from .md import basis_sums as B
     from .md import reweight as R
+    from .md import ring_types as RT
 
     read = read or R.load
     jobs = args.jobs or max(1, (os.cpu_count() or 2) - 2)
+    rings = args.ring_types or RT.asked(names) or (together and any(B.has_ring_types(Path(d).expanduser()) for d in dirs))
     out = []
     for d in dirs:
         folder = Path(d).expanduser()
@@ -89,7 +98,8 @@ def _load(dirs, args, read=None) -> list:
                 shown[0] = 10 * done // total
                 print(f"{folder.name}: {done} of {total} frames", file=sys.stderr, flush=True)
 
-        out.append(read(folder, jobs=jobs, stride=max(1, args.stride), progress=progress, force=args.force))
+        out.append(read(folder, jobs=jobs, stride=max(1, args.stride), progress=progress, force=args.force,
+                        ring_types=rings))
     return out
 
 
@@ -110,7 +120,7 @@ def _gradients(args) -> int:
     from .md import reweight as R
 
     out = []
-    for run in _load(args.dirs, args):
+    for run in _load(args.dirs, args, names=args.params or (), together=False):
         params = R.select(R.parameters(run.tm), args.params) if args.params else None
         grads = R.gradients(run, params)
         if args.json:
@@ -149,7 +159,7 @@ def parse_changes(tm, texts) -> dict:
 def _reweight(args) -> int:
     from .md import reweight as R
 
-    run, = _load([args.dir], args)
+    run, = _load([args.dir], args, names=args.values)
     changes = parse_changes(run.tm, args.values)
     r = R.reweight(run, changes)
     if args.json:
@@ -175,7 +185,7 @@ def _step(args) -> int:
 
     priors = _pairs(args.prior, R.PRIOR, "--prior")
     tol = _pairs(args.tolerance, R.TOLERANCE, "--tolerance")
-    runs = _load(args.dirs, args)
+    runs = _load(args.dirs, args, names=args.params)
     every: list = []
     for run in runs:
         every += [p for p in R.parameters(run.tm) if p not in every]
@@ -207,7 +217,7 @@ def _surrogate(args) -> int:
 
     if args.next < 1:
         raise ValueError("--next: 1 or more")
-    runs = _load(args.dirs, args, S.read)
+    runs = _load(args.dirs, args, S.read, names=[*args.params, *args.at])
     s = S.build(runs, args.params, priors=_pairs(args.prior, R.PRIOR, "--prior"),
                 tolerance=_pairs(args.tolerance, R.TOLERANCE, "--tolerance"))
     rows = S.left_out(s)

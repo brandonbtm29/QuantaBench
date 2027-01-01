@@ -2,6 +2,14 @@
 
 ## Unreleased (after 0.4.0)
 
+### Perfluorinated rings can have parameters of their own (FF-1h, 2026-12-31)
+- **An overrides file can change a perfluorinated ring without touching the chains.** `ring6_C` and `ring6_F` name the carbons of a ring of six and the F on them,
+  `ring5_C` and `ring5_F` those of a ring of five, and so on. Until now a ring shared its Lennard-Jones types with every perfluoroalkyl chain.
+- **No default changes.** A molecule gets these types only when a file names one. They start from the numbers of the types they replace, and nothing else
+  about the molecule changes.
+- **`md ff-gradients`, `ff-reweight`, `ff-step` and `ff-surrogate`** take `epsilon:ring6_C` and the like, for finished runs too, and have `--ring-types` to list
+  them. [docs/FORCEFIELDS.md](docs/FORCEFIELDS.md) says which rings count.
+
 ### The window fits a 13-inch screen (UI-14, 2026-12-30)
 - **Every workspace fits a 13-inch screen now.** In use, Calculate needed a window at least 1476 points wide on Linux and more on a Mac, where a 13-inch screen
   has 1440. The widest workspace now needs about 1000 points, and the tallest about 660.

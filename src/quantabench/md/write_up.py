@@ -541,9 +541,9 @@ def _overrides(f: Facts, limit: int = 4) -> str:
         word, _, rest = str(name).partition(" ")
         what = f"the {word} of {rest}" if rest else f"the Lennard-Jones parameters of {name}"
         v = v if isinstance(v, dict) else {}
-        new = v.get("charge")
-        out.append(what + (f" ({v['was']:g} to {new:g})" if isinstance(new, (int, float))
-                           and isinstance(v.get("was"), (int, float)) else ""))
+        new, was = ((x if isinstance(x, (list, tuple)) else [x]) for x in (v.get("charge"), v.get("was")))      # a list: md.ring_types
+        out.append(what + (f" ({', '.join(f'{b:g} to {a:g}' for a, b in zip(new, was))})" if all(isinstance(x, (int, float)) for x in (*new, *was))
+                           else ""))
     return _list(out) if len(out) <= limit else _list([*out[:limit], f"{_n(len(out) - limit)} more"])
 
 

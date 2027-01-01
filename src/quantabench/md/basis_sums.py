@@ -31,6 +31,7 @@ from pathlib import Path
 import numpy as np
 
 from . import dcd, sim
+from . import ring_types as RT
 from .bulk import GAS_FRAMES, LIQUID_FRAMES
 from .forcefield import TypedMolecule
 
@@ -38,6 +39,7 @@ COULOMB = 332.063713                       # kcal/mol Å / e², LAMMPS real unit
 N_COS = 6
 EWALD_ARG = 3.2                            # alpha x rc: erfc(3.2) = 6e-6
 FILE = "basis_sums.npz"
+FILE_RINGS = "basis_sums_rings.npz"         # the same frames with the atoms of perfluorinated rings kept apart (md.ring_types)
 VERSION = 1
 
 
@@ -377,18 +379,32 @@ def energy(s: Sums, tm: TypedMolecule, lay: Layout, molecules: int = 1) -> np.nd
 
 
 # ------------------------------------------------------------------------------------------------ a run
-def _load(folder: Path) -> tuple[TypedMolecule, dict]:
+def _load(folder: Path, ring_types: bool = False) -> tuple[TypedMolecule, dict]:
+    """The molecule and the setup of a run folder. ``ring_types``: with the atoms of its perfluorinated rings as types of their own, which
+    a run cannot have that gave the CF2 and the CF of one ring different Lennard-Jones values."""
     meta = sim.read_json(folder / "liquid_setup.json")
     if not meta or "molecule" not in meta:
         raise BasisError(f"{folder}: not a liquid folder")
-    return TypedMolecule.from_dict(meta["molecule"]), meta
+    tm = TypedMolecule.from_dict(meta["molecule"])
+    if ring_types:
+        try:
+            RT.split(tm)
+        except ValueError as exc:
+            raise BasisError(f"{folder}: this run cannot be read with ring types: {exc}") from exc
+    return tm, meta
+
+
+def has_ring_types(folder: str | Path) -> bool:
+    """Whether the run in ``folder`` was made with types of their own for a ring (``md.ring_types``); False for what is no run folder."""
+    meta = sim.read_json(Path(folder) / "liquid_setup.json") or {}
+    return any(map(RT.is_ring_type, (meta.get("molecule") or {}).get("atom_types") or ()))
 
 
 def _work(job: tuple) -> dict:
-    """One process's share: ``(folder, part, frames, coulomb)`` -> the stacked arrays."""
-    folder, part, frames, coulomb = job
+    """One process's share: ``(folder, part, frames, coulomb, ring_types)`` -> the stacked arrays."""
+    folder, part, frames, coulomb, ring_types = job
     folder = Path(folder)
-    tm, meta = _load(folder)
+    tm, meta = _load(folder, ring_types)
     lay = layout(tm)
     rc = float((meta.get("config") or {}).get("cutoff") or 12.0)
     path = folder / (LIQUID_FRAMES if part == "liquid" else GAS_FRAMES)
@@ -403,12 +419,16 @@ def _work(job: tuple) -> dict:
     return {k: np.array(v) for k, v in out.items()}
 
 
-def compute(folder: str | Path, *, jobs: int = 1, stride: int = 1, progress: Callable[[int, int], None] | None = None
-            ) -> dict[str, np.ndarray]:
+def compute(folder: str | Path, *, jobs: int = 1, stride: int = 1, progress: Callable[[int, int], None] | None = None,
+            ring_types: bool = False) -> dict[str, np.ndarray]:
     """The sums of every saved frame of a bulk-liquid folder (``bulk.dcd``, ``gas.dcd``), from ``basis_sums.npz`` when it has
-    them, else computed on ``jobs`` processes and kept there."""
+    them, else computed on ``jobs`` processes and kept there. ``ring_types``: for the molecule with ring types of its own, kept in
+    ``basis_sums_rings.npz`` (a molecule without such a ring, or a run that had the types, has the one file only)."""
     folder = Path(folder)
-    tm, _meta = _load(folder)
+    plain = _load(folder)[0]
+    tm = _load(folder, ring_types)[0]
+    ring_types = tm.atom_types != plain.atom_types
+    file = folder / (FILE_RINGS if ring_types else FILE)
     if not (folder / LIQUID_FRAMES).is_file():
         raise BasisError(f"{folder}: no {LIQUID_FRAMES}: the run saved no frames (md bulk-liquid --frames-ps 5)")
     coulomb = bool(np.any(np.abs(tm.charges) > 1e-9))
@@ -416,11 +436,11 @@ def compute(folder: str | Path, *, jobs: int = 1, stride: int = 1, progress: Cal
     if (folder / GAS_FRAMES).is_file():
         todo.append(("gas", list(range(0, dcd.read_header(folder / GAS_FRAMES).n_frames, stride))))
     tag = json.dumps({"version": VERSION, "stride": stride, "frames": {p: len(f) for p, f in todo}}, sort_keys=True)
-    old = _read(folder / FILE)
+    old = _read(file)
     if old is not None and str(old.get("tag")) == tag:
         return old
     size = 8
-    work = [(str(folder), part, frames[k:k + size], coulomb) for part, frames in todo for k in range(0, len(frames), size)]
+    work = [(str(folder), part, frames[k:k + size], coulomb, ring_types) for part, frames in todo for k in range(0, len(frames), size)]
     total, done = sum(len(w[2]) for w in work), 0
     parts: list[dict] = []
 
@@ -447,9 +467,9 @@ def compute(folder: str | Path, *, jobs: int = 1, stride: int = 1, progress: Cal
         if mine:
             for key in mine[0]:
                 out[f"{part}_{key}"] = np.concatenate([r[key] for r in mine])
-    tmp = folder / (FILE + ".tmp.npz")
+    tmp = folder / (file.name + ".tmp.npz")
     np.savez_compressed(tmp, **out)
-    tmp.replace(folder / FILE)
+    tmp.replace(file)
     return out
 
 
@@ -465,13 +485,13 @@ def sums_of(data: Mapping[str, np.ndarray], part: str, select=slice(None)) -> Su
     return Sums(*(np.asarray(data[f"{part}_{k}"])[select] for k in ("r12", "r6", "p", "cos", "bonded", "volume")))
 
 
-def check(folder: str | Path, data: Mapping[str, np.ndarray]) -> dict:
+def check(folder: str | Path, data: Mapping[str, np.ndarray], ring_types: bool = False) -> dict:
     """The energies the sums give with the run's own parameters against the ones the engine wrote at the same steps:
     {"liquid": {"n", "rms", "offset", "fluctuation"}, "gas": ...} in kcal/mol per molecule (a constant offset is harmless)."""
     from .bulk_analysis import _thermo
 
     folder = Path(folder)
-    tm, meta = _load(folder)
+    tm, meta = _load(folder, ring_types)
     lay = layout(tm)
     run = sim.Run.load(folder)
     out = {}
