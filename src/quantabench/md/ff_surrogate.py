@@ -33,6 +33,7 @@ import numpy as np
 from . import basis_sums as B
 from . import bulk_analysis as A
 from . import reweight as R
+from . import ring_types as RT
 from .forcefield import (
     ETHER_BACKENDS,
     OPLS_BACKENDS,
@@ -84,14 +85,15 @@ class Run:
         return self.tm.smiles, round(self.temperature, 1)
 
 
-def read(folder: str | Path, *, jobs: int = 1, stride: int = 1, progress=None, force: bool = False) -> Run:
-    """A folder of ``md bulk-liquid``: with its slopes when it has frames (``--frames-ps``), its averages otherwise."""
+def read(folder: str | Path, *, jobs: int = 1, stride: int = 1, progress=None, force: bool = False, ring_types: bool = False) -> Run:
+    """A folder of ``md bulk-liquid``: with its slopes when it has frames (``--frames-ps``), its averages otherwise. ``ring_types``:
+    as ``reweight.load``."""
     folder = Path(folder)
-    meta = B._load(folder)[1]
+    tm, meta = B._load(folder, ring_types)
     cfg = meta.get("config") or {}
     protocol = f"{cfg.get('long_range')}, {float(cfg.get('cutoff') or 0):g} Å"
     if (folder / B.LIQUID_FRAMES).is_file():
-        data = R.load(folder, jobs=jobs, stride=stride, progress=progress, force=force)
+        data = R.load(folder, jobs=jobs, stride=stride, progress=progress, force=force, ring_types=ring_types)
 
         def slopes(params):
             return {g.parameter: (g.slope, g.error) for g in R.gradients(data, params)}
@@ -102,7 +104,7 @@ def read(folder: str | Path, *, jobs: int = 1, stride: int = 1, progress=None, f
     if "dHvap_kJ_mol" in r:
         values["dHvap"], errors["dHvap"] = r["dHvap_kJ_mol"], r["dHvap_se"]
     ref = r.get("reference") or {}
-    return Run(folder.resolve().name, B._load(folder)[0], r["temperature_K"], values, errors,
+    return Run(folder.resolve().name, tm, r["temperature_K"], values, errors,
                {k: float(ref[k]["measured"]) for k in PROPERTIES if ref.get(k)}, None, protocol)
 
 
@@ -122,6 +124,8 @@ def plain(runs: Sequence[Run]) -> TypedMolecule:
             new = type_molecule(tm.smiles, tm.name, tm.forcefield, **kw)
         except ForceFieldError as exc:
             raise SurrogateError(f"{runs[0].name}: {exc}") from exc
+        if RT.has(tm):
+            RT.split(new)
         same_q = (new.options.get("charges") or {}).get("label") == (tm.options.get("charges") or {}).get("label")
         if new.elements == tm.elements and new.atom_types == tm.atom_types and same_q:
             return new
@@ -154,7 +158,10 @@ def differences(base: TypedMolecule, tm: TypedMolecule) -> dict[Parameter, float
             if found:
                 break
         if not found:
-            raise SurrogateError(f"{tm.name}: the changed charges are not a move along up to three kinds of bond")
+            raise SurrogateError(f"{tm.name}: the changed charges are not a move along up to three kinds of bond" + (
+                ". With ring types a charge moves along every C-F bond of a ring alike, which changes a CF2 twice as much as a CF. A run that "
+                "changed only one of them, or both by the same amount, cannot go together with the others"
+                if any(RT.is_ring_type(t) and abs(x) > 1e-5 for t, x in zip(base.atom_types, dq)) else ""))
         out.update({along[i]: float(x) for i, x in zip(found[1], found[2]) if abs(x) > 1e-5})
     return out
 

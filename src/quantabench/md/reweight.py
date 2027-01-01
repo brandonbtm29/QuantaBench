@@ -16,7 +16,8 @@ of every frame with any values of the parameters, and the rest is statistical me
 
 Parameters are named by what they are: ``epsilon:TYPE`` (kcal/mol), ``sigma:TYPE`` (Å), ``charge:A/B`` (e, moved from every atom
 of type B to every atom of type A bonded to it; the molecule stays neutral by construction), ``V1:LABEL`` to ``V4:LABEL``
-(kcal/mol; OPLS torsions) and ``K1:LABEL`` to ``K6:LABEL`` (Fourier torsions).
+(kcal/mol; OPLS torsions) and ``K1:LABEL`` to ``K6:LABEL`` (Fourier torsions). ``epsilon:ring6_C`` and the like are the atoms of a
+perfluorinated ring on their own (``md.ring_types``).
 
 Every error is a standard error from a jackknife over ``N_BLOCKS`` blocks of time.
 """
@@ -35,6 +36,7 @@ import numpy as np
 
 from . import basis_sums as B
 from . import bulk_analysis as A
+from . import ring_types as RT
 from .forcefield import ForceFieldError, TypedMolecule, recorded_ether_torsions
 
 N_BLOCKS = 20
@@ -229,19 +231,20 @@ class RunData:
         return u, (None if self.gas is None else B.energy(self.gas, tm, self.layout, 1))
 
 
-def load(folder: str | Path, *, jobs: int = 1, stride: int = 1, progress=None, force: bool = False) -> RunData:
+def load(folder: str | Path, *, jobs: int = 1, stride: int = 1, progress=None, force: bool = False, ring_types: bool = False) -> RunData:
     """A run folder's data; the sums are computed when they are not there yet. The energies from the sums must agree with
-    the engine's own (``CHECK_SHARE``), unless ``force``."""
+    the engine's own (``CHECK_SHARE``), unless ``force``. ``ring_types``: the atoms of a perfluorinated ring have types of their own
+    (``md.ring_types``), also when the run was made without them."""
     folder = Path(folder)
     r = A.analyze(folder)
-    data = B.compute(folder, jobs=jobs, stride=stride, progress=progress)
-    chk = B.check(folder, data)
+    data = B.compute(folder, jobs=jobs, stride=stride, progress=progress, ring_types=ring_types)
+    chk = B.check(folder, data, ring_types)
     bad = [f"{p}: {c['rms']:.4f} against a fluctuation of {c['fluctuation']:.4f} kcal/mol per molecule"
            for p, c in chk.items() if c["rms"] > max(CHECK_FLOOR, CHECK_SHARE * c["fluctuation"])]
     if bad and not force:
         raise ReweightError(f"{folder}: the energies from the frames do not follow the engine's own ({'; '.join(bad)}): "
                             "the model of this run is not one that can be taken apart")
-    tm, meta = B._load(folder)
+    tm, meta = B._load(folder, ring_types)
     from . import sim
 
     npt = next(s for s in sim.Run.load(folder).protocol.part("bulk").stages if s.kind == "npt")
@@ -483,7 +486,8 @@ def next_overrides(run: RunData, changes: Mapping[Parameter, float], source: str
         out["ether_torsions"] = ether                                # the next run gets this set, whatever the default is
     base = overrides_for(run.tm, changes, source)
     lj = {t: {"epsilon": round(new.lj_types[t].epsilon, 8), "sigma": round(new.lj_types[t].sigma, 8)}
-          for t in new.lj_types if t in run.tm.overrides or t in base.get("lj", {})}
+          for t in new.lj_types if t in run.tm.overrides or t in base.get("lj", {}) or RT.is_ring_type(t)}
+    # a ring's types always, also as they were: without their names the file gives the molecule none, and opls_965 means the ring's F too
     if lj:
         out["lj"] = lj
     if "charges" in base or any(k.startswith("charge") for k in run.tm.overrides):

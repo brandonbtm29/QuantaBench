@@ -38,7 +38,11 @@ def _write(tm, out, **kw):
 def folder(etf, tmp_path_factory):
     """A folder as if it had run: frames that jitter around the lattice, with the energies in its logs that OpenMM gives
     (without OpenMM: the sums' own, off by a constant, as an LJ-PME run's are)."""
-    s = _write(etf, tmp_path_factory.mktemp("rw") / "etf", reference_density=0.80, reference_dhvap=20.1)
+    return _as_if_it_had_run(etf, tmp_path_factory.mktemp("rw") / "etf", reference_density=0.80, reference_dhvap=20.1)
+
+
+def _as_if_it_had_run(tm, to, **kw):
+    s = _write(tm, to, **kw)
     out, rng = s.out_dir, np.random.default_rng(3)
     meta = json.loads((out / "liquid_setup.json").read_text(encoding="utf-8"))
     run = sim.Run.load(out)
@@ -70,11 +74,11 @@ def folder(etf, tmp_path_factory):
             elif OPENMM:
                 e = OE.energies(m2, phys, "CPU")["pe"]
             elif part == "bulk":
-                e = float(B.energy(B.liquid_frame(x, box0 * f, etf, B.layout(etf), 8.0), etf, B.layout(etf), len(mols))) + 0.3
+                e = float(B.energy(B.liquid_frame(x, box0 * f, tm, B.layout(tm), 8.0), tm, B.layout(tm), len(mols))) + 0.3
             else:
-                e = float(B.energy(B.gas_frame(x.reshape(len(mols), -1, 3), etf, B.layout(etf)), etf, B.layout(etf)).sum())
+                e = float(B.energy(B.gas_frame(x.reshape(len(mols), -1, 3), tm, B.layout(tm)), tm, B.layout(tm)).sum())
             rows.append((step, e))
-            density.append(etf.mass * len(mols) / 0.602214076 / float(np.prod(box0 * f)))
+            density.append(tm.mass * len(mols) / 0.602214076 / float(np.prod(box0 * f)))
         head = "Step Time Temp PotEng KinEng TotEng Density Lx Ly Lz\n"
         body = "".join(f"{s_} {s_} 235 {e:.6f} 0 0 {r:.8f} 1 1 1\n" for (s_, e), r in zip(rows, density) if not math.isnan(e))
         (out / f"log.{part}").write_text(head + body + "Loop time of 1 on 1 procs for 1 steps with 1 atoms\n", encoding="utf-8")
@@ -358,3 +362,80 @@ def test_energies_that_do_not_follow_the_engine_stop_it(folder, tmp_path):
         R.load(d)
     c = R.load(d, force=True).check["liquid"]
     assert c["rms"] > R.CHECK_SHARE * c["fluctuation"]
+
+
+# ------------------------------------------------------------------------------------------------- perfluorinated rings
+@pytest.fixture(scope="module")
+def ring_folder(tmp_path_factory):
+    """A finished run of a perfluorinated ring from before the ring had types of its own."""
+    tm = F.type_molecule("FC(F)(F)C1(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C1(F)F", "mch")
+    return _as_if_it_had_run(tm, tmp_path_factory.mktemp("ring") / "mch", density=1.7, temperature=298.15, reference_density=1.787,
+                             reference_dhvap=34.0)
+
+
+def test_a_finished_run_can_be_asked_about_its_ring(ring_folder, tmp_path, capsys):
+    """``epsilon:ring6_C`` on a run made without the type: the same energies, the ring's own slope, and overrides with the new name."""
+    plain, rings = R.load(ring_folder), R.load(ring_folder, ring_types=True)
+    assert (ring_folder / B.FILE).is_file() and (ring_folder / B.FILE_RINGS).is_file()
+    for a, b in zip(plain.energies(plain.tm), rings.energies(rings.tm)):
+        assert b == pytest.approx(a, abs=1e-7 * np.abs(a).max())
+    assert rings.check["liquid"]["rms"] < 2e-3 and rings.check["gas"]["rms"] < 1e-4
+    # a change of the one F type is the same change of both of its halves
+    p, r = ({x.name: x for x in R.parameters(run.tm)} for run in (plain, rings))
+    one, two = {p["sigma:opls_965"]: 2.951}, {r["sigma:opls_965"]: 2.951, r["sigma:ring6_F"]: 2.951}
+    assert R.reweight(rings, two)["values"] == pytest.approx(R.reweight(plain, one)["values"], rel=1e-9)
+    g = {x.parameter.name: x.slope["density"] for x in R.gradients(rings, [r["sigma:opls_965"], r["sigma:ring6_F"]])}
+    assert sum(g.values()) == pytest.approx(R.gradients(plain, [p["sigma:opls_965"]])[0].slope["density"], rel=1e-6)
+
+    assert cli.main(["md", "ff-gradients", str(ring_folder), "--jobs", "1"]) == 0
+    assert "ring6_C" not in capsys.readouterr().out
+    assert cli.main(["md", "ff-gradients", str(ring_folder), "--jobs", "1", "--ring-types"]) == 0
+    assert "`epsilon:ring6_C`" in capsys.readouterr().out
+    out = tmp_path / "next"
+    assert cli.main(["md", "ff-step", str(ring_folder), "--jobs", "1", "--params", "epsilon:ring*_C", "sigma:ring6_F", "-o", str(out)]) == 0
+    capsys.readouterr()
+    o = json.loads((out / "mch.overrides.json").read_text(encoding="utf-8"))
+    assert set(o["lj"]) == {"ring6_C", "ring6_F"}
+    nxt = F.type_molecule(plain.tm.smiles, "mch", overrides=o)
+    assert nxt.lj_types["opls_965"].sigma == pytest.approx(2.95) and nxt.lj_types["ring6_F"].sigma == o["lj"]["ring6_F"]["sigma"]
+
+
+def test_runs_with_and_without_ring_types_go_together(ring_folder, tmp_path, capsys):
+    """The first round of a refit was run without the types, the next with them: one surrogate from both."""
+    from quantabench.md import ff_surrogate as S
+
+    o = {"source": "step 1", "lj": {"ring6_C": {"epsilon": 0.060}}}
+    tm = F.type_molecule("FC(F)(F)C1(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C1(F)F", "mch", overrides=o)
+    second = _as_if_it_had_run(tm, tmp_path / "mch-2", density=1.7, temperature=298.15, reference_density=1.787, reference_dhvap=34.0)
+    assert B.has_ring_types(second) and not B.has_ring_types(ring_folder) and not B.has_ring_types(tmp_path)
+    a, b = S.read(ring_folder, ring_types=True), S.read(second, ring_types=True)
+    assert {p.name: v for p, v in S.differences(a.tm, b.tm).items()} == {"epsilon:ring6_C": 0.060}
+    assert not (second / B.FILE_RINGS).exists()                                       # its own types are the ring's already
+    assert S.plain([b]).lj_types["ring6_C"].epsilon == pytest.approx(0.066)
+    with pytest.raises(S.SurrogateError, match="different types"):
+        S.differences(S.read(ring_folder).tm, b.tm)
+    assert cli.main(["md", "ff-surrogate", str(ring_folder), str(second), "--jobs", "1"]) in (0, 1)
+    assert "epsilon:ring6_C" in capsys.readouterr().out
+
+
+def test_a_run_that_cannot_have_ring_types_is_named_and_stops_no_other(ring_folder, tmp_path, capsys):
+    """Its CF got another value than its CF2, which one type cannot stand for. ff-gradients reads each run by itself."""
+    odd, own = tmp_path / "mch-cf", tmp_path / "mch-ring"
+    for d, lj in ((odd, {"opls_963": {"epsilon": 0.060}}), (own, {"ring6_C": {"epsilon": 0.060}})):
+        _as_if_it_had_run(F.type_molecule("FC(F)(F)C1(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C1(F)F", "mch", overrides={"lj": lj}), d, density=1.7,
+                          temperature=298.15, reference_density=1.787, reference_dhvap=34.0)
+    assert cli.main(["md", "ff-gradients", str(odd), str(own), "--jobs", "1"]) == 0
+    text = capsys.readouterr().out
+    assert "`epsilon:opls_963`" in text and "`epsilon:ring6_C`" in text
+    assert cli.main(["md", "ff-step", str(odd), str(own), "--jobs", "1", "--params", "epsilon:ring6_C"]) == 2
+    assert "mch-cf: this run cannot be read with ring types" in capsys.readouterr().err
+
+
+def test_a_step_for_the_side_group_alone_does_not_move_the_ring(ring_folder, tmp_path, capsys):
+    out = tmp_path / "next"
+    assert cli.main(["md", "ff-step", str(ring_folder), "--jobs", "1", "--ring-types", "--params", "sigma:opls_965", "-o", str(out)]) == 0
+    capsys.readouterr()
+    o = json.loads((out / "mch.overrides.json").read_text(encoding="utf-8"))
+    nxt = F.type_molecule("FC(F)(F)C1(F)C(F)(F)C(F)(F)C(F)(F)C(F)(F)C1(F)F", "mch", overrides=o)
+    assert abs(nxt.lj_types["opls_965"].sigma - 2.95) > 1e-4 and nxt.lj_types["ring6_F"].sigma == pytest.approx(2.95)
+    assert nxt.atom_types.count("opls_965") == 3 and set(nxt.overrides) == {"opls_965"}

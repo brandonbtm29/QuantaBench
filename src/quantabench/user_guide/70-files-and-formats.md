@@ -213,7 +213,8 @@ the gas phase; its run adds `log.gas` and `gas_energy.txt` (1-ps averages of the
 copies), and `md bulk-properties DIR` writes `bulk_properties.json` and `bulk_properties.md`.
 
 With `--frames-ps` it also saves `bulk.dcd` and `gas.dcd`, and the first `md ff-gradients`, `md ff-reweight` or
-`md ff-step` keeps the frames' sums in `basis_sums.npz` (safe to delete: it is made again from the frames).
+`md ff-step` keeps the frames' sums in `basis_sums.npz` (safe to delete: it is made again from the frames), and in
+`basis_sums_rings.npz` when you ask about the atoms of a perfluorinated ring on their own.
 
 A **transport** folder (`md transport --out DIR`) has the bulk liquid's files with `in.flow` in place of the gas's. Between
 its two parts the run writes `flow_start.data` and `flow_box.json` (the box at the mean volume), then `flow.txt` (the flow's

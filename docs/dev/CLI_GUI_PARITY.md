@@ -130,7 +130,7 @@ Table when both are done. The pairing is `pair`'s code. Size: one to two days, m
 
 <!-- parity tables: begin (scripts/write_parity_doc.py) -->
 
-quantabench-cli has 119 commands and groups with 1156 options. 50 are in the window in full, 35 in part, 6 not at all, and 28 stay on the command line by choice. Of the 892 options of the commands in the window, 604 have a control, 55 are fixed there, 146 cannot be reached and 87 stay on the command line by choice.
+quantabench-cli has 119 commands and groups with 1160 options. 50 are in the window in full, 35 in part, 6 not at all, and 28 stay on the command line by choice. Of the 892 options of the commands in the window, 604 have a control, 55 are fixed there, 146 cannot be reached and 87 stay on the command line by choice.
 
 ## Every command
 

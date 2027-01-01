@@ -349,6 +349,37 @@ published ones. `scripts/ether_torsions.py` prints the tables (`table`), repeats
 the figure (`figure`). The scans are in `src/quantabench/md/data/ether_torsions_qm.json`. `quantabench-cli ff torsion` compares any force field here with these
 scans, or with your own in a file laid out like this one, and needs neither OpenMM nor the repository.
 
+## Perfluorinated rings: atom types of their own (FF-1h, 2026-12-31)
+
+Watkins and Jorgensen [2] fitted their Lennard-Jones parameters to linear perfluoroalkanes. A ring such as perfluorodecalin uses the same numbers: opls_962
+for its CF2, opls_963 for its CF, opls_965 for the F. Changing one of them to fit rings would change every chain as well. So the atoms of a ring can have
+types of their own (`md.ring_types`):
+
+| Type | Atoms | Numbers it starts from |
+|---|---|---|
+| `ring6_C` | every carbon of a perfluorinated ring of six, CF2 and CF alike | opls_962 and opls_963, which have the same ε (0.066 kcal/mol) and σ (3.50 Å) |
+| `ring6_F` | the F on these carbons | opls_965: ε 0.053 kcal/mol, σ 2.95 Å |
+| `ring5_C`, `ring5_F`, `ring4_C`, ... | the same for the other ring sizes | the same |
+
+- **No default changes.** A molecule has these types only when an overrides file names one, as in `{"lj": {"ring6_C": {"epsilon": 0.060}}, "source": "..."}`.
+  Without that, every file QuantaBench writes is the same as before. QuantaBench has no fitted values for rings yet.
+- **The types alone change no energy.** They take over the numbers of the types they replace, and the charges, bonds, angles and torsions stay as they are.
+  For a box of perfluoromethylcyclohexane OpenMM gives the same energy to the last digit with and without them. With other numbers it changes by what the
+  pairs with a ring atom add up to.
+- **Chains cannot move.** A chain has no ring, so the file is refused there. A group on a ring keeps the chain's types, as the CF3 of perfluoromethylcyclohexane does.
+  Once a file names a ring type, `opls_965` in the same file means the F outside the ring.
+- **Which rings.** Every atom of the ring has to be a carbon with one of Watkins and Jorgensen's types (opls_961 to opls_964), so the types exist only with
+  `oplsaa`, `oplsaa-pf` and `oplsaa-any`. A ring keeps the types it has when it contains an O, an N, a CH2 or a C=C, or when
+  one of its carbons has no F (two CF3 on it, or a carbon that joins two rings in a spiro compound). The same goes for a ring with an ether O on it where its
+  carbon has the perfluoroether type pfpe_141, as `oplsaa-pf` gives it.
+- **Ring size.** Rings of five and six have different angles and shapes, and the types allow different values for them. For one value, give both the same numbers.
+  An atom shared by two rings belongs to the smaller one: in perfluorohydrindane the two shared carbons are `ring5_C`.
+- **Finished runs count too.** `md ff-gradients`, `ff-reweight`, `ff-step` and `ff-surrogate` take `epsilon:ring6_C` or `sigma:ring*_F` for a run that was made without
+  the types: its saved frames are the same, only the sums over them are kept apart (`--ring-types` shows these parameters in the full list). The overrides they
+  write then name the ring's types, and runs from before and after can be fitted together. The exception is a run that gave the CF2 and the CF of one ring
+  different Lennard-Jones values: one type cannot stand for both, and every command says so. `ff-surrogate` also refuses to put runs with ring types together
+  with a run that moved the charges of only one of the two.
+
 ## Parameters for any molecule: `--ff oplsaa-any` (FF-PIPE, 2026-12-25)
 
 `oplsaa-pf` refuses a molecule when one of its groups has no published parameters. `oplsaa-any` types it anyway, says which numbers

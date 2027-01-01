@@ -76,6 +76,7 @@ import numpy as np
 from .. import __version__
 from . import long_range as LR
 from . import openmm_engine as OE
+from . import ring_types as RT
 from . import sim
 from .forcefield import AVOGADRO, ForceFieldError, TypedMolecule, choice_lines
 
@@ -1053,6 +1054,7 @@ def _ff_choice_comments(tm: TypedMolecule) -> list[str]:
     if "ether_torsions" in tm.options:
         out.append(f"# Option ether_torsions = {tm.options['ether_torsions']} (torsions beside a perfluoroether O; "
                    f"{tm.options.get('ether_dihedrals', 0)} per molecule).")
+    out += [f"# {x}" for x in RT.lines(tm)]
     if tm.forcefield == "oplsaa-any":                       # FF-PIPE: the grade travels with the parameters
         from . import ff_any
 
@@ -1070,7 +1072,8 @@ def override_text(rec: Mapping) -> str:
     if "epsilon" in rec:
         what = f"epsilon {rec['epsilon']:.6g} kcal/mol, sigma {rec['sigma']:.6g} A"
     elif "charge" in rec:
-        what = f"{rec['charge']:+.6g} e (was {rec['was']:+.6g})"
+        new, was = ((x if isinstance(x, (list, tuple)) else [x]) for x in (rec["charge"], rec["was"]))      # a list: md.ring_types
+        what = ", ".join(f"{a:+.6g} e (was {b:+.6g})" for a, b in zip(new, was))
     elif "charges" in rec:
         what = " ".join(f"{q:+.4f}" for q in rec["charges"]) + " e, in atom order"
     else:
