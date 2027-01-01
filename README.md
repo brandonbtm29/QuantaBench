@@ -7,7 +7,7 @@ command line, on open engines, with every number traceable to its method and, wh
 
 ![The Calculate workspace: molecules, the pipeline and a fluorotelomer alcohol in the 2D and 3D views](src/quantabench/user_guide/img/calculate.png)
 
-> **Status: pre-1.0.** The last release is 0.4.0; `main` moves ahead of it and is what the installers follow. It runs on Windows 11, Linux and
+> **Status: pre-1.0.** The last release is 0.5.0; `main` moves ahead of it and is what the installers follow. It runs on Windows 11, Linux and
 > macOS (Apple Silicon), the test suite runs on all three, and the GPU paths are in daily use on an AMD Radeon and on Apple GPUs. What comes
 > next: [docs/ROADMAP.md](docs/ROADMAP.md). Why it exists: [docs/VISION.md](docs/VISION.md).
 
@@ -124,7 +124,7 @@ computes descriptors.
   same settings with `quantabench-cli settings --set-dir "~/SyncThing/QuantaBench/Settings"`, or Settings > Folders. SQLite's transient files should stay
   out of the sync ([files and formats](src/quantabench/user_guide/70-files-and-formats.md)).
 - **Updating.** Help > Check for updates... or `quantabench-cli update` shows what is new, pulls and installs. To stay on a release, check out its tag
-  (`git checkout v0.4.0`) and run the install command again; updates then wait until you are back on `main`. Computers that share work need the same
+  (`git checkout v0.5.0`) and run the install command again; updates then wait until you are back on `main`. Computers that share work need the same
   version. Installers without git are planned ([docs/DISTRIBUTION.md](docs/DISTRIBUTION.md)).
 - **What changed:** [CHANGELOG.md](CHANGELOG.md).
 
